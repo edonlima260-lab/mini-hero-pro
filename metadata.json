@@ -1,0 +1,6 @@
+{
+  "name": "Mini Hero Pro",
+  "description": "Battle Royale 3D tático com heróis, veículos, tirolesas, paredes de gelo, drops aéreos e modo primeira ou terceira pessoa.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,2443 @@
+import { Component, ErrorInfo, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BetaSitePage } from './components/BetaSitePage';
+import { FriendsPanel } from './components/FriendsPanel';
+import { IntroDropOverlay } from './components/IntroDropOverlay';
+import { LoadScreen } from './components/LoadScreen';
+import { LobbyOverlay } from './components/LobbyOverlay';
+import { LobbyVideoLoadScreen } from './components/LobbyVideoLoadScreen';
+import { MatchHud } from './components/MatchHud';
+import { MatchSummaryModal } from './components/MatchSummaryModal';
+import { NotificationCenter } from './components/NotificationCenter';
+import { ReturnLoadScreen } from './components/ReturnLoadScreen';
+import { isClientVersionOutdated } from './components/UpdateBanner';
+import {
+  APP_VERSION,
+  BASE_CHARACTERS,
+  HEROES,
+  GAME_SLUG,
+  HUD_PRESET_LAYOUTS,
+  PASS_FREE,
+  PASS_PREMIUM,
+  SHOP_CATALOG,
+  WEAPON_SKINS,
+  WEEKLY_MISSIONS,
+  buildLookSummary,
+  buildShareInviteUrl,
+  createDefaultWeeklyProgress,
+  getFormatDisplayLabel,
+  getIsoWeekKey,
+  getMapMeta,
+  getModeTotalPlayers,
+  getOrCreatePlayerId,
+  getPassLevel,
+  isCeoVerified,
+  isClashFormat,
+  isClashMapId,
+  itemDisplayName,
+  loadSavedFriends,
+  loadSavedInventory,
+  loadSavedLoadout,
+  mergeHudLayout,
+  normalizeMapId,
+  parsePassReward,
+  resolveLook,
+  resolveRankTier,
+  saveFriends,
+  saveInventory,
+  saveLoadout,
+} from './game/constants';
+import { GameEngine, IntroDropHudState } from './game/engine';
+import {
+  enterFullscreen,
+  isFullscreenActive,
+  isIosDevice,
+  isStandaloneDisplayMode,
+  toggleFullscreen,
+} from './game/fullscreen';
+import { MultiplayerClient } from './game/multiplayer';
+import {
+  PartnershipPassState,
+  getPartnershipById,
+  loadOrRotatePartnershipPass,
+  savePartnershipPassState,
+} from './game/partnershipPass';
+import {
+  AppNotificationItem,
+  DamageNumberItem,
+  FriendItem,
+  GameFormat,
+  GameNotificationItem,
+  GamePhase,
+  HudPresetId,
+  HudSnapshot,
+  IncomingFriendRequest,
+  IncomingSquadInvite,
+  KillFeedItem,
+  LoadoutConfig,
+  MapId,
+  MatchHistoryEntry,
+  MatchMode,
+  MatchSummary,
+  OnlineMatchRoomInfo,
+  OnlinePlayerSummary,
+  PlayerInventory,
+  SquadMatchLaunchEvent,
+  WeeklyMissionProgress,
+} from './game/types';
+
+function extractFriendQuery(raw: string): string {
+  const trimmed = raw.trim();
+  const pidMatch = trimmed.match(/MHP-[A-Z0-9]{4,8}/i);
+  if (pidMatch) return pidMatch[0].toUpperCase();
+  return trimmed.replace(/^[@#]+/, '').trim();
+}
+
+function onlinePlayerToFriend(op: OnlinePlayerSummary, forcedStatus?: FriendItem['status']): FriendItem {
+  return {
+    id: op.playerId,
+    playerId: op.playerId,
+    isReal: true,
+    nick: op.nick,
+    level: op.level,
+    status: forcedStatus ?? (op.status === 'ingame' ? 'ingame' : 'online'),
+    sel: op.look.sel,
+    hr: op.look.hr,
+    ou: op.look.ou,
+    an: op.look.an,
+    bn: op.look.bn,
+    pri: op.look.pri,
+    ws: op.look.ws,
+    hasElitePass: Boolean(op.look.hasElitePass),
+  };
+}
+
+class HudErrorBoundary extends Component<
+  { children: ReactNode; onReset: () => void },
+  { hasError: boolean }
+> {
+  public state = { hasError: false };
+
+  public static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  public componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.error('HUD render error:', error, info);
+  }
+
+  public render(): ReactNode {
+    if (this.state.hasError) {
+      return (
+        <div className="fixed inset-0 z-50 bg-slate-950/92 flex flex-col items-center justify-center text-center p-6 gap-3">
+          <div className="font-display text-xl font-bold text-amber-400">Erro ao exibir HUD da partida</div>
+          <p className="text-sm text-slate-300 max-w-sm">
+            Ocorreu uma falha temporária na interface de combate. Retorne ao lobby para continuar jogando.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              this.setState({ hasError: false });
+              this.props.onReset();
+            }}
+            className="px-5 py-2.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-bold text-sm cursor-pointer"
+          >
+            Voltar ao Lobby
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export default function App() {
+  const canvasContainerRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<GameEngine | null>(null);
+  const mpRef = useRef<MultiplayerClient | null>(null);
+  const inviteTimersRef = useRef<Record<string, number>>({});
+  const matchmakingIntervalRef = useRef<number | null>(null);
+  const matchmakingTimeoutRef = useRef<number | null>(null);
+  const activeOnlineRoomRef = useRef<OnlineMatchRoomInfo | null>(null);
+  const pendingJoinPromiseRef = useRef<Promise<OnlineMatchRoomInfo | null> | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const localPlayerId = useMemo(() => getOrCreatePlayerId(), []);
+
+  const initialInviteParams = useMemo(() => {
+    if (typeof window === 'undefined') {
+      return { inviterId: null as string | null, mapId: null as LoadoutConfig['mapId'] | null, matchMode: null as LoadoutConfig['matchMode'] | null };
+    }
+    const params = new URLSearchParams(window.location.search);
+    const rawConvite = (params.get('convite') || '').trim().toUpperCase();
+    const inviterId =
+      /^MHP-[A-Z0-9]{4,8}$/.test(rawConvite) && rawConvite !== localPlayerId ? rawConvite : null;
+    const rawMap = params.get('mapa');
+    const mapId: LoadoutConfig['mapId'] | null = rawMap ? normalizeMapId(rawMap) : null;
+    const rawMode = params.get('modo');
+    const matchMode: LoadoutConfig['matchMode'] | null =
+      rawMode === 'classic' || rawMode === 'ranked' ? rawMode : null;
+    return { inviterId, mapId, matchMode };
+  }, [localPlayerId]);
+
+  const [loadout, setLoadout] = useState<LoadoutConfig>(() => {
+    const saved = loadSavedLoadout();
+    if (
+      (initialInviteParams.mapId && saved.mapId !== initialInviteParams.mapId) ||
+      (initialInviteParams.matchMode && saved.matchMode !== initialInviteParams.matchMode)
+    ) {
+      const targetMap = initialInviteParams.mapId ?? saved.mapId;
+      const merged: LoadoutConfig = {
+        ...saved,
+        mapId: targetMap,
+        gameFormat: isClashMapId(targetMap) ? 'clash4v4' : 'br',
+        matchMode: initialInviteParams.matchMode ?? saved.matchMode,
+      };
+      saveLoadout(merged);
+      return merged;
+    }
+    return saved;
+  });
+  const [inventory, setInventory] = useState<PlayerInventory>(() => loadSavedInventory());
+  const [partnershipPass, setPartnershipPass] = useState<PartnershipPassState>(
+    () => loadOrRotatePartnershipPass().state,
+  );
+  const [friends, setFriends] = useState<FriendItem[]>(() => loadSavedFriends());
+  const [squadIds, setSquadIds] = useState<string[]>([]);
+  const [activeSquadId, setActiveSquadId] = useState<string | null>(null);
+  const [squadLeaderId, setSquadLeaderId] = useState<string | null>(null);
+  const [pendingInviteIds, setPendingInviteIds] = useState<string[]>([]);
+  const [friendsOpen, setFriendsOpen] = useState(false);
+  const [engineReady, setEngineReady] = useState(false);
+  const initialRoute = useMemo(() => {
+    if (typeof window === 'undefined') {
+      return { startPhase: 'loading' as GamePhase, initialGuide: null as 'android' | 'ios' | null };
+    }
+    const pathLower = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+    const params = new URLSearchParams(window.location.search);
+    const wantsWebsite =
+      params.get('site') === '1' ||
+      pathLower === `/${GAME_SLUG}` ||
+      pathLower === `/${GAME_SLUG}/android` ||
+      pathLower === `/${GAME_SLUG}/ios` ||
+      pathLower === '/beta';
+    const guide: 'android' | 'ios' | null =
+      pathLower === `/${GAME_SLUG}/android`
+        ? 'android'
+        : pathLower === `/${GAME_SLUG}/ios`
+          ? 'ios'
+          : null;
+    return {
+      startPhase: (wantsWebsite && !initialInviteParams.inviterId ? 'website' : 'loading') as GamePhase,
+      initialGuide: guide,
+    };
+  }, [initialInviteParams.inviterId]);
+  const [phase, setPhase] = useState<GamePhase>(initialRoute.startPhase);
+  const [introDropState, setIntroDropState] = useState<IntroDropHudState>({
+    progress: 0,
+    altitudeM: 4200,
+    speedKmh: 680,
+    stageLabel: 'Sobrevoo · Aeronave Tática',
+  });
+  const [matchmakingCount, setMatchmakingCount] = useState(1);
+  const [hud, setHud] = useState<HudSnapshot | null>(null);
+  const [killFeed, setKillFeed] = useState<KillFeedItem[]>([]);
+  const [damageNumbers, setDamageNumbers] = useState<DamageNumberItem[]>([]);
+  const [notifications, setNotifications] = useState<GameNotificationItem[]>([]);
+  const [summary, setSummary] = useState<MatchSummary | null>(null);
+  const [contextLost, setContextLost] = useState(false);
+  const [engineInitError, setEngineInitError] = useState<string | null>(null);
+
+  const [mpConnected, setMpConnected] = useState(false);
+  const [mpLatencyMs, setMpLatencyMs] = useState<number | null>(null);
+  const [onlinePlayers, setOnlinePlayers] = useState<OnlinePlayerSummary[]>([]);
+  const [incomingFriendReqs, setIncomingFriendReqs] = useState<IncomingFriendRequest[]>([]);
+  const [incomingSquadInvites, setIncomingSquadInvites] = useState<IncomingSquadInvite[]>([]);
+  const [urlInviterId, setUrlInviterId] = useState<string | null>(initialInviteParams.inviterId);
+  const [serverToast, setServerToast] = useState<string | null>(null);
+  const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
+  const [realPlayersCount, setRealPlayersCount] = useState(1);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(() => isFullscreenActive());
+  const [appNotifications, setAppNotifications] = useState<AppNotificationItem[]>([]);
+  const [notifInboxOpen, setNotifInboxOpen] = useState(false);
+  const [pendingSquadLaunch, setPendingSquadLaunch] = useState<SquadMatchLaunchEvent | null>(null);
+
+  const preferredRoomIdRef = useRef<string | null>(null);
+  const prevOnlineFriendIdsRef = useRef<Set<string> | null>(null);
+  const friendsRef = useRef<FriendItem[]>(friends);
+  friendsRef.current = friends;
+  const loadoutRef = useRef<LoadoutConfig>(loadout);
+  loadoutRef.current = loadout;
+  const initialBuildIdRef = useRef<string | null>(null);
+  const initialServerEpochRef = useRef<number | null>(null);
+  const pendingUpdateReloadRef = useRef(false);
+  const restartTriggerRef = useRef<((payload: { buildId?: string; appVersion?: string; serverEpoch?: number; serverRestart?: boolean; countdownSec?: number }) => void) | null>(null);
+  const phaseRef = useRef<GamePhase>(phase);
+  phaseRef.current = phase;
+
+  const shareInviteUrl = useMemo(
+    () => buildShareInviteUrl(localPlayerId, loadout.mapId, loadout.matchMode),
+    [localPlayerId, loadout.mapId, loadout.matchMode],
+  );
+
+  const pushToast = useCallback((msg: string) => {
+    setServerToast(msg);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setServerToast((cur) => (cur === msg ? null : cur));
+    }, 3400);
+  }, []);
+
+  const pushAppNotification = useCallback(
+    (item: Omit<AppNotificationItem, 'id' | 'createdAt' | 'read'>) => {
+      const id = `an_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const entry: AppNotificationItem = {
+        ...item,
+        id,
+        createdAt: Date.now(),
+        read: false,
+      };
+      setAppNotifications((prev) => {
+        const recentDup = prev.find(
+          (p) =>
+            p.title === entry.title &&
+            p.detail === entry.detail &&
+            entry.createdAt - p.createdAt < 4000,
+        );
+        if (recentDup) return prev;
+        return [entry, ...prev].slice(0, 25);
+      });
+    },
+    [],
+  );
+
+  const applySquadSyncedSettings = useCallback(
+    (settings: { gameFormat?: GameFormat; mapId?: MapId; matchMode?: MatchMode }) => {
+      if (!settings.mapId && !settings.gameFormat && !settings.matchMode) return;
+      setLoadout((prev) => {
+        const nextMap = settings.mapId ? normalizeMapId(settings.mapId) : prev.mapId;
+        const nextFormat: GameFormat =
+          settings.gameFormat ?? (isClashMapId(nextMap) ? 'clash4v4' : 'br');
+        const nextMode: MatchMode = settings.matchMode ?? prev.matchMode;
+        if (prev.mapId === nextMap && prev.gameFormat === nextFormat && prev.matchMode === nextMode) {
+          return prev;
+        }
+        const updated: LoadoutConfig = {
+          ...prev,
+          mapId: nextMap,
+          gameFormat: nextFormat,
+          matchMode: nextMode,
+          vf: isCeoVerified(),
+        };
+        saveLoadout(updated);
+        engineRef.current?.updateLoadout(updated);
+        return updated;
+      });
+    },
+    [],
+  );
+
+  const squadFriends = useMemo(
+    () =>
+      squadIds
+        .map((id) => friends.find((f) => f.id === id || f.playerId === id))
+        .filter((f): f is FriendItem => Boolean(f)),
+    [friends, squadIds],
+  );
+  const resolvedHeroLook = useMemo(() => resolveLook(loadout), [loadout]);
+  const equippedHeroDef = loadout.hr ? HEROES[loadout.hr - 1] : null;
+  const equippedHeroLabel = equippedHeroDef?.n || BASE_CHARACTERS[loadout.sel]?.n || 'Operador';
+  const equippedHeroAbility = equippedHeroDef?.ab;
+
+  useEffect(() => {
+    engineRef.current?.setSquad(squadFriends);
+  }, [squadFriends]);
+
+  useEffect(() => {
+    engineRef.current?.setRankedPoints(inventory.rankedPoints ?? 300);
+  }, [inventory.rankedPoints]);
+
+  useEffect(() => {
+    engineRef.current?.setHasElitePass(Boolean(inventory.prem));
+  }, [inventory.prem]);
+
+  const pendingBuildIdRef = useRef<string | null>(null);
+
+  const handleForceUpdate = useCallback((targetBuildId?: string, rawBuildId?: string) => {
+    const stamp = targetBuildId || `ts_${Date.now()}`;
+    try {
+      sessionStorage.setItem('mhp_auto_applied_build', stamp);
+      sessionStorage.setItem('mhp_auto_applied_ts', String(Date.now()));
+      if (rawBuildId) {
+        localStorage.setItem('mhp_boot_build_id', rawBuildId);
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+    const performReload = () => {
+      try {
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set('_v', `${stamp}_${Date.now()}`);
+        const targetHref = nextUrl.toString();
+        // Force iOS Safari / Instagram WebView / Android Chrome disk cache eviction before navigating
+        const evictController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const evictTimer = window.setTimeout(() => evictController?.abort(), 1100);
+        fetch(nextUrl.pathname + nextUrl.search, {
+          cache: 'reload',
+          credentials: 'same-origin',
+          signal: evictController?.signal,
+        })
+          .catch(() => {})
+          .finally(() => {
+            window.clearTimeout(evictTimer);
+            window.location.replace(targetHref);
+          });
+      } catch {
+        window.location.reload();
+      }
+    };
+
+    const tasks: Promise<unknown>[] = [];
+    if (typeof window !== 'undefined' && 'caches' in window) {
+      tasks.push(
+        window.caches
+          .keys()
+          .then((keys) => Promise.all(keys.map((k) => window.caches.delete(k))))
+          .catch(() => {}),
+      );
+    }
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      tasks.push(
+        navigator.serviceWorker
+          .getRegistrations()
+          .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+          .catch(() => {}),
+      );
+    }
+    void Promise.all(tasks).finally(performReload);
+  }, []);
+
+  const [serverAppVersion, setServerAppVersion] = useState<string | null>(null);
+  const [autoUpdatingLabel, setAutoUpdatingLabel] = useState<string | null>(null);
+  const [serverRestartCountdown, setServerRestartCountdown] = useState<{
+    version: string;
+    secondsLeft: number;
+  } | null>(null);
+
+  // Instant SSE live-updates + WebSocket server:restart-update + /api/version polling.
+  // Automatically restarts & reloads clients on every update — INCLUDING players actively in-match with a 3s countdown!
+  useEffect(() => {
+    let active = true;
+    let reloadTimer: number | null = null;
+    let countdownInterval: number | null = null;
+    let sse: EventSource | null = null;
+
+    const triggerServerUpdateReload = (data: {
+      ok?: boolean;
+      buildId?: string;
+      appVersion?: string;
+      serverEpoch?: number;
+      serverRestart?: boolean;
+      countdownSec?: number;
+    }) => {
+      if (!active) return;
+      const nextVersion =
+        typeof data.appVersion === 'string' && data.appVersion.trim() ? data.appVersion.trim() : null;
+      if (nextVersion) {
+        setServerAppVersion(nextVersion);
+      }
+
+      const nextEpoch = typeof data.serverEpoch === 'number' && Number.isFinite(data.serverEpoch) ? data.serverEpoch : null;
+      if (nextEpoch !== null && initialServerEpochRef.current === null) {
+        initialServerEpochRef.current = nextEpoch;
+      }
+      const epochBumped =
+        nextEpoch !== null &&
+        initialServerEpochRef.current !== null &&
+        nextEpoch > initialServerEpochRef.current;
+
+      const buildId = typeof data.buildId === 'string' && data.buildId ? data.buildId : '';
+      const clientOutdated = isClientVersionOutdated(APP_VERSION, nextVersion);
+      const isFirstSnapshot = !initialBuildIdRef.current && Boolean(buildId);
+      if (isFirstSnapshot) {
+        initialBuildIdRef.current = buildId;
+      }
+      const buildChanged = Boolean(buildId && initialBuildIdRef.current && buildId !== initialBuildIdRef.current);
+      const explicitRestart = Boolean(data.serverRestart && (buildChanged || epochBumped || clientOutdated));
+
+      if (!clientOutdated && !buildChanged && !epochBumped && !explicitRestart) return;
+
+      const reloadStamp = buildId ? `${buildId}_${nextEpoch ?? 0}` : `ver_${nextVersion || Date.now()}`;
+      let recentlyApplied = false;
+      try {
+        const lastStamp = sessionStorage.getItem('mhp_auto_applied_build');
+        const lastTs = Number(sessionStorage.getItem('mhp_auto_applied_ts') || '0');
+        const elapsedMs = Date.now() - lastTs;
+        // If the exact same build already reloaded: skip unless client is STILL running an older semver
+        // (e.g. sticky Instagram/iOS proxy cache) and at least 18s have elapsed.
+        if (lastStamp === reloadStamp) {
+          recentlyApplied = !clientOutdated || elapsedMs < 18_000;
+        } else if (elapsedMs < 8_000) {
+          recentlyApplied = true;
+        }
+      } catch {
+        recentlyApplied = false;
+      }
+      if (recentlyApplied) return;
+
+      const label = nextVersion || 'nova versão';
+      const inActiveMatch =
+        phaseRef.current === 'playing' ||
+        phaseRef.current === 'intro_drop' ||
+        phaseRef.current === 'matchmaking';
+
+      if (inActiveMatch) {
+        // Server is restarting with a live update while playing: show 3s countdown, save progress & auto-reload cleanly!
+        let secs = Math.max(2, Math.min(5, Math.round(data.countdownSec ?? 3)));
+        setServerRestartCountdown({ version: label, secondsLeft: secs });
+        setAutoUpdatingLabel(label);
+        if (countdownInterval !== null) window.clearInterval(countdownInterval);
+        if (reloadTimer !== null) window.clearTimeout(reloadTimer);
+
+        countdownInterval = window.setInterval(() => {
+          secs -= 1;
+          if (secs > 0) {
+            setServerRestartCountdown({ version: label, secondsLeft: secs });
+          } else if (countdownInterval !== null) {
+            window.clearInterval(countdownInterval);
+            countdownInterval = null;
+          }
+        }, 1000);
+
+        reloadTimer = window.setTimeout(() => {
+          if (countdownInterval !== null) {
+            window.clearInterval(countdownInterval);
+            countdownInterval = null;
+          }
+          try {
+            saveLoadout(loadoutRef.current);
+            engineRef.current?.returnToLobby();
+          } catch {
+            // ignore cleanup race before reload
+          }
+          handleForceUpdate(reloadStamp, buildId || undefined);
+        }, secs * 1000);
+        return;
+      }
+
+      // On site, loading screen, or lobby: apply the new update immediately!
+      setAutoUpdatingLabel(label);
+      if (reloadTimer !== null) window.clearTimeout(reloadTimer);
+      reloadTimer = window.setTimeout(() => {
+        handleForceUpdate(reloadStamp, buildId || undefined);
+      }, 450);
+    };
+
+    restartTriggerRef.current = triggerServerUpdateReload;
+
+    const checkVersion = async () => {
+      try {
+        const res = await fetch(`/api/version?_t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          ok?: boolean;
+          buildId?: string;
+          appVersion?: string;
+          serverEpoch?: number;
+        };
+        if (data?.ok) triggerServerUpdateReload(data);
+      } catch {
+        // ignore transient network failure while polling version
+      }
+    };
+
+    void checkVersion();
+
+    if (typeof EventSource !== 'undefined') {
+      try {
+        sse = new EventSource('/api/live-updates');
+        const onSseEvent = (ev: MessageEvent) => {
+          try {
+            const parsed = JSON.parse(String(ev.data || '{}')) as {
+              ok?: boolean;
+              buildId?: string;
+              appVersion?: string;
+              serverEpoch?: number;
+              serverRestart?: boolean;
+              countdownSec?: number;
+            };
+            if (parsed?.ok) triggerServerUpdateReload(parsed);
+          } catch {
+            // ignore malformed SSE chunk
+          }
+        };
+        sse.addEventListener('version', onSseEvent as EventListener);
+        sse.addEventListener('update', onSseEvent as EventListener);
+      } catch {
+        sse = null;
+      }
+    }
+
+    const timer = window.setInterval(() => {
+      void checkVersion();
+    }, 6_000);
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState !== 'hidden') {
+        void checkVersion();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    window.addEventListener('pageshow', onFocusOrVisible);
+    window.addEventListener('online', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+
+    return () => {
+      active = false;
+      restartTriggerRef.current = null;
+      if (reloadTimer !== null) window.clearTimeout(reloadTimer);
+      if (countdownInterval !== null) window.clearInterval(countdownInterval);
+      sse?.close();
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocusOrVisible);
+      window.removeEventListener('pageshow', onFocusOrVisible);
+      window.removeEventListener('online', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [handleForceUpdate]);
+
+  useEffect(() => {
+    if (pendingUpdateReloadRef.current && phase !== 'playing' && phase !== 'intro_drop') {
+      pendingUpdateReloadRef.current = false;
+      handleForceUpdate(pendingBuildIdRef.current ?? undefined);
+    }
+  }, [phase, handleForceUpdate]);
+
+  const clearMatchmakingTimers = useCallback(() => {
+    if (matchmakingIntervalRef.current !== null) {
+      window.clearInterval(matchmakingIntervalRef.current);
+      matchmakingIntervalRef.current = null;
+    }
+    if (matchmakingTimeoutRef.current !== null) {
+      window.clearTimeout(matchmakingTimeoutRef.current);
+      matchmakingTimeoutRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    const syncFs = () => setIsFullscreen(isFullscreenActive());
+    document.addEventListener('fullscreenchange', syncFs);
+    document.addEventListener('webkitfullscreenchange', syncFs);
+    window.addEventListener('resize', syncFs);
+    window.addEventListener('orientationchange', syncFs);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFs);
+      document.removeEventListener('webkitfullscreenchange', syncFs);
+      window.removeEventListener('resize', syncFs);
+      window.removeEventListener('orientationchange', syncFs);
+      Object.values(inviteTimersRef.current).forEach((id) => window.clearTimeout(id));
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      clearMatchmakingTimers();
+    };
+  }, [clearMatchmakingTimers]);
+
+  const handleToggleFullscreen = useCallback(() => {
+    const isTouch = window.matchMedia?.('(pointer:coarse)').matches ?? false;
+    void toggleFullscreen(isTouch).then((active) => {
+      setIsFullscreen(active);
+      if (!active && isIosDevice() && !isStandaloneDisplayMode()) {
+        pushToast("No iPhone/iPad: toque em Compartilhar e 'Adicionar à Tela de Início' para tela cheia real!");
+      }
+    });
+  }, [pushToast]);
+
+  // Multiplayer WebSocket Client (/ws/game)
+  useEffect(() => {
+    const mp = new MultiplayerClient(localPlayerId, {
+      onConnectionChange: (connected) => {
+        setMpConnected(connected);
+        if (connected && phaseRef.current === 'playing' && !activeOnlineRoomRef.current && !pendingJoinPromiseRef.current) {
+          const curLoadout = loadoutRef.current;
+          const lateMap = normalizeMapId(curLoadout.mapId);
+          const lateFormat: GameFormat =
+            isClashFormat(curLoadout.gameFormat)
+              ? curLoadout.gameFormat
+              : isClashMapId(lateMap)
+                ? 'clash4v4'
+                : curLoadout.gameFormat;
+          const lateJoin = mp
+            .joinOnlineMatch({
+              mapId: lateMap,
+              gameFormat: lateFormat,
+              matchMode: curLoadout.matchMode,
+              squadId: null,
+              squadMemberIds: [],
+              nick: curLoadout.nick || BASE_CHARACTERS[curLoadout.sel]?.n || 'Jogador',
+              look: buildLookSummary(curLoadout, false),
+            })
+            .then((room) => {
+              if (room && phaseRef.current === 'playing') {
+                activeOnlineRoomRef.current = room;
+                setActiveRoomId(room.roomId);
+                setRealPlayersCount(1 + room.players.length);
+                engineRef.current?.attachOnlineRoom(room);
+              }
+              return room;
+            })
+            .finally(() => {
+              if (pendingJoinPromiseRef.current === lateJoin) {
+                pendingJoinPromiseRef.current = null;
+              }
+            });
+          pendingJoinPromiseRef.current = lateJoin;
+        }
+      },
+      onLatencyChange: (ms) => {
+        setMpLatencyMs((prev) => {
+          if (prev === ms) return prev;
+          if (prev === null || ms === null) return ms;
+          const prevTier = prev <= 75 ? 0 : prev <= 140 ? 1 : 2;
+          const nextTier = ms <= 75 ? 0 : ms <= 140 ? 1 : 2;
+          if (prevTier !== nextTier || Math.abs(ms - prev) >= 2) return ms;
+          return prev;
+        });
+      },
+      onOnlinePlayers: (list) => {
+        setOnlinePlayers(list);
+        const byId = new globalThis.Map<string, OnlinePlayerSummary>();
+        const byNickLower = new globalThis.Map<string, OnlinePlayerSummary>();
+        list.forEach((p) => {
+          byId.set(p.playerId.toUpperCase(), p);
+          byNickLower.set(p.nick.toLowerCase(), p);
+        });
+
+        // Notify when a real friend enters online / matchmaking
+        const currentOnlineFriendIds = new Set<string>();
+        const newlyOnline: OnlinePlayerSummary[] = [];
+        for (const f of friendsRef.current) {
+          if (!f.isReal) continue;
+          const live =
+            (f.playerId ? byId.get(f.playerId.toUpperCase()) : undefined) ||
+            byNickLower.get(f.nick.toLowerCase());
+          if (live && live.playerId !== localPlayerId && (live.status === 'lobby' || live.status === 'matchmaking')) {
+            currentOnlineFriendIds.add(live.playerId);
+            if (prevOnlineFriendIdsRef.current && !prevOnlineFriendIdsRef.current.has(live.playerId)) {
+              newlyOnline.push(live);
+            }
+          }
+        }
+        prevOnlineFriendIdsRef.current = currentOnlineFriendIds;
+        newlyOnline.forEach((live) => {
+          const activeFmt =
+            isClashFormat(loadoutRef.current.gameFormat)
+              ? loadoutRef.current.gameFormat
+              : isClashMapId(loadoutRef.current.mapId)
+                ? 'clash4v4'
+                : 'br';
+          pushAppNotification({
+            kind: 'friend',
+            title: `${live.nick} entrou online`,
+            detail: `Disponível para ${getFormatDisplayLabel(activeFmt)} · Nv. ${live.level}`,
+            accent: 'emerald',
+            actionLabel: 'Chamar p/ Squad',
+            meta: { playerId: live.playerId },
+          });
+        });
+
+        setFriends((prev) => {
+          let changed = false;
+          const next = prev.map((f) => {
+            if (!f.isReal) return f;
+            const live =
+              (f.playerId ? byId.get(f.playerId.toUpperCase()) : undefined) ||
+              byNickLower.get(f.nick.toLowerCase());
+            const nextStatus: FriendItem['status'] = live
+              ? live.status === 'ingame'
+                ? 'ingame'
+                : 'online'
+              : 'offline';
+            if (
+              f.status !== nextStatus ||
+              (live &&
+                (f.playerId !== live.playerId ||
+                  f.nick !== live.nick ||
+                  f.level !== live.level ||
+                  f.hr !== live.look.hr ||
+                  f.ou !== live.look.ou ||
+                  f.an !== live.look.an ||
+                  f.sel !== live.look.sel ||
+                  f.bn !== live.look.bn ||
+                  f.pri !== live.look.pri ||
+                  f.ws !== live.look.ws ||
+                  Boolean(f.hasElitePass) !== Boolean(live.look.hasElitePass)))
+            ) {
+              changed = true;
+              return live
+                ? {
+                    ...f,
+                    id: live.playerId,
+                    playerId: live.playerId,
+                    nick: live.nick,
+                    level: live.level,
+                    status: nextStatus,
+                    sel: live.look.sel,
+                    hr: live.look.hr,
+                    ou: live.look.ou,
+                    an: live.look.an,
+                    bn: live.look.bn,
+                    pri: live.look.pri,
+                    ws: live.look.ws,
+                    hasElitePass: Boolean(live.look.hasElitePass),
+                  }
+                : { ...f, status: 'offline' as const };
+            }
+            return f;
+          });
+          if (changed) saveFriends(next);
+          return changed ? next : prev;
+        });
+      },
+      onIncomingFriendRequest: (req) => {
+        setIncomingFriendReqs((prev) =>
+          prev.some((r) => r.fromPlayerId === req.fromPlayerId) ? prev : [...prev, req],
+        );
+        pushAppNotification({
+          kind: 'friend',
+          title: `Pedido de amizade · ${req.fromNick}`,
+          detail: `ID ${req.fromPlayerId} · Nv. ${req.fromLevel}`,
+          accent: 'emerald',
+        });
+        engineRef.current?.sound.uiClick();
+      },
+      onFriendAccepted: (player) => {
+        setFriends((prev) => {
+          const entry = onlinePlayerToFriend(player);
+          const idx = prev.findIndex((f) => f.playerId === player.playerId || f.id === player.playerId);
+          const next =
+            idx >= 0
+              ? prev.map((f, i) => (i === idx ? { ...f, ...entry } : f))
+              : [entry, ...prev];
+          saveFriends(next);
+          return next;
+        });
+        pushToast(`${player.nick} agora está na sua lista de amigos!`);
+        pushAppNotification({
+          kind: 'friend',
+          title: `${player.nick} aceitou sua amizade`,
+          detail: `Chame para o Squad ou Contra Squad 4v4`,
+          accent: 'emerald',
+          actionLabel: 'Chamar p/ Squad',
+          meta: { playerId: player.playerId },
+        });
+      },
+      onIncomingSquadInvite: (inv) => {
+        setIncomingSquadInvites((prev) =>
+          prev.some((i) => i.squadId === inv.squadId && i.fromPlayerId === inv.fromPlayerId)
+            ? prev
+            : [...prev, inv],
+        );
+        const fmtLabel = getFormatDisplayLabel(inv.gameFormat);
+        const mapName = inv.mapId ? getMapMeta(normalizeMapId(inv.mapId)).name : 'Bermuda';
+        pushAppNotification({
+          kind: 'squad',
+          title: `${inv.fromNick} convidou para o Squad`,
+          detail: `${fmtLabel} · ${mapName}`,
+          accent: 'cyan',
+        });
+        engineRef.current?.sound.uiClick();
+      },
+      onSquadUpdated: (squadId, members, leaderId, settings) => {
+        setActiveSquadId(squadId);
+        setSquadLeaderId(squadId ? (leaderId ?? null) : null);
+        if (!squadId) {
+          setPendingSquadLaunch(null);
+          preferredRoomIdRef.current = null;
+        }
+        const remotes = members.filter((m) => m.playerId !== localPlayerId);
+        if (remotes.length > 0) {
+          setFriends((prev) => {
+            let next = [...prev];
+            remotes.forEach((m) => {
+              const entry = onlinePlayerToFriend(m);
+              const idx = next.findIndex((f) => f.playerId === m.playerId || f.id === m.playerId);
+              if (idx >= 0) {
+                next[idx] = { ...next[idx], ...entry };
+              } else {
+                next = [entry, ...next];
+              }
+            });
+            saveFriends(next);
+            return next;
+          });
+        }
+        setSquadIds(remotes.map((m) => m.playerId));
+        setPendingInviteIds((prev) => prev.filter((id) => !remotes.some((r) => r.playerId === id)));
+        if (settings && leaderId && leaderId !== localPlayerId) {
+          applySquadSyncedSettings(settings);
+        }
+      },
+      onSquadSettingsUpdated: (settings) => {
+        if (settings.leaderId === localPlayerId) return;
+        applySquadSyncedSettings(settings);
+        const mapName = getMapMeta(normalizeMapId(settings.mapId)).name;
+        const fmtLabel = getFormatDisplayLabel(settings.gameFormat);
+        pushToast(`Líder alterou para ${fmtLabel} · ${mapName}`);
+      },
+      onSquadMatchLaunch: (ev) => {
+        if (ev.leaderId === localPlayerId) return;
+        applySquadSyncedSettings({
+          gameFormat: ev.gameFormat,
+          mapId: ev.mapId,
+          matchMode: ev.matchMode,
+        });
+        preferredRoomIdRef.current = ev.roomId || null;
+        setPendingSquadLaunch(ev);
+        const mapName = getMapMeta(normalizeMapId(ev.mapId)).name;
+        const fmtLabel = getFormatDisplayLabel(ev.gameFormat);
+        pushAppNotification({
+          kind: 'match',
+          title: `${ev.leaderNick} iniciou a partida!`,
+          detail: `${fmtLabel} · ${mapName} · Toque em Entrar Agora`,
+          accent: 'amber',
+        });
+        engineRef.current?.sound.uiClick();
+      },
+      onServerRestartUpdate: (ev) => {
+        restartTriggerRef.current?.({
+          buildId: ev.buildId,
+          appVersion: ev.appVersion,
+          serverEpoch: ev.serverEpoch,
+          serverRestart: true,
+          countdownSec: ev.countdownSec ?? 3,
+        });
+      },
+      onMatchPlayerJoined: (player) => {
+        if (activeOnlineRoomRef.current) {
+          const idx = activeOnlineRoomRef.current.players.findIndex((p) => p.playerId === player.playerId);
+          if (idx >= 0) {
+            activeOnlineRoomRef.current.players[idx] = player;
+          } else {
+            activeOnlineRoomRef.current.players.push(player);
+          }
+          setRealPlayersCount(1 + activeOnlineRoomRef.current.players.length);
+        } else {
+          setRealPlayersCount((c) => c + 1);
+        }
+        engineRef.current?.upsertRemotePlayer(player);
+      },
+      onMatchPlayerLeft: (pid) => {
+        if (activeOnlineRoomRef.current) {
+          activeOnlineRoomRef.current.players = activeOnlineRoomRef.current.players.filter(
+            (p) => p.playerId !== pid,
+          );
+          setRealPlayersCount(1 + activeOnlineRoomRef.current.players.length);
+        } else {
+          setRealPlayersCount((c) => Math.max(1, c - 1));
+        }
+        engineRef.current?.removeRemotePlayer(pid);
+      },
+      onMatchState: (state) => {
+        engineRef.current?.upsertRemotePlayer(state);
+      },
+      onMatchShoot: (ev) => {
+        engineRef.current?.handleRemoteShoot(ev);
+      },
+      onMatchDamaged: (ev) => {
+        engineRef.current?.handleRemoteDamaged(ev);
+      },
+      onMatchKill: (ev) => {
+        engineRef.current?.handleRemoteKill(ev);
+      },
+      onMatchIceWall: (ev) => {
+        engineRef.current?.handleRemoteIceWall(ev);
+      },
+      onMatchGrenade: (ev) => {
+        engineRef.current?.handleRemoteGrenade(ev);
+      },
+      onMatchLikeReceived: (ev) => {
+        setInventory((prev) => {
+          const nextInv: PlayerInventory = {
+            ...prev,
+            likes: (prev.likes ?? 0) + 1,
+          };
+          saveInventory(nextInv);
+          return nextInv;
+        });
+        engineRef.current?.receiveExternalLike(ev.fromNick, Boolean(ev.fromElitePass));
+        pushToast(`${ev.fromNick} deu um Like 👍 para você!`);
+        pushAppNotification({
+          kind: 'like',
+          title: `${ev.fromNick} curtiu você 👍`,
+          detail: 'Você recebeu +1 Like no seu perfil',
+          accent: 'pink',
+        });
+      },
+      onToast: (message) => {
+        pushToast(message);
+      },
+    });
+
+    mpRef.current = mp;
+    engineRef.current?.setMultiplayerClient(mp);
+
+    const initialNick = loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Jogador';
+    mp.connect({
+      nick: initialNick,
+      level: getPassLevel(inventory.xp),
+      status: 'lobby',
+      mapId: loadout.mapId,
+      matchMode: loadout.matchMode,
+      look: buildLookSummary(loadout, inventory.prem),
+    });
+
+    return () => {
+      engineRef.current?.setMultiplayerClient(null);
+      mp.dispose();
+      mpRef.current = null;
+    };
+    // Intentionally initialize multiplayer client once
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [applySquadSyncedSettings, localPlayerId, pushAppNotification, pushToast]);
+
+  // Keep server presence synced with player's loadout, map, mode, pass status, and phase
+  useEffect(() => {
+    const status: 'lobby' | 'matchmaking' | 'ingame' =
+      phase === 'matchmaking' ? 'matchmaking' : phase === 'playing' ? 'ingame' : 'lobby';
+    mpRef.current?.updatePresence({
+      nick: loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Jogador',
+      level: getPassLevel(inventory.xp),
+      status,
+      mapId: loadout.mapId,
+      matchMode: loadout.matchMode,
+      look: buildLookSummary(loadout, inventory.prem),
+    });
+  }, [loadout, phase, inventory.xp, inventory.prem]);
+
+  const applyMatchRewards = useCallback((s: MatchSummary) => {
+    setInventory((prev) => {
+      const today = new Date().toISOString().slice(0, 10);
+      const resetDay = prev.ch.d !== today;
+      const ch = resetDay ? { k: 0, p: 0, t: 0, d: today } : { ...prev.ch };
+      const cl: [boolean, boolean, boolean] = resetDay ? [false, false, false] : [...prev.cl];
+
+      const currentWeek = getIsoWeekKey();
+      const baseWeekly =
+        prev.weekly && prev.weekly.weekKey === currentWeek
+          ? prev.weekly
+          : createDefaultWeeklyProgress(currentWeek);
+
+      const weekly: WeeklyMissionProgress = {
+        ...baseWeekly,
+        kills: baseWeekly.kills + s.kills,
+        wins: baseWeekly.wins + (s.victory ? 1 : 0),
+        matches: baseWeekly.matches + 1,
+        damage: baseWeekly.damage + s.damageDealt,
+        headshots: baseWeekly.headshots + s.headshots,
+        claimed: [...baseWeekly.claimed] as [boolean, boolean, boolean, boolean],
+      };
+
+      const prevLvl = getPassLevel(prev.xp);
+      ch.k += s.kills;
+      ch.p += 1;
+      if (s.placement <= 10) ch.t = 1;
+
+      let nextXp = prev.xp + s.xpEarned;
+      let nextCoins = prev.g + s.coinsEarned;
+      let nextDiamonds = prev.d + s.diamondsEarned;
+
+      if (ch.k >= 20 && !cl[0]) {
+        cl[0] = true;
+        nextCoins += 300;
+      }
+      if (ch.p >= 3 && !cl[1]) {
+        cl[1] = true;
+        nextCoins += 200;
+      }
+      if (ch.t >= 1 && !cl[2]) {
+        cl[2] = true;
+        nextDiamonds += 5;
+      }
+
+      WEEKLY_MISSIONS.forEach((m) => {
+        if (!weekly.claimed[m.index] && weekly[m.metric] >= m.target) {
+          weekly.claimed[m.index] = true;
+          nextCoins += m.coins;
+          nextDiamonds += m.diamonds;
+          nextXp += m.xp;
+        }
+      });
+
+      const nextLvl = getPassLevel(nextXp);
+      nextCoins += 50 * Math.max(0, nextLvl - prevLvl);
+
+      const own = new Set(prev.own);
+      const claimRewardKey = (key: string | undefined) => {
+        if (!key) return;
+        const parsed = parsePassReward(key);
+        if (parsed.kind === 'coins') {
+          nextCoins += parsed.amount;
+        } else if (parsed.kind === 'diamonds') {
+          nextDiamonds += parsed.amount;
+        } else {
+          own.add(parsed.itemKey);
+        }
+      };
+
+      const startLvl = prev.st.p === 0 ? 1 : prevLvl + 1;
+      for (let l = startLvl; l <= Math.min(30, nextLvl); l++) {
+        claimRewardKey(PASS_FREE[l]);
+        if (prev.prem) claimRewardKey(PASS_PREMIUM[l]);
+      }
+
+      const totalMatches = prev.st.p + 1;
+      const totalKills = prev.st.k + s.kills;
+      const totalWins = prev.st.w + (s.victory ? 1 : 0);
+      const kdAtMatch = Number((totalKills / Math.max(1, totalMatches - totalWins)).toFixed(2));
+      const winRateAtMatch = Number(((totalWins / Math.max(1, totalMatches)) * 100).toFixed(1));
+
+      const entry: MatchHistoryEntry = {
+        id: `m_${Date.now().toString(36)}`,
+        dateIso: new Date().toISOString(),
+        kills: s.kills,
+        headshots: s.headshots,
+        damageDealt: s.damageDealt,
+        placement: s.placement,
+        totalPlayers: s.totalPlayers,
+        victory: s.victory,
+        survivalSeconds: s.survivalSeconds,
+        squadSize: s.squadSize,
+        kdAtMatch,
+        winRateAtMatch,
+      };
+
+      const history = [...(prev.history || []), entry].slice(-20);
+      const prevRank = resolveRankTier(prev.rankedPoints ?? 300);
+      const nextRankedPoints =
+        s.matchMode === 'ranked'
+          ? Math.max(0, (prev.rankedPoints ?? 300) + s.rpDelta)
+          : (prev.rankedPoints ?? 300);
+      const nextBestRankedPoints = Math.max(prev.bestRankedPoints ?? 300, nextRankedPoints);
+      const newRank = resolveRankTier(nextRankedPoints);
+
+      if (s.matchMode === 'ranked' && newRank.fullLabel !== prevRank.fullLabel && nextRankedPoints > (prev.rankedPoints ?? 300)) {
+        window.setTimeout(() => {
+          pushAppNotification({
+            kind: 'rank',
+            title: `Nova Patente: ${newRank.fullLabel}!`,
+            detail: `${nextRankedPoints} RP acumulados na temporada`,
+            accent: 'amber',
+          });
+        }, 0);
+      }
+
+      const nextInv: PlayerInventory = {
+        ...prev,
+        g: nextCoins,
+        d: nextDiamonds,
+        xp: nextXp,
+        likes: (prev.likes ?? 0) + (s.likesReceived ?? 0),
+        rankedPoints: nextRankedPoints,
+        bestRankedPoints: nextBestRankedPoints,
+        own: Array.from(own),
+        ch,
+        cl,
+        weekly,
+        history,
+        st: {
+          p: totalMatches,
+          k: totalKills,
+          w: totalWins,
+          hs: prev.st.hs + s.headshots,
+          dmg: prev.st.dmg + s.damageDealt,
+        },
+      };
+      saveInventory(nextInv);
+      return nextInv;
+    });
+  }, [pushAppNotification]);
+
+  useEffect(() => {
+    const container = canvasContainerRef.current;
+    if (!container) return;
+
+    let engine: GameEngine | null = null;
+    try {
+      engine = new GameEngine(container, loadout, {
+        onHudUpdate: (snapshot) => setHud(snapshot),
+        onKillFeed: (item) => {
+          setKillFeed((prev) => [...prev.slice(-4), item]);
+          window.setTimeout(() => {
+            setKillFeed((prev) => prev.filter((k) => k.id !== item.id));
+          }, 5000);
+        },
+        onDamageNumber: (dmg) => {
+          setDamageNumbers((prev) => [...prev.slice(-10), dmg]);
+          window.setTimeout(() => {
+            setDamageNumbers((prev) => prev.filter((d) => d.id !== dmg.id));
+          }, 850);
+        },
+        onNotification: (item) => {
+          setNotifications((prev) => [...prev.slice(-4), item]);
+          window.setTimeout(() => {
+            setNotifications((prev) => prev.filter((n) => n.id !== item.id));
+          }, 3600);
+        },
+        onMatchEnd: (matchSummary) => {
+          applyMatchRewards(matchSummary);
+          setSummary(matchSummary);
+          setPhase('match_ending');
+        },
+        onContextLost: (lost) => setContextLost(lost),
+        onIntroDropProgress: (dropHud) => setIntroDropState(dropHud),
+        onIntroDropComplete: () => setPhase((cur) => (cur === 'intro_drop' ? 'lobby' : cur)),
+      });
+
+      engine.setRankedPoints(inventory.rankedPoints ?? 300);
+      engine.setHasElitePass(Boolean(inventory.prem));
+      engine.setMultiplayerClient(mpRef.current);
+      if (phase === 'website') {
+        engine.sound.setLobbyMusic(false);
+      }
+      engineRef.current = engine;
+      setEngineInitError(null);
+      setEngineReady(true);
+    } catch (err) {
+      console.error('[MiniHeroPro] Engine init failed:', err);
+      setEngineInitError(err instanceof Error ? err.message : 'Falha ao inicializar motor 3D WebGL');
+      setEngineReady(false);
+    }
+    return () => {
+      engine?.dispose();
+      engineRef.current = null;
+    };
+    // Intentionally mount engine once
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const eng = engineRef.current;
+    if (eng) {
+      if (phase === 'website') {
+        eng.sound.setLobbyMusic(false);
+      } else if (phase === 'loading' || phase === 'lobby') {
+        if (loadoutRef.current.mu && loadoutRef.current.sd) {
+          eng.sound.setLobbyMusic(true);
+        }
+      }
+    }
+    if (typeof window !== 'undefined' && !window.location.search.includes('convite=')) {
+      const currentPath = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+      if (phase === 'website') {
+        const isNamedSite =
+          currentPath === `/${GAME_SLUG}` ||
+          currentPath === `/${GAME_SLUG}/beta` ||
+          currentPath === `/${GAME_SLUG}/android` ||
+          currentPath === `/${GAME_SLUG}/ios`;
+        if (!isNamedSite) {
+          window.history.replaceState({}, '', `/${GAME_SLUG}${window.location.hash || ''}`);
+        }
+      } else if (phase === 'loading' || phase === 'lobby') {
+        if (currentPath !== `/${GAME_SLUG}/jogar`) {
+          window.history.replaceState({}, '', `/${GAME_SLUG}/jogar`);
+        }
+      }
+    }
+  }, [phase]);
+
+  const handleUpdateLoadout = useCallback(
+    (next: LoadoutConfig) => {
+      const prev = loadoutRef.current;
+      const sanitized: LoadoutConfig = { ...next, vf: isCeoVerified() };
+      setLoadout(sanitized);
+      saveLoadout(sanitized);
+      engineRef.current?.updateLoadout(sanitized);
+
+      if (
+        activeSquadId &&
+        (!squadLeaderId || squadLeaderId === localPlayerId) &&
+        mpRef.current?.isConnected() &&
+        (prev.gameFormat !== sanitized.gameFormat ||
+          prev.mapId !== sanitized.mapId ||
+          prev.matchMode !== sanitized.matchMode)
+      ) {
+        mpRef.current.syncSquadSettings({
+          gameFormat: sanitized.gameFormat,
+          mapId: sanitized.mapId,
+          matchMode: sanitized.matchMode,
+        });
+      }
+    },
+    [activeSquadId, localPlayerId, squadLeaderId],
+  );
+
+  const handleApplyHudPreset = useCallback(
+    (presetId: HudPresetId) => {
+      const preset = HUD_PRESET_LAYOUTS[presetId];
+      if (!preset) return;
+      const next: LoadoutConfig = {
+        ...loadout,
+        hudLayout: mergeHudLayout(preset.layout),
+      };
+      setLoadout(next);
+      saveLoadout(next);
+      engineRef.current?.updateLoadout(next);
+      pushToast(`HUD alterado: ${preset.label}`);
+    },
+    [loadout, pushToast],
+  );
+
+  const handleGiveLike = useCallback(
+    (targetId: string, targetNick: string, isReal: boolean) => {
+      if ((inventory.likedIds ?? []).includes(targetId)) {
+        pushToast(`Você já deixou um Like 👍 para ${targetNick}!`);
+        return;
+      }
+      if (isReal && mpRef.current?.isConnected()) {
+        mpRef.current.sendLike(targetId);
+      }
+      setInventory((prev) => {
+        const nextLiked = Array.from(new Set([...(prev.likedIds ?? []), targetId])).slice(-120);
+        const nextInv: PlayerInventory = { ...prev, likedIds: nextLiked };
+        saveInventory(nextInv);
+        return nextInv;
+      });
+      setFriends((prev) => {
+        let changed = false;
+        const next = prev.map((f) => {
+          if (f.id === targetId || f.playerId === targetId) {
+            changed = true;
+            return { ...f, likes: (f.likes ?? 0) + 1 };
+          }
+          return f;
+        });
+        if (changed) saveFriends(next);
+        return changed ? next : prev;
+      });
+      pushToast(`Like 👍 enviado para ${targetNick}!`);
+    },
+    [inventory.likedIds, pushToast],
+  );
+
+  const handleSpectateLike = useCallback(() => {
+    const res = engineRef.current?.giveSpectateLike();
+    if (!res) return;
+    if (res.targetIsReal && mpRef.current?.isConnected()) {
+      mpRef.current.sendLike(res.targetId);
+    }
+    setFriends((prev) => {
+      let changed = false;
+      const next = prev.map((f) => {
+        if (f.id === res.targetId || f.playerId === res.targetId) {
+          changed = true;
+          return { ...f, likes: (f.likes ?? 0) + 1 };
+        }
+        return f;
+      });
+      if (changed) saveFriends(next);
+      return changed ? next : prev;
+    });
+  }, []);
+
+  const handleBuyItem = useCallback(
+    (key: string): { ok: boolean; message: string } => {
+      const price = SHOP_CATALOG[key];
+      if (!price) return { ok: false, message: 'Item indisponível.' };
+      if (inventory.own.includes(key)) return { ok: false, message: 'Você já possui este item.' };
+      const currencyKey = price[1];
+      if (inventory[currencyKey] < price[0]) {
+        return { ok: false, message: 'Saldo insuficiente — jogue partidas para ganhar moedas e diamantes.' };
+      }
+
+      const next: PlayerInventory = {
+        ...inventory,
+        [currencyKey]: inventory[currencyKey] - price[0],
+        own: [...inventory.own, key],
+      };
+      setInventory(next);
+      saveInventory(next);
+      return { ok: true, message: `${itemDisplayName(key)} desbloqueado!` };
+    },
+    [inventory],
+  );
+
+  const handleBuyPremiumPass = useCallback((): { ok: boolean; message: string } => {
+    if (inventory.prem) return { ok: false, message: 'Passe Tático Elite já ativo.' };
+    if (inventory.d < 200) return { ok: false, message: 'Diamantes insuficientes (necessário 200).' };
+
+    const lvl = getPassLevel(inventory.xp);
+    const own = new Set(inventory.own);
+    let bonusCoins = 0;
+    let bonusDiamonds = 0;
+
+    for (let l = 1; l <= Math.min(30, lvl); l++) {
+      const freeKey = PASS_FREE[l];
+      if (freeKey) {
+        const parsedFree = parsePassReward(freeKey);
+        if (parsedFree.kind === 'item') own.add(parsedFree.itemKey);
+      }
+      const premKey = PASS_PREMIUM[l];
+      if (premKey) {
+        const parsed = parsePassReward(premKey);
+        if (parsed.kind === 'coins') bonusCoins += parsed.amount;
+        else if (parsed.kind === 'diamonds') bonusDiamonds += parsed.amount;
+        else own.add(parsed.itemKey);
+      }
+    }
+    const next: PlayerInventory = {
+      ...inventory,
+      g: inventory.g + bonusCoins,
+      d: inventory.d - 200 + bonusDiamonds,
+      prem: true,
+      own: Array.from(own),
+    };
+    setInventory(next);
+    saveInventory(next);
+    engineRef.current?.playPassPurchaseChime();
+    return {
+      ok: true,
+      message: 'Passe Tático Elite ativado! Emblema Oficial + Nome Carmesim desbloqueados!',
+    };
+  }, [inventory]);
+
+  useEffect(() => {
+    const checkRotation = () => {
+      const { state, rotated } = loadOrRotatePartnershipPass();
+      if (rotated) {
+        setPartnershipPass(state);
+        const nextBrand = getPartnershipById(state.activeId);
+        setServerToast(`Nova parceria aleatória de 30 dias ativa: ${nextBrand.brandName}!`);
+      }
+    };
+    const timer = window.setInterval(checkRotation, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const handleBuyPartnershipPass = useCallback((): { ok: boolean; message: string } => {
+    const def = getPartnershipById(partnershipPass.activeId);
+    if (partnershipPass.owned) {
+      return { ok: false, message: `Passe ${def.brandName} já está ativo!` };
+    }
+    if (inventory.d < def.priceDiamonds) {
+      return {
+        ok: false,
+        message: `Diamantes insuficientes (necessário ${def.priceDiamonds} Dimas).`,
+      };
+    }
+
+    const ownSet = new Set(inventory.own);
+    const claimedSet = new Set(partnershipPass.claimedTiers);
+    let bonusCoins = 0;
+    let bonusDiamonds = 0;
+
+    for (const r of def.rewards) {
+      if (inventory.xp >= r.xpRequired && !claimedSet.has(r.tier)) {
+        claimedSet.add(r.tier);
+        const parsed = parsePassReward(r.rewardKey);
+        if (parsed.kind === 'coins') bonusCoins += parsed.amount;
+        else if (parsed.kind === 'diamonds') bonusDiamonds += parsed.amount;
+        else ownSet.add(parsed.itemKey);
+      }
+    }
+
+    const nextInv: PlayerInventory = {
+      ...inventory,
+      g: inventory.g + bonusCoins,
+      d: inventory.d - def.priceDiamonds + bonusDiamonds,
+      own: Array.from(ownSet),
+    };
+    const nextPass: PartnershipPassState = {
+      ...partnershipPass,
+      owned: true,
+      claimedTiers: Array.from(claimedSet).sort((a, b) => a - b),
+    };
+    setInventory(nextInv);
+    saveInventory(nextInv);
+    setPartnershipPass(nextPass);
+    savePartnershipPassState(nextPass);
+    engineRef.current?.playPassPurchaseChime();
+    return {
+      ok: true,
+      message: `${def.passTitle} ativado! Recompensas de parceria desbloqueadas!`,
+    };
+  }, [inventory, partnershipPass]);
+
+  const handleClaimPartnershipTier = useCallback(
+    (tierNum: number): { ok: boolean; message: string } => {
+      const def = getPartnershipById(partnershipPass.activeId);
+      const reward = def.rewards.find((r) => r.tier === tierNum);
+      if (!reward) return { ok: false, message: 'Recompensa não encontrada.' };
+      if (partnershipPass.claimedTiers.includes(tierNum)) {
+        return { ok: false, message: 'Recompensa já resgatada.' };
+      }
+      if (inventory.xp < reward.xpRequired) {
+        return {
+          ok: false,
+          message: `Necessário ${reward.xpRequired} XP de temporada (você tem ${inventory.xp} XP).`,
+        };
+      }
+      if (reward.premiumOnly && !partnershipPass.owned) {
+        return {
+          ok: false,
+          message: `Ative o Passe ${def.brandName} para resgatar esta recompensa exclusiva.`,
+        };
+      }
+
+      const ownSet = new Set(inventory.own);
+      let bonusCoins = 0;
+      let bonusDiamonds = 0;
+      const parsed = parsePassReward(reward.rewardKey);
+      if (parsed.kind === 'coins') bonusCoins += parsed.amount;
+      else if (parsed.kind === 'diamonds') bonusDiamonds += parsed.amount;
+      else ownSet.add(parsed.itemKey);
+
+      const nextInv: PlayerInventory = {
+        ...inventory,
+        g: inventory.g + bonusCoins,
+        d: inventory.d + bonusDiamonds,
+        own: Array.from(ownSet),
+      };
+      const nextPass: PartnershipPassState = {
+        ...partnershipPass,
+        claimedTiers: [...partnershipPass.claimedTiers, tierNum].sort((a, b) => a - b),
+      };
+      setInventory(nextInv);
+      saveInventory(nextInv);
+      setPartnershipPass(nextPass);
+      savePartnershipPassState(nextPass);
+      engineRef.current?.playPassPurchaseChime();
+      return { ok: true, message: `Resgatado: ${reward.label}!` };
+    },
+    [inventory, partnershipPass],
+  );
+
+  const upsertRealFriend = useCallback((entry: FriendItem) => {
+    setFriends((prev) => {
+      const idx = prev.findIndex(
+        (f) =>
+          (entry.playerId && (f.playerId === entry.playerId || f.id === entry.playerId)) ||
+          f.id === entry.id ||
+          f.nick.toLowerCase() === entry.nick.toLowerCase(),
+      );
+      const next =
+        idx >= 0
+          ? prev.map((f, i) => (i === idx ? { ...f, ...entry } : f))
+          : [entry, ...prev];
+      saveFriends(next);
+      return next;
+    });
+  }, []);
+
+  const handleAddFriend = useCallback(
+    async (nickOrIdRaw: string): Promise<{ ok: boolean; message: string }> => {
+      const query = extractFriendQuery(nickOrIdRaw).slice(0, 24);
+      if (query.length < 2) {
+        return { ok: false, message: 'Digite pelo menos 2 caracteres (Nick, ID MHP-XXXX ou link).' };
+      }
+
+      const myNick = (loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Jogador').toLowerCase();
+      if (query.toLowerCase() === localPlayerId.toLowerCase() || query.toLowerCase() === myNick) {
+        return { ok: false, message: 'Esse é o seu próprio ID/Apelido.' };
+      }
+
+      const existing = friends.find(
+        (f) =>
+          f.nick.toLowerCase() === query.toLowerCase() ||
+          (f.playerId || '').toLowerCase() === query.toLowerCase() ||
+          f.id.toLowerCase() === query.toLowerCase(),
+      );
+      if (existing && (existing.isReal || !onlinePlayers.some((p) => p.nick.toLowerCase() === query.toLowerCase()))) {
+        return { ok: false, message: `${existing.nick} já está na sua lista de amigos.` };
+      }
+
+      const isPid = /^MHP-[A-Z0-9]{4,8}$/i.test(query);
+      const cleanPid = isPid ? query.toUpperCase() : undefined;
+
+      if (mpRef.current?.isConnected()) {
+        const res = await mpRef.current.sendFriendRequest(query);
+        if (!res.ok) {
+          return { ok: false, message: res.message };
+        }
+        if (res.player) {
+          upsertRealFriend(
+            onlinePlayerToFriend(res.player, res.isOnline === false ? 'offline' : undefined),
+          );
+          return { ok: true, message: res.message };
+        }
+        if (res.isPlaceholder) {
+          const label = res.placeholderQuery || (cleanPid ?? query.slice(0, 16));
+          const placeholderPid = /^MHP-[A-Z0-9]{4,8}$/i.test(label) ? label.toUpperCase() : undefined;
+          upsertRealFriend({
+            id: placeholderPid || `fr_${Date.now().toString(36)}`,
+            playerId: placeholderPid,
+            isReal: true,
+            nick: label,
+            level: 1,
+            status: 'offline',
+            sel: Math.floor(Math.random() * BASE_CHARACTERS.length),
+            hr: 0,
+            ou: 0,
+            an: 0,
+            bn: 0,
+            pri: 0,
+            ws: 0,
+          });
+          return { ok: true, message: res.message };
+        }
+      }
+
+      // Offline / reconectando fallback: salva imediatamente como amigo real pendente
+      upsertRealFriend({
+        id: cleanPid || `fr_${Date.now().toString(36)}`,
+        playerId: cleanPid,
+        isReal: true,
+        nick: cleanPid || query.slice(0, 16),
+        level: 1,
+        status: 'offline',
+        sel: Math.floor(Math.random() * BASE_CHARACTERS.length),
+        hr: 0,
+        ou: 0,
+        an: 0,
+        bn: 1,
+        pri: 0,
+        ws: 0,
+      });
+      return {
+        ok: true,
+        message: `${cleanPid || query.slice(0, 16)} adicionado à sua lista! Quando ficar online será sincronizado automaticamente.`,
+      };
+    },
+    [friends, loadout.nick, loadout.sel, localPlayerId, onlinePlayers, upsertRealFriend],
+  );
+
+  const handleAddOnlinePlayer = useCallback(
+    (op: OnlinePlayerSummary) => {
+      upsertRealFriend(onlinePlayerToFriend(op));
+      if (mpRef.current?.isConnected()) {
+        void mpRef.current.sendFriendRequest(op.playerId).then((res) => {
+          pushToast(res.ok ? res.message : `${op.nick} adicionado à sua lista de amigos!`);
+        });
+      } else {
+        pushToast(`${op.nick} adicionado à sua lista de amigos!`);
+      }
+    },
+    [pushToast, upsertRealFriend],
+  );
+
+  const handleRemoveFriend = useCallback((id: string) => {
+    if (inviteTimersRef.current[id]) {
+      window.clearTimeout(inviteTimersRef.current[id]);
+      delete inviteTimersRef.current[id];
+    }
+    setPendingInviteIds((prev) => prev.filter((pid) => pid !== id));
+    setSquadIds((prev) => prev.filter((sid) => sid !== id));
+    setFriends((prev) => {
+      const next = prev.filter((f) => f.id !== id && f.playerId !== id);
+      saveFriends(next);
+      return next;
+    });
+  }, []);
+
+  const handleInviteFriend = useCallback(
+    (id: string) => {
+      const targetFriend = friends.find((f) => f.id === id || f.playerId === id);
+      const isOnlineReal =
+        Boolean(targetFriend?.isReal) || onlinePlayers.some((op) => op.playerId === id);
+
+      if (isOnlineReal && mpRef.current?.isConnected()) {
+        const realId = targetFriend?.playerId || id;
+        setPendingInviteIds((prev) => (prev.includes(realId) ? prev : [...prev, realId]));
+        mpRef.current.sendSquadInvite(realId, {
+          gameFormat: loadoutRef.current.gameFormat,
+          mapId: loadoutRef.current.mapId,
+          matchMode: loadoutRef.current.matchMode,
+        });
+        return;
+      }
+
+      setPendingInviteIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+      if (inviteTimersRef.current[id]) {
+        window.clearTimeout(inviteTimersRef.current[id]);
+      }
+      inviteTimersRef.current[id] = window.setTimeout(() => {
+        delete inviteTimersRef.current[id];
+        setPendingInviteIds((prev) => prev.filter((pid) => pid !== id));
+        setSquadIds((prev) => {
+          if (prev.includes(id) || prev.length >= 3) return prev;
+          return [...prev, id];
+        });
+      }, 650);
+    },
+    [friends, onlinePlayers],
+  );
+
+  const handleInviteOnlinePlayer = useCallback((op: OnlinePlayerSummary) => {
+    if (!mpRef.current?.isConnected()) return;
+    setPendingInviteIds((prev) => (prev.includes(op.playerId) ? prev : [...prev, op.playerId]));
+    mpRef.current.sendSquadInvite(op.playerId, {
+      gameFormat: loadoutRef.current.gameFormat,
+      mapId: loadoutRef.current.mapId,
+      matchMode: loadoutRef.current.matchMode,
+    });
+  }, []);
+
+  const handleCancelInvite = useCallback((id: string) => {
+    if (inviteTimersRef.current[id]) {
+      window.clearTimeout(inviteTimersRef.current[id]);
+      delete inviteTimersRef.current[id];
+    }
+    setPendingInviteIds((prev) => prev.filter((pid) => pid !== id));
+  }, []);
+
+  const handleKickSquadMember = useCallback(
+    (id: string) => {
+      if (activeSquadId && mpRef.current?.isConnected()) {
+        mpRef.current.kickOrLeaveSquad(id);
+      }
+      setSquadIds((prev) => prev.filter((sid) => sid !== id));
+    },
+    [activeSquadId],
+  );
+
+  const handleRespondFriendRequest = useCallback(
+    (fromPlayerId: string, accept: boolean) => {
+      const req = incomingFriendReqs.find((r) => r.fromPlayerId === fromPlayerId);
+      mpRef.current?.respondFriendRequest(fromPlayerId, accept);
+      if (accept && req) {
+        upsertRealFriend({
+          id: req.fromPlayerId,
+          playerId: req.fromPlayerId,
+          isReal: true,
+          nick: req.fromNick,
+          level: req.fromLevel,
+          status: onlinePlayers.some((p) => p.playerId === req.fromPlayerId) ? 'online' : 'offline',
+          sel: req.fromLook.sel,
+          hr: req.fromLook.hr,
+          ou: req.fromLook.ou,
+          an: req.fromLook.an,
+          bn: req.fromLook.bn,
+          pri: req.fromLook.pri,
+          ws: req.fromLook.ws,
+          hasElitePass: Boolean(req.fromLook.hasElitePass),
+        });
+        pushToast(`${req.fromNick} agora está na sua lista de amigos!`);
+      }
+      setIncomingFriendReqs((prev) => prev.filter((r) => r.fromPlayerId !== fromPlayerId));
+    },
+    [incomingFriendReqs, onlinePlayers, pushToast, upsertRealFriend],
+  );
+
+  const handleRespondSquadInvite = useCallback(
+    (inv: IncomingSquadInvite, accept: boolean) => {
+      mpRef.current?.respondSquadInvite(inv.squadId, inv.fromPlayerId, accept);
+      if (accept && (inv.mapId || inv.gameFormat || inv.matchMode)) {
+        applySquadSyncedSettings({
+          gameFormat: inv.gameFormat,
+          mapId: inv.mapId,
+          matchMode: inv.matchMode,
+        });
+      }
+      setIncomingSquadInvites((prev) =>
+        prev.filter((i) => !(i.squadId === inv.squadId && i.fromPlayerId === inv.fromPlayerId)),
+      );
+    },
+    [applySquadSyncedSettings],
+  );
+
+  const handleCopyInviteLink = useCallback(() => {
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(shareInviteUrl).catch(() => {});
+    }
+    pushToast('Link público copiado! Envie para qualquer pessoa jogar online com você.');
+  }, [pushToast, shareInviteUrl]);
+
+  const clearUrlInviteQuery = useCallback(() => {
+    setUrlInviterId(null);
+    if (typeof window !== 'undefined' && window.location.search) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, []);
+
+  const handleAcceptUrlInvite = useCallback(() => {
+    if (!urlInviterId) return;
+    const targetId = urlInviterId;
+    clearUrlInviteQuery();
+    void handleAddFriend(targetId).then((res) => {
+      pushToast(res.message);
+    });
+  }, [clearUrlInviteQuery, handleAddFriend, pushToast, urlInviterId]);
+
+  const launchMatchNow = useCallback(() => {
+    clearMatchmakingTimers();
+    void (async () => {
+      if (pendingJoinPromiseRef.current && !activeOnlineRoomRef.current) {
+        await Promise.race([
+          pendingJoinPromiseRef.current,
+          new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1800)),
+        ]);
+      }
+      if (phaseRef.current !== 'matchmaking') return;
+      const eng = engineRef.current;
+      if (!eng) {
+        setPhase('lobby');
+        pushToast('Motor 3D ainda inicializando. Aguarde um instante e tente novamente.');
+        return;
+      }
+      eng.updateLoadout(loadoutRef.current);
+      const ok = eng.startMatch(squadFriends, activeOnlineRoomRef.current);
+      if (ok) {
+        setPhase('playing');
+      } else {
+        setPhase('lobby');
+        pushToast('Não foi possível iniciar a partida. Tente novamente.');
+      }
+    })();
+  }, [clearMatchmakingTimers, pushToast, squadFriends]);
+
+  const cancelMatchmaking = useCallback(() => {
+    clearMatchmakingTimers();
+    pendingJoinPromiseRef.current = null;
+    mpRef.current?.leaveOnlineMatch();
+    activeOnlineRoomRef.current = null;
+    setActiveRoomId(null);
+    setRealPlayersCount(1);
+    setPhase('lobby');
+  }, [clearMatchmakingTimers]);
+
+  const startMatchFlow = useCallback(
+    (launchOverride?: {
+      roomId?: string;
+      mapId?: MapId;
+      matchMode?: MatchMode;
+      gameFormat?: GameFormat;
+    }) => {
+      const currentLoadout = loadoutRef.current;
+      const effectiveMap = launchOverride?.mapId
+        ? normalizeMapId(launchOverride.mapId)
+        : currentLoadout.mapId;
+      const effectiveFormat: GameFormat =
+        launchOverride?.gameFormat ??
+        (isClashFormat(currentLoadout.gameFormat)
+          ? currentLoadout.gameFormat
+          : isClashMapId(effectiveMap)
+            ? 'clash4v4'
+            : currentLoadout.gameFormat);
+      const effectiveMode: MatchMode = launchOverride?.matchMode ?? currentLoadout.matchMode;
+      const roomToUse =
+        launchOverride?.roomId && typeof launchOverride.roomId === 'string'
+          ? launchOverride.roomId
+          : preferredRoomIdRef.current;
+
+      if (
+        effectiveMap !== currentLoadout.mapId ||
+        effectiveFormat !== currentLoadout.gameFormat ||
+        effectiveMode !== currentLoadout.matchMode
+      ) {
+        const synced: LoadoutConfig = {
+          ...currentLoadout,
+          mapId: effectiveMap,
+          gameFormat: effectiveFormat,
+          matchMode: effectiveMode,
+          vf: isCeoVerified(),
+        };
+        loadoutRef.current = synced;
+        setLoadout(synced);
+        saveLoadout(synced);
+        engineRef.current?.updateLoadout(synced);
+      } else {
+        engineRef.current?.updateLoadout(currentLoadout);
+      }
+
+      preferredRoomIdRef.current = null;
+      setPendingSquadLaunch(null);
+
+      clearMatchmakingTimers();
+      activeOnlineRoomRef.current = null;
+      setActiveRoomId(null);
+      setRealPlayersCount(1);
+      setFriendsOpen(false);
+      setSummary(null);
+      setHud(null);
+      setKillFeed([]);
+      setDamageNumbers([]);
+      setNotifications([]);
+      const startCount = 1 + squadFriends.length;
+      setMatchmakingCount(startCount);
+      setPhase('matchmaking');
+
+      if (mpRef.current) {
+        if (mpRef.current.isConnected() && activeSquadId && !roomToUse && (!squadLeaderId || squadLeaderId === localPlayerId)) {
+          mpRef.current.launchSquadMatch({
+            gameFormat: effectiveFormat,
+            mapId: effectiveMap,
+            matchMode: effectiveMode,
+          });
+        }
+        const joinPromise = mpRef.current
+          .joinOnlineMatch({
+            mapId: effectiveMap,
+            gameFormat: effectiveFormat,
+            matchMode: effectiveMode,
+            squadId: activeSquadId,
+            squadMemberIds: squadIds,
+            preferredRoomId: roomToUse,
+            nick: currentLoadout.nick || BASE_CHARACTERS[currentLoadout.sel]?.n || 'Jogador',
+            look: buildLookSummary(currentLoadout, inventory.prem),
+          })
+          .then((room) => {
+            if (room && (phaseRef.current === 'matchmaking' || phaseRef.current === 'playing')) {
+              activeOnlineRoomRef.current = room;
+              setActiveRoomId(room.roomId);
+              setRealPlayersCount(1 + room.players.length);
+              if (phaseRef.current === 'playing') {
+                engineRef.current?.attachOnlineRoom(room);
+              }
+            }
+            return room;
+          })
+          .finally(() => {
+            if (pendingJoinPromiseRef.current === joinPromise) {
+              pendingJoinPromiseRef.current = null;
+            }
+          });
+        pendingJoinPromiseRef.current = joinPromise;
+      }
+
+      const isTouch = window.matchMedia?.('(pointer:coarse)').matches ?? false;
+      if (isTouch) {
+        void enterFullscreen(true);
+      }
+
+      const targetTotalPlayers = getModeTotalPlayers(effectiveFormat, effectiveMap);
+      let count = startCount;
+      matchmakingIntervalRef.current = window.setInterval(() => {
+        const step = targetTotalPlayers <= 8 ? 2 : Math.ceil(Math.random() * 5) + 4;
+        count = Math.min(targetTotalPlayers, count + step);
+        setMatchmakingCount(count);
+        if (count >= targetTotalPlayers) {
+          if (matchmakingIntervalRef.current !== null) {
+            window.clearInterval(matchmakingIntervalRef.current);
+            matchmakingIntervalRef.current = null;
+          }
+          matchmakingTimeoutRef.current = window.setTimeout(() => {
+            matchmakingTimeoutRef.current = null;
+            void (async () => {
+              if (pendingJoinPromiseRef.current && !activeOnlineRoomRef.current) {
+                await Promise.race([
+                  pendingJoinPromiseRef.current,
+                  new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 2000)),
+                ]);
+              }
+              if (phaseRef.current !== 'matchmaking') return;
+              const eng = engineRef.current;
+              if (!eng) {
+                setPhase('lobby');
+                pushToast('Motor 3D indisponível no momento. Tente novamente.');
+                return;
+              }
+              const ok = eng.startMatch(squadFriends, activeOnlineRoomRef.current);
+              if (ok) {
+                setPhase('playing');
+              } else {
+                setPhase('lobby');
+                pushToast('Não foi possível iniciar a partida. Tente novamente.');
+              }
+            })();
+          }, 420);
+        }
+      }, 180);
+    },
+    [activeSquadId, clearMatchmakingTimers, inventory.prem, localPlayerId, pushToast, squadFriends, squadIds, squadLeaderId],
+  );
+
+  const handleJoinSquadLaunch = useCallback(
+    (ev: SquadMatchLaunchEvent) => {
+      applySquadSyncedSettings({
+        gameFormat: ev.gameFormat,
+        mapId: ev.mapId,
+        matchMode: ev.matchMode,
+      });
+      startMatchFlow({
+        roomId: ev.roomId,
+        mapId: ev.mapId,
+        matchMode: ev.matchMode,
+        gameFormat: ev.gameFormat,
+      });
+    },
+    [applySquadSyncedSettings, startMatchFlow],
+  );
+
+  const handleReturnLobby = useCallback(() => {
+    mpRef.current?.leaveOnlineMatch();
+    activeOnlineRoomRef.current = null;
+    setActiveRoomId(null);
+    setRealPlayersCount(1);
+    setSummary(null);
+    setHud(null);
+    engineRef.current?.returnToLobby();
+    engineRef.current?.setSquad(squadFriends);
+    setPhase('returning');
+  }, [squadFriends]);
+
+  const bindMinimap = useCallback((canvas: HTMLCanvasElement | null) => {
+    engineRef.current?.setMinimapCanvas(canvas);
+  }, []);
+
+  const toggleExpandMap = useCallback((expanded: boolean) => {
+    engineRef.current?.setExpandedMap(expanded);
+  }, []);
+
+  // Stable callback bundle so React.memo on LobbyOverlay & MatchHud avoids re-renders on parent state churn
+  const engineActions = useMemo(
+    () => ({
+      uiClick: () => engineRef.current?.sound.uiClick(),
+      triggerHeroPose: () => engineRef.current?.setLobbyState('hero_pose'),
+      previewEvoWeapon: (skinIdx: number | null, evoLevel: number) => engineRef.current?.setLobbyEvoPreview(skinIdx, evoLevel),
+      previewHero: (heroIdx: number | null) => engineRef.current?.previewLobbyHero(heroIdx),
+      clearPreview: () => engineRef.current?.clearLobbyPreviewOverrides(),
+      interact: () => engineRef.current?.interact(),
+      exitVehicle: () => engineRef.current?.exitVehicle(),
+      reload: () => engineRef.current?.triggerReload(),
+      switchWeapon: (w: number) => engineRef.current?.switchWeapon(w),
+      cycleWeapon: () => engineRef.current?.cycleWeapon(),
+      toggleAds: () => engineRef.current?.toggleAds(),
+      toggleCrouch: () => engineRef.current?.toggleCrouch(),
+      cycleCamera: () => engineRef.current?.cycleCamera(),
+      throwGrenade: () => engineRef.current?.throwGrenade(),
+      throwSmokeGrenade: () => engineRef.current?.throwSmokeGrenade(),
+      toggleSilencer: () => engineRef.current?.toggleSilencer(),
+      cycleScope: () => engineRef.current?.cycleHoloScope(),
+      useMedkit: () => engineRef.current?.useMedkit(),
+      deployIceWall: () => engineRef.current?.deployIceWall(),
+      startIceWallPreview: () => engineRef.current?.startIceWallPreview(),
+      confirmIceWallPreview: () => engineRef.current?.confirmIceWallPreview(),
+      cancelIceWallPreview: () => engineRef.current?.cancelIceWallPreview(),
+      toggleDrone: () => engineRef.current?.toggleReconDrone(),
+      droneVertical: (dir: -1 | 0 | 1) => engineRef.current?.setDroneVertical(dir),
+      pingEnemy: () => engineRef.current?.markEnemyPing(),
+      pingMapPoint: (x: number, z: number) => engineRef.current?.markEnemyPingAt(x, z),
+      toggleMic: () => engineRef.current?.toggleMic(),
+      cycleVoiceMode: () => engineRef.current?.cycleVoiceMode(),
+      toggleVoiceChannel: () => engineRef.current?.toggleVoiceChannel(),
+      toggleMutePeer: (id: string) => engineRef.current?.toggleMuteSquadMember(id),
+      pushToTalk: (active: boolean) => engineRef.current?.setPushToTalk(active),
+      touchJoystick: (x: number, z: number, sprint: boolean) => engineRef.current?.setTouchJoystick(x, z, sprint),
+      touchLook: (dx: number, dy: number) => engineRef.current?.addTouchLook(dx, dy),
+      touchFire: (firing: boolean) => engineRef.current?.setTouchFire(firing),
+      touchJump: (down: boolean) => engineRef.current?.setTouchJump(down),
+      collectDropItem: (dropId: number, itemId: string) => engineRef.current?.collectDropItem(dropId, itemId),
+      collectDropWeapons: (dropId: number) => engineRef.current?.collectAllDropWeapons(dropId),
+      collectAllDrop: (dropId: number) => engineRef.current?.collectAllDropItems(dropId),
+      closeDrop: () => engineRef.current?.closeDropInspector(),
+      spectateNext: () => engineRef.current?.spectateNext(),
+      spectatePrev: () => engineRef.current?.spectatePrev(),
+      spectateFinish: () => engineRef.current?.finishSpectatingToSummary(),
+      toggleClashShop: () => engineRef.current?.toggleClashShop(),
+      buyClashItem: (itemId: string) => engineRef.current?.buyClashItem(itemId),
+      skipClashBuy: () => engineRef.current?.skipClashBuyPhase(),
+      toggleSprint: () => engineRef.current?.toggleSprint(),
+      vehicleBoost: (active: boolean) => engineRef.current?.setVehicleBoost(active),
+      vehicleHorn: () => engineRef.current?.honkVehicleHorn(),
+    }),
+    [],
+  );
+
+  const handleOpenNotifications = useCallback(() => {
+    setNotifInboxOpen(true);
+    setAppNotifications((prev) => prev.map((n) => (n.read ? n : { ...n, read: true })));
+  }, []);
+
+  const handleOpenFriends = useCallback(() => setFriendsOpen(true), []);
+
+  const handleOpenWebsite = useCallback(() => {
+    engineRef.current?.sound.setLobbyMusic(false);
+    setPhase('website');
+  }, []);
+
+  const handleStartMatchClick = useCallback(() => {
+    startMatchFlow();
+  }, [startMatchFlow]);
+
+  const handleForceUpdateClick = useCallback(() => {
+    handleForceUpdate();
+  }, [handleForceUpdate]);
+
+  const handleTogglePause = useCallback(() => {
+    engineRef.current?.setPaused(!(hud?.paused ?? false));
+  }, [hud?.paused]);
+
+  const unreadNotificationsCount = useMemo(
+    () =>
+      appNotifications.filter((n) => !n.read).length +
+      incomingFriendReqs.length +
+      incomingSquadInvites.length +
+      (pendingSquadLaunch ? 1 : 0),
+    [appNotifications, incomingFriendReqs.length, incomingSquadInvites.length, pendingSquadLaunch],
+  );
+
+  return (
+    <main className="relative w-full h-[100dvh] min-h-[100dvh] overflow-hidden bg-[#080d14]">
+      {/* Isolated WebGL Viewport (renders the 3D Animated Hangar in lobby & 3D arena in match) */}
+      <div ref={canvasContainerRef} className="fixed inset-0 z-[1]" />
+
+      {engineInitError && phase !== 'website' && (
+        <div className="fixed inset-0 z-[110] bg-slate-950/96 flex flex-col items-center justify-center text-center p-6 gap-3">
+          <div className="font-display text-xl font-bold text-amber-400">Erro ao iniciar motor 3D WebGL</div>
+          <p className="text-sm text-slate-300 max-w-md">
+            O navegador não conseguiu inicializar o contexto gráfico ({engineInitError}). Toque abaixo para recarregar o jogo.
+          </p>
+          <button
+            type="button"
+            onClick={() => handleForceUpdate()}
+            className="px-5 py-2.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-bold text-sm cursor-pointer"
+          >
+            Recarregar Jogo
+          </button>
+        </div>
+      )}
+
+      {contextLost && (
+        <div className="fixed inset-0 z-50 bg-slate-950/95 flex flex-col items-center justify-center text-center p-6">
+          <div className="font-display text-2xl font-bold text-amber-400 mb-2">Contexto gráfico reiniciando</div>
+          <p className="text-sm text-slate-300 max-w-md">
+            O driver WebGL foi interrompido temporariamente. Recarregue a página se a cena não retornar em alguns segundos.
+          </p>
+        </div>
+      )}
+
+      {/* Advanced Real-Time Notification Center & Lobby Inbox */}
+      {phase !== 'playing' && phase !== 'intro_drop' && phase !== 'website' && (
+        <NotificationCenter
+          toastMessage={serverToast}
+          onDismissToast={() => setServerToast(null)}
+          urlInviterId={urlInviterId}
+          onlinePlayers={onlinePlayers}
+          incomingFriendReqs={incomingFriendReqs}
+          incomingSquadInvites={incomingSquadInvites}
+          pendingLaunch={pendingSquadLaunch}
+          feedItems={appNotifications}
+          inboxOpen={notifInboxOpen}
+          onToggleInbox={(open) => {
+            setNotifInboxOpen(open);
+            if (open) {
+              setAppNotifications((prev) => prev.map((n) => (n.read ? n : { ...n, read: true })));
+            }
+          }}
+          onAcceptUrlInvite={handleAcceptUrlInvite}
+          onDismissUrlInvite={clearUrlInviteQuery}
+          onRespondFriendRequest={handleRespondFriendRequest}
+          onRespondSquadInvite={handleRespondSquadInvite}
+          onJoinSquadLaunch={handleJoinSquadLaunch}
+          onDismissSquadLaunch={() => setPendingSquadLaunch(null)}
+          onInviteFriendById={handleInviteFriend}
+          onDismissFeedItem={(id) =>
+            setAppNotifications((prev) => prev.filter((item) => item.id !== id))
+          }
+          onClearFeed={() => setAppNotifications([])}
+          onUiClick={() => engineRef.current?.sound.uiClick()}
+        />
+      )}
+
+      {phase === 'website' && (
+        <BetaSitePage
+          playerName={loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Jogador'}
+          onlinePlayersCount={Math.max(1, onlinePlayers.length)}
+          engineReady={engineReady}
+          initialGuide={initialRoute.initialGuide}
+          serverAppVersion={serverAppVersion}
+          autoUpdatingLabel={autoUpdatingLabel}
+          onPlayWeb={() => {
+            engineRef.current?.sound.uiClick();
+            setPhase('loading');
+          }}
+          onForceUpdate={() => handleForceUpdate()}
+        />
+      )}
+
+      {phase === 'loading' && (
+        <LoadScreen
+          engineReady={engineReady}
+          playerName={loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Jogador'}
+          playerId={localPlayerId}
+          onlineCount={Math.max(1, onlinePlayers.length)}
+          mpConnected={mpConnected}
+          hasElitePass={inventory.prem}
+          onOpenWebsite={() => {
+            engineRef.current?.sound.setLobbyMusic(false);
+            setPhase('website');
+          }}
+          onEnterLobby={() => {
+            engineRef.current?.sound.uiClick();
+            engineRef.current?.sound.setLobbyMusic(false);
+            const isTouch = window.matchMedia?.('(pointer:coarse)').matches ?? false;
+            if (isTouch) {
+              void enterFullscreen(true);
+            }
+            setIntroDropState({
+              progress: 0,
+              altitudeM: 4200,
+              speedKmh: 680,
+              stageLabel: 'Sobrevoo · Aeronave Tática',
+            });
+            setPhase('intro_drop');
+            engineRef.current?.startIntroDrop();
+          }}
+        />
+      )}
+
+      {phase === 'intro_drop' && (
+        <IntroDropOverlay
+          playerName={loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Jogador'}
+          hasElitePass={inventory.prem}
+          mapId={loadout.mapId}
+          dropState={introDropState}
+          onSkip={() => engineRef.current?.finishIntroDrop()}
+        />
+      )}
+
+      {phase === 'lobby' && (
+        <>
+          <LobbyOverlay
+            loadout={loadout}
+            inventory={inventory}
+            friends={friends}
+            squadIds={squadIds}
+            squadLeaderId={squadLeaderId}
+            localPlayerId={localPlayerId}
+            onlinePlayersCount={Math.max(1, onlinePlayers.length)}
+            pendingRequestsCount={incomingFriendReqs.length + incomingSquadInvites.length}
+            unreadNotificationsCount={unreadNotificationsCount}
+            mpConnected={mpConnected}
+            mpLatencyMs={mpLatencyMs}
+            isFullscreen={isFullscreen}
+            onToggleFullscreen={handleToggleFullscreen}
+            onOpenNotifications={handleOpenNotifications}
+            onCopyInviteLink={handleCopyInviteLink}
+            onUpdateLoadout={handleUpdateLoadout}
+            onBuyItem={handleBuyItem}
+            onBuyPremiumPass={handleBuyPremiumPass}
+            partnershipPass={partnershipPass}
+            onBuyPartnershipPass={handleBuyPartnershipPass}
+            onClaimPartnershipTier={handleClaimPartnershipTier}
+            onOpenFriends={handleOpenFriends}
+            onKickSquadMember={handleKickSquadMember}
+            onStartMatch={handleStartMatchClick}
+            onTriggerHeroPose={engineActions.triggerHeroPose}
+            onPreviewEvoWeapon={engineActions.previewEvoWeapon}
+            onPreviewHero={engineActions.previewHero}
+            onClearPreview={engineActions.clearPreview}
+            onOpenWebsite={handleOpenWebsite}
+            serverAppVersion={serverAppVersion}
+            onForceUpdate={handleForceUpdateClick}
+            onUiClick={engineActions.uiClick}
+          />
+          {friendsOpen && (
+            <FriendsPanel
+              friends={friends}
+              onlinePlayers={onlinePlayers}
+              incomingFriendReqs={incomingFriendReqs}
+              incomingSquadInvites={incomingSquadInvites}
+              localPlayerId={localPlayerId}
+              squadLeaderId={squadLeaderId}
+              activeGameFormat={loadout.gameFormat}
+              activeMapId={loadout.mapId}
+              mpConnected={mpConnected}
+              squadIds={squadIds}
+              pendingInviteIds={pendingInviteIds}
+              playerNick={loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Você'}
+              hasElitePass={inventory.prem}
+              likedIds={inventory.likedIds ?? []}
+              shareInviteUrl={shareInviteUrl}
+              onCopyInviteLink={handleCopyInviteLink}
+              onClose={() => setFriendsOpen(false)}
+              onAddFriend={handleAddFriend}
+              onAddOnlinePlayer={handleAddOnlinePlayer}
+              onRespondFriendRequest={handleRespondFriendRequest}
+              onRespondSquadInvite={handleRespondSquadInvite}
+              onRemoveFriend={handleRemoveFriend}
+              onInviteFriend={handleInviteFriend}
+              onInviteOnlinePlayer={handleInviteOnlinePlayer}
+              onCancelInvite={handleCancelInvite}
+              onKickSquadMember={handleKickSquadMember}
+              onGiveLike={handleGiveLike}
+              onUiClick={() => engineRef.current?.sound.uiClick()}
+            />
+          )}
+        </>
+      )}
+
+      {phase === 'matchmaking' && (
+        <LobbyVideoLoadScreen
+          mode="matchmaking"
+          playerName={loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Jogador'}
+          hasElitePass={inventory.prem}
+          squadCount={1 + squadFriends.length}
+          playersReady={matchmakingCount}
+          totalPlayers={getModeTotalPlayers(loadout.gameFormat, loadout.mapId)}
+          realPlayersCount={realPlayersCount}
+          roomId={activeRoomId || undefined}
+          soundEnabled={loadout.sd}
+          iceWallKey={loadout.keybinds.iceWall}
+          onLaunchNow={launchMatchNow}
+          onCancelMatchmaking={cancelMatchmaking}
+        />
+      )}
+
+      {phase === 'playing' && hud && (
+        <HudErrorBoundary onReset={handleReturnLobby}>
+          <MatchHud
+            hud={hud}
+            loadout={loadout}
+            rankedPoints={inventory.rankedPoints ?? 300}
+            killFeed={killFeed}
+            damageNumbers={damageNumbers}
+            notifications={notifications}
+            isFullscreen={isFullscreen}
+            onToggleFullscreen={handleToggleFullscreen}
+            onUiClick={engineActions.uiClick}
+            onBindMinimap={bindMinimap}
+            onToggleExpandMap={toggleExpandMap}
+            onUpdateLoadout={handleUpdateLoadout}
+            onApplyHudPreset={handleApplyHudPreset}
+            onTogglePause={handleTogglePause}
+            onQuitToLobby={handleReturnLobby}
+            onInteract={engineActions.interact}
+            onExitVehicle={engineActions.exitVehicle}
+            onReload={engineActions.reload}
+            onSwitchWeapon={engineActions.switchWeapon}
+            onCycleWeapon={engineActions.cycleWeapon}
+            onToggleAds={engineActions.toggleAds}
+            onToggleCrouch={engineActions.toggleCrouch}
+            onCycleCamera={engineActions.cycleCamera}
+            onThrowGrenade={engineActions.throwGrenade}
+            onThrowSmokeGrenade={engineActions.throwSmokeGrenade}
+            onToggleSilencer={engineActions.toggleSilencer}
+            onCycleScope={engineActions.cycleScope}
+            onUseMedkit={engineActions.useMedkit}
+            onDeployIceWall={engineActions.deployIceWall}
+            onStartIceWallPreview={engineActions.startIceWallPreview}
+            onConfirmIceWallPreview={engineActions.confirmIceWallPreview}
+            onCancelIceWallPreview={engineActions.cancelIceWallPreview}
+            onToggleDrone={engineActions.toggleDrone}
+            onDroneVertical={engineActions.droneVertical}
+            onPingEnemy={engineActions.pingEnemy}
+            onPingMapPoint={engineActions.pingMapPoint}
+            onToggleMic={engineActions.toggleMic}
+            onCycleVoiceMode={engineActions.cycleVoiceMode}
+            onToggleVoiceChannel={engineActions.toggleVoiceChannel}
+            onToggleMutePeer={engineActions.toggleMutePeer}
+            onPushToTalk={engineActions.pushToTalk}
+            onTouchJoystick={engineActions.touchJoystick}
+            onTouchLook={engineActions.touchLook}
+            onTouchFire={engineActions.touchFire}
+            onTouchJump={engineActions.touchJump}
+            onCollectDropItem={engineActions.collectDropItem}
+            onCollectDropWeapons={engineActions.collectDropWeapons}
+            onCollectAllDrop={engineActions.collectAllDrop}
+            onCloseDrop={engineActions.closeDrop}
+            onSpectateNext={engineActions.spectateNext}
+            onSpectatePrev={engineActions.spectatePrev}
+            onSpectateLike={handleSpectateLike}
+            onSpectateFinish={engineActions.spectateFinish}
+            onToggleClashShop={engineActions.toggleClashShop}
+            onBuyClashItem={engineActions.buyClashItem}
+            onSkipClashBuy={engineActions.skipClashBuy}
+            onToggleSprint={engineActions.toggleSprint}
+            onVehicleBoost={engineActions.vehicleBoost}
+            onVehicleHorn={engineActions.vehicleHorn}
+          />
+        </HudErrorBoundary>
+      )}
+
+      {phase === 'playing' && !hud && (
+        <div className="fixed inset-0 z-40 bg-slate-950/90 flex flex-col items-center justify-center gap-3 p-6 text-center">
+          <div className="font-display text-lg font-bold text-amber-400">Sincronizando partida...</div>
+          <p className="text-xs text-slate-300 max-w-xs">
+            Preparando mapa e controles. Se a arena não aparecer em instantes, retorne ao lobby.
+          </p>
+          <button
+            type="button"
+            onClick={handleReturnLobby}
+            className="px-4 py-2 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-bold text-xs cursor-pointer"
+          >
+            Voltar ao Lobby
+          </button>
+        </div>
+      )}
+
+      {phase === 'match_ending' && summary && (
+        <ReturnLoadScreen
+          variant="match_ending"
+          playerName={loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Jogador'}
+          hasElitePass={inventory.prem}
+          heroLook={resolvedHeroLook}
+          heroLabel={equippedHeroLabel}
+          heroAbility={equippedHeroAbility}
+          matchMode={summary.matchMode}
+          mapId={loadout.mapId}
+          victory={summary.victory}
+          placement={summary.placement}
+          kills={summary.kills}
+          onComplete={() => setPhase('ended')}
+        />
+      )}
+
+      {phase === 'ended' && summary && (
+        <MatchSummaryModal
+          summary={summary}
+          hasElitePass={inventory.prem}
+          killerLiked={Boolean(summary.killerId && (inventory.likedIds ?? []).includes(summary.killerId))}
+          onGiveKillerLike={handleGiveLike}
+          onPlayAgain={() => startMatchFlow()}
+          onReturnLobby={handleReturnLobby}
+        />
+      )}
+
+      {phase === 'returning' && (
+        <ReturnLoadScreen
+          variant="returning"
+          playerName={loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Jogador'}
+          hasElitePass={inventory.prem}
+          heroLook={resolvedHeroLook}
+          heroLabel={equippedHeroLabel}
+          heroAbility={equippedHeroAbility}
+          matchMode={loadout.matchMode}
+          mapId={loadout.mapId}
+          onComplete={() => setPhase('lobby')}
+        />
+      )}
+      {serverRestartCountdown && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-[130] w-[min(92vw,460px)] px-4 py-3 rounded-xl bg-[#0b1322]/96 border-2 border-amber-400 shadow-2xl text-center space-y-1"
+        >
+          <div className="flex items-center justify-center gap-2 text-xs sm:text-sm font-display font-black text-amber-300 uppercase tracking-wide">
+            <span className="inline-block w-2 h-2 rounded-full bg-amber-400 shrink-0" />
+            <span>Servidor Reiniciando com Nova Atualização ({serverRestartCountdown.version})</span>
+          </div>
+          <p className="text-[11px] sm:text-xs text-slate-200 font-semibold">
+            Aplicando atualização automática em{' '}
+            <span className="font-mono-num text-amber-300 font-black text-sm">
+              {serverRestartCountdown.secondsLeft}s
+            </span>
+            … Seu progresso foi salvo.
+          </p>
+        </div>
+      )}
+      {autoUpdatingLabel && !serverRestartCountdown && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[120] px-4 py-2.5 rounded-lg bg-[#0d1524]/95 border border-amber-400/60 shadow-2xl text-xs sm:text-sm font-display font-bold text-amber-200 flex items-center gap-2.5"
+        >
+          <span className="inline-block w-2 h-2 rounded-full bg-amber-400 shrink-0" />
+          <span>Servidor atualizado · Carregando {autoUpdatingLabel}…</span>
+        </div>
+      )}
+    </main>
+  );
+}

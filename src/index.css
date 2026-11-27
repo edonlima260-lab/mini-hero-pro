@@ -1,0 +1,1301 @@
+@import "tailwindcss";
+
+:root {
+  --sat: env(safe-area-inset-top, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
+    min-height: -webkit-fill-available;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    background-color: #080d14;
+  }
+}
+
+.font-display {
+  font-family: 'Chakra Petch', 'Plus Jakarta Sans', system-ui, sans-serif;
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+@-webkit-keyframes floatUpFade {
+  0% {
+    opacity: 1;
+    -webkit-transform: translate3d(-50%, -50%, 0) scale(1);
+    transform: translate3d(-50%, -50%, 0) scale(1);
+  }
+  25% {
+    opacity: 1;
+    -webkit-transform: translate3d(-50%, -90%, 0) scale(1.15);
+    transform: translate3d(-50%, -90%, 0) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    -webkit-transform: translate3d(-50%, -180%, 0) scale(0.92);
+    transform: translate3d(-50%, -180%, 0) scale(0.92);
+  }
+}
+
+@keyframes floatUpFade {
+  0% {
+    opacity: 1;
+    -webkit-transform: translate3d(-50%, -50%, 0) scale(1);
+    transform: translate3d(-50%, -50%, 0) scale(1);
+  }
+  25% {
+    opacity: 1;
+    -webkit-transform: translate3d(-50%, -90%, 0) scale(1.15);
+    transform: translate3d(-50%, -90%, 0) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    -webkit-transform: translate3d(-50%, -180%, 0) scale(0.92);
+    transform: translate3d(-50%, -180%, 0) scale(0.92);
+  }
+}
+
+.animate-dmg-float {
+  -webkit-animation: floatUpFade 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: floatUpFade 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@-webkit-keyframes skinGlowPulse {
+  0%,
+  100% {
+    -webkit-filter: drop-shadow(0 0 6px currentColor);
+    filter: drop-shadow(0 0 6px currentColor);
+    opacity: 0.92;
+  }
+  50% {
+    -webkit-filter: drop-shadow(0 0 14px currentColor);
+    filter: drop-shadow(0 0 14px currentColor);
+    opacity: 1;
+  }
+}
+
+@keyframes skinGlowPulse {
+  0%,
+  100% {
+    -webkit-filter: drop-shadow(0 0 6px currentColor);
+    filter: drop-shadow(0 0 6px currentColor);
+    opacity: 0.92;
+  }
+  50% {
+    -webkit-filter: drop-shadow(0 0 14px currentColor);
+    filter: drop-shadow(0 0 14px currentColor);
+    opacity: 1;
+  }
+}
+
+.animate-skin-glow {
+  -webkit-animation: skinGlowPulse 1.7s ease-in-out infinite;
+  animation: skinGlowPulse 1.7s ease-in-out infinite;
+}
+
+/* Custom sleek scrollbar for Armory/Shop/Pass drawers */
+.game-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.game-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 999px;
+}
+.game-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+}
+.game-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.35);
+}
+
+/* Passe Tático Elite: Nome Vermelho Brilhando */
+@-webkit-keyframes eliteNameCrimsonGlow {
+  0%,
+  100% {
+    color: #ff3b3b;
+    text-shadow:
+      0 0 8px rgba(239, 68, 68, 0.9),
+      0 0 18px rgba(220, 38, 38, 0.65);
+  }
+  50% {
+    color: #ff8a8a;
+    text-shadow:
+      0 0 12px rgba(255, 68, 68, 1),
+      0 0 26px rgba(239, 68, 68, 0.9),
+      0 0 38px rgba(185, 28, 28, 0.7);
+  }
+}
+
+@keyframes eliteNameCrimsonGlow {
+  0%,
+  100% {
+    color: #ff3b3b;
+    text-shadow:
+      0 0 8px rgba(239, 68, 68, 0.9),
+      0 0 18px rgba(220, 38, 38, 0.65);
+  }
+  50% {
+    color: #ff8a8a;
+    text-shadow:
+      0 0 12px rgba(255, 68, 68, 1),
+      0 0 26px rgba(239, 68, 68, 0.9),
+      0 0 38px rgba(185, 28, 28, 0.7);
+  }
+}
+
+.elite-pass-name {
+  color: #ff4747;
+  font-weight: 800;
+  -webkit-animation: eliteNameCrimsonGlow 1.9s ease-in-out infinite;
+  animation: eliteNameCrimsonGlow 1.9s ease-in-out infinite;
+}
+
+/* Safe-Area Helpers for iPhone Dynamic Island/Notch & Android Gesture Bars */
+.mhp-safe-top {
+  padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
+}
+.mhp-safe-bottom {
+  padding-bottom: max(0.85rem, env(safe-area-inset-bottom, 0px));
+}
+.mhp-safe-x {
+  padding-left: max(1rem, env(safe-area-inset-left, 0px));
+  padding-right: max(1rem, env(safe-area-inset-right, 0px));
+}
+.mhp-gpu-layer {
+  -webkit-transform: translate3d(0, 0, 0);
+  transform: translate3d(0, 0, 0);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+.mhp-gold-text {
+  display: inline-block;
+  color: #fbbf24;
+  background-image: linear-gradient(180deg, #fef08a 0%, #fbbf24 48%, #f97316 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.tactical-hud-plate {
+  background: linear-gradient(155deg, rgba(11, 16, 26, 0.92), rgba(18, 23, 36, 0.86));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.tactical-hud-plate-red {
+  background: linear-gradient(155deg, rgba(24, 10, 14, 0.94), rgba(15, 19, 30, 0.88));
+  border: 1px solid rgba(239, 68, 68, 0.42);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(248, 113, 113, 0.18);
+}
+
+/* HUD V2 Customizable Aerospace Plates */
+.hud-v2-chamfer {
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+}
+
+.hud-v2-hex {
+  clip-path: polygon(25% 4%, 75% 4%, 98% 50%, 75% 96%, 25% 96%, 2% 50%);
+}
+
+/* ---------- Animated War Banners (Shop, Armory, Profile, HUD) — iOS & Android WebKit Hardened ---------- */
+@-webkit-keyframes warTracerMove {
+  0% {
+    -webkit-transform: translate3d(-35%, 20%, 0) rotate(-18deg);
+    transform: translate3d(-35%, 20%, 0) rotate(-18deg);
+    opacity: 0;
+  }
+  20% { opacity: 0.95; }
+  80% { opacity: 0.9; }
+  100% {
+    -webkit-transform: translate3d(135%, -35%, 0) rotate(-18deg);
+    transform: translate3d(135%, -35%, 0) rotate(-18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes warTracerMove {
+  0% {
+    -webkit-transform: translate3d(-35%, 20%, 0) rotate(-18deg);
+    transform: translate3d(-35%, 20%, 0) rotate(-18deg);
+    opacity: 0;
+  }
+  20% { opacity: 0.95; }
+  80% { opacity: 0.9; }
+  100% {
+    -webkit-transform: translate3d(135%, -35%, 0) rotate(-18deg);
+    transform: translate3d(135%, -35%, 0) rotate(-18deg);
+    opacity: 0;
+  }
+}
+
+@-webkit-keyframes warSweep {
+  0%,
+  100% {
+    -webkit-transform: translate3d(-25%, 0, 0) skewX(-18deg);
+    transform: translate3d(-25%, 0, 0) skewX(-18deg);
+    opacity: 0.25;
+  }
+  50% {
+    -webkit-transform: translate3d(125%, 0, 0) skewX(-18deg);
+    transform: translate3d(125%, 0, 0) skewX(-18deg);
+    opacity: 0.6;
+  }
+}
+
+@keyframes warSweep {
+  0%,
+  100% {
+    -webkit-transform: translate3d(-25%, 0, 0) skewX(-18deg);
+    transform: translate3d(-25%, 0, 0) skewX(-18deg);
+    opacity: 0.25;
+  }
+  50% {
+    -webkit-transform: translate3d(125%, 0, 0) skewX(-18deg);
+    transform: translate3d(125%, 0, 0) skewX(-18deg);
+    opacity: 0.6;
+  }
+}
+
+@-webkit-keyframes warFlashPulse {
+  0%,
+  100% {
+    opacity: 0.22;
+    -webkit-transform: translate3d(0, 0, 0) scale(0.95);
+    transform: translate3d(0, 0, 0) scale(0.95);
+  }
+  45% {
+    opacity: 0.72;
+    -webkit-transform: translate3d(0, 0, 0) scale(1.1);
+    transform: translate3d(0, 0, 0) scale(1.1);
+  }
+}
+
+@keyframes warFlashPulse {
+  0%,
+  100% {
+    opacity: 0.22;
+    -webkit-transform: translate3d(0, 0, 0) scale(0.95);
+    transform: translate3d(0, 0, 0) scale(0.95);
+  }
+  45% {
+    opacity: 0.72;
+    -webkit-transform: translate3d(0, 0, 0) scale(1.1);
+    transform: translate3d(0, 0, 0) scale(1.1);
+  }
+}
+
+@-webkit-keyframes warRadarSpin {
+  from {
+    -webkit-transform: translate3d(0, 0, 0) rotate(0deg);
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  to {
+    -webkit-transform: translate3d(0, 0, 0) rotate(360deg);
+    transform: translate3d(0, 0, 0) rotate(360deg);
+  }
+}
+
+@keyframes warRadarSpin {
+  from {
+    -webkit-transform: translate3d(0, 0, 0) rotate(0deg);
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  to {
+    -webkit-transform: translate3d(0, 0, 0) rotate(360deg);
+    transform: translate3d(0, 0, 0) rotate(360deg);
+  }
+}
+
+@-webkit-keyframes warTracerBarrage {
+  0% {
+    -webkit-transform: translate3d(-35%, 10%, 0) rotate(-12deg);
+    transform: translate3d(-35%, 10%, 0) rotate(-12deg);
+    opacity: 0;
+  }
+  10% { opacity: 1; }
+  75% { opacity: 0.95; }
+  100% {
+    -webkit-transform: translate3d(260%, -45%, 0) rotate(-12deg);
+    transform: translate3d(260%, -45%, 0) rotate(-12deg);
+    opacity: 0;
+  }
+}
+
+@keyframes warTracerBarrage {
+  0% {
+    -webkit-transform: translate3d(-35%, 10%, 0) rotate(-12deg);
+    transform: translate3d(-35%, 10%, 0) rotate(-12deg);
+    opacity: 0;
+  }
+  10% { opacity: 1; }
+  75% { opacity: 0.95; }
+  100% {
+    -webkit-transform: translate3d(260%, -45%, 0) rotate(-12deg);
+    transform: translate3d(260%, -45%, 0) rotate(-12deg);
+    opacity: 0;
+  }
+}
+
+@-webkit-keyframes warTracerReverse {
+  0% {
+    -webkit-transform: translate3d(240%, 15%, 0) rotate(168deg);
+    transform: translate3d(240%, 15%, 0) rotate(168deg);
+    opacity: 0;
+  }
+  12% { opacity: 0.95; }
+  80% { opacity: 0.9; }
+  100% {
+    -webkit-transform: translate3d(-45%, -35%, 0) rotate(168deg);
+    transform: translate3d(-45%, -35%, 0) rotate(168deg);
+    opacity: 0;
+  }
+}
+
+@keyframes warTracerReverse {
+  0% {
+    -webkit-transform: translate3d(240%, 15%, 0) rotate(168deg);
+    transform: translate3d(240%, 15%, 0) rotate(168deg);
+    opacity: 0;
+  }
+  12% { opacity: 0.95; }
+  80% { opacity: 0.9; }
+  100% {
+    -webkit-transform: translate3d(-45%, -35%, 0) rotate(168deg);
+    transform: translate3d(-45%, -35%, 0) rotate(168deg);
+    opacity: 0;
+  }
+}
+
+@-webkit-keyframes warMuzzleBurst {
+  0%, 100% {
+    opacity: 0.12;
+    -webkit-transform: translate3d(0, 0, 0) scale(0.75);
+    transform: translate3d(0, 0, 0) scale(0.75);
+  }
+  12%, 34%, 58% {
+    opacity: 0.95;
+    -webkit-transform: translate3d(0, 0, 0) scale(1.22);
+    transform: translate3d(0, 0, 0) scale(1.22);
+  }
+  22%, 46%, 72% {
+    opacity: 0.25;
+    -webkit-transform: translate3d(0, 0, 0) scale(0.88);
+    transform: translate3d(0, 0, 0) scale(0.88);
+  }
+}
+
+@keyframes warMuzzleBurst {
+  0%, 100% {
+    opacity: 0.12;
+    -webkit-transform: translate3d(0, 0, 0) scale(0.75);
+    transform: translate3d(0, 0, 0) scale(0.75);
+  }
+  12%, 34%, 58% {
+    opacity: 0.95;
+    -webkit-transform: translate3d(0, 0, 0) scale(1.22);
+    transform: translate3d(0, 0, 0) scale(1.22);
+  }
+  22%, 46%, 72% {
+    opacity: 0.25;
+    -webkit-transform: translate3d(0, 0, 0) scale(0.88);
+    transform: translate3d(0, 0, 0) scale(0.88);
+  }
+}
+
+.war-tracer,
+.war-tracer-a {
+  -webkit-animation: warTracerMove 1.45s linear infinite;
+  animation: warTracerMove 1.45s linear infinite;
+  will-change: transform, opacity;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+.war-tracer-b {
+  -webkit-animation: warTracerMove 1.85s linear 0.55s infinite;
+  animation: warTracerMove 1.85s linear 0.55s infinite;
+  will-change: transform, opacity;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+.war-tracer-1 { -webkit-animation: warTracerBarrage 0.52s linear 0s infinite; animation: warTracerBarrage 0.52s linear 0s infinite; will-change: transform, opacity; }
+.war-tracer-2 { -webkit-animation: warTracerBarrage 0.68s linear 0.14s infinite; animation: warTracerBarrage 0.68s linear 0.14s infinite; will-change: transform, opacity; }
+.war-tracer-3 { -webkit-animation: warTracerBarrage 0.46s linear 0.27s infinite; animation: warTracerBarrage 0.46s linear 0.27s infinite; will-change: transform, opacity; }
+.war-tracer-4 { -webkit-animation: warTracerBarrage 0.74s linear 0.08s infinite; animation: warTracerBarrage 0.74s linear 0.08s infinite; will-change: transform, opacity; }
+.war-tracer-5 { -webkit-animation: warTracerBarrage 0.58s linear 0.36s infinite; animation: warTracerBarrage 0.58s linear 0.36s infinite; will-change: transform, opacity; }
+.war-tracer-6 { -webkit-animation: warTracerBarrage 0.62s linear 0.19s infinite; animation: warTracerBarrage 0.62s linear 0.19s infinite; will-change: transform, opacity; }
+.war-tracer-7 { -webkit-animation: warTracerReverse 0.56s linear 0.11s infinite; animation: warTracerReverse 0.56s linear 0.11s infinite; will-change: transform, opacity; }
+.war-tracer-8 { -webkit-animation: warTracerReverse 0.71s linear 0.33s infinite; animation: warTracerReverse 0.71s linear 0.33s infinite; will-change: transform, opacity; }
+.war-muzzle-burst {
+  -webkit-animation: warMuzzleBurst 0.9s steps(2, end) infinite;
+  animation: warMuzzleBurst 0.9s steps(2, end) infinite;
+  will-change: transform, opacity;
+}
+.war-sweep {
+  -webkit-animation: warSweep 3.2s ease-in-out infinite;
+  animation: warSweep 3.2s ease-in-out infinite;
+  will-change: transform, opacity;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+.war-flash {
+  -webkit-animation: warFlashPulse 1.6s ease-in-out infinite;
+  animation: warFlashPulse 1.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.war-radar-spin {
+  -webkit-transform-origin: 50% 50%;
+  transform-origin: 50% 50%;
+  -webkit-animation: warRadarSpin 3.6s linear infinite;
+  animation: warRadarSpin 3.6s linear infinite;
+  will-change: transform;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+@-webkit-keyframes seasonCrownSheen {
+  0%,
+  100% {
+    -webkit-transform: translate3d(-30%, 0, 0) skewX(-16deg);
+    transform: translate3d(-30%, 0, 0) skewX(-16deg);
+    opacity: 0.25;
+  }
+  50% {
+    -webkit-transform: translate3d(130%, 0, 0) skewX(-16deg);
+    transform: translate3d(130%, 0, 0) skewX(-16deg);
+    opacity: 0.72;
+  }
+}
+
+@keyframes seasonCrownSheen {
+  0%,
+  100% {
+    -webkit-transform: translate3d(-30%, 0, 0) skewX(-16deg);
+    transform: translate3d(-30%, 0, 0) skewX(-16deg);
+    opacity: 0.25;
+  }
+  50% {
+    -webkit-transform: translate3d(130%, 0, 0) skewX(-16deg);
+    transform: translate3d(130%, 0, 0) skewX(-16deg);
+    opacity: 0.72;
+  }
+}
+
+.season-crown-sheen {
+  -webkit-animation: seasonCrownSheen 2.6s ease-in-out infinite;
+  animation: seasonCrownSheen 2.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@-webkit-keyframes notifSlideIn {
+  0% {
+    opacity: 0;
+    -webkit-transform: translate3d(24px, -6px, 0) scale(0.97);
+    transform: translate3d(24px, -6px, 0) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    -webkit-transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes notifSlideIn {
+  0% {
+    opacity: 0;
+    -webkit-transform: translate3d(24px, -6px, 0) scale(0.97);
+    transform: translate3d(24px, -6px, 0) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    -webkit-transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@-webkit-keyframes notifProgressShrink {
+  0% {
+    -webkit-transform: scaleX(1);
+    transform: scaleX(1);
+  }
+  100% {
+    -webkit-transform: scaleX(0);
+    transform: scaleX(0);
+  }
+}
+
+@keyframes notifProgressShrink {
+  0% {
+    -webkit-transform: scaleX(1);
+    transform: scaleX(1);
+  }
+  100% {
+    -webkit-transform: scaleX(0);
+    transform: scaleX(0);
+  }
+}
+
+.animate-notif-in {
+  -webkit-animation: notifSlideIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: notifSlideIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-notif-progress {
+  -webkit-transform-origin: left center;
+  transform-origin: left center;
+  -webkit-animation: notifProgressShrink 5.2s linear forwards;
+  animation: notifProgressShrink 5.2s linear forwards;
+}
+
+/* ---------- Animated Hero Avatars ---------- */
+@-webkit-keyframes heroFloatGlow {
+  0%,
+  100% {
+    -webkit-transform: translate3d(0, 0px, 0) scale(1);
+    transform: translate3d(0, 0px, 0) scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    -webkit-transform: translate3d(0, -1.5px, 0) scale(1.04);
+    transform: translate3d(0, -1.5px, 0) scale(1.04);
+    opacity: 1;
+  }
+}
+
+@keyframes heroFloatGlow {
+  0%,
+  100% {
+    -webkit-transform: translate3d(0, 0px, 0) scale(1);
+    transform: translate3d(0, 0px, 0) scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    -webkit-transform: translate3d(0, -1.5px, 0) scale(1.04);
+    transform: translate3d(0, -1.5px, 0) scale(1.04);
+    opacity: 1;
+  }
+}
+
+@-webkit-keyframes heroOrbitSpin {
+  from {
+    -webkit-transform: rotate(0deg);
+    transform: rotate(0deg);
+  }
+  to {
+    -webkit-transform: rotate(360deg);
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes heroOrbitSpin {
+  from {
+    -webkit-transform: rotate(0deg);
+    transform: rotate(0deg);
+  }
+  to {
+    -webkit-transform: rotate(360deg);
+    transform: rotate(360deg);
+  }
+}
+
+@-webkit-keyframes heroBoltFlicker {
+  0%,
+  18%,
+  24%,
+  65%,
+  100% {
+    opacity: 0.35;
+  }
+  20%,
+  22%,
+  68% {
+    opacity: 1;
+  }
+}
+
+@keyframes heroBoltFlicker {
+  0%,
+  18%,
+  24%,
+  65%,
+  100% {
+    opacity: 0.35;
+  }
+  20%,
+  22%,
+  68% {
+    opacity: 1;
+  }
+}
+
+@-webkit-keyframes heroShieldSheen {
+  0%,
+  100% {
+    opacity: 0.3;
+    -webkit-transform: scale(0.96);
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.9;
+    -webkit-transform: scale(1.08);
+    transform: scale(1.08);
+  }
+}
+
+@keyframes heroShieldSheen {
+  0%,
+  100% {
+    opacity: 0.3;
+    -webkit-transform: scale(0.96);
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.9;
+    -webkit-transform: scale(1.08);
+    transform: scale(1.08);
+  }
+}
+
+.hero-avatar-orbit {
+  -webkit-animation: heroOrbitSpin 4.5s linear infinite;
+  animation: heroOrbitSpin 4.5s linear infinite;
+  -webkit-transform-origin: 15px 19px;
+  transform-origin: 15px 19px;
+}
+
+.hero-avatar-orbit-head {
+  -webkit-animation: heroOrbitSpin 5.5s linear infinite;
+  animation: heroOrbitSpin 5.5s linear infinite;
+  -webkit-transform-origin: 15px 18px;
+  transform-origin: 15px 18px;
+}
+
+.hero-avatar-pulse {
+  -webkit-animation: heroFloatGlow 1.8s ease-in-out infinite;
+  animation: heroFloatGlow 1.8s ease-in-out infinite;
+}
+
+.hero-avatar-bolt {
+  -webkit-animation: heroBoltFlicker 1.4s ease-in-out infinite;
+  animation: heroBoltFlicker 1.4s ease-in-out infinite;
+}
+
+.hero-avatar-shield {
+  -webkit-animation: heroShieldSheen 2.1s ease-in-out infinite;
+  animation: heroShieldSheen 2.1s ease-in-out infinite;
+  -webkit-transform-origin: 23px 21px;
+  transform-origin: 23px 21px;
+}
+
+/* ---------- Tactical Weapon Skin Special VFX ---------- */
+@-webkit-keyframes ffAuraFlow {
+  0%,
+  100% {
+    opacity: 0.45;
+    -webkit-transform: translate3d(-8%, 0, 0) scale(0.98);
+    transform: translate3d(-8%, 0, 0) scale(0.98);
+  }
+  50% {
+    opacity: 0.92;
+    -webkit-transform: translate3d(8%, 0, 0) scale(1.03);
+    transform: translate3d(8%, 0, 0) scale(1.03);
+  }
+}
+
+@keyframes ffAuraFlow {
+  0%,
+  100% {
+    opacity: 0.45;
+    -webkit-transform: translate3d(-8%, 0, 0) scale(0.98);
+    transform: translate3d(-8%, 0, 0) scale(0.98);
+  }
+  50% {
+    opacity: 0.92;
+    -webkit-transform: translate3d(8%, 0, 0) scale(1.03);
+    transform: translate3d(8%, 0, 0) scale(1.03);
+  }
+}
+
+.ff-weapon-vfx {
+  -webkit-animation: ffAuraFlow 1.8s ease-in-out infinite;
+  animation: ffAuraFlow 1.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* Custom Animated Logo, LoadScreen Shimmer & Unity HDR Metallic Sheen
+ * Engineered with translate3d/rotate3d + -webkit- prefixes so animations ALWAYS run smoothly
+ * at 60fps across all Android (Chrome, Samsung, MIUI) & iOS (Safari, iPhone, iPad) devices,
+ * even when Android Battery Saver or iOS Low Power Mode sets prefers-reduced-motion. */
+@-webkit-keyframes mhpLogoSpinCw {
+  from {
+    -webkit-transform: translate3d(0, 0, 0) rotate(0deg);
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  to {
+    -webkit-transform: translate3d(0, 0, 0) rotate(360deg);
+    transform: translate3d(0, 0, 0) rotate(360deg);
+  }
+}
+
+@keyframes mhpLogoSpinCw {
+  from {
+    -webkit-transform: translate3d(0, 0, 0) rotate(0deg);
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  to {
+    -webkit-transform: translate3d(0, 0, 0) rotate(360deg);
+    transform: translate3d(0, 0, 0) rotate(360deg);
+  }
+}
+
+@-webkit-keyframes mhpLogoSpinCcw {
+  from {
+    -webkit-transform: translate3d(0, 0, 0) rotate(360deg);
+    transform: translate3d(0, 0, 0) rotate(360deg);
+  }
+  to {
+    -webkit-transform: translate3d(0, 0, 0) rotate(0deg);
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+
+@keyframes mhpLogoSpinCcw {
+  from {
+    -webkit-transform: translate3d(0, 0, 0) rotate(360deg);
+    transform: translate3d(0, 0, 0) rotate(360deg);
+  }
+  to {
+    -webkit-transform: translate3d(0, 0, 0) rotate(0deg);
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+
+@-webkit-keyframes mhpLogoAuraBreath {
+  0%, 100% {
+    -webkit-transform: translate3d(0, 0, 0) scale(0.94);
+    transform: translate3d(0, 0, 0) scale(0.94);
+    opacity: 0.62;
+  }
+  50% {
+    -webkit-transform: translate3d(0, 0, 0) scale(1.08);
+    transform: translate3d(0, 0, 0) scale(1.08);
+    opacity: 0.96;
+  }
+}
+
+@keyframes mhpLogoAuraBreath {
+  0%, 100% {
+    -webkit-transform: translate3d(0, 0, 0) scale(0.94);
+    transform: translate3d(0, 0, 0) scale(0.94);
+    opacity: 0.62;
+  }
+  50% {
+    -webkit-transform: translate3d(0, 0, 0) scale(1.08);
+    transform: translate3d(0, 0, 0) scale(1.08);
+    opacity: 0.96;
+  }
+}
+
+@-webkit-keyframes mhpSheenSweep {
+  0% {
+    -webkit-transform: translate3d(-170%, 0, 0) skewX(-22deg);
+    transform: translate3d(-170%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.88;
+  }
+  46% {
+    -webkit-transform: translate3d(260%, 0, 0) skewX(-22deg);
+    transform: translate3d(260%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+  100% {
+    -webkit-transform: translate3d(260%, 0, 0) skewX(-22deg);
+    transform: translate3d(260%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes mhpSheenSweep {
+  0% {
+    -webkit-transform: translate3d(-170%, 0, 0) skewX(-22deg);
+    transform: translate3d(-170%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.88;
+  }
+  46% {
+    -webkit-transform: translate3d(260%, 0, 0) skewX(-22deg);
+    transform: translate3d(260%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+  100% {
+    -webkit-transform: translate3d(260%, 0, 0) skewX(-22deg);
+    transform: translate3d(260%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@-webkit-keyframes mhpKenBurnsSlow {
+  0% {
+    -webkit-transform: translate3d(-1.5%, -1%, 0) scale(1.06);
+    transform: translate3d(-1.5%, -1%, 0) scale(1.06);
+  }
+  50% {
+    -webkit-transform: translate3d(1.5%, 1%, 0) scale(1.13);
+    transform: translate3d(1.5%, 1%, 0) scale(1.13);
+  }
+  100% {
+    -webkit-transform: translate3d(-1.5%, -1%, 0) scale(1.06);
+    transform: translate3d(-1.5%, -1%, 0) scale(1.06);
+  }
+}
+
+@keyframes mhpKenBurnsSlow {
+  0% {
+    -webkit-transform: translate3d(-1.5%, -1%, 0) scale(1.06);
+    transform: translate3d(-1.5%, -1%, 0) scale(1.06);
+  }
+  50% {
+    -webkit-transform: translate3d(1.5%, 1%, 0) scale(1.13);
+    transform: translate3d(1.5%, 1%, 0) scale(1.13);
+  }
+  100% {
+    -webkit-transform: translate3d(-1.5%, -1%, 0) scale(1.06);
+    transform: translate3d(-1.5%, -1%, 0) scale(1.06);
+  }
+}
+
+@-webkit-keyframes mhpBarShimmer {
+  0% {
+    -webkit-transform: translate3d(-120%, 0, 0);
+    transform: translate3d(-120%, 0, 0);
+  }
+  100% {
+    -webkit-transform: translate3d(280%, 0, 0);
+    transform: translate3d(280%, 0, 0);
+  }
+}
+
+@keyframes mhpBarShimmer {
+  0% {
+    -webkit-transform: translate3d(-120%, 0, 0);
+    transform: translate3d(-120%, 0, 0);
+  }
+  100% {
+    -webkit-transform: translate3d(280%, 0, 0);
+    transform: translate3d(280%, 0, 0);
+  }
+}
+
+.mhp-logo-ring-cw {
+  -webkit-transform-origin: 50% 50%;
+  transform-origin: 50% 50%;
+  -webkit-animation: mhpLogoSpinCw 16s linear infinite;
+  animation: mhpLogoSpinCw 16s linear infinite;
+  will-change: transform;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+.mhp-logo-ring-ccw {
+  -webkit-transform-origin: 50% 50%;
+  transform-origin: 50% 50%;
+  -webkit-animation: mhpLogoSpinCcw 10s linear infinite;
+  animation: mhpLogoSpinCcw 10s linear infinite;
+  will-change: transform;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+.mhp-logo-aura {
+  -webkit-animation: mhpLogoAuraBreath 3.6s ease-in-out infinite;
+  animation: mhpLogoAuraBreath 3.6s ease-in-out infinite;
+  will-change: transform, opacity;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+.mhp-logo-sheen {
+  -webkit-animation: mhpSheenSweep 4.2s ease-in-out infinite;
+  animation: mhpSheenSweep 4.2s ease-in-out infinite;
+  will-change: transform, opacity;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+.mhp-ken-burns {
+  -webkit-animation: mhpKenBurnsSlow 14s ease-in-out infinite;
+  animation: mhpKenBurnsSlow 14s ease-in-out infinite;
+  will-change: transform;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+.mhp-bar-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.mhp-bar-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 38%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.52), transparent);
+  -webkit-animation: mhpBarShimmer 1.65s linear infinite;
+  animation: mhpBarShimmer 1.65s linear infinite;
+}
+
+.mhp-hdr-wordmark {
+  text-shadow: 0 3px 22px rgba(0, 0, 0, 0.9), 0 0 26px rgba(251, 191, 36, 0.28);
+}
+
+.mhp-evo-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.mhp-evo-sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.16), transparent);
+  -webkit-animation: mhpSheenSweep 5.0s ease-in-out infinite;
+  animation: mhpSheenSweep 5.0s ease-in-out infinite;
+}
+
+/* Military Base Lobby Backdrop gentle parallax drift & campfire embers (GPU-composited only) */
+@-webkit-keyframes mhpLobbyBgDrift {
+  0%, 100% {
+    -webkit-transform: translate3d(-0.8%, -0.4%, 0) scale(1.03);
+    transform: translate3d(-0.8%, -0.4%, 0) scale(1.03);
+  }
+  50% {
+    -webkit-transform: translate3d(0.8%, 0.4%, 0) scale(1.06);
+    transform: translate3d(0.8%, 0.4%, 0) scale(1.06);
+  }
+}
+
+@keyframes mhpLobbyBgDrift {
+  0%, 100% {
+    -webkit-transform: translate3d(-0.8%, -0.4%, 0) scale(1.03);
+    transform: translate3d(-0.8%, -0.4%, 0) scale(1.03);
+  }
+  50% {
+    -webkit-transform: translate3d(0.8%, 0.4%, 0) scale(1.06);
+    transform: translate3d(0.8%, 0.4%, 0) scale(1.06);
+  }
+}
+
+.mhp-lobby-bg-drift {
+  -webkit-animation: mhpLobbyBgDrift 22s ease-in-out infinite;
+  animation: mhpLobbyBgDrift 22s ease-in-out infinite;
+  will-change: transform;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+@-webkit-keyframes mhpLobbyEmberRise {
+  0% {
+    -webkit-transform: translate3d(0, 12px, 0);
+    transform: translate3d(0, 12px, 0);
+    opacity: 0.45;
+  }
+  50% {
+    -webkit-transform: translate3d(-8px, -18px, 0);
+    transform: translate3d(-8px, -18px, 0);
+    opacity: 0.92;
+  }
+  100% {
+    -webkit-transform: translate3d(6px, -44px, 0);
+    transform: translate3d(6px, -44px, 0);
+    opacity: 0.35;
+  }
+}
+
+@keyframes mhpLobbyEmberRise {
+  0% {
+    -webkit-transform: translate3d(0, 12px, 0);
+    transform: translate3d(0, 12px, 0);
+    opacity: 0.45;
+  }
+  50% {
+    -webkit-transform: translate3d(-8px, -18px, 0);
+    transform: translate3d(-8px, -18px, 0);
+    opacity: 0.92;
+  }
+  100% {
+    -webkit-transform: translate3d(6px, -44px, 0);
+    transform: translate3d(6px, -44px, 0);
+    opacity: 0.35;
+  }
+}
+
+.mhp-lobby-embers {
+  background-image:
+    radial-gradient(2.5px 2.5px at 14% 78%, rgba(251, 146, 60, 0.95) 0%, transparent 100%),
+    radial-gradient(2px 2px at 22% 66%, rgba(253, 224, 71, 0.9) 0%, transparent 100%),
+    radial-gradient(3px 3px at 78% 72%, rgba(251, 146, 60, 0.95) 0%, transparent 100%),
+    radial-gradient(2px 2px at 84% 58%, rgba(254, 240, 138, 0.9) 0%, transparent 100%),
+    radial-gradient(2.5px 2.5px at 72% 84%, rgba(249, 115, 22, 0.9) 0%, transparent 100%),
+    radial-gradient(2px 2px at 28% 82%, rgba(251, 191, 36, 0.85) 0%, transparent 100%),
+    radial-gradient(2px 2px at 66% 64%, rgba(253, 186, 116, 0.85) 0%, transparent 100%),
+    radial-gradient(2.5px 2.5px at 88% 79%, rgba(251, 146, 60, 0.9) 0%, transparent 100%);
+  -webkit-animation: mhpLobbyEmberRise 5.2s ease-in-out infinite;
+  animation: mhpLobbyEmberRise 5.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@-webkit-keyframes mhpDiamondTwinkle {
+  0%, 100% {
+    opacity: 0.45;
+    -webkit-transform: scale(0.75) rotate(0deg);
+    transform: scale(0.75) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    -webkit-transform: scale(1.22) rotate(35deg);
+    transform: scale(1.22) rotate(35deg);
+  }
+}
+
+@keyframes mhpDiamondTwinkle {
+  0%, 100% {
+    opacity: 0.45;
+    -webkit-transform: scale(0.75) rotate(0deg);
+    transform: scale(0.75) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    -webkit-transform: scale(1.22) rotate(35deg);
+    transform: scale(1.22) rotate(35deg);
+  }
+}
+
+.mhp-diamond-twinkle {
+  -webkit-transform-origin: center;
+  transform-origin: center;
+  transform-box: fill-box;
+  -webkit-animation: mhpDiamondTwinkle 1.35s ease-in-out infinite;
+  animation: mhpDiamondTwinkle 1.35s ease-in-out infinite;
+}
+
+/* =========================================================
+   REAL ANIMATED BANNERS (GPU Compositor-Only Transform/Opacity)
+   ========================================================= */
+@-webkit-keyframes bannerFireLiving {
+  0%, 100% { -webkit-transform: translate3d(0, 0, 0) scale(1.06); opacity: 0.94; }
+  35% { -webkit-transform: translate3d(-1.2%, -1.5%, 0) scale(1.11); opacity: 1; }
+  70% { -webkit-transform: translate3d(1.1%, -0.8%, 0) scale(1.08); opacity: 0.97; }
+}
+@keyframes bannerFireLiving {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1.06); opacity: 0.94; }
+  35% { transform: translate3d(-1.2%, -1.5%, 0) scale(1.11); opacity: 1; }
+  70% { transform: translate3d(1.1%, -0.8%, 0) scale(1.08); opacity: 0.97; }
+}
+
+@-webkit-keyframes bannerEmberRise {
+  0% { -webkit-transform: translate3d(0, 12px, 0) scale(0.7); opacity: 0; }
+  20% { opacity: 0.95; }
+  80% { opacity: 0.75; }
+  100% { -webkit-transform: translate3d(18px, -38px, 0) scale(1.15); opacity: 0; }
+}
+@keyframes bannerEmberRise {
+  0% { transform: translate3d(0, 12px, 0) scale(0.7); opacity: 0; }
+  20% { opacity: 0.95; }
+  80% { opacity: 0.75; }
+  100% { transform: translate3d(18px, -38px, 0) scale(1.15); opacity: 0; }
+}
+
+@-webkit-keyframes bannerHeatPulse {
+  0%, 100% { opacity: 0.48; -webkit-transform: scaleY(1); }
+  50% { opacity: 0.88; -webkit-transform: scaleY(1.14); }
+}
+@keyframes bannerHeatPulse {
+  0%, 100% { opacity: 0.48; transform: scaleY(1); }
+  50% { opacity: 0.88; transform: scaleY(1.14); }
+}
+
+@-webkit-keyframes bannerBoltFlash {
+  0%, 100% { -webkit-transform: scale(1.05); opacity: 0.92; }
+  14% { -webkit-transform: scale(1.08); opacity: 1; }
+  17% { -webkit-transform: scale(1.06); opacity: 0.88; }
+  21% { -webkit-transform: scale(1.09); opacity: 1; }
+  27% { -webkit-transform: scale(1.05); opacity: 0.94; }
+  68% { -webkit-transform: scale(1.07); opacity: 1; }
+  73% { -webkit-transform: scale(1.05); opacity: 0.92; }
+}
+@keyframes bannerBoltFlash {
+  0%, 100% { transform: scale(1.05); opacity: 0.92; }
+  14% { transform: scale(1.08); opacity: 1; }
+  17% { transform: scale(1.06); opacity: 0.88; }
+  21% { transform: scale(1.09); opacity: 1; }
+  27% { transform: scale(1.05); opacity: 0.94; }
+  68% { transform: scale(1.07); opacity: 1; }
+  73% { transform: scale(1.05); opacity: 0.92; }
+}
+
+@-webkit-keyframes bannerArcStrikeA {
+  0%, 12%, 26%, 64%, 74%, 100% { opacity: 0; }
+  14%, 21% { opacity: 1; }
+  17% { opacity: 0.25; }
+  68% { opacity: 0.92; }
+}
+@keyframes bannerArcStrikeA {
+  0%, 12%, 26%, 64%, 74%, 100% { opacity: 0; }
+  14%, 21% { opacity: 1; }
+  17% { opacity: 0.25; }
+  68% { opacity: 0.92; }
+}
+
+@-webkit-keyframes bannerArcStrikeB {
+  0%, 38%, 50%, 84%, 93%, 100% { opacity: 0; }
+  41%, 46% { opacity: 0.95; }
+  88% { opacity: 0.85; }
+}
+@keyframes bannerArcStrikeB {
+  0%, 38%, 50%, 84%, 93%, 100% { opacity: 0; }
+  41%, 46% { opacity: 0.95; }
+  88% { opacity: 0.85; }
+}
+
+@-webkit-keyframes bannerDragonBreathe {
+  0%, 100% { -webkit-transform: translate3d(0, 0, 0) scale(1.05); opacity: 0.93; }
+  48% { -webkit-transform: translate3d(-1.5%, -0.8%, 0) scale(1.1); opacity: 1; }
+}
+@keyframes bannerDragonBreathe {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1.05); opacity: 0.93; }
+  48% { transform: translate3d(-1.5%, -0.8%, 0) scale(1.1); opacity: 1; }
+}
+
+@-webkit-keyframes bannerDragonFlare {
+  0% { -webkit-transform: translate3d(-35%, 0, 0) scaleX(0.8); opacity: 0; }
+  35% { opacity: 0.78; }
+  100% { -webkit-transform: translate3d(65%, -4%, 0) scaleX(1.35); opacity: 0; }
+}
+@keyframes bannerDragonFlare {
+  0% { transform: translate3d(-35%, 0, 0) scaleX(0.8); opacity: 0; }
+  35% { opacity: 0.78; }
+  100% { transform: translate3d(65%, -4%, 0) scaleX(1.35); opacity: 0; }
+}
+
+@-webkit-keyframes bannerBatBeam {
+  0%, 100% { -webkit-transform: rotate(-16deg) translate3d(-8%, 0, 0); opacity: 0.55; }
+  50% { -webkit-transform: rotate(10deg) translate3d(10%, -2%, 0); opacity: 0.85; }
+}
+@keyframes bannerBatBeam {
+  0%, 100% { transform: rotate(-16deg) translate3d(-8%, 0, 0); opacity: 0.55; }
+  50% { transform: rotate(10deg) translate3d(10%, -2%, 0); opacity: 0.85; }
+}
+
+@-webkit-keyframes bannerBatRain {
+  0% { -webkit-transform: translate3d(12px, -24px, 0); opacity: 0; }
+  20% { opacity: 0.52; }
+  100% { -webkit-transform: translate3d(-18px, 42px, 0); opacity: 0; }
+}
+@keyframes bannerBatRain {
+  0% { transform: translate3d(12px, -24px, 0); opacity: 0; }
+  20% { opacity: 0.52; }
+  100% { transform: translate3d(-18px, 42px, 0); opacity: 0; }
+}
+
+.banner-fire-bg {
+  -webkit-animation: bannerFireLiving 3.6s ease-in-out infinite;
+  animation: bannerFireLiving 3.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.banner-fire-ember {
+  -webkit-animation: bannerEmberRise 2.2s ease-out infinite;
+  animation: bannerEmberRise 2.2s ease-out infinite;
+  will-change: transform, opacity;
+}
+.banner-fire-heat {
+  -webkit-animation: bannerHeatPulse 1.8s ease-in-out infinite;
+  animation: bannerHeatPulse 1.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.banner-bolt-bg {
+  -webkit-animation: bannerBoltFlash 3.2s ease-in-out infinite;
+  animation: bannerBoltFlash 3.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.banner-bolt-arc-a {
+  -webkit-animation: bannerArcStrikeA 3.2s linear infinite;
+  animation: bannerArcStrikeA 3.2s linear infinite;
+  will-change: opacity;
+}
+.banner-bolt-arc-b {
+  -webkit-animation: bannerArcStrikeB 2.7s linear infinite;
+  animation: bannerArcStrikeB 2.7s linear infinite;
+  will-change: opacity;
+}
+.banner-dragon-bg {
+  -webkit-animation: bannerDragonBreathe 4.6s ease-in-out infinite;
+  animation: bannerDragonBreathe 4.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.banner-dragon-flare {
+  -webkit-animation: bannerDragonFlare 2.4s ease-out infinite;
+  animation: bannerDragonFlare 2.4s ease-out infinite;
+  will-change: transform, opacity;
+}
+.banner-bat-beam {
+  -webkit-animation: bannerBatBeam 5.4s ease-in-out infinite;
+  animation: bannerBatBeam 5.4s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.banner-bat-rain {
+  -webkit-animation: bannerBatRain 1.15s linear infinite;
+  animation: bannerBatRain 1.15s linear infinite;
+  will-change: transform, opacity;
+}
+
+/* =========================================================
+   HUD LAYOUT & PAINT CONTAINMENT
+   ========================================================= */
+.hud-contain {
+  contain: layout style;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .banner-fire-bg,
+  .banner-fire-ember,
+  .banner-fire-heat,
+  .banner-bolt-bg,
+  .banner-bolt-arc-a,
+  .banner-bolt-arc-b,
+  .banner-dragon-bg,
+  .banner-dragon-flare,
+  .banner-bat-beam,
+  .banner-bat-rain {
+    animation: none !important;
+    -webkit-animation: none !important;
+  }
+}

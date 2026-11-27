@@ -1,0 +1,828 @@
+import {
+  GameFormat,
+  IncomingFriendRequest,
+  IncomingSquadInvite,
+  MapId,
+  MatchMode,
+  OnlineMatchRoomInfo,
+  OnlinePlayerSummary,
+  PlayerLookSummary,
+  RemotePlayerState,
+  SquadMatchLaunchEvent,
+  SquadSyncSettings,
+} from './types';
+
+export interface MultiplayerShootEvent {
+  playerId: string;
+  ox: number;
+  oy: number;
+  oz: number;
+  tx: number;
+  ty: number;
+  tz: number;
+  weaponIndex: number;
+  silOn: boolean;
+}
+
+export interface MultiplayerDamagedEvent {
+  attackerId: string;
+  attackerNick: string;
+  damage: number;
+  hp: number;
+  armor: number;
+  isHeadshot: boolean;
+}
+
+export interface MultiplayerKillEvent {
+  killerId: string;
+  killerNick: string;
+  victimId: string;
+  victimNick: string;
+  weaponIndex: number | null;
+  isHeadshot: boolean;
+}
+
+export interface MultiplayerIceWallEvent {
+  playerId: string;
+  cx: number;
+  cz: number;
+  y0: number;
+  sx: number;
+  sz: number;
+}
+
+export interface MultiplayerGrenadeEvent {
+  playerId: string;
+  kind: 'frag' | 'smoke';
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+}
+
+export interface MultiplayerLikeReceivedEvent {
+  fromPlayerId: string;
+  fromNick: string;
+  fromElitePass: boolean;
+}
+
+export type SendStatePayload = Omit<RemotePlayerState, 'playerId' | 'look' | 'nick'> & {
+  nick?: string;
+  look?: PlayerLookSummary;
+};
+
+export interface ServerRestartUpdateEvent {
+  appVersion: string;
+  buildId: string;
+  buildCode: number;
+  serverEpoch?: number;
+  countdownSec?: number;
+  updatedAt?: string;
+}
+
+export interface MultiplayerCallbacks {
+  onConnectionChange?: (connected: boolean) => void;
+  onLatencyChange?: (latencyMs: number | null) => void;
+  onOnlinePlayers?: (players: OnlinePlayerSummary[]) => void;
+  onIncomingFriendRequest?: (req: IncomingFriendRequest) => void;
+  onFriendAccepted?: (player: OnlinePlayerSummary) => void;
+  onIncomingSquadInvite?: (inv: IncomingSquadInvite) => void;
+  onSquadUpdated?: (
+    squadId: string | null,
+    members: OnlinePlayerSummary[],
+    leaderId?: string | null,
+    settings?: { gameFormat?: GameFormat; mapId?: MapId; matchMode?: MatchMode },
+  ) => void;
+  onSquadSettingsUpdated?: (settings: SquadSyncSettings) => void;
+  onSquadMatchLaunch?: (ev: SquadMatchLaunchEvent) => void;
+  onMatchPlayerJoined?: (player: RemotePlayerState) => void;
+  onMatchPlayerLeft?: (playerId: string) => void;
+  onMatchState?: (state: RemotePlayerState) => void;
+  onMatchShoot?: (ev: MultiplayerShootEvent) => void;
+  onMatchDamaged?: (ev: MultiplayerDamagedEvent) => void;
+  onMatchKill?: (ev: MultiplayerKillEvent) => void;
+  onMatchIceWall?: (ev: MultiplayerIceWallEvent) => void;
+  onMatchGrenade?: (ev: MultiplayerGrenadeEvent) => void;
+  onMatchLikeReceived?: (ev: MultiplayerLikeReceivedEvent) => void;
+  onServerRestartUpdate?: (ev: ServerRestartUpdateEvent) => void;
+  onToast?: (message: string) => void;
+}
+
+export class MultiplayerClient {
+  public readonly playerId: string;
+  public latencyMs: number | null = null;
+  private callbacks: MultiplayerCallbacks = {};
+  private ws: WebSocket | null = null;
+  private disposed = false;
+  private reconnectTimer: number | null = null;
+  private pingTimer: number | null = null;
+  private reconnectAttempt = 0;
+
+  private profile: {
+    nick: string;
+    level: number;
+    status: 'lobby' | 'matchmaking' | 'ingame';
+    mapId: MapId;
+    matchMode: MatchMode;
+    look: PlayerLookSummary;
+  } | null = null;
+
+  private pendingFriendAck:
+    | ((res: {
+        ok: boolean;
+        message: string;
+        player?: OnlinePlayerSummary;
+        isOnline?: boolean;
+        isPlaceholder?: boolean;
+        placeholderQuery?: string;
+      }) => void)
+    | null = null;
+  private pendingFriendAckTimer: number | null = null;
+
+  private pendingMatchJoin: ((room: OnlineMatchRoomInfo | null) => void) | null = null;
+  private pendingMatchJoinTimer: number | null = null;
+  private openWaiters: Array<(connected: boolean) => void> = [];
+
+  public activeRoomId: string | null = null;
+
+  constructor(playerId: string, callbacks: MultiplayerCallbacks = {}) {
+    this.playerId = playerId;
+    this.callbacks = callbacks;
+  }
+
+  public setCallbacks(next: MultiplayerCallbacks): void {
+    this.callbacks = { ...this.callbacks, ...next };
+  }
+
+  public isConnected(): boolean {
+    return this.ws?.readyState === WebSocket.OPEN;
+  }
+
+  private resolveOpenWaiters(ok: boolean): void {
+    if (this.openWaiters.length === 0) return;
+    const list = this.openWaiters.splice(0, this.openWaiters.length);
+    for (const fn of list) {
+      fn(ok);
+    }
+  }
+
+  public ensureConnected(timeoutMs = 2600): Promise<boolean> {
+    if (this.isConnected()) return Promise.resolve(true);
+    if (this.disposed) return Promise.resolve(false);
+    if (!this.ws && this.profile) {
+      this.connect(this.profile);
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        resolve(ok);
+      };
+      const timer = window.setTimeout(() => {
+        this.openWaiters = this.openWaiters.filter((fn) => fn !== done);
+        done(this.isConnected());
+      }, timeoutMs);
+      this.openWaiters.push(done);
+    });
+  }
+
+  public connect(profile: {
+    nick: string;
+    level: number;
+    status: 'lobby' | 'matchmaking' | 'ingame';
+    mapId: MapId;
+    matchMode: MatchMode;
+    look: PlayerLookSummary;
+  }): void {
+    this.profile = profile;
+    if (this.disposed || typeof window === 'undefined') return;
+    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+      this.updatePresence(profile);
+      return;
+    }
+
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const url = `${proto}//${window.location.host}/ws/game`;
+
+    let socket: WebSocket;
+    try {
+      socket = new WebSocket(url);
+    } catch {
+      this.scheduleReconnect();
+      return;
+    }
+    this.ws = socket;
+
+    socket.onopen = () => {
+      if (this.disposed || this.ws !== socket) {
+        socket.close();
+        return;
+      }
+      this.reconnectAttempt = 0;
+      this.callbacks.onConnectionChange?.(true);
+      if (this.profile) {
+        this.sendJson({
+          type: 'presence:hello',
+          playerId: this.playerId,
+          nick: this.profile.nick,
+          level: this.profile.level,
+          status: this.profile.status,
+          mapId: this.profile.mapId,
+          matchMode: this.profile.matchMode,
+          look: this.profile.look,
+        });
+      }
+      this.resolveOpenWaiters(true);
+      this.startPingLoop();
+    };
+
+    socket.onmessage = (ev) => {
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(String(ev.data)) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+      this.handleMessage(msg);
+    };
+
+    socket.onclose = () => {
+      if (this.ws === socket) {
+        this.ws = null;
+      }
+      this.stopPingLoop();
+      this.latencyMs = null;
+      this.callbacks.onLatencyChange?.(null);
+      this.callbacks.onConnectionChange?.(false);
+      if (!this.disposed) {
+        this.scheduleReconnect();
+      }
+    };
+
+    socket.onerror = () => {
+      // handled cleanly in onclose
+    };
+  }
+
+  private rttSamples: number[] = [];
+  private pingWarmupTimer: number | null = null;
+  private visibilityListenerBound = false;
+
+  private readonly onVisibilityChange = (): void => {
+    if (this.disposed || typeof document === 'undefined') return;
+    if (document.hidden) return;
+    // Reset stale RTT samples when returning from a background tab to eliminate artificial 1000ms+ spikes
+    this.rttSamples = [];
+    if (this.isConnected()) {
+      if (this.pingWarmupTimer !== null) window.clearTimeout(this.pingWarmupTimer);
+      this.pingWarmupTimer = window.setTimeout(() => {
+        this.pingWarmupTimer = null;
+        if (this.isConnected() && !document.hidden) {
+          this.sendPingFrame();
+        }
+      }, 120);
+    }
+  };
+
+  private sendPingFrame(): void {
+    if (!this.isConnected() || !this.ws) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (this.ws.bufferedAmount > 2048) return;
+    this.ws.send(`{"type":"net:ping","t":${Math.round(performance.now())}}`);
+  }
+
+  private startPingLoop(): void {
+    this.stopPingLoop();
+    this.rttSamples = [];
+    if (!this.visibilityListenerBound && typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
+      this.visibilityListenerBound = true;
+    }
+    this.sendPingFrame();
+    this.pingWarmupTimer = window.setTimeout(() => {
+      this.pingWarmupTimer = null;
+      this.sendPingFrame();
+    }, 380);
+    this.pingTimer = window.setInterval(() => {
+      this.sendPingFrame();
+    }, 2400);
+  }
+
+  private stopPingLoop(): void {
+    if (this.pingWarmupTimer !== null) {
+      window.clearTimeout(this.pingWarmupTimer);
+      this.pingWarmupTimer = null;
+    }
+    if (this.pingTimer !== null) {
+      window.clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
+  }
+
+  public updatePresence(profile: {
+    nick: string;
+    level: number;
+    status: 'lobby' | 'matchmaking' | 'ingame';
+    mapId: MapId;
+    matchMode: MatchMode;
+    look: PlayerLookSummary;
+  }): void {
+    this.profile = profile;
+    this.sendJson({
+      type: 'presence:update',
+      playerId: this.playerId,
+      nick: profile.nick,
+      level: profile.level,
+      status: profile.status,
+      mapId: profile.mapId,
+      matchMode: profile.matchMode,
+      look: profile.look,
+    });
+  }
+
+  public sendFriendRequest(query: string): Promise<{
+    ok: boolean;
+    message: string;
+    player?: OnlinePlayerSummary;
+    isOnline?: boolean;
+    isPlaceholder?: boolean;
+    placeholderQuery?: string;
+  }> {
+    const clean = query.trim();
+    if (!clean) {
+      return Promise.resolve({ ok: false, message: 'Digite o apelido ou ID (ex: MHP-XXXX).' });
+    }
+    if (!this.isConnected()) {
+      return Promise.resolve({ ok: false, message: 'Conectando ao servidor multiplayer… tente novamente em instantes.' });
+    }
+    if (this.pendingFriendAckTimer !== null) {
+      window.clearTimeout(this.pendingFriendAckTimer);
+    }
+    if (this.pendingFriendAck) {
+      this.pendingFriendAck({ ok: false, message: 'Solicitação substituída.' });
+    }
+
+    return new Promise((resolve) => {
+      this.pendingFriendAck = resolve;
+      this.pendingFriendAckTimer = window.setTimeout(() => {
+        this.pendingFriendAck = null;
+        this.pendingFriendAckTimer = null;
+        resolve({ ok: false, message: 'Tempo esgotado ao buscar jogador no servidor.' });
+      }, 2600);
+      this.sendJson({ type: 'friend:request', query: clean });
+    });
+  }
+
+  public respondFriendRequest(fromPlayerId: string, accept: boolean): void {
+    this.sendJson({ type: 'friend:respond', fromPlayerId, accept });
+  }
+
+  public sendSquadInvite(
+    targetPlayerId: string,
+    settings?: { gameFormat: GameFormat; mapId: MapId; matchMode: MatchMode },
+  ): void {
+    this.sendJson({
+      type: 'squad:invite',
+      targetPlayerId,
+      ...(settings || {}),
+    });
+  }
+
+  public syncSquadSettings(settings: { gameFormat: GameFormat; mapId: MapId; matchMode: MatchMode }): void {
+    this.sendJson({
+      type: 'squad:sync-settings',
+      ...settings,
+    });
+  }
+
+  public launchSquadMatch(settings: { gameFormat: GameFormat; mapId: MapId; matchMode: MatchMode }): void {
+    this.sendJson({
+      type: 'squad:launch',
+      ...settings,
+    });
+  }
+
+  public respondSquadInvite(squadId: string, fromPlayerId: string, accept: boolean): void {
+    this.sendJson({ type: 'squad:respond', squadId, fromPlayerId, accept });
+  }
+
+  public kickOrLeaveSquad(targetPlayerId?: string): void {
+    this.sendJson({ type: 'squad:remove', targetPlayerId });
+  }
+
+  public async joinOnlineMatch(params: {
+    mapId: MapId;
+    gameFormat?: GameFormat;
+    matchMode: MatchMode;
+    squadId: string | null;
+    squadMemberIds: string[];
+    preferredRoomId?: string | null;
+    nick: string;
+    look: PlayerLookSummary;
+  }): Promise<OnlineMatchRoomInfo | null> {
+    if (!this.isConnected()) {
+      const ok = await this.ensureConnected(2600);
+      if (!ok) return null;
+    }
+    if (this.pendingMatchJoinTimer !== null) {
+      window.clearTimeout(this.pendingMatchJoinTimer);
+    }
+    if (this.pendingMatchJoin) {
+      this.pendingMatchJoin(null);
+    }
+
+    return new Promise((resolve) => {
+      this.pendingMatchJoin = resolve;
+      this.pendingMatchJoinTimer = window.setTimeout(() => {
+        this.pendingMatchJoin = null;
+        this.pendingMatchJoinTimer = null;
+        resolve(null);
+      }, 3500);
+
+      this.sendJson({
+        type: 'match:join',
+        mapId: params.mapId,
+        gameFormat: params.gameFormat,
+        matchMode: params.matchMode,
+        squadId: params.squadId,
+        squadMemberIds: params.squadMemberIds,
+        preferredRoomId: params.preferredRoomId || null,
+        nick: params.nick,
+        look: params.look,
+      });
+    });
+  }
+
+  public leaveOnlineMatch(): void {
+    if (!this.activeRoomId) return;
+    this.activeRoomId = null;
+    this.sendJson({ type: 'match:leave' });
+  }
+
+  public sendState(state: SendStatePayload): void {
+    if (!this.activeRoomId || !this.isConnected()) return;
+    // Drop stale movement snapshots if WebSocket send buffer is congested (prevents bufferbloat ping spikes)
+    if (this.ws && this.ws.bufferedAmount > 4096) return;
+    this.sendJson({
+      type: 'match:state',
+      roomId: this.activeRoomId,
+      ...state,
+      x: Math.round(state.x * 100) / 100,
+      y: Math.round(state.y * 100) / 100,
+      z: Math.round(state.z * 100) / 100,
+      yaw: Math.round(state.yaw * 1000) / 1000,
+      pitch: Math.round(state.pitch * 1000) / 1000,
+    });
+  }
+
+  public sendShoot(ev: Omit<MultiplayerShootEvent, 'playerId'>): void {
+    if (!this.activeRoomId || !this.isConnected()) return;
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    this.sendJson({
+      type: 'match:shoot',
+      roomId: this.activeRoomId,
+      ox: r2(ev.ox),
+      oy: r2(ev.oy),
+      oz: r2(ev.oz),
+      tx: r2(ev.tx),
+      ty: r2(ev.ty),
+      tz: r2(ev.tz),
+      weaponIndex: ev.weaponIndex,
+      silOn: ev.silOn,
+    });
+  }
+
+  public sendHit(targetId: string, damage: number, isHeadshot: boolean, weaponIndex: number | null): void {
+    if (!this.activeRoomId || !this.isConnected()) return;
+    this.sendJson({
+      type: 'match:hit',
+      roomId: this.activeRoomId,
+      targetId,
+      damage: Math.round(damage),
+      isHeadshot,
+      weaponIndex,
+    });
+  }
+
+  public sendIceWall(ev: Omit<MultiplayerIceWallEvent, 'playerId'>): void {
+    if (!this.activeRoomId || !this.isConnected()) return;
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    this.sendJson({
+      type: 'match:icewall',
+      roomId: this.activeRoomId,
+      cx: r2(ev.cx),
+      cz: r2(ev.cz),
+      y0: r2(ev.y0),
+      sx: r2(ev.sx),
+      sz: r2(ev.sz),
+    });
+  }
+
+  public sendGrenade(ev: Omit<MultiplayerGrenadeEvent, 'playerId'>): void {
+    if (!this.activeRoomId || !this.isConnected()) return;
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    this.sendJson({
+      type: 'match:grenade',
+      roomId: this.activeRoomId,
+      kind: ev.kind,
+      x: r2(ev.x),
+      y: r2(ev.y),
+      z: r2(ev.z),
+      vx: r2(ev.vx),
+      vy: r2(ev.vy),
+      vz: r2(ev.vz),
+    });
+  }
+
+  public sendLike(targetPlayerId: string): void {
+    if (!targetPlayerId || !this.isConnected()) return;
+    this.sendJson({
+      type: 'match:like',
+      targetPlayerId,
+    });
+  }
+
+  private scheduleReconnect(): void {
+    if (this.disposed || this.reconnectTimer !== null) return;
+    const delay = Math.min(5000, 900 * Math.pow(1.5, this.reconnectAttempt));
+    this.reconnectAttempt += 1;
+    this.reconnectTimer = window.setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.profile) {
+        this.connect(this.profile);
+      }
+    }, delay);
+  }
+
+  private sendJson(payload: unknown): void {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(payload));
+    }
+  }
+
+  private handleMessage(msg: Record<string, unknown>): void {
+    const type = String(msg.type || '');
+
+    if (type === 'net:pong') {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      const sentAt = Number(msg.t);
+      if (Number.isFinite(sentAt) && sentAt > 0) {
+        const delta = performance.now() - sentAt;
+        // Reject stalled-tab or GC-frozen outlier pongs (> 1800ms)
+        if (delta > 0 && delta < 1800) {
+          const rawRtt = Math.max(1, Math.min(999, Math.round(delta)));
+          // Dampen single-frame browser GC jitter when steady-state RTT is already established
+          if (this.latencyMs !== null && this.rttSamples.length >= 3 && rawRtt > this.latencyMs * 2.8 + 110) {
+            this.rttSamples.push(Math.round(this.latencyMs + (rawRtt - this.latencyMs) * 0.25));
+          } else {
+            this.rttSamples.push(rawRtt);
+          }
+          if (this.rttSamples.length > 5) this.rttSamples.shift();
+          const sorted = [...this.rttSamples].sort((a, b) => a - b);
+          const filtered = sorted[Math.floor((sorted.length - 1) * 0.35)];
+          this.latencyMs =
+            this.latencyMs === null ? filtered : Math.round(this.latencyMs * 0.42 + filtered * 0.58);
+          this.callbacks.onLatencyChange?.(this.latencyMs);
+        }
+      }
+      return;
+    }
+
+    if (type === 'presence:list') {
+      const list = Array.isArray(msg.players) ? (msg.players as OnlinePlayerSummary[]) : [];
+      this.callbacks.onOnlinePlayers?.(list);
+      return;
+    }
+
+    if (type === 'friend:request-ack') {
+      if (this.pendingFriendAckTimer !== null) {
+        window.clearTimeout(this.pendingFriendAckTimer);
+        this.pendingFriendAckTimer = null;
+      }
+      const resolver = this.pendingFriendAck;
+      this.pendingFriendAck = null;
+      if (resolver) {
+        resolver({
+          ok: Boolean(msg.ok),
+          message: String(msg.message || ''),
+          player: msg.player as OnlinePlayerSummary | undefined,
+          isOnline: msg.isOnline === undefined ? undefined : Boolean(msg.isOnline),
+          isPlaceholder: Boolean(msg.isPlaceholder),
+          placeholderQuery:
+            typeof msg.placeholderQuery === 'string' ? msg.placeholderQuery : undefined,
+        });
+      }
+      return;
+    }
+
+    if (type === 'friend:incoming') {
+      this.callbacks.onIncomingFriendRequest?.(msg.request as IncomingFriendRequest);
+      return;
+    }
+
+    if (type === 'friend:accepted') {
+      const player = msg.player as OnlinePlayerSummary | undefined;
+      if (player) this.callbacks.onFriendAccepted?.(player);
+      return;
+    }
+
+    if (type === 'squad:incoming') {
+      this.callbacks.onIncomingSquadInvite?.(msg.invite as IncomingSquadInvite);
+      return;
+    }
+
+    if (type === 'squad:updated') {
+      const squadId = msg.squadId ? String(msg.squadId) : null;
+      const leaderId = msg.leaderId ? String(msg.leaderId) : null;
+      const members = Array.isArray(msg.members) ? (msg.members as OnlinePlayerSummary[]) : [];
+      const fmt: GameFormat | undefined =
+        msg.gameFormat === 'clash1v1'
+          ? 'clash1v1'
+          : msg.gameFormat === 'clash2v2'
+            ? 'clash2v2'
+            : msg.gameFormat === 'clash4v4'
+              ? 'clash4v4'
+              : msg.gameFormat === 'br'
+                ? 'br'
+                : undefined;
+      this.callbacks.onSquadUpdated?.(squadId, members, leaderId, {
+        gameFormat: fmt,
+        mapId: typeof msg.mapId === 'string' ? (msg.mapId as MapId) : undefined,
+        matchMode: msg.matchMode === 'ranked' ? 'ranked' : msg.matchMode === 'classic' ? 'classic' : undefined,
+      });
+      return;
+    }
+
+    if (type === 'squad:settings-updated') {
+      const fmt: GameFormat =
+        msg.gameFormat === 'clash1v1'
+          ? 'clash1v1'
+          : msg.gameFormat === 'clash2v2'
+            ? 'clash2v2'
+            : msg.gameFormat === 'clash4v4'
+              ? 'clash4v4'
+              : 'br';
+      this.callbacks.onSquadSettingsUpdated?.({
+        squadId: String(msg.squadId || ''),
+        leaderId: String(msg.leaderId || ''),
+        gameFormat: fmt,
+        mapId: (typeof msg.mapId === 'string' ? msg.mapId : 'bermuda') as MapId,
+        matchMode: msg.matchMode === 'ranked' ? 'ranked' : 'classic',
+      });
+      return;
+    }
+
+    if (type === 'squad:match-launch') {
+      const fmt: GameFormat =
+        msg.gameFormat === 'clash1v1'
+          ? 'clash1v1'
+          : msg.gameFormat === 'clash2v2'
+            ? 'clash2v2'
+            : msg.gameFormat === 'clash4v4'
+              ? 'clash4v4'
+              : 'br';
+      this.callbacks.onSquadMatchLaunch?.({
+        squadId: String(msg.squadId || ''),
+        leaderId: String(msg.leaderId || ''),
+        leaderNick: String(msg.leaderNick || 'Líder'),
+        gameFormat: fmt,
+        mapId: (typeof msg.mapId === 'string' ? msg.mapId : 'bermuda') as MapId,
+        matchMode: msg.matchMode === 'ranked' ? 'ranked' : 'classic',
+        roomId: typeof msg.roomId === 'string' ? msg.roomId : undefined,
+      });
+      return;
+    }
+
+    if (type === 'match:joined') {
+      if (this.pendingMatchJoinTimer !== null) {
+        window.clearTimeout(this.pendingMatchJoinTimer);
+        this.pendingMatchJoinTimer = null;
+      }
+      const room = msg.room as OnlineMatchRoomInfo | undefined;
+      if (room) {
+        this.activeRoomId = room.roomId;
+      }
+      const resolver = this.pendingMatchJoin;
+      this.pendingMatchJoin = null;
+      if (resolver) {
+        resolver(room || null);
+      }
+      return;
+    }
+
+    if (type === 'match:player-joined') {
+      const player = msg.player as RemotePlayerState | undefined;
+      if (player && player.playerId !== this.playerId) {
+        this.callbacks.onMatchPlayerJoined?.(player);
+      }
+      return;
+    }
+
+    if (type === 'match:player-left') {
+      const pid = String(msg.playerId || '');
+      if (pid) this.callbacks.onMatchPlayerLeft?.(pid);
+      return;
+    }
+
+    if (type === 'match:state') {
+      const st = msg.state as RemotePlayerState | undefined;
+      if (st && st.playerId !== this.playerId) {
+        this.callbacks.onMatchState?.(st);
+      }
+      return;
+    }
+
+    if (type === 'match:shoot') {
+      const ev = msg as unknown as MultiplayerShootEvent;
+      if (ev.playerId && ev.playerId !== this.playerId) {
+        this.callbacks.onMatchShoot?.(ev);
+      }
+      return;
+    }
+
+    if (type === 'match:damaged') {
+      this.callbacks.onMatchDamaged?.(msg as unknown as MultiplayerDamagedEvent);
+      return;
+    }
+
+    if (type === 'match:kill') {
+      this.callbacks.onMatchKill?.(msg as unknown as MultiplayerKillEvent);
+      return;
+    }
+
+    if (type === 'match:icewall') {
+      const ev = msg as unknown as MultiplayerIceWallEvent;
+      if (ev.playerId && ev.playerId !== this.playerId) {
+        this.callbacks.onMatchIceWall?.(ev);
+      }
+      return;
+    }
+
+    if (type === 'match:grenade') {
+      const ev = msg as unknown as MultiplayerGrenadeEvent;
+      if (ev.playerId && ev.playerId !== this.playerId) {
+        this.callbacks.onMatchGrenade?.(ev);
+      }
+      return;
+    }
+
+    if (type === 'match:like-received') {
+      this.callbacks.onMatchLikeReceived?.({
+        fromPlayerId: String(msg.fromPlayerId || ''),
+        fromNick: String(msg.fromNick || 'Jogador'),
+        fromElitePass: Boolean(msg.fromElitePass ?? msg.fromMarvelPass),
+      });
+      return;
+    }
+
+    if (type === 'server:restart-update') {
+      this.callbacks.onServerRestartUpdate?.({
+        appVersion: String(msg.appVersion || ''),
+        buildId: String(msg.buildId || ''),
+        buildCode: Number(msg.buildCode || 0),
+        serverEpoch: typeof msg.serverEpoch === 'number' ? msg.serverEpoch : undefined,
+        countdownSec: typeof msg.countdownSec === 'number' ? msg.countdownSec : 3,
+        updatedAt: typeof msg.updatedAt === 'string' ? msg.updatedAt : undefined,
+      });
+      return;
+    }
+
+    if (type === 'system:toast') {
+      const text = String(msg.message || '');
+      if (text) this.callbacks.onToast?.(text);
+    }
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    this.stopPingLoop();
+    if (this.visibilityListenerBound && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+      this.visibilityListenerBound = false;
+    }
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.pendingFriendAckTimer !== null) {
+      window.clearTimeout(this.pendingFriendAckTimer);
+      this.pendingFriendAckTimer = null;
+    }
+    if (this.pendingMatchJoinTimer !== null) {
+      window.clearTimeout(this.pendingMatchJoinTimer);
+      this.pendingMatchJoinTimer = null;
+    }
+    if (this.ws) {
+      try {
+        this.ws.close();
+      } catch {
+        // ignore
+      }
+      this.ws = null;
+    }
+  }
+}

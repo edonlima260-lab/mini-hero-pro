@@ -1,0 +1,1563 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Ilha Tropical 3D &amp; Minimapa Top-Down — Three.js (Arquivo Único)</title>
+    <meta name="description" content="Cenário 3D de ilha tropical com mar turquesa, rio central, montanhas, vila de casas com laje, vegetação instanciada e minimapa ortográfico em tempo real." />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+          "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+        }
+      }
+    </script>
+    <style>
+      :root {
+        --hud-bg: rgba(8, 15, 24, 0.84);
+        --hud-border: rgba(56, 189, 248, 0.42);
+        --hud-accent: #38bdf8;
+        --hud-gold: #facc15;
+        --hud-text: #f1f5f9;
+        --hud-muted: #94a3b8;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0b2436;
+        font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        color: var(--hud-text);
+        user-select: none;
+      }
+
+      #viewport {
+        position: fixed;
+        inset: 0;
+        width: 100vw;
+        height: 100vh;
+        display: block;
+      }
+
+      #hud-info {
+        position: fixed;
+        top: 16px;
+        left: 16px;
+        z-index: 20;
+        background: var(--hud-bg);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 12px;
+        padding: 10px 14px;
+        max-width: min(310px, calc(100vw - 260px));
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
+      }
+
+      #hud-info h1 {
+        font-size: 13px;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: #ffffff;
+      }
+
+      #hud-info .sub {
+        margin-top: 4px;
+        font-size: 11px;
+        line-height: 1.45;
+        color: var(--hud-muted);
+      }
+
+      #hud-info .keys {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        margin-top: 8px;
+      }
+
+      .key-badge {
+        font-size: 10px;
+        font-weight: 700;
+        color: #e2e8f0;
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 5px;
+        padding: 2px 6px;
+      }
+
+      #minimap-shell {
+        position: fixed;
+        top: 16px;
+        right: 16px;
+        z-index: 25;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 6px;
+        pointer-events: none;
+      }
+
+      #minimap-frame {
+        position: relative;
+        width: 224px;
+        height: 224px;
+        border-radius: 14px;
+        border: 2px solid rgba(56, 189, 248, 0.65);
+        box-shadow:
+          0 12px 32px rgba(0, 0, 0, 0.52),
+          inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+          inset 0 0 22px rgba(4, 12, 22, 0.45);
+        overflow: hidden;
+        background: transparent;
+      }
+
+      .mm-corner {
+        position: absolute;
+        width: 14px;
+        height: 14px;
+        border-color: var(--hud-gold);
+        border-style: solid;
+        z-index: 3;
+      }
+      .mm-corner.tl { top: 4px; left: 4px; border-width: 2px 0 0 2px; border-radius: 3px 0 0 0; }
+      .mm-corner.tr { top: 4px; right: 4px; border-width: 2px 2px 0 0; border-radius: 0 3px 0 0; }
+      .mm-corner.bl { bottom: 4px; left: 4px; border-width: 0 0 2px 2px; border-radius: 0 0 0 3px; }
+      .mm-corner.br { bottom: 4px; right: 4px; border-width: 0 2px 2px 0; border-radius: 0 0 3px 0; }
+
+      #minimap-grid {
+        position: absolute;
+        inset: 0;
+        z-index: 2;
+      }
+
+      .mm-cardinal {
+        position: absolute;
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+        z-index: 4;
+      }
+      .mm-cardinal.n { top: 4px; left: 50%; transform: translateX(-50%); color: var(--hud-gold); }
+      .mm-cardinal.s { bottom: 4px; left: 50%; transform: translateX(-50%); color: #e2e8f0; }
+      .mm-cardinal.w { left: 6px; top: 50%; transform: translateY(-50%); color: #e2e8f0; }
+      .mm-cardinal.e { right: 6px; top: 50%; transform: translateY(-50%); color: #e2e8f0; }
+
+      #minimap-player {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 44px;
+        height: 44px;
+        margin-left: -22px;
+        margin-top: -22px;
+        z-index: 5;
+        transform-origin: 50% 50%;
+        filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.85));
+      }
+
+      #minimap-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        width: 224px;
+        padding: 5px 8px;
+        background: var(--hud-bg);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 10px;
+        pointer-events: auto;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+      }
+
+      #minimap-coords {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 10.5px;
+        font-weight: 700;
+        color: #bae6fd;
+      }
+
+      .mm-actions {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .mm-btn {
+        background: rgba(255, 255, 255, 0.09);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        color: #f8fafc;
+        font-size: 11px;
+        font-weight: 700;
+        height: 22px;
+        min-width: 24px;
+        padding: 0 6px;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+
+      .mm-btn:hover {
+        background: rgba(56, 189, 248, 0.24);
+        border-color: rgba(56, 189, 248, 0.7);
+      }
+
+      .mm-btn.active {
+        background: rgba(250, 204, 21, 0.22);
+        border-color: rgba(250, 204, 21, 0.8);
+        color: #fde047;
+      }
+
+      #camera-dock {
+        position: fixed;
+        bottom: 16px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 20;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 10px;
+        background: var(--hud-bg);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 12px;
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);
+      }
+
+      .cam-btn {
+        background: rgba(255, 255, 255, 0.07);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        color: #e2e8f0;
+        font-size: 11px;
+        font-weight: 700;
+        padding: 6px 11px;
+        border-radius: 8px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+
+      .cam-btn:hover {
+        background: rgba(56, 189, 248, 0.22);
+        border-color: rgba(56, 189, 248, 0.65);
+        color: #ffffff;
+      }
+
+      @media (max-width: 640px) {
+        #minimap-frame,
+        #minimap-bar {
+          width: 158px;
+        }
+        #minimap-frame {
+          height: 158px;
+        }
+        #hud-info .sub {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="viewport"></canvas>
+
+    <div id="hud-info">
+      <h1>Ilha Tropical 3D</h1>
+      <div class="sub">
+        Cenário modular com rio central, montanhas, vila de casas com laje, vegetação instanciada e minimapa top-down em tempo real.
+      </div>
+      <div class="keys">
+        <span class="key-badge">WASD Mover</span>
+        <span class="key-badge">Q/E Altura</span>
+        <span class="key-badge">Shift Correr</span>
+        <span class="key-badge">Mouse Girar / Zoom</span>
+      </div>
+    </div>
+
+    <div id="minimap-shell">
+      <div id="minimap-frame">
+        <div class="mm-corner tl"></div>
+        <div class="mm-corner tr"></div>
+        <div class="mm-corner bl"></div>
+        <div class="mm-corner br"></div>
+        <svg id="minimap-grid" viewBox="0 0 224 224" aria-hidden="true">
+          <circle cx="112" cy="112" r="56" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="1" stroke-dasharray="3 4" />
+          <circle cx="112" cy="112" r="98" fill="none" stroke="rgba(56,189,248,0.22)" stroke-width="1" />
+          <line x1="112" y1="16" x2="112" y2="208" stroke="rgba(255,255,255,0.09)" stroke-width="1" />
+          <line x1="16" y1="112" x2="208" y2="112" stroke="rgba(255,255,255,0.09)" stroke-width="1" />
+        </svg>
+        <span class="mm-cardinal n">N</span>
+        <span class="mm-cardinal s">S</span>
+        <span class="mm-cardinal w">O</span>
+        <span class="mm-cardinal e">L</span>
+        <svg id="minimap-player" viewBox="0 0 44 44" aria-hidden="true">
+          <path d="M22 22 L11 4 A19 19 0 0 1 33 4 Z" fill="rgba(250, 204, 21, 0.28)" />
+          <polygon points="22,8 30,29 22,24.5 14,29" fill="#facc15" stroke="#0f172a" stroke-width="1.8" stroke-linejoin="round" />
+          <circle cx="22" cy="22" r="2.6" fill="#ffffff" />
+        </svg>
+      </div>
+      <div id="minimap-bar">
+        <span id="minimap-coords">X 0 · Z 0</span>
+        <div class="mm-actions">
+          <button id="btn-mm-out" class="mm-btn" title="Afastar zoom do minimapa">−</button>
+          <button id="btn-mm-in" class="mm-btn" title="Aproximar zoom do minimapa">+</button>
+          <button id="btn-mm-full" class="mm-btn" title="Alternar visão geral da ilha">Ilha</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="camera-dock">
+      <button class="cam-btn" data-preset="overview">Vista Aérea</button>
+      <button class="cam-btn" data-preset="village">Vila &amp; Rio</button>
+      <button class="cam-btn" data-preset="beach">Praia &amp; Foz</button>
+      <button class="cam-btn" data-preset="mountains">Montanhas</button>
+    </div>
+
+    <script type="module">
+      import * as THREE from 'three';
+      import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+      import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+      const MAP_CONFIG = {
+        worldSize: 440,
+        terrainSegments: 210,
+        islandRadius: 168,
+        seaLevel: 0,
+        riverWaterY: 0.14,
+        minimapDefaultZoom: 95,
+        minimapFullZoom: 192,
+      };
+
+      function hash2(x, y) {
+        const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+        return n - Math.floor(n);
+      }
+
+      function valueNoise(x, y) {
+        const ix = Math.floor(x);
+        const iy = Math.floor(y);
+        const fx = x - ix;
+        const fy = y - iy;
+        const ux = fx * fx * (3 - 2 * fx);
+        const uy = fy * fy * (3 - 2 * fy);
+        const a = hash2(ix, iy);
+        const b = hash2(ix + 1, iy);
+        const c = hash2(ix, iy + 1);
+        const d = hash2(ix + 1, iy + 1);
+        return (a * (1 - ux) + b * ux) * (1 - uy) + (c * (1 - ux) + d * ux) * uy;
+      }
+
+      function fbm(x, y, octaves = 4) {
+        let sum = 0;
+        let amp = 0.5;
+        let freq = 1;
+        for (let i = 0; i < octaves; i++) {
+          sum += valueNoise(x * freq, y * freq) * amp;
+          freq *= 2.03;
+          amp *= 0.5;
+        }
+        return sum;
+      }
+
+      function smoothstep(edge0, edge1, x) {
+        const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+        return t * t * (3 - 2 * t);
+      }
+
+      function seededRandom(seed) {
+        let s = seed >>> 0;
+        return () => {
+          s = (s * 1664525 + 1013904223) >>> 0;
+          return s / 4294967296;
+        };
+      }
+
+      function getRiverCenterX(z) {
+        return Math.sin(z * 0.0175 + 0.35) * 19 + Math.cos(z * 0.009) * 8;
+      }
+
+      function getRiverHalfWidth(z) {
+        const mouthFactor = smoothstep(55, 155, z);
+        const springFactor = smoothstep(-90, -155, z);
+        return 11.5 + mouthFactor * 8.5 - springFactor * 4.5 + Math.sin(z * 0.04) * 1.1;
+      }
+
+      const DIRT_ROADS = [
+        [{ x: 29, z: -64 }, { x: 35, z: -30 }, { x: 39, z: 6 }, { x: 34, z: 46 }, { x: 24, z: 86 }],
+        [{ x: -34, z: -62 }, { x: -39, z: -24 }, { x: -38, z: 16 }, { x: -32, z: 54 }, { x: -24, z: 90 }],
+        [{ x: -82, z: 14 }, { x: -40, z: 12 }, { x: getRiverCenterX(10), z: 10 }, { x: 40, z: 8 }, { x: 86, z: 12 }],
+        [{ x: -74, z: 58 }, { x: -34, z: 54 }, { x: getRiverCenterX(54) - getRiverHalfWidth(54) - 2, z: 54 }],
+        [{ x: 82, z: -32 }, { x: 36, z: -30 }, { x: getRiverCenterX(-28) + getRiverHalfWidth(-28) + 2, z: -28 }],
+        [{ x: -76, z: -30 }, { x: -38, z: -26 }, { x: getRiverCenterX(-26) - getRiverHalfWidth(-26) - 2, z: -26 }],
+        [{ x: 78, z: 52 }, { x: 35, z: 48 }, { x: getRiverCenterX(48) + getRiverHalfWidth(48) + 2, z: 48 }],
+      ];
+
+      function distToSegmentSq(px, pz, ax, az, bx, bz) {
+        const vx = bx - ax;
+        const vz = bz - az;
+        const wx = px - ax;
+        const wz = pz - az;
+        const lenSq = vx * vx + vz * vz;
+        const t = lenSq > 1e-6 ? Math.max(0, Math.min(1, (wx * vx + wz * vz) / lenSq)) : 0;
+        const dx = px - (ax + vx * t);
+        const dz = pz - (az + vz * t);
+        return dx * dx + dz * dz;
+      }
+
+      function getRoadFactor(x, z) {
+        let minDistSq = Infinity;
+        for (let r = 0; r < DIRT_ROADS.length; r++) {
+          const pts = DIRT_ROADS[r];
+          for (let i = 0; i < pts.length - 1; i++) {
+            const dSq = distToSegmentSq(x, z, pts[i].x, pts[i].z, pts[i + 1].x, pts[i + 1].z);
+            if (dSq < minDistSq) minDistSq = dSq;
+          }
+        }
+        const d = Math.sqrt(minDistSq);
+        const jitter = (valueNoise(x * 0.14, z * 0.14) - 0.5) * 1.1;
+        return 1 - smoothstep(2.4, 4.7, d + jitter);
+      }
+
+      function getIslandMask(x, z) {
+        const angle = Math.atan2(z, x);
+        const coastNoise =
+          Math.sin(angle * 3 + 0.6) * 14 +
+          Math.cos(angle * 5 - 1.1) * 9 +
+          (fbm(x * 0.011 + 5, z * 0.011 + 3, 3) - 0.5) * 32;
+        const rx = x * 1.03;
+        const rz = (z + 6) * 0.94;
+        const dist = Math.hypot(rx, rz);
+        const effectiveRadius = MAP_CONFIG.islandRadius + coastNoise;
+        return 1 - smoothstep(effectiveRadius - 42, effectiveRadius + 10, dist);
+      }
+
+      function getTerrainHeight(x, z) {
+        const mask = getIslandMask(x, z);
+        if (mask <= 0.001) return -5.8;
+
+        const basePlateau = -5.6 + Math.pow(mask, 0.72) * 11.4;
+        const gentleHills = (fbm(x * 0.016 + 11, z * 0.016 - 7, 4) - 0.45) * 6.5 * smoothstep(0.18, 0.65, mask);
+        const northMask = smoothstep(-58, -122, z) * smoothstep(0.12, 0.48, mask);
+        const ridgeA = 1 - Math.abs(fbm(x * 0.018 + 3.1, z * 0.018 + 9.4, 5) * 2 - 1);
+        const ridgeB = fbm(x * 0.032 - 4.7, z * 0.032 + 2.2, 4);
+        const riverCx = getRiverCenterX(z);
+        const riverDist = Math.abs(x - riverCx);
+        const springPass = smoothstep(8, 36, riverDist);
+        const mountainHeight = northMask * (Math.pow(ridgeA, 1.55) * 44 + ridgeB * 18) * (0.28 + 0.72 * springPass);
+        const villageZone = smoothstep(105, 72, Math.abs(x)) * smoothstep(-68, -42, z) * smoothstep(104, 76, z);
+        let h = basePlateau + gentleHills * (1 - villageZone * 0.48) + mountainHeight;
+
+        if (z > -154) {
+          const rHalf = getRiverHalfWidth(z);
+          const riverChannel = 1 - smoothstep(rHalf - 1.5, rHalf + 11.5, riverDist);
+          const riverStartFade = smoothstep(-152, -118, z);
+          const carvedBed = -2.35 + (valueNoise(x * 0.08, z * 0.08) - 0.5) * 0.45;
+          const carveStrength = riverChannel * riverStartFade;
+          h = h * (1 - carveStrength) + carvedBed * carveStrength;
+        }
+
+        const road = getRoadFactor(x, z);
+        if (road > 0.02 && h > 1.2) h -= road * 0.14;
+        return h;
+      }
+
+      function isWaterAt(x, z) {
+        return getTerrainHeight(x, z) < MAP_CONFIG.riverWaterY + 0.15;
+      }
+
+      function createProceduralTextures(maxAniso) {
+        const rng = seededRandom(4021);
+        const terrainCanvas = document.createElement('canvas');
+        terrainCanvas.width = 512;
+        terrainCanvas.height = 512;
+        const tCtx = terrainCanvas.getContext('2d');
+        tCtx.fillStyle = '#d4d4d4';
+        tCtx.fillRect(0, 0, 512, 512);
+        for (let i = 0; i < 18000; i++) {
+          const v = 185 + Math.floor((rng() - 0.5) * 58);
+          tCtx.fillStyle = `rgb(${v},${v},${v})`;
+          tCtx.fillRect(rng() * 512, rng() * 512, 2 + rng() * 2, 2 + rng() * 2);
+        }
+        const terrainDetail = new THREE.CanvasTexture(terrainCanvas);
+        terrainDetail.colorSpace = THREE.SRGBColorSpace;
+        terrainDetail.wrapS = THREE.RepeatWrapping;
+        terrainDetail.wrapT = THREE.RepeatWrapping;
+        terrainDetail.repeat.set(36, 36);
+        terrainDetail.anisotropy = maxAniso;
+
+        const wallCanvas = document.createElement('canvas');
+        wallCanvas.width = 256;
+        wallCanvas.height = 256;
+        const wCtx = wallCanvas.getContext('2d');
+        wCtx.fillStyle = '#e5e2dc';
+        wCtx.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 4500; i++) {
+          const v = 212 + Math.floor((rng() - 0.5) * 34);
+          wCtx.fillStyle = `rgba(${v},${v - 2},${v - 5},0.55)`;
+          wCtx.fillRect(rng() * 256, rng() * 256, 3, 2);
+        }
+        const plasterTex = new THREE.CanvasTexture(wallCanvas);
+        plasterTex.colorSpace = THREE.SRGBColorSpace;
+        plasterTex.wrapS = THREE.RepeatWrapping;
+        plasterTex.wrapT = THREE.RepeatWrapping;
+        plasterTex.anisotropy = maxAniso;
+
+        const brickCanvas = document.createElement('canvas');
+        brickCanvas.width = 256;
+        brickCanvas.height = 256;
+        const bCtx = brickCanvas.getContext('2d');
+        bCtx.fillStyle = '#9c8f83';
+        bCtx.fillRect(0, 0, 256, 256);
+        for (let row = 0; row < 16; row++) {
+          const off = (row % 2) * 16;
+          for (let col = -1; col <= 8; col++) {
+            const shade = Math.floor((rng() - 0.5) * 28);
+            bCtx.fillStyle = `rgb(${168 + shade},${82 + Math.floor(shade * 0.5)},${56 + Math.floor(shade * 0.4)})`;
+            bCtx.fillRect(col * 32 + off + 1.5, row * 16 + 1.5, 29, 13);
+          }
+        }
+        const brickTex = new THREE.CanvasTexture(brickCanvas);
+        brickTex.colorSpace = THREE.SRGBColorSpace;
+        brickTex.wrapS = THREE.RepeatWrapping;
+        brickTex.wrapT = THREE.RepeatWrapping;
+        brickTex.repeat.set(2, 2);
+        brickTex.anisotropy = maxAniso;
+
+        const concCanvas = document.createElement('canvas');
+        concCanvas.width = 256;
+        concCanvas.height = 256;
+        const cCtx = concCanvas.getContext('2d');
+        cCtx.fillStyle = '#9a9e9f';
+        cCtx.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 6000; i++) {
+          const v = 135 + Math.floor((rng() - 0.5) * 48);
+          cCtx.fillStyle = `rgba(${v},${v},${v - 2},0.42)`;
+          cCtx.fillRect(rng() * 256, rng() * 256, 3 + rng() * 4, 2 + rng() * 3);
+        }
+        const concreteTex = new THREE.CanvasTexture(concCanvas);
+        concreteTex.colorSpace = THREE.SRGBColorSpace;
+        concreteTex.wrapS = THREE.RepeatWrapping;
+        concreteTex.wrapT = THREE.RepeatWrapping;
+        concreteTex.anisotropy = maxAniso;
+
+        const wSize = 256;
+        const normalData = new Uint8Array(wSize * wSize * 4);
+        const hGrid = new Float32Array(wSize * wSize);
+        for (let y = 0; y < wSize; y++) {
+          for (let x = 0; x < wSize; x++) {
+            const u = (x / wSize) * Math.PI * 2;
+            const v = (y / wSize) * Math.PI * 2;
+            hGrid[y * wSize + x] =
+              Math.sin(u * 3 + v * 2) * 0.35 +
+              Math.cos(u * 5 - v * 4) * 0.25 +
+              Math.sin(u * 8 + v * 7) * 0.16 +
+              Math.cos(u * 13 - v * 11) * 0.08;
+          }
+        }
+        for (let y = 0; y < wSize; y++) {
+          for (let x = 0; x < wSize; x++) {
+            const xm = (x - 1 + wSize) % wSize;
+            const xp = (x + 1) % wSize;
+            const ym = (y - 1 + wSize) % wSize;
+            const yp = (y + 1) % wSize;
+            const dx = (hGrid[y * wSize + xp] - hGrid[y * wSize + xm]) * 1.45;
+            const dy = (hGrid[yp * wSize + x] - hGrid[ym * wSize + x]) * 1.45;
+            const len = Math.hypot(dx, dy, 1);
+            const idx = (y * wSize + x) * 4;
+            normalData[idx] = Math.floor(((-dx / len) * 0.5 + 0.5) * 255);
+            normalData[idx + 1] = Math.floor(((-dy / len) * 0.5 + 0.5) * 255);
+            normalData[idx + 2] = Math.floor(((1 / len) * 0.5 + 0.5) * 255);
+            normalData[idx + 3] = 255;
+          }
+        }
+        const waterNormal = new THREE.DataTexture(normalData, wSize, wSize, THREE.RGBAFormat);
+        waterNormal.wrapS = THREE.RepeatWrapping;
+        waterNormal.wrapT = THREE.RepeatWrapping;
+        waterNormal.repeat.set(22, 22);
+        waterNormal.needsUpdate = true;
+
+        return { terrainDetail, plasterTex, brickTex, concreteTex, waterNormal };
+      }
+
+      function createIslandTerrain(textures) {
+        const geo = new THREE.PlaneGeometry(
+          MAP_CONFIG.worldSize,
+          MAP_CONFIG.worldSize,
+          MAP_CONFIG.terrainSegments,
+          MAP_CONFIG.terrainSegments,
+        );
+        geo.rotateX(-Math.PI / 2);
+
+        const pos = geo.attributes.position;
+        const count = pos.count;
+        const colors = new Float32Array(count * 3);
+        for (let i = 0; i < count; i++) {
+          pos.setY(i, getTerrainHeight(pos.getX(i), pos.getZ(i)));
+        }
+        geo.computeVertexNormals();
+
+        const norm = geo.attributes.normal;
+        const colSand = new THREE.Color('#ecd8a8');
+        const colWetSand = new THREE.Color('#cbb27e');
+        const colRiverBed = new THREE.Color('#b6a57c');
+        const colGrassA = new THREE.Color('#4a8738');
+        const colGrassB = new THREE.Color('#649c42');
+        const colMountainGreen = new THREE.Color('#2f6a2e');
+        const colRock = new THREE.Color('#69706a');
+        const colDirtRoad = new THREE.Color('#b68655');
+        const colDirtEdge = new THREE.Color('#976d44');
+        const cTmp = new THREE.Color();
+
+        for (let i = 0; i < count; i++) {
+          const x = pos.getX(i);
+          const y = pos.getY(i);
+          const z = pos.getZ(i);
+          const ny = norm.getY(i);
+          const nVar = fbm(x * 0.045, z * 0.045, 3);
+          const riverDist = Math.abs(x - getRiverCenterX(z));
+          const rHalf = getRiverHalfWidth(z);
+          const inRiverBand = z > -150 && riverDist < rHalf + 6.5;
+
+          if (y < -0.5) {
+            cTmp.copy(inRiverBand ? colRiverBed : colWetSand).lerp(colSand, smoothstep(-3.2, -0.5, y) * 0.4);
+          } else if (y < 2.25) {
+            const t = smoothstep(0.1, 2.25, y);
+            cTmp.copy(colWetSand).lerp(colSand, smoothstep(-0.3, 0.7, y));
+            if (t > 0.65 && !inRiverBand) cTmp.lerp(colGrassB, (t - 0.65) / 0.35);
+          } else {
+            cTmp.copy(colGrassA).lerp(colGrassB, nVar);
+            if (y > 12) cTmp.lerp(colMountainGreen, smoothstep(12, 28, y) * 0.8);
+            if (ny < 0.76 && y > 9) cTmp.lerp(colRock, smoothstep(0.76, 0.52, ny) * 0.82);
+            if (inRiverBand && y < 3.4) {
+              const bankMix = 1 - smoothstep(rHalf - 0.5, rHalf + 6.0, riverDist);
+              cTmp.lerp(colSand, bankMix * 0.72);
+            }
+          }
+
+          if (y > 0.45 && y < 14) {
+            const road = getRoadFactor(x, z);
+            if (road > 0.02) {
+              const rut = (valueNoise(x * 0.35, z * 0.35) - 0.5) * 0.25;
+              const roadCol = cTmp.clone().copy(colDirtRoad).lerp(colDirtEdge, Math.max(0, rut + 0.25));
+              cTmp.lerp(roadCol, road * 0.92);
+            }
+          }
+
+          colors[i * 3] = cTmp.r;
+          colors[i * 3 + 1] = cTmp.g;
+          colors[i * 3 + 2] = cTmp.b;
+        }
+
+        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        const mesh = new THREE.Mesh(
+          geo,
+          new THREE.MeshStandardMaterial({
+            vertexColors: true,
+            map: textures.terrainDetail,
+            roughness: 0.92,
+            metalness: 0.02,
+          }),
+        );
+        mesh.receiveShadow = true;
+        mesh.castShadow = true;
+        return mesh;
+      }
+
+      function createOceanAndRiver(textures, isSoftwareGl) {
+        const group = new THREE.Group();
+        const seabed = new THREE.Mesh(
+          new THREE.PlaneGeometry(1800, 1800),
+          new THREE.MeshStandardMaterial({ color: '#0b5c73', roughness: 0.95 }),
+        );
+        seabed.rotation.x = -Math.PI / 2;
+        seabed.position.y = -6.2;
+        group.add(seabed);
+
+        const waterUniforms = { uTime: { value: 0 } };
+        const oceanGeo = new THREE.PlaneGeometry(1800, 1800, 110, 110);
+        oceanGeo.rotateX(-Math.PI / 2);
+        const oceanNormal = textures.waterNormal.clone();
+        oceanNormal.wrapS = THREE.RepeatWrapping;
+        oceanNormal.wrapT = THREE.RepeatWrapping;
+        oceanNormal.repeat.set(42, 42);
+        oceanNormal.needsUpdate = true;
+
+        const oceanMat = new THREE.MeshPhysicalMaterial({
+          color: '#12a9ba',
+          emissive: '#053b4c',
+          emissiveIntensity: 0.16,
+          roughness: 0.14,
+          metalness: 0.08,
+          clearcoat: isSoftwareGl ? 0.2 : 0.85,
+          clearcoatRoughness: 0.12,
+          normalMap: oceanNormal,
+          normalScale: new THREE.Vector2(0.42, 0.42),
+          transparent: true,
+          opacity: 0.84,
+          envMapIntensity: 1.35,
+        });
+        oceanMat.onBeforeCompile = (shader) => {
+          shader.uniforms.uTime = waterUniforms.uTime;
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nuniform float uTime;')
+            .replace(
+              '#include <begin_vertex>',
+              `#include <begin_vertex>
+               transformed.y += sin(position.x * 0.055 + uTime * 1.15) * cos(position.z * 0.048 + uTime * 0.92) * 0.22
+                 + sin((position.x + position.z) * 0.095 - uTime * 1.65) * 0.10;`,
+            );
+        };
+        const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
+        oceanMesh.position.y = MAP_CONFIG.seaLevel;
+        oceanMesh.receiveShadow = true;
+        group.add(oceanMesh);
+
+        const riverLenSteps = 120;
+        const riverWidthSteps = 8;
+        const zStart = -146;
+        const zEnd = 178;
+        const rVerts = [];
+        const rUvs = [];
+        const rIndices = [];
+        for (let iz = 0; iz <= riverLenSteps; iz++) {
+          const tz = iz / riverLenSteps;
+          const z = zStart + (zEnd - zStart) * tz;
+          const cx = getRiverCenterX(z);
+          const halfW = getRiverHalfWidth(z) + 4.8;
+          const y = MAP_CONFIG.riverWaterY + smoothstep(-105, -146, z) * 3.8;
+          for (let ix = 0; ix <= riverWidthSteps; ix++) {
+            const tx = ix / riverWidthSteps;
+            rVerts.push(cx + (tx * 2 - 1) * halfW, y, z);
+            rUvs.push(tx * 2.5, tz * 28);
+          }
+        }
+        const stride = riverWidthSteps + 1;
+        for (let iz = 0; iz < riverLenSteps; iz++) {
+          for (let ix = 0; ix < riverWidthSteps; ix++) {
+            const a = iz * stride + ix;
+            rIndices.push(a, a + stride, a + 1, a + 1, a + stride, a + stride + 1);
+          }
+        }
+        const riverGeo = new THREE.BufferGeometry();
+        riverGeo.setAttribute('position', new THREE.Float32BufferAttribute(rVerts, 3));
+        riverGeo.setAttribute('uv', new THREE.Float32BufferAttribute(rUvs, 2));
+        riverGeo.setIndex(rIndices);
+        riverGeo.computeVertexNormals();
+
+        const riverNormal = textures.waterNormal.clone();
+        riverNormal.wrapS = THREE.RepeatWrapping;
+        riverNormal.wrapT = THREE.RepeatWrapping;
+        riverNormal.repeat.set(2, 16);
+        riverNormal.needsUpdate = true;
+
+        const riverMesh = new THREE.Mesh(
+          riverGeo,
+          new THREE.MeshPhysicalMaterial({
+            color: '#34d3d9',
+            emissive: '#0c5c6b',
+            emissiveIntensity: 0.14,
+            roughness: 0.1,
+            metalness: 0.04,
+            clearcoat: isSoftwareGl ? 0.2 : 0.9,
+            normalMap: riverNormal,
+            normalScale: new THREE.Vector2(0.32, 0.32),
+            transparent: true,
+            opacity: 0.72,
+            envMapIntensity: 1.4,
+            polygonOffset: true,
+            polygonOffsetFactor: -1,
+            polygonOffsetUnits: -1,
+          }),
+        );
+        riverMesh.receiveShadow = true;
+        group.add(riverMesh);
+
+        const bridgeZ = 10;
+        const bridgeCx = getRiverCenterX(bridgeZ);
+        const bridgeSpan = getRiverHalfWidth(bridgeZ) * 2 + 12;
+        const bridgeGroup = new THREE.Group();
+        bridgeGroup.position.set(bridgeCx, 2.35, bridgeZ);
+        const deckMat = new THREE.MeshStandardMaterial({ color: '#9c9a94', map: textures.concreteTex, roughness: 0.86 });
+        const woodMat = new THREE.MeshStandardMaterial({ color: '#6b472a', roughness: 0.84 });
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(bridgeSpan, 0.45, 5.2), deckMat);
+        deck.castShadow = true;
+        deck.receiveShadow = true;
+        bridgeGroup.add(deck);
+
+        for (const side of [-1, 1]) {
+          const ramp = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.4, 5.1), deckMat);
+          ramp.position.set(side * (bridgeSpan * 0.5 + 2.3), -0.78, 0);
+          ramp.rotation.z = side * -0.29;
+          ramp.castShadow = true;
+          bridgeGroup.add(ramp);
+        }
+        for (let px = -bridgeSpan * 0.38; px <= bridgeSpan * 0.38; px += bridgeSpan * 0.25) {
+          for (const pz of [-2.1, 2.1]) {
+            const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.44, 5.2, 8), deckMat);
+            pillar.position.set(px, -2.5, pz);
+            pillar.castShadow = true;
+            bridgeGroup.add(pillar);
+          }
+        }
+        for (const pz of [-2.45, 2.45]) {
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(bridgeSpan, 0.16, 0.16), woodMat);
+          rail.position.set(0, 1.05, pz);
+          bridgeGroup.add(rail);
+          for (let px = -bridgeSpan * 0.48; px <= bridgeSpan * 0.48; px += 3.2) {
+            const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.95, 0.16), woodMat);
+            post.position.set(px, 0.58, pz);
+            bridgeGroup.add(post);
+          }
+        }
+        group.add(bridgeGroup);
+
+        return {
+          group,
+          update(elapsed) {
+            waterUniforms.uTime.value = elapsed;
+            oceanNormal.offset.set(elapsed * 0.018, elapsed * 0.012);
+            riverNormal.offset.set(Math.sin(elapsed * 0.25) * 0.04, -elapsed * 0.18);
+          },
+        };
+      }
+
+      function createVillage(textures) {
+        const villageGroup = new THREE.Group();
+        const rng = seededRandom(8842);
+        const wallPalettes = [
+          { color: '#e6dcc8', tex: textures.plasterTex, rough: 0.88 },
+          { color: '#d98c5f', tex: textures.plasterTex, rough: 0.88 },
+          { color: '#d9b55c', tex: textures.plasterTex, rough: 0.87 },
+          { color: '#86b2c7', tex: textures.plasterTex, rough: 0.86 },
+          { color: '#9ab08e', tex: textures.plasterTex, rough: 0.88 },
+          { color: '#cf7f70', tex: textures.plasterTex, rough: 0.87 },
+          { color: '#c4bfb6', tex: textures.plasterTex, rough: 0.91 },
+          { color: '#ffffff', tex: textures.brickTex, rough: 0.93 },
+        ];
+        const wallMaterials = wallPalettes.map(
+          (p) => new THREE.MeshStandardMaterial({ color: p.color, map: p.tex, roughness: p.rough, metalness: 0.02 }),
+        );
+        const concreteMat = new THREE.MeshStandardMaterial({ color: '#b0b5b8', map: textures.concreteTex, roughness: 0.92, metalness: 0.04 });
+        const darkConcreteMat = new THREE.MeshStandardMaterial({ color: '#7e8488', map: textures.concreteTex, roughness: 0.95, metalness: 0.05 });
+        const windowGlassMat = new THREE.MeshPhysicalMaterial({ color: '#1b384a', roughness: 0.12, metalness: 0.25, clearcoat: 0.9, envMapIntensity: 1.4 });
+        const frameMat = new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.55, metalness: 0.1 });
+        const doorMat = new THREE.MeshStandardMaterial({ color: '#5c3822', roughness: 0.72, metalness: 0.05 });
+        const tankBlueMat = new THREE.MeshStandardMaterial({ color: '#0284c7', roughness: 0.36, metalness: 0.08 });
+        const tankLidMat = new THREE.MeshStandardMaterial({ color: '#0369a1', roughness: 0.42, metalness: 0.08 });
+
+        const housePlots = [];
+        const placedPositions = [];
+        function tryAddPlot(x, z, yaw) {
+          const h = getTerrainHeight(x, z);
+          if (h < 2.2 || h > 11.8) return false;
+          if (Math.abs(x - getRiverCenterX(z)) < getRiverHalfWidth(z) + 9.5) return false;
+          if (getRoadFactor(x, z) > 0.16) return false;
+          const hMax = Math.max(getTerrainHeight(x + 4, z), getTerrainHeight(x - 4, z), getTerrainHeight(x, z + 4), getTerrainHeight(x, z - 4));
+          const hMin = Math.min(getTerrainHeight(x + 4, z), getTerrainHeight(x - 4, z), getTerrainHeight(x, z + 4), getTerrainHeight(x, z - 4));
+          if (hMax - hMin > 2.6) return false;
+          for (let i = 0; i < placedPositions.length; i++) {
+            if (Math.hypot(placedPositions[i].x - x, placedPositions[i].z - z) < 11.2) return false;
+          }
+          placedPositions.push({ x, z, r: 6.4 });
+          housePlots.push({ x, y: h, z, yaw });
+          return true;
+        }
+
+        for (const side of [-1, 1]) {
+          for (let row = 0; row < 4; row++) {
+            const baseDist = 24 + row * 18.5;
+            for (let z = -58; z <= 86; z += 13.5) {
+              const x = getRiverCenterX(z) + side * (baseDist + (rng() - 0.5) * 6.5);
+              const pz = z + (rng() - 0.5) * 5.2;
+              const yaw = (side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5) + (rng() - 0.5) * 0.34;
+              tryAddPlot(x, pz, yaw);
+            }
+          }
+        }
+
+        const unitBox = new THREE.BoxGeometry(1, 1, 1);
+        const tankBodyGeo = new THREE.CylinderGeometry(0.76, 0.68, 1.15, 14);
+        const tankLidGeo = new THREE.CylinderGeometry(0.72, 0.8, 0.18, 14);
+
+        housePlots.forEach((plot, idx) => {
+          const house = new THREE.Group();
+          house.position.set(plot.x, plot.y, plot.z);
+          house.rotation.y = plot.yaw;
+
+          const w = 6.2 + rng() * 2.4;
+          const d = 5.6 + rng() * 2.1;
+          const hFloor1 = 2.85 + rng() * 0.25;
+          const hFloor2 = 2.65 + rng() * 0.25;
+          const wallMat = wallMaterials[idx % wallMaterials.length];
+          const secondFloorMat = rng() < 0.28 ? wallMaterials[(idx + 3) % wallMaterials.length] : wallMat;
+
+          const foundation = new THREE.Mesh(unitBox, darkConcreteMat);
+          foundation.scale.set(w + 0.3, 2.2, d + 0.3);
+          foundation.position.set(0, -0.95, 0);
+          house.add(foundation);
+
+          const floor1 = new THREE.Mesh(unitBox, wallMat);
+          floor1.scale.set(w, hFloor1, d);
+          floor1.position.set(0, hFloor1 * 0.5, 0);
+          floor1.castShadow = true;
+          floor1.receiveShadow = true;
+          house.add(floor1);
+
+          const balconyDepth = 1.45;
+          const midSlab = new THREE.Mesh(unitBox, concreteMat);
+          midSlab.scale.set(w + 0.35, 0.26, d + balconyDepth + 0.2);
+          midSlab.position.set(0, hFloor1 + 0.13, balconyDepth * 0.5);
+          midSlab.castShadow = true;
+          house.add(midSlab);
+
+          for (const sx of [-w * 0.44, w * 0.44]) {
+            const col = new THREE.Mesh(unitBox, concreteMat);
+            col.scale.set(0.26, hFloor1, 0.26);
+            col.position.set(sx, hFloor1 * 0.5, d * 0.5 + balconyDepth - 0.15);
+            house.add(col);
+          }
+
+          const floor2Y = hFloor1 + 0.26;
+          const floor2 = new THREE.Mesh(unitBox, secondFloorMat);
+          floor2.scale.set(w - 0.1, hFloor2, d - 0.1);
+          floor2.position.set(0, floor2Y + hFloor2 * 0.5, -0.05);
+          floor2.castShadow = true;
+          floor2.receiveShadow = true;
+          house.add(floor2);
+
+          const muretaH = 0.92;
+          const frontWall = new THREE.Mesh(unitBox, wallMat);
+          frontWall.scale.set(w + 0.2, muretaH, 0.18);
+          frontWall.position.set(0, floor2Y + muretaH * 0.5, d * 0.5 + balconyDepth);
+          house.add(frontWall);
+
+          const frontCap = new THREE.Mesh(unitBox, concreteMat);
+          frontCap.scale.set(w + 0.28, 0.1, 0.26);
+          frontCap.position.set(0, floor2Y + muretaH + 0.05, d * 0.5 + balconyDepth);
+          house.add(frontCap);
+
+          for (const sx of [-w * 0.5 - 0.02, w * 0.5 + 0.02]) {
+            const sideMureta = new THREE.Mesh(unitBox, wallMat);
+            sideMureta.scale.set(0.18, muretaH, balconyDepth);
+            sideMureta.position.set(sx, floor2Y + muretaH * 0.5, d * 0.5 + balconyDepth * 0.5);
+            house.add(sideMureta);
+          }
+
+          const roofY = floor2Y + hFloor2;
+          const roofSlab = new THREE.Mesh(unitBox, concreteMat);
+          roofSlab.scale.set(w + 0.52, 0.3, d + balconyDepth * 0.55 + 0.45);
+          roofSlab.position.set(0, roofY + 0.15, balconyDepth * 0.22);
+          roofSlab.castShadow = true;
+          roofSlab.receiveShadow = true;
+          house.add(roofSlab);
+
+          const parapetH = 0.42;
+          const roofDepth = d + balconyDepth * 0.55 + 0.36;
+          const roofZCenter = balconyDepth * 0.22;
+          const pFront = new THREE.Mesh(unitBox, darkConcreteMat);
+          pFront.scale.set(w + 0.46, parapetH, 0.18);
+          pFront.position.set(0, roofY + 0.3 + parapetH * 0.5, roofZCenter + roofDepth * 0.5 - 0.09);
+          const pBack = pFront.clone();
+          pBack.position.z = roofZCenter - roofDepth * 0.5 + 0.09;
+          const pLeft = new THREE.Mesh(unitBox, darkConcreteMat);
+          pLeft.scale.set(0.18, parapetH, roofDepth);
+          pLeft.position.set(-(w + 0.46) * 0.5 + 0.09, roofY + 0.3 + parapetH * 0.5, roofZCenter);
+          const pRight = pLeft.clone();
+          pRight.position.x = (w + 0.46) * 0.5 - 0.09;
+          house.add(pFront, pBack, pLeft, pRight);
+
+          const addDoor = (x, y, z) => {
+            const frame = new THREE.Mesh(unitBox, frameMat);
+            frame.scale.set(1.16, 2.15, 0.12);
+            frame.position.set(x, y + 1.075, z);
+            const panel = new THREE.Mesh(unitBox, doorMat);
+            panel.scale.set(0.98, 2.02, 0.16);
+            panel.position.set(x, y + 1.01, z + 0.02);
+            house.add(frame, panel);
+          };
+
+          const addWindow = (x, y, z, rotY = 0) => {
+            const wg = new THREE.Group();
+            wg.position.set(x, y, z);
+            wg.rotation.y = rotY;
+            const frame = new THREE.Mesh(unitBox, frameMat);
+            frame.scale.set(1.36, 1.08, 0.12);
+            const glass = new THREE.Mesh(unitBox, windowGlassMat);
+            glass.scale.set(1.18, 0.9, 0.15);
+            wg.add(frame, glass);
+            house.add(wg);
+          };
+
+          addDoor(-w * 0.24, 0, d * 0.5 + 0.02);
+          addWindow(w * 0.22, 1.55, d * 0.5 + 0.02, 0);
+          addDoor(w * 0.2, floor2Y, d * 0.5 - 0.05);
+          addWindow(-w * 0.22, floor2Y + 1.42, d * 0.5 - 0.05, 0);
+          addWindow(-w * 0.22, 1.55, -d * 0.5 - 0.02, Math.PI);
+          addWindow(w * 0.22, floor2Y + 1.42, -d * 0.5 + 0.02, Math.PI);
+          addWindow(w * 0.5 + 0.02, floor2Y + 1.4, 0, Math.PI * 0.5);
+          addWindow(-w * 0.5 - 0.02, 1.55, 0, -Math.PI * 0.5);
+
+          if (rng() < 0.58) {
+            const tx = (rng() - 0.5) * (w * 0.48);
+            const tz = -d * 0.18 + (rng() - 0.5) * 1.2;
+            const stand = new THREE.Mesh(unitBox, darkConcreteMat);
+            stand.scale.set(1.55, 0.55, 1.55);
+            stand.position.set(tx, roofY + 0.55, tz);
+            const tank = new THREE.Mesh(tankBodyGeo, tankBlueMat);
+            tank.position.set(tx, roofY + 1.38, tz);
+            tank.castShadow = true;
+            const lid = new THREE.Mesh(tankLidGeo, tankLidMat);
+            lid.position.set(tx, roofY + 2.02, tz);
+            house.add(stand, tank, lid);
+          }
+
+          villageGroup.add(house);
+        });
+
+        return { group: villageGroup, housePlots: placedPositions };
+      }
+
+      function createVegetation(housePlots) {
+        const vegGroup = new THREE.Group();
+        const rng = seededRandom(19273);
+        const dummy = new THREE.Object3D();
+        const color = new THREE.Color();
+
+        function isNearHouse(x, z, pad = 6.8) {
+          for (let i = 0; i < housePlots.length; i++) {
+            if (Math.hypot(housePlots[i].x - x, housePlots[i].z - z) < pad) return true;
+          }
+          return false;
+        }
+
+        function buildGrassTuftGeometry() {
+          const verts = [];
+          const normals = [];
+          const indices = [];
+          let vOff = 0;
+          for (let b = 0; b < 7; b++) {
+            const ang = (b / 7) * Math.PI * 2 + (b % 2) * 0.35;
+            const lean = 0.22 + (b % 3) * 0.08;
+            const bh = 0.72 + (b % 3) * 0.24;
+            const bw = 0.14;
+            const ox = Math.cos(ang) * 0.12;
+            const oz = Math.sin(ang) * 0.12;
+            const px = -Math.sin(ang) * bw;
+            const pz = Math.cos(ang) * bw;
+            verts.push(
+              ox - px, 0, oz - pz,
+              ox + px, 0, oz + pz,
+              ox + Math.cos(ang) * lean * 0.45 - px * 0.55, bh * 0.52, oz + Math.sin(ang) * lean * 0.45 - pz * 0.55,
+              ox + Math.cos(ang) * lean * 0.45 + px * 0.55, bh * 0.52, oz + Math.sin(ang) * lean * 0.45 + pz * 0.55,
+              ox + Math.cos(ang) * lean, bh, oz + Math.sin(ang) * lean,
+            );
+            for (let k = 0; k < 5; k++) normals.push(0, 1, 0);
+            indices.push(vOff, vOff + 1, vOff + 2, vOff + 1, vOff + 3, vOff + 2, vOff + 2, vOff + 3, vOff + 4);
+            vOff += 5;
+          }
+          const g = new THREE.BufferGeometry();
+          g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+          g.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+          g.setIndex(indices);
+          g.computeVertexNormals();
+          return g;
+        }
+
+        const grassUniforms = { uTime: { value: 0 } };
+        const grassMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, side: THREE.DoubleSide });
+        grassMat.onBeforeCompile = (shader) => {
+          shader.uniforms.uTime = grassUniforms.uTime;
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nuniform float uTime;')
+            .replace(
+              '#include <begin_vertex>',
+              `#include <begin_vertex>
+               float sway = sin(uTime * 1.9 + instanceMatrix[3][0] * 0.25 + instanceMatrix[3][2] * 0.21) * 0.14 * position.y;
+               transformed.x += sway;
+               transformed.z += sway * 0.55;`,
+            );
+        };
+
+        const grassInst = new THREE.InstancedMesh(buildGrassTuftGeometry(), grassMat, 1450);
+        grassInst.receiveShadow = true;
+        let gCount = 0;
+        for (let attempt = 0; attempt < 6500 && gCount < 1450; attempt++) {
+          const x = (rng() - 0.5) * 320;
+          const z = (rng() - 0.5) * 320;
+          const y = getTerrainHeight(x, z);
+          if (y < 2.2 || y > 24 || getRoadFactor(x, z) > 0.22 || isNearHouse(x, z, 5.4)) continue;
+          dummy.position.set(x, y - 0.04, z);
+          dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+          const sc = 0.78 + rng() * 0.75;
+          dummy.scale.set(sc, sc * (0.85 + rng() * 0.5), sc);
+          dummy.updateMatrix();
+          grassInst.setMatrixAt(gCount, dummy.matrix);
+          color.setHSL(0.26 + (rng() - 0.5) * 0.06, 0.52 + rng() * 0.16, 0.31 + rng() * 0.14);
+          grassInst.setColorAt(gCount, color);
+          gCount++;
+        }
+        grassInst.count = gCount;
+        grassInst.instanceMatrix.needsUpdate = true;
+        if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
+        grassInst.computeBoundingSphere();
+        vegGroup.add(grassInst);
+
+        const treeCoords = [];
+        for (let attempt = 0; attempt < 2600 && treeCoords.length < 280; attempt++) {
+          const x = (rng() - 0.5) * 320;
+          const z = (rng() - 0.5) * 320;
+          const y = getTerrainHeight(x, z);
+          if (y < 2.4 || y > 38 || getRoadFactor(x, z) > 0.18 || isNearHouse(x, z, 8.2)) continue;
+          if (Math.abs(x - getRiverCenterX(z)) < getRiverHalfWidth(z) + 3.2) continue;
+          if (z > -45 && rng() < 0.42) continue;
+          treeCoords.push({ x, y, z, s: 0.78 + rng() * 0.72, rot: rng() * Math.PI * 2 });
+        }
+
+        const trunkGeo = new THREE.CylinderGeometry(0.24, 0.44, 4.4, 7);
+        trunkGeo.translate(0, 2.0, 0);
+        const trunkInst = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: '#6b492f', roughness: 0.94 }), treeCoords.length);
+        trunkInst.castShadow = true;
+        const crownInst = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.15, 1), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.84 }), treeCoords.length * 3);
+        crownInst.castShadow = true;
+        crownInst.receiveShadow = true;
+
+        const lobes = [
+          [0, 5.1, 0, 1.15, 0.88, 1.15],
+          [1.25, 4.35, 0.75, 0.86, 0.72, 0.86],
+          [-1.15, 4.45, -0.82, 0.82, 0.7, 0.82],
+        ];
+        treeCoords.forEach((t, i) => {
+          dummy.position.set(t.x, t.y - 0.35, t.z);
+          dummy.rotation.set(0, t.rot, 0);
+          dummy.scale.set(t.s, t.s, t.s);
+          dummy.updateMatrix();
+          trunkInst.setMatrixAt(i, dummy.matrix);
+          const baseHue = 0.28 + (rng() - 0.5) * 0.055;
+          const baseLight = 0.23 + rng() * 0.12;
+          const cosR = Math.cos(t.rot);
+          const sinR = Math.sin(t.rot);
+          lobes.forEach((lobe, li) => {
+            dummy.position.set(t.x + (lobe[0] * cosR - lobe[2] * sinR) * t.s, t.y + lobe[1] * t.s - 0.35, t.z + (lobe[0] * sinR + lobe[2] * cosR) * t.s);
+            dummy.rotation.set(rng() * 0.4, t.rot + li * 1.1, rng() * 0.4);
+            dummy.scale.set(lobe[3] * t.s, lobe[4] * t.s, lobe[5] * t.s);
+            dummy.updateMatrix();
+            crownInst.setMatrixAt(i * 3 + li, dummy.matrix);
+            color.setHSL(baseHue, 0.52 + rng() * 0.12, baseLight + (li === 0 ? 0.04 : -0.02));
+            crownInst.setColorAt(i * 3 + li, color);
+          });
+        });
+        trunkInst.instanceMatrix.needsUpdate = true;
+        crownInst.instanceMatrix.needsUpdate = true;
+        if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
+        trunkInst.computeBoundingSphere();
+        crownInst.computeBoundingSphere();
+        vegGroup.add(trunkInst, crownInst);
+
+        const bananaCoords = [];
+        for (let i = 0; i < housePlots.length; i++) {
+          const hp = housePlots[i];
+          const countAround = 1 + (rng() < 0.72 ? 1 : 0);
+          for (let k = 0; k < countAround; k++) {
+            const ang = rng() * Math.PI * 2;
+            const rad = 6.2 + rng() * 4.8;
+            const bx = hp.x + Math.cos(ang) * rad;
+            const bz = hp.z + Math.sin(ang) * rad;
+            const by = getTerrainHeight(bx, bz);
+            if (by < 1.9 || by > 14 || getRoadFactor(bx, bz) > 0.2 || isNearHouse(bx, bz, 5.2)) continue;
+            bananaCoords.push({ x: bx, y: by, z: bz, s: 0.8 + rng() * 0.45, rot: rng() * Math.PI * 2 });
+          }
+        }
+        for (let attempt = 0; attempt < 260 && bananaCoords.length < 135; attempt++) {
+          const z = -65 + rng() * 165;
+          const side = rng() < 0.5 ? -1 : 1;
+          const bx = getRiverCenterX(z) + side * (getRiverHalfWidth(z) + 3.8 + rng() * 8.5);
+          const by = getTerrainHeight(bx, z);
+          if (by < 1.5 || by > 10 || getRoadFactor(bx, z) > 0.18 || isNearHouse(bx, z, 5.5)) continue;
+          bananaCoords.push({ x: bx, y: by, z, s: 0.85 + rng() * 0.45, rot: rng() * Math.PI * 2 });
+        }
+
+        const bStemGeo = new THREE.CylinderGeometry(0.14, 0.22, 2.75, 7);
+        bStemGeo.translate(0, 1.35, 0);
+        const bStemInst = new THREE.InstancedMesh(bStemGeo, new THREE.MeshStandardMaterial({ color: '#6b7f37', roughness: 0.82 }), bananaCoords.length);
+        bStemInst.castShadow = true;
+
+        const leafShape = new THREE.Shape();
+        leafShape.moveTo(0, 0);
+        leafShape.quadraticCurveTo(0.42, 0.55, 0.46, 1.45);
+        leafShape.quadraticCurveTo(0.36, 2.25, 0, 2.65);
+        leafShape.quadraticCurveTo(-0.36, 2.25, -0.46, 1.45);
+        leafShape.quadraticCurveTo(-0.42, 0.55, 0, 0);
+        const leafGeo = new THREE.ShapeGeometry(leafShape, 5);
+        const lPos = leafGeo.attributes.position;
+        for (let i = 0; i < lPos.count; i++) {
+          const ly = lPos.getY(i);
+          const lx = lPos.getX(i);
+          lPos.setXYZ(i, lx, Math.sin((ly / 2.65) * Math.PI * 0.82) * 0.85 - Math.pow(ly / 2.65, 2.2) * 1.15 - Math.abs(lx) * 0.18, ly * 0.92);
+        }
+        leafGeo.computeVertexNormals();
+
+        const bLeafInst = new THREE.InstancedMesh(leafGeo, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.62, side: THREE.DoubleSide }), bananaCoords.length * 7);
+        bLeafInst.castShadow = true;
+        bananaCoords.forEach((b, i) => {
+          dummy.position.set(b.x, b.y - 0.15, b.z);
+          dummy.rotation.set(0, b.rot, 0);
+          dummy.scale.set(b.s, b.s, b.s);
+          dummy.updateMatrix();
+          bStemInst.setMatrixAt(i, dummy.matrix);
+          for (let f = 0; f < 7; f++) {
+            const ang = b.rot + (f / 7) * Math.PI * 2 + (rng() - 0.5) * 0.25;
+            dummy.position.set(b.x, b.y + 2.55 * b.s, b.z);
+            dummy.rotation.set(-0.14 + (f % 2) * 0.16, ang, 0);
+            const lfScale = b.s * (0.85 + rng() * 0.3);
+            dummy.scale.set(lfScale, lfScale, lfScale);
+            dummy.updateMatrix();
+            bLeafInst.setMatrixAt(i * 7 + f, dummy.matrix);
+            color.setHSL(0.24 + (rng() - 0.5) * 0.04, 0.65, 0.34 + rng() * 0.1);
+            bLeafInst.setColorAt(i * 7 + f, color);
+          }
+        });
+        bStemInst.instanceMatrix.needsUpdate = true;
+        bLeafInst.instanceMatrix.needsUpdate = true;
+        if (bLeafInst.instanceColor) bLeafInst.instanceColor.needsUpdate = true;
+        bStemInst.computeBoundingSphere();
+        bLeafInst.computeBoundingSphere();
+        vegGroup.add(bStemInst, bLeafInst);
+
+        const rockInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.15, 1), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.92 }), 140);
+        rockInst.castShadow = true;
+        rockInst.receiveShadow = true;
+        let rCount = 0;
+        for (let attempt = 0; attempt < 1100 && rCount < 140; attempt++) {
+          const x = (rng() - 0.5) * 330;
+          const z = (rng() - 0.5) * 330;
+          const y = getTerrainHeight(x, z);
+          const riverDist = Math.abs(x - getRiverCenterX(z));
+          const nearRiver = riverDist < getRiverHalfWidth(z) + 5.5 && riverDist > getRiverHalfWidth(z) - 2.0;
+          if (!nearRiver && !(y > -0.3 && y < 2.2) && !(y > 13)) continue;
+          if (getRoadFactor(x, z) > 0.15) continue;
+          dummy.position.set(x, y - 0.15, z);
+          dummy.rotation.set(rng() * 3, rng() * 3, rng() * 3);
+          dummy.scale.set(0.7 + rng() * 1.9, 0.45 + rng() * 0.95, 0.7 + rng() * 1.8);
+          dummy.updateMatrix();
+          rockInst.setMatrixAt(rCount, dummy.matrix);
+          color.setHSL(0.08, 0.08, 0.42 + rng() * 0.14);
+          rockInst.setColorAt(rCount, color);
+          rCount++;
+        }
+        rockInst.count = rCount;
+        rockInst.instanceMatrix.needsUpdate = true;
+        if (rockInst.instanceColor) rockInst.instanceColor.needsUpdate = true;
+        rockInst.computeBoundingSphere();
+        vegGroup.add(rockInst);
+
+        return { group: vegGroup, update(elapsed) { grassUniforms.uTime.value = elapsed; } };
+      }
+
+      function createSkyAndLighting(scene, renderer, isSoftwareGl) {
+        const skyColor = new THREE.Color('#7cc7f2');
+        const horizonColor = new THREE.Color('#c9ecff');
+        scene.background = horizonColor;
+        scene.fog = new THREE.FogExp2('#bde6fa', 0.00145);
+
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+        pmrem.dispose();
+
+        const skyDome = new THREE.Mesh(
+          new THREE.SphereGeometry(920, 32, 20),
+          new THREE.ShaderMaterial({
+            side: THREE.BackSide,
+            depthWrite: false,
+            uniforms: {
+              uTop: { value: new THREE.Color('#2d86d6') },
+              uMid: { value: skyColor },
+              uHorizon: { value: horizonColor },
+              uSunDir: { value: new THREE.Vector3(0.58, 0.56, 0.59).normalize() },
+            },
+            vertexShader: 'varying vec3 vDir; void main(){ vDir=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+            fragmentShader: `
+              uniform vec3 uTop,uMid,uHorizon,uSunDir; varying vec3 vDir;
+              void main(){
+                float h=clamp(vDir.y,0.0,1.0);
+                vec3 col=mix(uHorizon,uMid,smoothstep(0.0,0.28,h));
+                col=mix(col,uTop,smoothstep(0.24,0.88,h));
+                float s=max(dot(normalize(vDir),uSunDir),0.0);
+                col+=vec3(1.0,0.92,0.72)*pow(s,24.0)*0.42 + vec3(1.0,0.97,0.88)*smoothstep(0.996,0.9994,s)*0.9;
+                gl_FragColor=vec4(col,1.0);
+              }
+            `,
+          }),
+        );
+        scene.add(skyDome);
+        scene.add(new THREE.HemisphereLight('#bfe6ff', '#6b7d4b', 0.88));
+
+        const sun = new THREE.DirectionalLight('#fff4d6', 2.45);
+        sun.position.set(130, 128, 125);
+        sun.castShadow = !isSoftwareGl;
+        const shadowRes = isSoftwareGl ? 512 : 2048;
+        sun.shadow.mapSize.set(shadowRes, shadowRes);
+        sun.shadow.camera.near = 20;
+        sun.shadow.camera.far = 420;
+        sun.shadow.camera.left = -145;
+        sun.shadow.camera.right = 145;
+        sun.shadow.camera.top = 145;
+        sun.shadow.camera.bottom = -145;
+        sun.shadow.bias = -0.00045;
+        sun.shadow.normalBias = 0.04;
+        sun.shadow.radius = 2.6;
+        scene.add(sun);
+        scene.add(sun.target);
+        return { sun, skyDome };
+      }
+
+      const isSoftwareGl = (() => {
+        const probe = document.createElement('canvas').getContext('webgl2');
+        if (!probe) return true;
+        const ext = probe.getExtension('WEBGL_debug_renderer_info');
+        const gpu = String(probe.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : probe.RENDERER));
+        probe.getExtension('WEBGL_lose_context')?.loseContext();
+        return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+      })();
+
+      const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('viewport'), antialias: !isSoftwareGl, powerPreference: 'high-performance' });
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.06;
+      renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.shadowMap.enabled = !isSoftwareGl;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.autoClear = false;
+
+      const scene = new THREE.Scene();
+      const textures = createProceduralTextures(renderer.capabilities.getMaxAnisotropy());
+      const { skyDome } = createSkyAndLighting(scene, renderer, isSoftwareGl);
+      scene.add(createIslandTerrain(textures));
+      const waterSystem = createOceanAndRiver(textures, isSoftwareGl);
+      scene.add(waterSystem.group);
+      const villageSystem = createVillage(textures);
+      scene.add(villageSystem.group);
+      const vegetationSystem = createVegetation(villageSystem.housePlots);
+      scene.add(vegetationSystem.group);
+
+      const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.5, 1600);
+      camera.position.set(16, 46, 128);
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.target.set(0, 6, 12);
+      controls.enableDamping = !isSoftwareGl;
+      controls.dampingFactor = 0.07;
+      controls.maxPolarAngle = Math.PI * 0.485;
+      controls.minDistance = 8;
+      controls.maxDistance = 320;
+      controls.update();
+
+      let minimapHalfSize = MAP_CONFIG.minimapDefaultZoom;
+      let minimapFullIsland = false;
+      const minimapCamera = new THREE.OrthographicCamera(-minimapHalfSize, minimapHalfSize, minimapHalfSize, -minimapHalfSize, 1, 420);
+      minimapCamera.up.set(0, 0, -1);
+
+      function updateMinimapFrustum() {
+        const s = minimapFullIsland ? MAP_CONFIG.minimapFullZoom : minimapHalfSize;
+        minimapCamera.left = -s;
+        minimapCamera.right = s;
+        minimapCamera.top = s;
+        minimapCamera.bottom = -s;
+        minimapCamera.updateProjectionMatrix();
+      }
+
+      const keys = Object.create(null);
+      window.addEventListener('keydown', (e) => { keys[e.code] = true; });
+      window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+      const PRESETS = {
+        overview: { pos: new THREE.Vector3(24, 96, 165), target: new THREE.Vector3(0, 4, -8) },
+        village: { pos: new THREE.Vector3(46, 26, 56), target: new THREE.Vector3(-4, 5, 6) },
+        beach: { pos: new THREE.Vector3(-62, 19, 148), target: new THREE.Vector3(6, 2, 78) },
+        mountains: { pos: new THREE.Vector3(-48, 42, -32), target: new THREE.Vector3(6, 18, -118) },
+      };
+      let camTransition = null;
+      controls.addEventListener('start', () => { camTransition = null; });
+      document.querySelectorAll('.cam-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const p = PRESETS[btn.dataset.preset];
+          if (p) camTransition = { pos: p.pos.clone(), target: p.target.clone() };
+        });
+      });
+
+      const btnFull = document.getElementById('btn-mm-full');
+      const coordsEl = document.getElementById('minimap-coords');
+      const mmFrameEl = document.getElementById('minimap-frame');
+      const mmPlayerEl = document.getElementById('minimap-player');
+      document.getElementById('btn-mm-in').addEventListener('click', () => {
+        minimapFullIsland = false;
+        btnFull.classList.remove('active');
+        minimapHalfSize = Math.max(45, minimapHalfSize - 22);
+        updateMinimapFrustum();
+      });
+      document.getElementById('btn-mm-out').addEventListener('click', () => {
+        minimapFullIsland = false;
+        btnFull.classList.remove('active');
+        minimapHalfSize = Math.min(180, minimapHalfSize + 22);
+        updateMinimapFrustum();
+      });
+      btnFull.addEventListener('click', () => {
+        minimapFullIsland = !minimapFullIsland;
+        btnFull.classList.toggle('active', minimapFullIsland);
+        updateMinimapFrustum();
+      });
+
+      const _forward = new THREE.Vector3();
+      const _right = new THREE.Vector3();
+      const _move = new THREE.Vector3();
+      const _up = new THREE.Vector3(0, 1, 0);
+      const _externalTarget = { active: false, x: 0, y: 0, z: 0, yaw: 0 };
+
+      window.IslandMap = {
+        scene,
+        camera,
+        minimapCamera,
+        renderer,
+        controls,
+        config: MAP_CONFIG,
+        getGroundHeight: getTerrainHeight,
+        isWater: isWaterAt,
+        getRiverCenterX,
+        getRiverHalfWidth,
+        setPlayerTracker(x, y, z, yawRad) {
+          _externalTarget.active = true;
+          _externalTarget.x = x;
+          _externalTarget.y = y;
+          _externalTarget.z = z;
+          _externalTarget.yaw = yawRad;
+        },
+        clearPlayerTracker() {
+          _externalTarget.active = false;
+        },
+        setMinimapZoom(halfMeters) {
+          minimapFullIsland = false;
+          minimapHalfSize = Math.max(35, Math.min(220, halfMeters));
+          updateMinimapFrustum();
+        },
+      };
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      const clock = new THREE.Clock();
+      let elapsed = 0;
+      let lastCoordText = '';
+
+      function afterDraw(cb) {
+        const gl = renderer.getContext();
+        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl.flush();
+        const poll = () => {
+          const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+          if (state === gl.UNSIGNALED) window.setTimeout(poll, 5);
+          else { if (sync) gl.deleteSync(sync); window.setTimeout(cb, 80); }
+        };
+        window.setTimeout(poll, 5);
+      }
+
+      function tick() {
+        const dt = Math.min(0.05, clock.getDelta());
+        elapsed += dt;
+
+        if (camTransition) {
+          const k = 1 - Math.exp(-5.5 * dt);
+          camera.position.lerp(camTransition.pos, k);
+          controls.target.lerp(camTransition.target, k);
+          if (camera.position.distanceToSquared(camTransition.pos) < 0.25) camTransition = null;
+        }
+        const fAxis = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+        const rAxis = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+        const uAxis = (keys.KeyE || keys.Space ? 1 : 0) - (keys.KeyQ || keys.ControlLeft ? 1 : 0);
+        if (fAxis !== 0 || rAxis !== 0 || uAxis !== 0) {
+          camTransition = null;
+          camera.getWorldDirection(_forward);
+          _forward.y = 0;
+          if (_forward.lengthSq() > 1e-6) _forward.normalize();
+          _right.crossVectors(_forward, _up).normalize();
+          const speed = (keys.ShiftLeft || keys.ShiftRight ? 76 : 36) * dt;
+          _move.set(0, 0, 0).addScaledVector(_forward, fAxis * speed).addScaledVector(_right, rAxis * speed);
+          _move.y += uAxis * speed * 0.75;
+          camera.position.add(_move);
+          controls.target.add(_move);
+        }
+        const minCamY = Math.max(MAP_CONFIG.seaLevel, getTerrainHeight(camera.position.x, camera.position.z)) + 2.2;
+        if (camera.position.y < minCamY) camera.position.y = minCamY;
+        controls.update();
+
+        waterSystem.update(elapsed);
+        vegetationSystem.update(elapsed);
+
+        let trackX = camera.position.x;
+        let trackZ = camera.position.z;
+        let lookDeg = 0;
+        if (_externalTarget.active) {
+          trackX = _externalTarget.x;
+          trackZ = _externalTarget.z;
+          lookDeg = (-_externalTarget.yaw * 180) / Math.PI;
+        } else {
+          camera.getWorldDirection(_forward);
+          lookDeg = (Math.atan2(_forward.x, -_forward.z) * 180) / Math.PI;
+        }
+
+        const coordText = `X ${Math.round(trackX)} · Z ${Math.round(trackZ)}`;
+        if (coordText !== lastCoordText) {
+          lastCoordText = coordText;
+          coordsEl.textContent = coordText;
+        }
+
+        renderer.setScissorTest(false);
+        renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+        renderer.clear();
+        renderer.render(scene, camera);
+
+        const rect = mmFrameEl.getBoundingClientRect();
+        if (rect.width >= 10 && rect.height >= 10) {
+          if (minimapFullIsland) {
+            minimapCamera.position.set(0, 220, -4);
+            minimapCamera.lookAt(0, 0, -4);
+            const s = MAP_CONFIG.minimapFullZoom;
+            mmPlayerEl.style.left = `${Math.max(6, Math.min(94, 50 + (trackX / (s * 2)) * 100)).toFixed(1)}%`;
+            mmPlayerEl.style.top = `${Math.max(6, Math.min(94, 50 + ((trackZ + 4) / (s * 2)) * 100)).toFixed(1)}%`;
+          } else {
+            minimapCamera.position.set(trackX, 220, trackZ);
+            minimapCamera.lookAt(trackX, 0, trackZ);
+            mmPlayerEl.style.left = '50%';
+            mmPlayerEl.style.top = '50%';
+          }
+          mmPlayerEl.style.transform = `rotate(${lookDeg.toFixed(1)}deg)`;
+
+          const prevFog = scene.fog;
+          const prevSky = skyDome.visible;
+          scene.fog = null;
+          skyDome.visible = false;
+          renderer.setScissorTest(true);
+          renderer.setViewport(Math.round(rect.left), Math.round(window.innerHeight - rect.bottom), Math.round(rect.width), Math.round(rect.height));
+          renderer.setScissor(Math.round(rect.left), Math.round(window.innerHeight - rect.bottom), Math.round(rect.width), Math.round(rect.height));
+          renderer.clearDepth();
+          renderer.render(scene, minimapCamera);
+          renderer.setScissorTest(false);
+          scene.fog = prevFog;
+          skyDome.visible = prevSky;
+        }
+
+        if (isSoftwareGl) afterDraw(tick);
+        else requestAnimationFrame(tick);
+      }
+
+      if (!isSoftwareGl) renderer.compile(scene, camera);
+      tick();
+    </script>
+  </body>
+</html>

@@ -12,18 +12,25 @@ import {
   resolveHeroArchetype,
   type HeroMaterialArchetype,
 } from './unityCharacterBaker';
+import { attachModularOutfitGear } from './modularGear';
+import type { ModularOutfitConfig } from './types';
 
 export const HERO_GLB_URLS = [
-  '/models/heroes/coelha_cyber.glb?v=ff2026',
-  '/models/heroes/tita_mech.glb?v=ff2026',
-  '/models/heroes/sombra_urbana.glb?v=ff2026',
-  '/models/heroes/lobo_alfa.glb?v=ff2026',
-  '/models/heroes/android_chappie.glb?v=ff2026',
-  '/models/heroes/agente_toxico.glb?v=ff2026',
-  '/models/heroes/jenny_comandante.glb?v=ff2026',
-  '/models/heroes/jenny_estelar.glb?v=ff2026',
-  '/models/heroes/jenny_corsaria.glb?v=ff2026',
-  '/models/heroes/agente_terno.glb?v=ff2026',
+  '/models/heroes/coelha_cyber.glb?v=real2026',
+  '/models/heroes/tita_mech.glb?v=real2026',
+  '/models/heroes/sombra_urbana.glb?v=real2026',
+  '/models/heroes/lobo_alfa.glb?v=real2026',
+  '/models/heroes/android_chappie.glb?v=real2026',
+  '/models/heroes/agente_toxico.glb?v=real2026',
+  '/models/heroes/jenny_comandante.glb?v=real2026',
+  '/models/heroes/jenny_estelar.glb?v=real2026',
+  '/models/heroes/jenny_corsaria.glb?v=real2026',
+  '/models/heroes/agente_terno.glb?v=real2026',
+  '/models/heroes/swat_bope.glb?v=real2026',
+  '/models/heroes/sniper_ghillie.glb?v=real2026',
+  '/models/heroes/agente_urbana.glb?v=real2026',
+  '/models/heroes/comandante_blindado.glb?v=real2026',
+  '/models/heroes/piloto_combate.glb?v=real2026',
 ] as const;
 
 const loader = new GLTFLoader();
@@ -145,26 +152,58 @@ function createHandMedkitProp(): THREE.Group {
 
 function detectMaterialSlot(matName: string): HeroMaterialSlot | undefined {
   const n = (matName || '').toLowerCase();
-  if (n.includes('accenthdr') || n.includes('emissive')) return 'emissive';
-  if (n.includes('mat_skin') || n.endsWith('_skin')) return 'skin';
-  if (n.includes('mat_armor') || n.endsWith('_armor')) return 'armor';
-  if (n.includes('mat_hair') || n.endsWith('_hair')) return 'hair';
-  if (n.includes('mat_cloth') || n.endsWith('_cloth')) return 'cloth';
+  if (n.includes('accenthdr') || n.includes('emissive') || n.includes('glow') || n.includes('visor')) return 'emissive';
+  if (n.includes('mat_eye') || n.includes('wolf3d_eye') || n.includes('cornea') || n.endsWith('_eye') || n === 'eye') return 'eye';
+  if (
+    n.includes('mat_leather') ||
+    n.endsWith('_leather') ||
+    n.includes('leather') ||
+    n.includes('holster') ||
+    n.includes('boot') ||
+    n.includes('footwear')
+  ) {
+    return 'leather';
+  }
+  if (
+    n.includes('mat_skin') ||
+    n.endsWith('_skin') ||
+    n.includes('wolf3d_skin') ||
+    n.includes('wolf3d_head') ||
+    n.includes('wolf3d_body') ||
+    n.includes('skin') ||
+    n.includes('face')
+  ) {
+    return 'skin';
+  }
+  if (n.includes('mat_armor') || n.endsWith('_armor') || n.includes('metal') || n.includes('helmet') || n.includes('kevlar')) {
+    return 'armor';
+  }
+  if (n.includes('mat_hair') || n.endsWith('_hair') || n.includes('wolf3d_hair') || n.includes('hair')) return 'hair';
+  if (n.includes('mat_cloth') || n.endsWith('_cloth') || n.includes('wolf3d_outfit') || n.includes('cloth') || n.includes('fabric')) {
+    return 'cloth';
+  }
   return undefined;
 }
 
 function enhanceCachedGlbMaterials(gltf: GLTF, url: string): void {
+  const isCustomMod = url.startsWith('custom-glb://');
   const baseArchetype = resolveHeroArchetype(url);
   const baseIsArmored = baseArchetype === 'cyber_armor' || baseArchetype === 'mech_metal';
   let armorFallbackNormal: THREE.DataTexture | null = null;
   let clothFallbackNormal: THREE.DataTexture | null = null;
+  let leatherFallbackNormal: THREE.DataTexture | null = null;
+  let skinFallbackNormal: THREE.DataTexture | null = null;
   try {
     const pbr = getCharacterPBRBundle();
     armorFallbackNormal = pbr.armor.normalMap;
     clothFallbackNormal = pbr.cloth.normalMap;
+    leatherFallbackNormal = pbr.leather.normalMap;
+    skinFallbackNormal = pbr.skin.normalMap;
   } catch {
     armorFallbackNormal = null;
     clothFallbackNormal = null;
+    leatherFallbackNormal = null;
+    skinFallbackNormal = null;
   }
 
   const upgradeMat = (m: THREE.Material): THREE.Material => {
@@ -183,6 +222,16 @@ function enhanceCachedGlbMaterials(gltf: GLTF, url: string): void {
       return upgraded;
     }
 
+    if (slot === 'eye') {
+      const upgraded = upgradeToGtaCharacterMaterial(std, {
+        isArmored: false,
+        isOrganic: false,
+        materialSlot: 'eye',
+      });
+      std.dispose();
+      return upgraded;
+    }
+
     let slotArchetype: HeroMaterialArchetype = baseArchetype;
     if (slot === 'skin') {
       slotArchetype = baseArchetype === 'wolf_fur' ? 'wolf_fur' : 'human_tactical';
@@ -190,6 +239,8 @@ function enhanceCachedGlbMaterials(gltf: GLTF, url: string): void {
       slotArchetype = baseArchetype === 'mech_metal' ? 'mech_metal' : 'cyber_armor';
     } else if (slot === 'hair') {
       slotArchetype = 'wolf_fur';
+    } else if (slot === 'leather') {
+      slotArchetype = 'human_tactical';
     } else if (slot === 'cloth') {
       slotArchetype =
         baseArchetype === 'cyber_armor' || baseArchetype === 'mech_metal' ? 'human_scifi' : baseArchetype;
@@ -198,13 +249,28 @@ function enhanceCachedGlbMaterials(gltf: GLTF, url: string): void {
     const slotIsArmored = slot ? slot === 'armor' : baseIsArmored;
     const slotIsOrganic = slot ? slot === 'skin' : !baseIsArmored;
     const oldSrcMap = std.map;
-    const bakedMaps = oldSrcMap ? bakeUnityHdrpCharacterMaps(oldSrcMap, slotArchetype) : null;
+    const isMobileGpu =
+      typeof window !== 'undefined' &&
+      (Boolean(window.matchMedia?.('(pointer:coarse)').matches) ||
+        /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
+    // On mobile GPUs, skip heavy synchronous CPU 6-map baking (built-in GLBs already ship 512px PBR albedo + shared zero-cost normal maps) to prevent 300-500ms hero-load freezes and 5x VRAM spikes.
+    const bakedMaps =
+      !isCustomMod && !isMobileGpu && oldSrcMap ? bakeUnityHdrpCharacterMaps(oldSrcMap, slotArchetype) : null;
+
+    const fallbackNormal =
+      slot === 'leather'
+        ? leatherFallbackNormal
+        : slot === 'skin'
+          ? skinFallbackNormal
+          : slotIsArmored
+            ? armorFallbackNormal
+            : clothFallbackNormal;
 
     const upgraded = upgradeToGtaCharacterMaterial(std, {
       isArmored: slotIsArmored,
       isOrganic: slotIsOrganic,
       materialSlot: slot,
-      normalMap: slotIsArmored ? armorFallbackNormal : clothFallbackNormal,
+      normalMap: fallbackNormal,
       bakedMaps,
     });
     if (bakedMaps && oldSrcMap && oldSrcMap !== upgraded.map) {
@@ -228,6 +294,31 @@ function enhanceCachedGlbMaterials(gltf: GLTF, url: string): void {
   });
 }
 
+export function registerExternalHeroGlb(url: string, gltf: GLTF): void {
+  const prev = resolvedCache.get(url);
+  if (prev && prev !== gltf) {
+    disposeCachedGltfResources(prev);
+  }
+  try {
+    enhanceCachedGlbMaterials(gltf, url);
+  } catch (e) {
+    console.warn('[MiniHeroPro] Custom GLB material enhance warning:', e);
+  }
+  gltfToUrl.set(gltf, url);
+  resolvedCache.set(url, gltf);
+  lastUsedAt.set(url, performance.now());
+}
+
+export function unregisterExternalHeroGlb(url: string): void {
+  const gltf = resolvedCache.get(url);
+  if (gltf) {
+    disposeCachedGltfResources(gltf);
+    resolvedCache.delete(url);
+    lastUsedAt.delete(url);
+    activeRefCounts.delete(url);
+  }
+}
+
 export function preloadHeroGlb(url: string): Promise<GLTF> {
   const cached = resolvedCache.get(url);
   if (cached) {
@@ -236,6 +327,19 @@ export function preloadHeroGlb(url: string): Promise<GLTF> {
   }
   const inflight = pendingCache.get(url);
   if (inflight) return inflight;
+
+  // Support restoring persisted user-imported .GLB mods from IndexedDB seamlessly
+  if (url.startsWith('custom-glb://')) {
+    const modId = url.slice('custom-glb://'.length);
+    const p = import('./customGlbImporter').then(async ({ restoreCustomGlbMod }) => {
+      const gltf = await restoreCustomGlbMod(modId);
+      pendingCache.delete(url);
+      if (!gltf) throw new Error(`Custom GLB mod não encontrado: ${modId}`);
+      return gltf;
+    });
+    pendingCache.set(url, p);
+    return p;
+  }
 
   const p = new Promise<GLTF>((resolve, reject) => {
     glbLoadQueue.push(() => {
@@ -388,9 +492,12 @@ export interface GlbAnimUpdateState {
   moveForward?: number;
   moveStrafe?: number;
   turnRate?: number;
+  pivoting?: number;
+  pivotDir?: number;
   landSquash?: number;
   air: boolean;
   freefall?: boolean;
+  vy?: number;
   firing: boolean;
   ads?: boolean;
   sprint?: boolean;
@@ -405,11 +512,747 @@ export interface GlbAnimUpdateState {
   lobbyStateTime?: number;
 }
 
+export type CustomHeroStyleId = 'nova_striker' | 'marcus_cyber' | 'wrench_shadow';
+
+export interface GlbAttachOptions {
+  labelText?: string;
+  labelSub?: string;
+  accentHex?: string;
+  verified?: boolean;
+  customHeroStyle?: CustomHeroStyleId;
+  tint?: { armorHex?: number; clothHex?: number; accentHex?: number };
+  modularOutfit?: ModularOutfitConfig;
+}
+
 export interface GlbHeroController {
   root: THREE.Object3D;
   gunSocket: THREE.Group;
   update: (state: GlbAnimUpdateState) => void;
   dispose: () => void;
+}
+
+/**
+ * Draws the Free Fire-style golden faceted Verified "V" shield badge onto any 2D Canvas
+ * with an animated glossy diagonal reflection sweep (shimmerPhase in 0..1).
+ */
+export function drawFreeFireVShield(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  shimmerPhase = 0.25,
+): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  const pts: [number, number][] = [
+    [0, -radius],
+    [radius * 0.92, -radius * 0.52],
+    [radius * 0.72, radius * 0.62],
+    [0, radius],
+    [-radius * 0.72, radius * 0.62],
+    [-radius * 0.92, -radius * 0.52],
+  ];
+
+  const traceShield = (scale = 1) => {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0] * scale, pts[0][1] * scale);
+    for (let i = 1; i < pts.length; i++) {
+      ctx.lineTo(pts[i][0] * scale, pts[i][1] * scale);
+    }
+    ctx.closePath();
+  };
+
+  // Realistic layered 3D beveled brushed-gold Verified "V" Shield
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+  ctx.shadowBlur = Math.max(8, radius * 0.48);
+  ctx.shadowOffsetY = Math.max(2, radius * 0.08);
+
+  const bg = ctx.createLinearGradient(-radius, -radius, radius, radius);
+  bg.addColorStop(0, '#fff4bf');
+  bg.addColorStop(0.28, '#eab308');
+  bg.addColorStop(0.58, '#ca8a04');
+  bg.addColorStop(0.82, '#facc15');
+  bg.addColorStop(1, '#854d0e');
+  traceShield(1);
+  ctx.fillStyle = bg;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+
+  // Outer machined specular rim
+  ctx.lineWidth = Math.max(1.8, radius * 0.09);
+  const rimGrad = ctx.createLinearGradient(-radius, -radius, radius, radius);
+  rimGrad.addColorStop(0, '#fffbeb');
+  rimGrad.addColorStop(0.45, '#fcd34d');
+  rimGrad.addColorStop(1, '#92400e');
+  ctx.strokeStyle = rimGrad;
+  ctx.stroke();
+
+  // Recessed dark bronze bevel groove
+  traceShield(0.84);
+  ctx.fillStyle = 'rgba(58, 30, 4, 0.58)';
+  ctx.fill();
+
+  // Inner satin-gold crest face
+  traceShield(0.76);
+  const inner = ctx.createLinearGradient(0, -radius * 0.78, 0, radius * 0.78);
+  inner.addColorStop(0, '#fef08a');
+  inner.addColorStop(0.45, '#eab308');
+  inner.addColorStop(1, '#a16207');
+  ctx.fillStyle = inner;
+  ctx.fill();
+
+  // Crisp engraved shadow under "V"
+  ctx.fillStyle = 'rgba(28, 12, 0, 0.62)';
+  ctx.beginPath();
+  ctx.moveTo(-radius * 0.42, -radius * 0.34 + radius * 0.08);
+  ctx.lineTo(-radius * 0.14, -radius * 0.34 + radius * 0.08);
+  ctx.lineTo(0, radius * 0.18 + radius * 0.08);
+  ctx.lineTo(radius * 0.14, -radius * 0.34 + radius * 0.08);
+  ctx.lineTo(radius * 0.42, -radius * 0.34 + radius * 0.08);
+  ctx.lineTo(radius * 0.13, radius * 0.5 + radius * 0.08);
+  ctx.lineTo(-radius * 0.13, radius * 0.5 + radius * 0.08);
+  ctx.closePath();
+  ctx.fill();
+
+  // Razor-sharp silver-white metallic "V" emblem
+  const vGrad = ctx.createLinearGradient(0, -radius * 0.4, 0, radius * 0.5);
+  vGrad.addColorStop(0, '#ffffff');
+  vGrad.addColorStop(0.65, '#f8fafc');
+  vGrad.addColorStop(1, '#cbd5e1');
+  ctx.fillStyle = vGrad;
+  ctx.beginPath();
+  ctx.moveTo(-radius * 0.42, -radius * 0.37);
+  ctx.lineTo(-radius * 0.14, -radius * 0.37);
+  ctx.lineTo(0, radius * 0.16);
+  ctx.lineTo(radius * 0.14, -radius * 0.37);
+  ctx.lineTo(radius * 0.42, -radius * 0.37);
+  ctx.lineTo(radius * 0.13, radius * 0.48);
+  ctx.lineTo(-radius * 0.13, radius * 0.48);
+  ctx.closePath();
+  ctx.fill();
+
+  // Subtle diagonal specular reflection sweep clipped inside shield
+  traceShield(0.94);
+  ctx.clip();
+  const sweepX = -radius * 2.2 + ((shimmerPhase % 1) * radius * 4.4);
+  const shineGrad = ctx.createLinearGradient(sweepX - radius * 0.55, -radius, sweepX + radius * 0.55, radius);
+  shineGrad.addColorStop(0, 'rgba(255,255,255,0)');
+  shineGrad.addColorStop(0.5, 'rgba(255,255,255,0.68)');
+  shineGrad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = shineGrad;
+  ctx.beginPath();
+  ctx.moveTo(sweepX - radius * 0.38, -radius * 1.2);
+  ctx.lineTo(sweepX + radius * 0.12, -radius * 1.2);
+  ctx.lineTo(sweepX - radius * 0.32, radius * 1.2);
+  ctx.lineTo(sweepX - radius * 0.82, radius * 1.2);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+interface GlbTextPlateHandle {
+  sprite: THREE.Sprite;
+  texture: THREE.CanvasTexture;
+  material: THREE.SpriteMaterial;
+  redraw: (shimmerPhase: number) => void;
+  verified: boolean;
+}
+
+function createGlbTextPlate(
+  labelText: string,
+  labelSub?: string,
+  accentHex = '#38bdf8',
+  verified = false,
+): GlbTextPlateHandle | null {
+  if (typeof document === 'undefined' || !labelText) return null;
+  const isMobilePlate =
+    typeof window !== 'undefined' &&
+    (Boolean(window.matchMedia?.('(pointer:coarse)').matches) ||
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
+  // Logical 1120x272 layout scaled to crisp 560x136 on mobile (840x204 desktop) to slash GPU upload bandwidth
+  const W = 1120;
+  const H = 272;
+  const plateScale = isMobilePlate ? 0.5 : 0.75;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(W * plateScale);
+  canvas.height = Math.round(H * plateScale);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  texture.anisotropy = 4;
+
+  const cleanLabel = labelText.slice(0, 20);
+  const tracePlatePath = (x: number, y: number, w: number, h: number, c: number) => {
+    ctx.beginPath();
+    ctx.moveTo(x + c, y);
+    ctx.lineTo(x + w - c, y);
+    ctx.lineTo(x + w, y + c);
+    ctx.lineTo(x + w, y + h - c);
+    ctx.lineTo(x + w - c, y + h);
+    ctx.lineTo(x + c, y + h);
+    ctx.lineTo(x, y + h - c);
+    ctx.lineTo(x, y + c);
+    ctx.closePath();
+  };
+
+  const redraw = (shimmerPhase: number) => {
+    ctx.setTransform(plateScale, 0, 0, plateScale, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.save();
+
+    const px = 28;
+    const py = 24;
+    const pw = W - 56;
+    const ph = H - 48;
+    const cham = 24;
+
+    // 1. Soft grounded outer shadow
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+    ctx.shadowBlur = isMobilePlate ? 6 : 16;
+    ctx.shadowOffsetY = isMobilePlate ? 4 : 8;
+    tracePlatePath(px, py, pw, ph, cham);
+    ctx.fillStyle = 'rgba(7, 11, 18, 0.92)';
+    ctx.fill();
+    ctx.restore();
+
+    // 2. Clipped realistic brushed obsidian-steel + smoked glass backing
+    ctx.save();
+    tracePlatePath(px, py, pw, ph, cham);
+    ctx.clip();
+
+    const bodyGrad = ctx.createLinearGradient(px, py, px, py + ph);
+    if (verified) {
+      bodyGrad.addColorStop(0, 'rgba(22, 20, 18, 0.94)');
+      bodyGrad.addColorStop(0.45, 'rgba(13, 15, 22, 0.92)');
+      bodyGrad.addColorStop(1, 'rgba(8, 10, 15, 0.95)');
+    } else {
+      bodyGrad.addColorStop(0, 'rgba(15, 23, 36, 0.93)');
+      bodyGrad.addColorStop(0.5, 'rgba(10, 15, 25, 0.91)');
+      bodyGrad.addColorStop(1, 'rgba(6, 10, 18, 0.95)');
+    }
+    ctx.fillStyle = bodyGrad;
+    ctx.fill();
+
+    // Subtle horizontal brushed-metal texture lines
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.024)';
+    for (let yLine = py + 3; yLine < py + ph; yLine += 4) {
+      ctx.fillRect(px, yLine, pw, 1);
+    }
+
+    // Subtle warm/cool radial core glow behind emblem & nick
+    const auraGrad = ctx.createRadialGradient(W * 0.5, py + ph * 0.36, 20, W * 0.5, py + ph * 0.45, pw * 0.48);
+    if (verified) {
+      auraGrad.addColorStop(0, 'rgba(217, 165, 56, 0.16)');
+      auraGrad.addColorStop(0.6, 'rgba(180, 118, 22, 0.05)');
+      auraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    } else {
+      auraGrad.addColorStop(0, 'rgba(56, 189, 248, 0.15)');
+      auraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    }
+    ctx.fillStyle = auraGrad;
+    ctx.fillRect(px, py, pw, ph);
+
+    // Smoked glass top-half specular sheen
+    const glassSheen = ctx.createLinearGradient(px, py, px + pw * 0.16, py + ph * 0.56);
+    glassSheen.addColorStop(0, 'rgba(255, 255, 255, 0.13)');
+    glassSheen.addColorStop(0.55, 'rgba(255, 255, 255, 0.03)');
+    glassSheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = glassSheen;
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.lineTo(px + pw, py);
+    ctx.lineTo(px + pw, py + ph * 0.36);
+    ctx.lineTo(px, py + ph * 0.52);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle animated metallic light sweep across glass frame for Verified accounts
+    if (verified) {
+      const sweepX = px - 220 + ((shimmerPhase % 1) * (pw + 440));
+      const plateGlint = ctx.createLinearGradient(sweepX - 95, py, sweepX + 95, py + ph);
+      plateGlint.addColorStop(0, 'rgba(255, 248, 214, 0)');
+      plateGlint.addColorStop(0.5, 'rgba(255, 244, 198, 0.08)');
+      plateGlint.addColorStop(1, 'rgba(255, 248, 214, 0)');
+      ctx.fillStyle = plateGlint;
+      ctx.beginPath();
+      ctx.moveTo(sweepX - 70, py);
+      ctx.lineTo(sweepX + 40, py);
+      ctx.lineTo(sweepX - 40, py + ph);
+      ctx.lineTo(sweepX - 150, py + ph);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Bottom dark brushed footer band for subtitle separation
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+    ctx.fillRect(px, py + ph - 62, pw, 62);
+    ctx.fillStyle = verified ? 'rgba(234, 179, 8, 0.24)' : 'rgba(148, 163, 184, 0.20)';
+    ctx.fillRect(px + 34, py + ph - 62, pw - 68, 1.5);
+
+    ctx.restore();
+
+    // 3. Precision metallic outer bezel + delicate inner recessed rim
+    const borderGrad = ctx.createLinearGradient(px, py, px + pw, py + ph);
+    if (verified) {
+      borderGrad.addColorStop(0, '#e6c26b');
+      borderGrad.addColorStop(0.28, '#9e6d1c');
+      borderGrad.addColorStop(0.52, '#fff0b8');
+      borderGrad.addColorStop(0.76, '#b88324');
+      borderGrad.addColorStop(1, '#7c5313');
+    } else {
+      borderGrad.addColorStop(0, '#cbd5e1');
+      borderGrad.addColorStop(0.35, accentHex);
+      borderGrad.addColorStop(0.7, '#64748b');
+      borderGrad.addColorStop(1, '#334155');
+    }
+    tracePlatePath(px, py, pw, ph, cham);
+    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = borderGrad;
+    ctx.stroke();
+
+    tracePlatePath(px + 6, py + 6, pw - 12, ph - 12, cham - 4);
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.stroke();
+
+    // 4. Machined CNC Corner Brackets
+    ctx.strokeStyle = verified ? '#fde68a' : '#e2e8f0';
+    ctx.lineWidth = 4.2;
+    ctx.lineCap = 'square';
+    const bLen = 28;
+    // Top-left & bottom-right highlights
+    ctx.beginPath();
+    ctx.moveTo(px + cham + bLen, py);
+    ctx.lineTo(px + cham, py);
+    ctx.lineTo(px, py + cham);
+    ctx.lineTo(px, py + cham + bLen);
+    ctx.moveTo(px + pw - cham - bLen, py + ph);
+    ctx.lineTo(px + pw - cham, py + ph);
+    ctx.lineTo(px + pw, py + ph - cham);
+    ctx.lineTo(px + pw, py + ph - cham - bLen);
+    ctx.stroke();
+
+    // Top-left subtle tactical indicator bar
+    const barGrad = ctx.createLinearGradient(px + 34, py + 20, px + 165, py + 20);
+    barGrad.addColorStop(0, verified ? '#facc15' : accentHex);
+    barGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = barGrad;
+    ctx.fillRect(px + 34, py + 20, 130, 4);
+
+    // 5. Crisp Top-Right Verification Tag
+    ctx.font = '700 22px "Chakra Petch", "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillStyle = verified ? '#f3d27a' : '#94a3b8';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'top';
+    ctx.shadowColor = 'rgba(0,0,0,0.85)';
+    ctx.shadowBlur = 4;
+    ctx.fillText(verified ? 'VERIFICADO OFICIAL' : 'OPERADOR TÁTICO', px + pw - 34, py + 15);
+    ctx.shadowBlur = 0;
+
+    // 6. Razor-Sharp Player Nickname + Metallic 3D Verified "V" Shield
+    ctx.font = '800 68px "Chakra Petch", "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    const maxNickWidth = 760;
+    const textWidth = Math.min(maxNickWidth, ctx.measureText(cleanLabel).width);
+    const badgeRadius = 35;
+    const badgeGap = verified ? badgeRadius * 2 + 24 : 0;
+    const totalWidth = textWidth + badgeGap;
+    const startX = (W - totalWidth) * 0.5;
+    const nickCenterY = py + 106;
+
+    if (verified) {
+      drawFreeFireVShield(ctx, startX + badgeRadius, nickCenterY, badgeRadius, shimmerPhase);
+    }
+
+    // Crisp dark engraved drop shadow + bright platinum-white fill
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
+    ctx.fillText(cleanLabel, startX + badgeGap + 2, nickCenterY + 4, maxNickWidth);
+
+    const nickGrad = ctx.createLinearGradient(0, nickCenterY - 34, 0, nickCenterY + 34);
+    nickGrad.addColorStop(0, '#ffffff');
+    nickGrad.addColorStop(0.65, '#f1f5f9');
+    nickGrad.addColorStop(1, verified ? '#f5e1a4' : '#cbd5e1');
+    ctx.fillStyle = nickGrad;
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+    ctx.shadowBlur = 10;
+    ctx.fillText(cleanLabel, startX + badgeGap, nickCenterY, maxNickWidth);
+    ctx.shadowBlur = 0;
+
+    // 7. Crisp Hero Archetype Subtitle inside Footer Band
+    if (labelSub) {
+      ctx.font = '600 28px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillStyle = verified ? '#e6cc86' : '#cbd5e1';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
+      ctx.shadowBlur = 4;
+      ctx.fillText(labelSub.slice(0, 40), W * 0.5, py + ph - 30);
+    }
+    ctx.restore();
+    texture.needsUpdate = true;
+  };
+
+  redraw(0.25);
+
+  const material = new THREE.SpriteMaterial({
+    map: texture,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+  });
+  const sprite = new THREE.Sprite(material);
+  sprite.name = 'glbHeroTextPlate';
+  sprite.position.set(0, 2.04, 0);
+  sprite.scale.set(1.36, 0.33, 1);
+  sprite.visible = false;
+  return { sprite, texture, material, redraw, verified };
+}
+
+/**
+ * Mounts custom sculpted 3D bone-attached outfits, headwear, backpacks, masks, and armor
+ * for the 3 user-uploaded heroes (Nova Striker, Marcus Cyber, Wrench Shadow) so they match
+ * their reference designs in 3D instead of rendering as plain tinted suits.
+ */
+function attachCustomHeroGear(
+  style: CustomHeroStyleId,
+  bones: {
+    head?: THREE.Object3D;
+    chest?: THREE.Object3D;
+    spine?: THREE.Object3D;
+    hips?: THREE.Object3D;
+    leftUpperArm?: THREE.Object3D;
+    rightUpperArm?: THREE.Object3D;
+    leftForearm?: THREE.Object3D;
+    rightForearm?: THREE.Object3D;
+    leftFoot?: THREE.Object3D;
+    rightFoot?: THREE.Object3D;
+  },
+  geos: THREE.BufferGeometry[],
+  mats: THREE.Material[],
+  texs: THREE.Texture[],
+  attachedObjects: THREE.Object3D[],
+): void {
+  const gTrack = <T extends THREE.BufferGeometry>(geo: T): T => {
+    geos.push(geo);
+    return geo;
+  };
+  const mTrack = <T extends THREE.Material>(mat: T): T => {
+    mats.push(mat);
+    return mat;
+  };
+  const mount = (parent: THREE.Object3D | undefined, obj: THREE.Object3D) => {
+    if (!parent) return;
+    parent.add(obj);
+    attachedObjects.push(obj);
+  };
+
+  if (style === 'nova_striker') {
+    const crimsonMat = mTrack(
+      new THREE.MeshPhysicalMaterial({ color: 0xe11d48, emissive: 0x4c0519, emissiveIntensity: 0.25, roughness: 0.26, metalness: 0.62, clearcoat: 0.65 }),
+    );
+    const navySuitMat = mTrack(
+      new THREE.MeshPhysicalMaterial({ color: 0x1e1b4b, roughness: 0.44, metalness: 0.25, sheen: 0.4 }),
+    );
+    const silverMat = mTrack(
+      new THREE.MeshPhysicalMaterial({ color: 0xe2e8f0, roughness: 0.20, metalness: 0.88, clearcoat: 0.5 }),
+    );
+
+    // Sleek sculpted front-facing (-Z) Crimson/Silver kinetic chestplate & pauldrons
+    if (bones.chest) {
+      const chestGroup = new THREE.Group();
+      const frontPlate = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.165, 0.142, 0.23, 20, 1, false, Math.PI * 0.68, Math.PI * 0.64)), crimsonMat);
+      frontPlate.position.set(0, 0.02, -0.02);
+      chestGroup.add(frontPlate);
+
+      const backCore = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.155, 0.135, 0.24, 20, 1, false, -Math.PI * 0.30, Math.PI * 0.60)), navySuitMat);
+      backCore.position.set(0, 0.02, 0.02);
+      chestGroup.add(backCore);
+
+      for (const sx of [-0.20, 0.20]) {
+        const pauldron = new THREE.Mesh(gTrack(new THREE.SphereGeometry(0.088, 16, 12)), crimsonMat);
+        pauldron.scale.set(1.02, 0.68, 1.08);
+        pauldron.position.set(sx, 0.125, 0);
+        chestGroup.add(pauldron);
+      }
+      mount(bones.chest, chestGroup);
+    }
+
+    // Contoured circular kinetic waist belt (no blocky boxes)
+    if (bones.hips) {
+      const belt = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.156, 0.158, 0.062, 24)), silverMat);
+      belt.scale.set(1.0, 1.0, 0.80);
+      belt.position.set(0, 0.06, 0);
+      const buckle = new THREE.Mesh(gTrack(new THREE.SphereGeometry(0.036, 14, 12)), crimsonMat);
+      buckle.scale.set(1.3, 0.85, 0.45);
+      buckle.position.set(0, 0.06, -0.126);
+      const g = new THREE.Group();
+      g.add(belt, buckle);
+      mount(bones.hips, g);
+    }
+
+    // Sleek bracer gauntlets on both forearms
+    for (const fa of [bones.leftForearm, bones.rightForearm]) {
+      if (!fa) continue;
+      const cuff = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.054, 0.048, 0.15, 16)), silverMat);
+      cuff.position.set(0, -0.11, 0);
+      mount(fa, cuff);
+    }
+  } else if (style === 'marcus_cyber') {
+    const bomberBlueMat = mTrack(
+      new THREE.MeshStandardMaterial({ color: 0x3b6696, roughness: 0.62, metalness: 0.14 }),
+    );
+    const ribDarkMat = mTrack(new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.82, metalness: 0.05 }));
+    const teeCharcoalMat = mTrack(new THREE.MeshStandardMaterial({ color: 0x262930, roughness: 0.85, metalness: 0.04 }));
+    const shirtHemMat = mTrack(new THREE.MeshStandardMaterial({ color: 0xd6d3c9, roughness: 0.86, metalness: 0.02 }));
+    const bagMat = mTrack(new THREE.MeshStandardMaterial({ color: 0x20242b, roughness: 0.72, metalness: 0.12 }));
+    const shadesMat = mTrack(new THREE.MeshStandardMaterial({ color: 0x05070a, roughness: 0.12, metalness: 0.9 }));
+    const tanBootMat = mTrack(new THREE.MeshStandardMaterial({ color: 0xb07c49, roughness: 0.72, metalness: 0.05 }));
+
+    // DEDSEC Blue Baseball Cap + Dark Sunglasses
+    if (bones.head) {
+      const headGear = new THREE.Group();
+      const capTexCanvas = document.createElement('canvas');
+      capTexCanvas.width = 128;
+      capTexCanvas.height = 64;
+      const cctx = capTexCanvas.getContext('2d');
+      if (cctx) {
+        cctx.fillStyle = '#3b6696';
+        cctx.fillRect(0, 0, 128, 64);
+        cctx.fillStyle = '#dbeafe';
+        cctx.font = '900 22px monospace';
+        cctx.textAlign = 'center';
+        cctx.textBaseline = 'middle';
+        cctx.fillText('DEDSEC', 64, 34);
+      }
+      const capTex = new THREE.CanvasTexture(capTexCanvas);
+      capTex.colorSpace = THREE.SRGBColorSpace;
+      texs.push(capTex);
+      const capPatchMat = mTrack(new THREE.MeshStandardMaterial({ map: capTex, roughness: 0.75 }));
+
+      const dome = new THREE.Mesh(gTrack(new THREE.SphereGeometry(0.132, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56)), bomberBlueMat);
+      dome.position.set(0, 0.12, 0);
+      const brim = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.18, 0.018, 0.13)), bomberBlueMat);
+      brim.position.set(0, 0.135, 0.135);
+      brim.rotation.x = 0.08;
+      const patch = new THREE.Mesh(gTrack(new THREE.PlaneGeometry(0.12, 0.05)), capPatchMat);
+      patch.position.set(0, 0.185, 0.124);
+
+      // Dark Sunglasses across eyes
+      const lensL = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.068, 0.042, 0.025)), shadesMat);
+      lensL.position.set(-0.045, 0.075, 0.118);
+      const lensR = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.068, 0.042, 0.025)), shadesMat);
+      lensR.position.set(0.045, 0.075, 0.118);
+      const bridge = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.036, 0.012, 0.02)), shadesMat);
+      bridge.position.set(0, 0.085, 0.12);
+
+      headGear.add(dome, brim, patch, lensL, lensR, bridge);
+      mount(bones.head, headGear);
+    }
+
+    // Steel-Blue Quilted Bomber Jacket, Dark Graphic Tee, Diagonal Sling Strap w/ Pins & Rear Messenger Bag
+    if (bones.chest) {
+      const torsoGear = new THREE.Group();
+      // Left & right open bomber jacket panels
+      for (const sx of [-0.115, 0.115]) {
+        const panel = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.15, 0.34, 0.25)), bomberBlueMat);
+        panel.position.set(sx, -0.02, 0.005);
+        torsoGear.add(panel);
+      }
+      // Bomber jacket back + ribbed collar
+      const jacketBack = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.36, 0.34, 0.12)), bomberBlueMat);
+      jacketBack.position.set(0, -0.02, -0.085);
+      const collar = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.11, 0.125, 0.06, 12)), ribDarkMat);
+      collar.position.set(0, 0.165, 0);
+      const teeCenter = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.14, 0.33, 0.05)), teeCharcoalMat);
+      teeCenter.position.set(0, -0.02, 0.118);
+
+      // Diagonal sling strap across chest with 3 colorful hacker pins
+      const strap = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.046, 0.44, 0.27)), bagMat);
+      strap.position.set(0.01, 0.0, 0.01);
+      strap.rotation.z = -0.64;
+
+      const pinColors = [0xf59e0b, 0xef4444, 0x38bdf8];
+      for (let i = 0; i < 3; i++) {
+        const pMat = mTrack(new THREE.MeshBasicMaterial({ color: pinColors[i] }));
+        const pin = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.016, 0.016, 0.01, 10)), pMat);
+        pin.rotation.x = Math.PI / 2;
+        pin.position.set(-0.04 + i * 0.045, 0.07 - i * 0.035, 0.148);
+        torsoGear.add(pin);
+      }
+
+      // Rear matte black DEDSEC messenger bag with stickers
+      const bag = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.34, 0.24, 0.1)), bagMat);
+      bag.position.set(0.03, -0.05, -0.185);
+      bag.rotation.z = -0.22;
+      const bagPin1 = new THREE.Mesh(
+        gTrack(new THREE.CylinderGeometry(0.02, 0.02, 0.01, 10)),
+        mTrack(new THREE.MeshBasicMaterial({ color: 0xfacc15 })),
+      );
+      bagPin1.rotation.x = Math.PI / 2;
+      bagPin1.position.set(-0.04, -0.09, -0.24);
+      const bagPin2 = new THREE.Mesh(
+        gTrack(new THREE.CylinderGeometry(0.02, 0.02, 0.01, 10)),
+        mTrack(new THREE.MeshBasicMaterial({ color: 0xf43f5e })),
+      );
+      bagPin2.rotation.x = Math.PI / 2;
+      bagPin2.position.set(0.02, -0.08, -0.24);
+
+      torsoGear.add(jacketBack, collar, teeCenter, strap, bag, bagPin1, bagPin2);
+      mount(bones.chest, torsoGear);
+    }
+
+    // Off-white shirt hem peeking beneath bomber jacket waist
+    if (bones.hips) {
+      const hem = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.34, 0.06, 0.23)), shirtHemMat);
+      hem.position.set(0, 0.08, 0);
+      mount(bones.hips, hem);
+    }
+
+    // Blue bomber sleeves on upper arms
+    for (const ua of [bones.leftUpperArm, bones.rightUpperArm]) {
+      if (!ua) continue;
+      const sleeve = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.068, 0.062, 0.24, 10)), bomberBlueMat);
+      sleeve.position.set(0, -0.11, 0);
+      mount(ua, sleeve);
+    }
+
+    // Tan high-top sneakers
+    for (const ft of [bones.leftFoot, bones.rightFoot]) {
+      if (!ft) continue;
+      const shoe = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.115, 0.1, 0.24)), tanBootMat);
+      shoe.position.set(0, -0.02, 0.04);
+      mount(ft, shoe);
+    }
+  } else if (style === 'wrench_shadow') {
+    const hoodMat = mTrack(new THREE.MeshStandardMaterial({ color: 0x3f434a, roughness: 0.85, metalness: 0.05 }));
+    const leatherMat = mTrack(new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.52, metalness: 0.28 }));
+    const studMat = mTrack(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.2, metalness: 0.92 }));
+    const redBandMat = mTrack(new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.55, metalness: 0.15 }));
+
+    // Charcoal Hood + Matte Black Studded LED Mask ("# #" glowing eyes)
+    if (bones.head) {
+      const maskCanvas = document.createElement('canvas');
+      maskCanvas.width = 160;
+      maskCanvas.height = 128;
+      const mctx = maskCanvas.getContext('2d');
+      if (mctx) {
+        mctx.fillStyle = '#09090b';
+        mctx.fillRect(0, 0, 160, 128);
+        // LED "# #" eyes
+        mctx.fillStyle = '#f8fafc';
+        mctx.shadowColor = '#38bdf8';
+        mctx.shadowBlur = 10;
+        mctx.font = '900 44px monospace';
+        mctx.textAlign = 'center';
+        mctx.textBaseline = 'middle';
+        mctx.fillText('#', 48, 44);
+        mctx.fillText('#', 112, 44);
+        mctx.shadowBlur = 0;
+        // Metal mouth spikes
+        mctx.fillStyle = '#cbd5e1';
+        for (let r = 0; r < 3; r++) {
+          for (let c = 0; c < 6; c++) {
+            mctx.beginPath();
+            mctx.arc(38 + c * 17, 80 + r * 15, 3.2, 0, Math.PI * 2);
+            mctx.fill();
+          }
+        }
+      }
+      const maskTex = new THREE.CanvasTexture(maskCanvas);
+      maskTex.colorSpace = THREE.SRGBColorSpace;
+      texs.push(maskTex);
+      const maskFaceMat = mTrack(
+        new THREE.MeshStandardMaterial({ map: maskTex, emissive: 0x38bdf8, emissiveMap: maskTex, emissiveIntensity: 0.45, roughness: 0.35 }),
+      );
+
+      const headGear = new THREE.Group();
+      const hood = new THREE.Mesh(gTrack(new THREE.SphereGeometry(0.158, 14, 12)), hoodMat);
+      hood.position.set(0, 0.105, -0.018);
+      hood.scale.set(1.06, 1.15, 1.12);
+      const maskShell = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.19, 0.19, 0.08)), leatherMat);
+      maskShell.position.set(0, 0.075, 0.105);
+      const maskFace = new THREE.Mesh(gTrack(new THREE.PlaneGeometry(0.185, 0.165)), maskFaceMat);
+      maskFace.position.set(0, 0.075, 0.148);
+
+      headGear.add(hood, maskShell, maskFace);
+      mount(bones.head, headGear);
+    }
+
+    // Studded Punk Leather Vest + Silver Shoulder Spikes + Red/Black Anarchy Smiley Back Patch
+    if (bones.chest) {
+      const backCanvas = document.createElement('canvas');
+      backCanvas.width = 160;
+      backCanvas.height = 160;
+      const bctx = backCanvas.getContext('2d');
+      if (bctx) {
+        bctx.fillStyle = '#dc2626';
+        bctx.fillRect(0, 0, 160, 82);
+        bctx.fillStyle = '#18181b';
+        bctx.fillRect(0, 82, 160, 78);
+        bctx.strokeStyle = '#ffffff';
+        bctx.lineWidth = 6;
+        bctx.beginPath();
+        bctx.arc(80, 82, 42, 0, Math.PI * 2);
+        bctx.stroke();
+        // X X eyes + stitched punk smile
+        bctx.font = '900 28px sans-serif';
+        bctx.fillStyle = '#ffffff';
+        bctx.textAlign = 'center';
+        bctx.fillText('X   X', 80, 74);
+        bctx.beginPath();
+        bctx.arc(80, 86, 22, 0.2, Math.PI - 0.2);
+        bctx.stroke();
+      }
+      const backTex = new THREE.CanvasTexture(backCanvas);
+      backTex.colorSpace = THREE.SRGBColorSpace;
+      texs.push(backTex);
+      const backPatchMat = mTrack(new THREE.MeshStandardMaterial({ map: backTex, roughness: 0.72 }));
+
+      const vestGroup = new THREE.Group();
+      for (const sx of [-0.11, 0.11]) {
+        const panel = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.145, 0.35, 0.24)), leatherMat);
+        panel.position.set(sx, -0.02, 0.005);
+        vestGroup.add(panel);
+      }
+      const vestBack = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.35, 0.35, 0.11)), leatherMat);
+      vestBack.position.set(0, -0.02, -0.09);
+      const backPatch = new THREE.Mesh(gTrack(new THREE.PlaneGeometry(0.21, 0.21)), backPatchMat);
+      backPatch.position.set(0, 0.0, -0.15);
+      backPatch.rotation.y = Math.PI;
+
+      // Silver Punk Shoulder Spikes
+      const spikeGeo = gTrack(new THREE.ConeGeometry(0.018, 0.052, 6));
+      for (const sx of [-0.2, 0.2]) {
+        for (let z = -0.06; z <= 0.06; z += 0.04) {
+          const sp = new THREE.Mesh(spikeGeo, studMat);
+          sp.position.set(sx, 0.165, z);
+          sp.rotation.z = sx > 0 ? -0.35 : 0.35;
+          vestGroup.add(sp);
+        }
+      }
+
+      vestGroup.add(vestBack, backPatch);
+      mount(bones.chest, vestGroup);
+    }
+
+    // Red Studded Wristbands on both forearms
+    for (const fa of [bones.leftForearm, bones.rightForearm]) {
+      if (!fa) continue;
+      const cuff = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.048, 0.048, 0.055, 10)), redBandMat);
+      cuff.position.set(0, -0.17, 0);
+      mount(fa, cuff);
+    }
+  }
 }
 
 type BaseAnimKey = 'Idle' | 'Run' | 'Jump' | 'Heal';
@@ -433,6 +1276,126 @@ const _ikPoleR = new THREE.Vector3();
 const _ikPoleL = new THREE.Vector3();
 const _ikGripLocal = new THREE.Vector3(0, -0.105, 0.135);
 const _ikGuardLocal = new THREE.Vector3(0, -0.025, -0.185);
+
+// Zero-allocation scratch math for universal world-space arm IK & 1:1 metric hand tracking (external/custom GLBs)
+const _extInvHost = new THREE.Matrix4();
+const _extShPos = new THREE.Vector3();
+const _extElPos = new THREE.Vector3();
+const _extHaPos = new THREE.Vector3();
+const _extTargetHost = new THREE.Vector3();
+const _extPoleHost = new THREE.Vector3();
+const _extDesiredElbow = new THREE.Vector3();
+const _extCurDir = new THREE.Vector3();
+const _extDesDir = new THREE.Vector3();
+const _extWorldDelta = new THREE.Quaternion();
+const _extParentWorldQ = new THREE.Quaternion();
+const _extParentWorldQInv = new THREE.Quaternion();
+const _extBoneWorldQ = new THREE.Quaternion();
+const _extHostWorldQ = new THREE.Quaternion();
+const _extHostWorldQInv = new THREE.Quaternion();
+const _extGripOffset = new THREE.Vector3();
+const _extHandInHost = new THREE.Vector3();
+const _extGunTargetQ = new THREE.Quaternion();
+const _extGunEuler = new THREE.Euler();
+const _extD = new THREE.Vector3();
+const _extU = new THREE.Vector3();
+const _extBend = new THREE.Vector3();
+
+/**
+ * Axis-agnostic world-space 2-Bone Arm IK for external GLB rigs (Mixamo, Blender, Sketchfab, RPM, Unity, Unreal).
+ * Works regardless of centimeter/meter scale, Z-up export, or bone local rest axes!
+ */
+function solveExternalArmWorldIK(
+  hostGroup: THREE.Object3D,
+  upperArm: THREE.Object3D | undefined,
+  forearm: THREE.Object3D | undefined,
+  hand: THREE.Object3D | undefined,
+  targetInHost: THREE.Vector3,
+  poleInHost: THREE.Vector3,
+  weight: number,
+): boolean {
+  if (!upperArm || !forearm || !hand || weight <= 0.001) return false;
+  if (!upperArm.parent || !forearm.parent) return false;
+
+  hostGroup.updateMatrixWorld(true);
+  _extInvHost.copy(hostGroup.matrixWorld).invert();
+  hostGroup.getWorldQuaternion(_extHostWorldQ);
+  _extHostWorldQInv.copy(_extHostWorldQ).invert();
+
+  upperArm.getWorldPosition(_extShPos).applyMatrix4(_extInvHost);
+  forearm.getWorldPosition(_extElPos).applyMatrix4(_extInvHost);
+  hand.getWorldPosition(_extHaPos).applyMatrix4(_extInvHost);
+
+  const L1 = _extShPos.distanceTo(_extElPos);
+  const L2 = _extElPos.distanceTo(_extHaPos);
+  // Sanity-check anatomical arm segment lengths in metric hostGroup space
+  if (L1 < 0.07 || L1 > 0.72 || L2 < 0.07 || L2 > 0.72) return false;
+
+  _extD.subVectors(targetInHost, _extShPos);
+  const rawDist = _extD.length();
+  if (rawDist < 0.01) return false;
+
+  const minReach = Math.abs(L1 - L2) + 0.025;
+  const maxReach = L1 + L2 - 0.01;
+  const dist = Math.max(minReach, Math.min(maxReach, rawDist));
+
+  _extU.copy(_extD).divideScalar(rawDist);
+
+  const cosA = THREE.MathUtils.clamp((L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist), -1, 1);
+  const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+
+  const poleDot = poleInHost.dot(_extU);
+  _extBend.copy(poleInHost).addScaledVector(_extU, -poleDot);
+  if (_extBend.lengthSq() < 1e-5) {
+    _extBend.set(0, -1, 0.25).addScaledVector(_extU, -_extU.y);
+  }
+  _extBend.normalize();
+
+  _extDesiredElbow
+    .copy(_extShPos)
+    .addScaledVector(_extU, L1 * cosA)
+    .addScaledVector(_extBend, L1 * sinA);
+
+  // Rotate upperArm in world space so (shoulder -> elbow) aligns with desired elbow direction
+  _extCurDir.subVectors(_extElPos, _extShPos).normalize().applyQuaternion(_extHostWorldQ);
+  _extDesDir.subVectors(_extDesiredElbow, _extShPos).normalize().applyQuaternion(_extHostWorldQ);
+  _extWorldDelta.setFromUnitVectors(_extCurDir, _extDesDir);
+
+  upperArm.parent.getWorldQuaternion(_extParentWorldQ);
+  _extParentWorldQInv.copy(_extParentWorldQ).invert();
+  upperArm.getWorldQuaternion(_extBoneWorldQ);
+  _extBoneWorldQ.premultiply(_extWorldDelta).premultiply(_extParentWorldQInv);
+  if (weight >= 0.999) {
+    upperArm.quaternion.copy(_extBoneWorldQ);
+  } else {
+    upperArm.quaternion.slerp(_extBoneWorldQ, weight);
+  }
+  upperArm.updateMatrixWorld(true);
+
+  // Re-measure live elbow & hand after upperArm moved, then align (elbow -> hand) to targetInHost
+  forearm.getWorldPosition(_extElPos).applyMatrix4(_extInvHost);
+  hand.getWorldPosition(_extHaPos).applyMatrix4(_extInvHost);
+  _extCurDir.subVectors(_extHaPos, _extElPos);
+  if (_extCurDir.lengthSq() < 1e-6) return true;
+  _extCurDir.normalize().applyQuaternion(_extHostWorldQ);
+
+  _extDesDir.subVectors(targetInHost, _extElPos);
+  if (_extDesDir.lengthSq() < 1e-6) return true;
+  _extDesDir.normalize().applyQuaternion(_extHostWorldQ);
+
+  _extWorldDelta.setFromUnitVectors(_extCurDir, _extDesDir);
+  forearm.parent.getWorldQuaternion(_extParentWorldQ);
+  _extParentWorldQInv.copy(_extParentWorldQ).invert();
+  forearm.getWorldQuaternion(_extBoneWorldQ);
+  _extBoneWorldQ.premultiply(_extWorldDelta).premultiply(_extParentWorldQInv);
+  if (weight >= 0.999) {
+    forearm.quaternion.copy(_extBoneWorldQ);
+  } else {
+    forearm.quaternion.slerp(_extBoneWorldQ, weight);
+  }
+  forearm.updateMatrixWorld(true);
+  return true;
+}
 
 function solveTwoBoneArmIK(
   upperArm: THREE.Object3D | undefined,
@@ -501,6 +1464,7 @@ export function attachGlbHeroController(
   hostGroup: THREE.Group,
   gunGroup: THREE.Group,
   proceduralPartsToHide: THREE.Object3D[],
+  options?: GlbAttachOptions,
 ): GlbHeroController {
   const assetUrl = gltfToUrl.get(gltf);
   if (assetUrl) {
@@ -511,38 +1475,214 @@ export function attachGlbHeroController(
   const cloned = skeletonClone(gltf.scene) as THREE.Group;
   cloned.name = 'glbHeroRoot';
 
-  // Configure per-instance shadow & frustum flags (materials & geometries stay safely shared with the GLTF cache!)
+  const clonedTintMaterials: THREE.Material[] = [];
+  const customGearGeos: THREE.BufferGeometry[] = [];
+  const customGearMats: THREE.Material[] = [];
+  const customGearTexs: THREE.Texture[] = [];
+  const customGearObjects: THREE.Object3D[] = [];
+  const tint = options?.tint;
+  const customStyle = options?.customHeroStyle;
+  const applyTintToMat = (mat: THREE.Material): THREE.Material => {
+    if ((!tint && !customStyle) || !(mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) return mat;
+    const std = mat as THREE.MeshStandardMaterial;
+    const slot = detectMaterialSlot(std.name);
+
+    // Custom skin tone override for Marcus Cyber so he matches the reference character
+    if (slot === 'skin') {
+      if (customStyle === 'marcus_cyber') {
+        const copy = std.clone();
+        copy.map = null;
+        copy.color.setHex(0x8d5b3e);
+        copy.roughness = 0.72;
+        copy.metalness = 0.04;
+        copy.needsUpdate = true;
+        clonedTintMaterials.push(copy);
+        return copy;
+      }
+      return mat;
+    }
+    if (slot === 'hair') {
+      if (customStyle === 'nova_striker' || customStyle === 'marcus_cyber') {
+        const copy = std.clone();
+        copy.color.setHex(0x1b1512);
+        clonedTintMaterials.push(copy);
+        return copy;
+      }
+      return mat;
+    }
+    if (!tint) return mat;
+
+    let targetHex: number | undefined;
+    if (slot === 'emissive' && tint.accentHex !== undefined) targetHex = tint.accentHex;
+    else if (slot === 'armor' && tint.armorHex !== undefined) targetHex = tint.armorHex;
+    else if ((slot === 'cloth' || !slot) && tint.clothHex !== undefined) targetHex = tint.clothHex;
+    if (targetHex === undefined) return mat;
+
+    const copy = std.clone();
+    if (slot === 'emissive') {
+      copy.color.setHex(targetHex);
+      copy.emissive.setHex(targetHex);
+    } else if (customStyle) {
+      // Clean full recolor for custom style heroes without exposing pinstripe suit normals
+      copy.map = null;
+      copy.normalMap = null;
+      copy.color.setHex(targetHex);
+      copy.needsUpdate = true;
+    } else {
+      copy.color.lerp(new THREE.Color(targetHex), 0.58);
+    }
+    clonedTintMaterials.push(copy);
+    return copy;
+  };
+
+  // Configure per-instance shadow & frustum flags
   cloned.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (mesh.isMesh || (mesh as THREE.SkinnedMesh).isSkinnedMesh) {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
+      if ((tint || customStyle) && mesh.material) {
+        mesh.material = Array.isArray(mesh.material)
+          ? mesh.material.map(applyTintToMat)
+          : applyTintToMat(mesh.material);
+      }
     }
   });
+
+  // 3D GLB floating tactical nameplate (shows Player Nick + Animated Free Fire Verified "V" Shield)
+  const textPlate = options?.labelText
+    ? createGlbTextPlate(
+        options.labelText,
+        options.labelSub,
+        options.accentHex || '#38bdf8',
+        Boolean(options.verified),
+      )
+    : null;
+  if (textPlate) {
+    cloned.add(textPlate.sprite);
+  }
 
   // Mount gunSocket directly onto Chest bone so two-handed 2-Bone Arm IK locks both RightHand (pistol grip)
   // and LeftHand (barrel handguard) onto the rifle in authentic US Army combat stances!
   const gunSocket = new THREE.Group();
   gunSocket.name = 'glbGunSocket';
   const handMedkit = createHandMedkitProp();
-  const hipsBone = cloned.getObjectByName('Hips');
-  const rightHand = cloned.getObjectByName('RightHand');
-  const leftHand = cloned.getObjectByName('LeftHand');
-  const spineBone = cloned.getObjectByName('Spine');
-  const chestBone = cloned.getObjectByName('Chest');
-  const headBone = cloned.getObjectByName('Head');
-  const rightUpperArmBone = cloned.getObjectByName('RightUpperArm');
-  const rightForearmBone = cloned.getObjectByName('RightForearm');
-  const leftUpperArmBone = cloned.getObjectByName('LeftUpperArm');
-  const leftForearmBone = cloned.getObjectByName('LeftForearm');
-  const leftThighBone = cloned.getObjectByName('LeftThigh');
-  const leftShinBone = cloned.getObjectByName('LeftShin');
-  const leftFootBone = cloned.getObjectByName('LeftFoot');
-  const rightThighBone = cloned.getObjectByName('RightThigh');
-  const rightShinBone = cloned.getObjectByName('RightShin');
-  const rightFootBone = cloned.getObjectByName('RightFoot');
+  // Universal humanoid bone lookup supporting Native MHP, Mixamo (mixamorig1..9:*), Ready Player Me, Blender Rigify, Unreal, Unity, Biped & Sketchfab
+  const normalizeBoneKey = (raw: string): string =>
+    raw
+      .toLowerCase()
+      .replace(/^armature[|/:._-]?/, '')
+      .replace(/^mixamorig\d*[|/:._-]?/, '')
+      .replace(/^valvebiped[|/:._-]?/, '')
+      .replace(/^bip0*\d*[|/:._-]?/, '')
+      .replace(/^cc_base_/, '')
+      .replace(/^j_bip_/, '')
+      .replace(/^(def|org|mch|sk|bone)[|/:._-]?/, '')
+      .replace(/[^a-z0-9]/g, '');
+
+  const findBone = (aliases: string[], regexFallback?: RegExp): THREE.Object3D | undefined => {
+    for (const exact of aliases) {
+      const hit = cloned.getObjectByName(exact);
+      if (hit) return hit;
+    }
+    const normAliases = aliases.map((a) => normalizeBoneKey(a));
+    let exactNormHit: THREE.Object3D | undefined;
+    let regexHit: THREE.Object3D | undefined;
+    cloned.traverse((o) => {
+      if (exactNormHit || !o.name) return;
+      const clean = normalizeBoneKey(o.name);
+      if (normAliases.includes(clean)) {
+        exactNormHit = o;
+        return;
+      }
+      if (!regexHit && regexFallback && (o as THREE.Bone).isBone && regexFallback.test(o.name)) {
+        regexHit = o;
+      }
+    });
+    return exactNormHit ?? regexHit;
+  };
+
+  const hipsBone = findBone(['Hips', 'mixamorigHips', 'pelvis', 'root_hips', 'hip'], /(^|[^a-z])(hips?|pelvis)([^a-z]|$)/i);
+  const rightHand = findBone(
+    ['RightHand', 'mixamorigRightHand', 'hand_r', 'r_hand', 'right_hand', 'handr', 'rhand', 'RightWrist', 'wrist_r', 'r_wrist', 'RightPalm', 'palm_r'],
+    /(right|[^a-z]r)[_.\-\s]?(hand|wrist|palm)|(hand|wrist|palm)[_.\-\s]?(right|r)([^a-z0-9]|$)/i,
+  );
+  const leftHand = findBone(
+    ['LeftHand', 'mixamorigLeftHand', 'hand_l', 'l_hand', 'left_hand', 'handl', 'lhand', 'LeftWrist', 'wrist_l', 'l_wrist', 'LeftPalm', 'palm_l'],
+    /(left|[^a-z]l)[_.\-\s]?(hand|wrist|palm)|(hand|wrist|palm)[_.\-\s]?(left|l)([^a-z0-9]|$)/i,
+  );
+  const spineBone = findBone(['Spine', 'mixamorigSpine', 'spine_01', 'spine1', 'torso'], /(^|[^a-z])spine[_.\-\s]?0?1?([^a-z0-9]|$)/i);
+  const chestBone =
+    findBone(
+      ['Chest', 'Spine2', 'mixamorigSpine2', 'UpperChest', 'Spine1', 'spine_03', 'spine_02', 'upper_chest', 'ribcage', 'thorax'],
+      /(chest|thorax|ribcage|spine[_.\-\s]?0?[23])/i,
+    ) ?? spineBone;
+  const headBone = findBone(['Head', 'mixamorigHead', 'head', 'skull', 'cranium'], /(^|[^a-z])(head|skull|cranium)([^a-z0-9]|$)/i);
+  const rightUpperArmBone = findBone(
+    ['RightUpperArm', 'RightArm', 'mixamorigRightArm', 'upperarm_r', 'upper_arm_r', 'arm_r', 'r_upperarm', 'r_arm', 'right_arm', 'humerus_r'],
+    /(right|[^a-z]r)[_.\-\s]?(upper[_.\-\s]?arm|arm|humerus)|(upper[_.\-\s]?arm|arm|humerus)[_.\-\s]?(right|r)([^a-z0-9]|$)/i,
+  );
+  const rightForearmBone = findBone(
+    ['RightForearm', 'RightForeArm', 'mixamorigRightForeArm', 'lowerarm_r', 'lower_arm_r', 'forearm_r', 'r_forearm', 'r_lowerarm', 'right_forearm', 'elbow_r'],
+    /(right|[^a-z]r)[_.\-\s]?(fore[_.\-\s]?arm|lower[_.\-\s]?arm|elbow)|(fore[_.\-\s]?arm|lower[_.\-\s]?arm|elbow)[_.\-\s]?(right|r)([^a-z0-9]|$)/i,
+  );
+  const leftUpperArmBone = findBone(
+    ['LeftUpperArm', 'LeftArm', 'mixamorigLeftArm', 'upperarm_l', 'upper_arm_l', 'arm_l', 'l_upperarm', 'l_arm', 'left_arm', 'humerus_l'],
+    /(left|[^a-z]l)[_.\-\s]?(upper[_.\-\s]?arm|arm|humerus)|(upper[_.\-\s]?arm|arm|humerus)[_.\-\s]?(left|l)([^a-z0-9]|$)/i,
+  );
+  const leftForearmBone = findBone(
+    ['LeftForearm', 'LeftForeArm', 'mixamorigLeftForeArm', 'lowerarm_l', 'lower_arm_l', 'forearm_l', 'l_forearm', 'l_lowerarm', 'left_forearm', 'elbow_l'],
+    /(left|[^a-z]l)[_.\-\s]?(fore[_.\-\s]?arm|lower[_.\-\s]?arm|elbow)|(fore[_.\-\s]?arm|lower[_.\-\s]?arm|elbow)[_.\-\s]?(left|l)([^a-z0-9]|$)/i,
+  );
+  const leftThighBone = findBone(['LeftThigh', 'LeftUpLeg', 'mixamorigLeftUpLeg', 'thigh_l', 'upleg_l', 'l_thigh', 'femur_l']);
+  const leftShinBone = findBone(['LeftShin', 'LeftLeg', 'mixamorigLeftLeg', 'calf_l', 'shin_l', 'leg_l', 'l_calf', 'tibia_l']);
+  const leftFootBone = findBone(['LeftFoot', 'mixamorigLeftFoot', 'foot_l', 'l_foot']);
+  const rightThighBone = findBone(['RightThigh', 'RightUpLeg', 'mixamorigRightUpLeg', 'thigh_r', 'upleg_r', 'r_thigh', 'femur_r']);
+  const rightShinBone = findBone(['RightShin', 'RightLeg', 'mixamorigRightLeg', 'calf_r', 'shin_r', 'leg_r', 'r_calf', 'tibia_r']);
+  const rightFootBone = findBone(['RightFoot', 'mixamorigRightFoot', 'foot_r', 'r_foot']);
   const hipsBaseY = hipsBone?.position.y ?? 0.94;
+  const isCustomExternalGlb = Boolean(assetUrl?.startsWith('custom-glb://'));
+
+  // Capture rest-pose arm quaternions on external GLBs so our world-space weapon IK never drifts or accumulates
+  const restRightUpperQ = rightUpperArmBone ? rightUpperArmBone.quaternion.clone() : null;
+  const restRightForeQ = rightForearmBone ? rightForearmBone.quaternion.clone() : null;
+  const restLeftUpperQ = leftUpperArmBone ? leftUpperArmBone.quaternion.clone() : null;
+  const restLeftForeQ = leftForearmBone ? leftForearmBone.quaternion.clone() : null;
+
+  // Mount custom 3D bone-attached outfits & accessories for Nova Striker / Marcus Cyber / Wrench Shadow
+  if (customStyle) {
+    attachCustomHeroGear(
+      customStyle,
+      {
+        head: headBone,
+        chest: chestBone,
+        spine: spineBone,
+        hips: hipsBone,
+        leftUpperArm: leftUpperArmBone,
+        rightUpperArm: rightUpperArmBone,
+        leftForearm: leftForearmBone,
+        rightForearm: rightForearmBone,
+        leftFoot: leftFootBone,
+        rightFoot: rightFootBone,
+      },
+      customGearGeos,
+      customGearMats,
+      customGearTexs,
+      customGearObjects,
+    );
+  }
+
+  // Mount live 3D Modular Layered Tactical Clothing (Helmet/NVG, Plate Carrier, Ghillie, Backpack/Cape)
+  const modularAttachment = attachModularOutfitGear(
+    options?.modularOutfit,
+    {
+      head: headBone,
+      chest: chestBone,
+      spine: spineBone,
+    },
+    isCustomExternalGlb ? 1 : -1,
+  );
 
   // Auto-detect skeleton handedness (+X vs -X shoulder side)
   const rightSideSign = (rightUpperArmBone?.position.x ?? -0.23) < 0 ? -1 : 1;
@@ -555,8 +1695,9 @@ export function attachGlbHeroController(
       leftForearmBone &&
       leftHand,
   );
+  const isNativeMhpRig = !isCustomExternalGlb && hasFullIkRig && Boolean(chestBone);
 
-  if (chestBone && hasFullIkRig) {
+  if (isNativeMhpRig && chestBone) {
     gunSocket.position.set(-0.01 * rightSideSign, -0.045, -0.355);
     gunSocket.rotation.set(-0.18, 1.08 * rightSideSign, -0.06 * rightSideSign);
     gunSocket.scale.setScalar(0.78);
@@ -564,16 +1705,18 @@ export function attachGlbHeroController(
     gunSocket.add(gunGroup);
     gunGroup.position.set(0, 0, 0);
     gunGroup.rotation.set(0, 0, 0);
-  } else if (rightHand) {
-    gunSocket.position.set(-0.02, -0.055, -0.055);
-    gunSocket.rotation.set(-Math.PI * 0.45, 0.1, -0.08);
-    rightHand.add(gunSocket);
+    gunGroup.scale.setScalar(1);
+  } else {
+    // External/custom GLBs (Mixamo, Sketchfab, Blender, RPM, static) ALWAYS mount gunSocket in 1:1 metric hostGroup space!
+    // This prevents 0.01x centimeter-export scaling bugs or Z-up rotation bugs from shrinking or hiding the weapon.
+    gunSocket.position.set(0.22, 1.08, -0.34);
+    gunSocket.rotation.set(-0.12, 0.35, -0.04);
+    gunSocket.scale.setScalar(0.84);
+    hostGroup.add(gunSocket);
     gunSocket.add(gunGroup);
     gunGroup.position.set(0, 0, 0);
     gunGroup.rotation.set(0, 0, 0);
-  } else {
-    hostGroup.add(gunSocket);
-    gunSocket.add(gunGroup);
+    gunGroup.scale.setScalar(1);
   }
 
   if (leftHand) {
@@ -584,6 +1727,42 @@ export function attachGlbHeroController(
     cloned.add(handMedkit);
     handMedkit.position.set(0, 1.05, -0.24);
   }
+
+  // Compute exact unparented local ground baseline BEFORE attaching to hostGroup!
+  // Previously, measuring Box3 AFTER hostGroup.add(cloned) during the lobby drop animation
+  // captured hostGroup's mid-air world Y (+0.18m) and permanently pushed the hero's boots underground.
+  let groundOffsetY = 0;
+  if (isCustomExternalGlb) {
+    cloned.position.set(0, 0, 0);
+    cloned.updateMatrixWorld(true);
+    try {
+      const restBox = new THREE.Box3();
+      cloned.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (
+          (mesh.isMesh || (mesh as THREE.SkinnedMesh).isSkinnedMesh) &&
+          mesh.name !== 'glbHeroTextPlate'
+        ) {
+          restBox.expandByObject(mesh);
+        }
+      });
+      if (Number.isFinite(restBox.min.y) && Math.abs(restBox.min.y) > 0.004 && Math.abs(restBox.min.y) < 0.65) {
+        groundOffsetY = -restBox.min.y;
+      }
+    } catch {
+      groundOffsetY = 0;
+    }
+  }
+  // Precompute anatomical leg segment lengths for zero-allocation grounded boot-sole clamping
+  const hipToThighY = leftThighBone ? leftThighBone.position.y : -0.03;
+  const thighLen = leftShinBone ? Math.max(0.24, Math.abs(leftShinBone.position.y)) : 0.42;
+  const shinLen = leftFootBone ? Math.max(0.24, Math.abs(leftFootBone.position.y)) : 0.41;
+  const restLegReach = -hipToThighY + thighLen + shinLen;
+  const bootSoleThickness = Math.max(0.055, Math.min(0.14, hipsBaseY - restLegReach));
+  const isMobileGlbDevice =
+    typeof window !== 'undefined' &&
+    (Boolean(window.matchMedia?.('(pointer:coarse)').matches) ||
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
 
   const contactShadow = createHeroContactShadow();
   hostGroup.add(contactShadow);
@@ -620,11 +1799,38 @@ export function attachGlbHeroController(
   };
   const lootAction = makeAction('Loot', true);
 
+  // For custom/external GLBs (Mixamo, Sketchfab, Blender) that ship clips with arbitrary names, pick the best Idle/Run clips!
+  const hasNativeClips = Boolean(baseActions.Idle || baseActions.Run);
+  let fallbackExternalAction: THREE.AnimationAction | null = null;
+  if (!hasNativeClips && gltf.animations.length > 0) {
+    const pickByRegex = (rx: RegExp) =>
+      gltf.animations.find((c) => rx.test(c.name || '')) ?? null;
+    const idleClip = pickByRegex(/idle|stand|breath|wait/i) ?? gltf.animations[0];
+    const runClip = pickByRegex(/run|walk|jog|move|loco/i);
+    const jumpClip = pickByRegex(/jump|fall|air/i);
+    if (idleClip) {
+      baseActions.Idle = mixer.clipAction(idleClip);
+      baseActions.Idle.setLoop(THREE.LoopRepeat, Infinity);
+      fallbackExternalAction = baseActions.Idle;
+    }
+    if (runClip && runClip !== idleClip) {
+      baseActions.Run = mixer.clipAction(runClip);
+      baseActions.Run.setLoop(THREE.LoopRepeat, Infinity);
+    }
+    if (jumpClip && jumpClip !== idleClip) {
+      baseActions.Jump = mixer.clipAction(jumpClip);
+      baseActions.Jump.setLoop(THREE.LoopRepeat, Infinity);
+    }
+  }
+  const hasExternalEmbeddedAnim = isCustomExternalGlb && Boolean(fallbackExternalAction);
+
   let currentBase: BaseAnimKey = 'Idle';
   if (baseActions.Idle) {
     baseActions.Idle.reset().setEffectiveWeight(1).play();
     mixer.update(0);
   }
+
+  cloned.position.y = groundOffsetY;
 
   let wasLooting = false;
   let lootHoldTimer = 0;
@@ -637,7 +1843,38 @@ export function attachGlbHeroController(
   let strafeSmooth = 0;
   let forwardSmooth = 1;
   let turnSmooth = 0;
+  let pivotSmooth = 0;
+  let speedSmooth = 0;
+  let lastPlateShimmerBucket = -1;
   let disposed = false;
+
+  // Zero-allocation damped biomechanical bone channels for silky Idle <-> Walk <-> Jog <-> Sprint <-> Aim transitions
+  let curHipY = hipsBaseY;
+  let curHipRx = 0;
+  let curHipRy = 0;
+  let curHipRz = 0;
+  let curLThighX = 0.08;
+  let curRThighX = -0.07;
+  let curLThighZ = 0;
+  let curRThighZ = 0;
+  let curLShinX = -0.12;
+  let curRShinX = -0.08;
+  let curLFootX = 0.04;
+  let curRFootX = 0.12;
+  let curSpineX = 0;
+  let curSpineY = 0;
+  let curSpineZ = 0;
+  let curChestY = 0;
+  let curChestZ = 0;
+  let curHeadX = 0;
+  let curHeadY = 0;
+  let curHeadZ = 0;
+  let curLArmX = 0;
+  let curLArmZ = -0.14 * rightSideSign;
+  let curRArmX = 0;
+  let curRArmZ = 0.14 * rightSideSign;
+  let curLForeX = 0.22;
+  let curRForeX = 0.22;
 
   // Smoothed gunSocket pose state (Chest local space — kept clear of torso & chest armor)
   let curGx = -0.01 * rightSideSign;
@@ -667,7 +1904,8 @@ export function attachGlbHeroController(
     const speedRatio = Math.max(0, Math.min(1.35, state.speedRatio ?? (state.sprint ? 1.05 : state.moving ? 0.72 : 0)));
     const rawForward = state.moveForward ?? (state.moving ? 1 : 0);
     const rawStrafe = state.moveStrafe ?? 0;
-    const rawTurn = Math.max(-4.5, Math.min(4.5, state.turnRate ?? 0));
+    const rawTurn = Math.max(-5.5, Math.min(5.5, state.turnRate ?? 0));
+    const rawPivot = Math.max(0, Math.min(1, state.pivoting ?? 0));
 
     if (typeof state.phase === 'number' && state.moving && !state.air) {
       walkCycleTime = state.phase;
@@ -675,29 +1913,48 @@ export function attachGlbHeroController(
       walkCycleTime += dt * (state.sprint ? 11.5 : state.moving ? 7.8 : 2.1);
     }
 
-    moveBlend = THREE.MathUtils.damp(moveBlend, state.moving && !state.air && !state.inVehicle ? 1 : 0, 12, dt);
+    pivotSmooth = THREE.MathUtils.damp(pivotSmooth, !state.air && !state.inVehicle ? rawPivot : 0, 14, dt);
+    const effectiveMoveTarget = state.moving && !state.air && !state.inVehicle ? Math.max(0.18, 1 - pivotSmooth * 0.72) : 0;
+    moveBlend = THREE.MathUtils.damp(moveBlend, effectiveMoveTarget, 12, dt);
+    speedSmooth = THREE.MathUtils.damp(speedSmooth, state.moving && !state.air ? speedRatio : 0, 11, dt);
     sprintBlend = THREE.MathUtils.damp(
       sprintBlend,
-      state.moving && state.sprint && !state.crouched && !state.ads && !state.air ? 1 : 0,
+      state.moving && state.sprint && !state.crouched && !state.ads && !state.air ? Math.max(0, 1 - pivotSmooth * 1.15) : 0,
       10,
       dt,
     );
     crouchBlend = THREE.MathUtils.damp(
       crouchBlend,
       state.crouched && !state.air && !state.inVehicle && !state.healing && lootHoldTimer <= 0 ? 1 : 0,
-      12,
+      11,
       dt,
     );
-    strafeSmooth = THREE.MathUtils.damp(strafeSmooth, state.moving && !state.air ? rawStrafe : 0, 10, dt);
-    forwardSmooth = THREE.MathUtils.damp(forwardSmooth, state.moving && !state.air ? rawForward : 0, 10, dt);
-    turnSmooth = THREE.MathUtils.damp(turnSmooth, rawTurn, 11, dt);
-    if (!state.moving && Math.abs(turnSmooth) > 0.18) {
-      turnStepPhase += dt * Math.min(9.5, Math.abs(turnSmooth) * 3.8);
+    strafeSmooth = THREE.MathUtils.damp(strafeSmooth, state.moving && !state.air ? rawStrafe : 0, 11, dt);
+    forwardSmooth = THREE.MathUtils.damp(forwardSmooth, state.moving && !state.air ? rawForward : 0, 11, dt);
+    turnSmooth = THREE.MathUtils.damp(turnSmooth, rawTurn, 12, dt);
+    if ((!state.moving || pivotSmooth > 0.12) && Math.abs(turnSmooth) > 0.2) {
+      turnStepPhase += dt * Math.min(9.0, Math.abs(turnSmooth) * 3.4);
+    }
+
+    if (textPlate) {
+      textPlate.sprite.visible = Boolean(state.inLobby && !state.inVehicle);
+      if (textPlate.sprite.visible) {
+        const clk = state.lobbyTime ?? walkCycleTime;
+        textPlate.sprite.position.y = 2.04 + Math.sin(clk * 1.8) * 0.011;
+        // Skip per-frame 2D canvas redraw + GPU texImage2D upload on mobile to keep Lobby locked at 60/120 FPS
+        if (textPlate.verified && !isMobileGlbDevice) {
+          const phaseBucket = Math.floor(clk * 4);
+          if (phaseBucket !== lastPlateShimmerBucket) {
+            lastPlateShimmerBucket = phaseBucket;
+            textPlate.redraw((clk * 0.38) % 1);
+          }
+        }
+      }
     }
 
     if (state.inVehicle) {
       switchBase('Idle', 0.12);
-      cloned.position.y = -0.34;
+      cloned.position.y = groundOffsetY - 0.34;
       cloned.scale.set(1, 0.94, 1);
       gunSocket.visible = false;
       handMedkit.visible = false;
@@ -711,7 +1968,7 @@ export function attachGlbHeroController(
     }
 
     contactShadow.visible = !state.air;
-    cloned.position.y = 0;
+    cloned.position.y = groundOffsetY;
     cloned.scale.set(1, 1, 1);
 
     // Priority 1: Healing (using medkit)
@@ -746,34 +2003,196 @@ export function attachGlbHeroController(
       }
     }
 
-    // Locomotion base layer (Air > Run > Idle) with direction-aware speed scaling
+    // Locomotion base layer: keep Idle clip gently running as subtle breathing baseline while our damped biomechanical solver
+    // drives grounded Lobby stances, 3-gear Match locomotion (Walk -> Jog -> Sprint), and athletic Jump arcs cleanly!
     if (state.air) {
       switchBase('Jump', 0.12);
-      if (baseActions.Jump) baseActions.Jump.setEffectiveTimeScale(1);
-    } else if (state.moving) {
-      switchBase('Run', 0.12);
-      if (baseActions.Run) {
-        const backward = rawForward < -0.25;
-        const mag = Math.max(0.58, Math.min(1.62, 0.55 + speedRatio * 0.85));
-        baseActions.Run.setEffectiveTimeScale(backward ? -mag * 0.85 : mag);
-      }
+      if (baseActions.Jump) baseActions.Jump.setEffectiveTimeScale(0.85);
     } else {
-      switchBase('Idle', 0.16);
-      if (baseActions.Idle) baseActions.Idle.setEffectiveTimeScale(1);
+      switchBase('Idle', 0.18);
+      if (baseActions.Idle) baseActions.Idle.setEffectiveTimeScale(state.inLobby ? 0.45 : state.moving ? 0.35 : 0.72);
     }
 
     // Crisp shoulder recoil impulse while firing
     if (state.firing && state.hasWeapon && lootHoldTimer <= 0.08) {
-      recoilKick = Math.min(1, recoilKick + dt * 26);
+      recoilKick = Math.min(1, recoilKick + dt * 28);
     } else {
-      recoilKick = Math.max(0, recoilKick - dt * 11);
+      recoilKick = Math.max(0, recoilKick - dt * 12);
     }
 
     const showWeapon = state.hasWeapon && lootHoldTimer <= 0.08;
     gunSocket.visible = showWeapon;
+    if (showWeapon && gunGroup.parent === gunSocket) {
+      gunGroup.visible = true;
+    }
 
-    // Reset channels not universally driven by every clip (e.g. Run omits Hips.rotation, Idle omits Hips.translation,
-    // Jump omits Chest/Head.rotation) so additive procedural offsets NEVER accumulate across frames!
+    // External/Custom GLBs (Mixamo, Sketchfab, Blender, RPM, static):
+    // Preserve native rig animations & scale cleanly, then lock the equipped weapon directly into the right hand
+    // at guaranteed 1:1 metric scale with axis-agnostic world-space 2-bone arm IK!
+    if (!isNativeMhpRig) {
+      if (state.air && baseActions.Jump) {
+        switchBase('Jump', 0.14);
+      } else if (state.moving && !state.inLobby && baseActions.Run) {
+        switchBase('Run', 0.14);
+        baseActions.Run.setEffectiveTimeScale(state.sprint ? 1.2 : 0.95);
+      } else if (baseActions.Idle) {
+        switchBase('Idle', 0.18);
+        baseActions.Idle.setEffectiveTimeScale(state.inLobby ? 0.85 : 0.9);
+      }
+
+      // Restore rest arm pose before mixer + IK when no clip drives the arms so rotations never accumulate
+      if (!hasExternalEmbeddedAnim) {
+        if (rightUpperArmBone && restRightUpperQ) rightUpperArmBone.quaternion.copy(restRightUpperQ);
+        if (rightForearmBone && restRightForeQ) rightForearmBone.quaternion.copy(restRightForeQ);
+        if (leftUpperArmBone && restLeftUpperQ) leftUpperArmBone.quaternion.copy(restLeftUpperQ);
+        if (leftForearmBone && restLeftForeQ) leftForearmBone.quaternion.copy(restLeftForeQ);
+      }
+
+      mixer.update(dt);
+
+      // Gentle grounded breathing / crouch / walk bounce on root for static or un-animated custom GLBs
+      const tExt = state.lobbyTime ?? walkCycleTime;
+      const crouchDrop = crouchBlend * 0.18;
+      const moveBounce = !state.inLobby && state.moving && !state.air ? Math.abs(Math.sin(walkCycleTime)) * 0.045 : 0;
+      cloned.position.y = groundOffsetY - crouchDrop + moveBounce;
+
+      if (!showWeapon) {
+        return;
+      }
+
+      // Compute clean 1:1 metric weapon pose in hostGroup space (forward = -Z)
+      const breathExt = Math.sin(tExt * 2.1);
+      let wRx = -0.10 + breathExt * 0.012;
+      let wRy = 0.24;
+      let wRz = -0.04;
+      let anchorX = 0.20;
+      let anchorY = 1.12 - crouchDrop + moveBounce;
+      let anchorZ = -0.34;
+
+      if (state.inLobby && !state.air) {
+        const cyc = tExt % 10.4;
+        const aimPhase = cyc > 3.5 && cyc < 6.5 ? Math.sin(((cyc - 3.5) / 3.0) * Math.PI) : 0;
+        wRx = THREE.MathUtils.lerp(-0.10, 0.02, aimPhase) + breathExt * 0.012;
+        wRy = THREE.MathUtils.lerp(0.38, 0.16, aimPhase);
+        wRz = THREE.MathUtils.lerp(-0.05, 0.02, aimPhase);
+        anchorX = THREE.MathUtils.lerp(0.18, 0.14, aimPhase);
+        anchorY = THREE.MathUtils.lerp(1.10, 1.24, aimPhase) + breathExt * 0.008;
+        anchorZ = THREE.MathUtils.lerp(-0.34, -0.38, aimPhase);
+      } else if (state.ads || state.firing) {
+        const kickZ = recoilKick * 0.036;
+        const kickPitch = recoilKick * 0.09;
+        wRx = 0.02 + kickPitch;
+        wRy = 0.08;
+        wRz = 0;
+        anchorX = 0.14;
+        anchorY = 1.26 - crouchDrop + moveBounce;
+        anchorZ = -0.38 + kickZ;
+      } else if (state.moving && state.sprint) {
+        const s = Math.sin(walkCycleTime);
+        wRx = -0.16 + s * 0.05;
+        wRy = 0.62 + s * 0.08;
+        wRz = -0.06;
+        anchorX = 0.10 + s * 0.02;
+        anchorY = 1.06 - crouchDrop + moveBounce;
+        anchorZ = -0.35;
+      } else if (state.moving) {
+        const s = Math.sin(walkCycleTime);
+        wRx = -0.08 + s * 0.025;
+        wRy = 0.24 + s * 0.04;
+        wRz = -0.03;
+        anchorX = 0.18 + s * 0.01;
+        anchorY = 1.13 - crouchDrop + moveBounce;
+        anchorZ = -0.35;
+      }
+
+      const dampExt = state.firing || state.ads ? 24 : 13;
+      curRx = THREE.MathUtils.damp(curRx, wRx, dampExt, dt);
+      curRy = THREE.MathUtils.damp(curRy, wRy, dampExt, dt);
+      curRz = THREE.MathUtils.damp(curRz, wRz, dampExt, dt);
+
+      _extGunEuler.set(curRx, curRy, curRz, 'YXZ');
+      _extGunTargetQ.setFromEuler(_extGunEuler);
+      const gunScale = 0.84;
+
+      // Measure actual shoulder height/side in hostGroup metric space to aim the right & left arms naturally
+      hostGroup.updateMatrixWorld(true);
+      _extInvHost.copy(hostGroup.matrixWorld).invert();
+      let shoulderSide = 1;
+      if (rightUpperArmBone) {
+        rightUpperArmBone.getWorldPosition(_extShPos).applyMatrix4(_extInvHost);
+        if (Math.abs(_extShPos.x) > 0.03) {
+          shoulderSide = _extShPos.x >= 0 ? 1 : -1;
+        }
+        if (_extShPos.y > 0.75 && _extShPos.y < 1.75) {
+          anchorY = THREE.MathUtils.clamp(_extShPos.y - (state.ads || state.firing ? 0.16 : 0.28), 0.78, 1.48);
+          anchorX = shoulderSide * Math.abs(anchorX);
+        }
+      }
+
+      // Compute exact rifle grip (right hand) and barrel handguard (left hand) targets in hostGroup metric space
+      _extTargetHost.set(anchorX, anchorY, anchorZ);
+      _extPoleHost.set(0.75 * shoulderSide, -0.65, 0.38);
+
+      const solvedRightArm = solveExternalArmWorldIK(
+        hostGroup,
+        rightUpperArmBone,
+        rightForearmBone,
+        rightHand,
+        _extTargetHost,
+        _extPoleHost,
+        0.95,
+      );
+
+      // Read live rightHand position in 1:1 metric hostGroup space and lock the weapon's pistol grip DEAD-CENTER into the hand!
+      let hasTrackedHand = false;
+      const handAnchorBone = rightHand ?? rightForearmBone;
+      if (handAnchorBone) {
+        handAnchorBone.updateWorldMatrix(true, false);
+        hostGroup.updateWorldMatrix(true, false);
+        _extInvHost.copy(hostGroup.matrixWorld).invert();
+        handAnchorBone.getWorldPosition(_extHandInHost).applyMatrix4(_extInvHost);
+        if (
+          Number.isFinite(_extHandInHost.x) &&
+          Number.isFinite(_extHandInHost.y) &&
+          Number.isFinite(_extHandInHost.z) &&
+          Math.abs(_extHandInHost.x) < 0.95 &&
+          _extHandInHost.y > 0.3 &&
+          _extHandInHost.y < 1.75 &&
+          Math.abs(_extHandInHost.z) < 0.95
+        ) {
+          hasTrackedHand = true;
+        }
+      }
+
+      if (!hasTrackedHand) {
+        _extHandInHost.copy(_extTargetHost);
+      }
+
+      // Position gunSocket so gun's pistol grip (_ikGripLocal) sits directly at _extHandInHost!
+      _extGripOffset.copy(_ikGripLocal).multiplyScalar(gunScale).applyQuaternion(_extGunTargetQ);
+      gunSocket.quaternion.copy(_extGunTargetQ);
+      gunSocket.scale.setScalar(gunScale);
+      gunSocket.position.copy(_extHandInHost).sub(_extGripOffset);
+      gunSocket.updateMatrix();
+
+      // If left arm bones are present and right arm IK succeeded, bring left hand smoothly to support the rifle barrel handguard!
+      if (solvedRightArm && leftUpperArmBone && leftForearmBone && leftHand) {
+        _extTargetHost.copy(_ikGuardLocal).applyMatrix4(gunSocket.matrix);
+        _extPoleHost.set(-0.75 * shoulderSide, -0.65, 0.38);
+        solveExternalArmWorldIK(
+          hostGroup,
+          leftUpperArmBone,
+          leftForearmBone,
+          leftHand,
+          _extTargetHost,
+          _extPoleHost,
+          0.9,
+        );
+      }
+      return;
+    }
+
+    // Reset channels so additive offsets never accumulate across frames
     if (hipsBone) {
       hipsBone.position.y = hipsBaseY;
       hipsBone.rotation.set(0, 0, 0);
@@ -786,111 +2205,206 @@ export function attachGlbHeroController(
 
     mixer.update(dt);
 
-    // Full-Body Biomechanical Locomotion Enhancement Layer (applies to ALL 10 GLB heroes, armed & unarmed!)
+    // Unified Damped Biomechanical Full-Body Solver (Lobby + Player Match + Bots + Remote Players)
     const sCycle = Math.sin(walkCycleTime);
     const cCycle = Math.cos(walkCycleTime);
     const bounce2 = Math.cos(walkCycleTime * 2);
     const squashNorm = Math.min(1, Math.max(0, (state.landSquash ?? 0) / 0.34));
-    const sqWave = !state.air && squashNorm > 0.01 ? Math.sin(squashNorm * Math.PI) : 0;
+    let sqWave = !state.air && squashNorm > 0.01 ? Math.sin(squashNorm * Math.PI) : 0;
 
-    if (state.freefall) {
-      const flutter = Math.sin(walkCycleTime * 1.4) * 0.1;
-      if (leftThighBone) leftThighBone.rotation.x = -0.32 + flutter;
-      if (rightThighBone) rightThighBone.rotation.x = -0.26 - flutter;
-      if (leftShinBone) leftShinBone.rotation.x = -0.48;
-      if (rightShinBone) rightShinBone.rotation.x = -0.44;
-      if (leftUpperArmBone) {
-        leftUpperArmBone.rotation.x = -0.36 + flutter;
-        leftUpperArmBone.rotation.z = -0.95 * rightSideSign;
-      }
-      if (rightUpperArmBone) {
-        rightUpperArmBone.rotation.x = -0.36 - flutter;
-        rightUpperArmBone.rotation.z = 0.95 * rightSideSign;
-      }
-    } else if (!state.air) {
-      // 1. Hips vertical bounce, crouch drop, landing knee absorb, pelvic counter-twist & strafe lean
-      if (hipsBone) {
-        const moveBob = moveBlend * (bounce2 * (0.022 + sprintBlend * 0.032) - sprintBlend * 0.02);
-        const crouchDrop = crouchBlend * 0.22;
-        const landDrop = sqWave * 0.16;
-        hipsBone.position.y = Math.max(0.52, hipsBaseY + moveBob - crouchDrop - landDrop);
-        hipsBone.rotation.x += moveBlend * (-0.05 - sprintBlend * 0.09) + crouchBlend * -0.06;
-        hipsBone.rotation.y += moveBlend * (sCycle * (0.09 + sprintBlend * 0.08) - strafeSmooth * 0.24 * rightSideSign);
-        hipsBone.rotation.z += moveBlend * (cCycle * (0.035 + sprintBlend * 0.03) + strafeSmooth * 0.08 * rightSideSign);
-      }
-
-      // 2. Expressive leg stride reinforcement, true crouch-walk knees, landing squash & grounded ankle/foot roll
-      const extraStride = moveBlend * (0.14 + sprintBlend * 0.22) * (1 - crouchBlend * 0.35);
-      const turnWeight = !state.moving ? Math.min(1, Math.abs(turnSmooth) * 0.32) : 0;
-      const turnStep = turnWeight > 0.02 ? Math.sin(turnStepPhase) * 0.16 * turnWeight : 0;
-
-      if (leftThighBone) {
-        leftThighBone.rotation.x += sCycle * extraStride + crouchBlend * 0.56 + sqWave * 0.44 + turnStep;
-        leftThighBone.rotation.z += moveBlend * strafeSmooth * 0.12 * rightSideSign;
-      }
-      if (rightThighBone) {
-        rightThighBone.rotation.x += -sCycle * extraStride + crouchBlend * 0.56 + sqWave * 0.44 - turnStep;
-        rightThighBone.rotation.z += moveBlend * strafeSmooth * 0.12 * rightSideSign;
-      }
-      if (leftShinBone) {
-        const lKneeLift = Math.max(0, -cCycle) * moveBlend * (0.18 + sprintBlend * 0.32);
-        leftShinBone.rotation.x -= lKneeLift + crouchBlend * 0.96 + sqWave * 0.72 + Math.max(0, turnStep) * 0.8;
-      }
-      if (rightShinBone) {
-        const rKneeLift = Math.max(0, cCycle) * moveBlend * (0.18 + sprintBlend * 0.32);
-        rightShinBone.rotation.x -= rKneeLift + crouchBlend * 0.96 + sqWave * 0.72 + Math.max(0, -turnStep) * 0.8;
-      }
-      if (leftFootBone) {
-        leftFootBone.rotation.x =
-          moveBlend * (-sCycle * 0.34 - Math.max(0, cCycle) * 0.22 + Math.max(0, -sCycle) * 0.18) +
-          crouchBlend * 0.42 +
-          sqWave * 0.22;
-      }
-      if (rightFootBone) {
-        rightFootBone.rotation.x =
-          moveBlend * (sCycle * 0.34 - Math.max(0, -cCycle) * 0.22 + Math.max(0, sCycle) * 0.18) +
-          crouchBlend * 0.42 +
-          sqWave * 0.22;
-      }
-
-      // 3. Strafe counter-twist, backward lean, turn head-lead & unarmed athletic arm pump
-      const backLean = forwardSmooth < -0.2 ? Math.min(1, (-forwardSmooth - 0.2) * 1.25) * 0.12 : 0;
-      const turnLead = Math.max(-0.34, Math.min(0.34, turnSmooth * 0.12));
-      if (spineBone) {
-        spineBone.rotation.x += backLean - sqWave * 0.14;
-        spineBone.rotation.y += moveBlend * strafeSmooth * 0.16 * rightSideSign - turnLead * 0.35 * rightSideSign;
-        spineBone.rotation.z += moveBlend * (-strafeSmooth * 0.06 * rightSideSign);
-      }
-      if (headBone) {
-        headBone.rotation.y += -turnLead * 0.65 * rightSideSign;
-      }
-
-      if (!showWeapon && moveBlend > 0.02) {
-        const armAmp = moveBlend * (0.48 + sprintBlend * 0.44);
-        if (leftUpperArmBone) {
-          leftUpperArmBone.rotation.x += -sCycle * armAmp + sprintBlend * 0.24;
-          leftUpperArmBone.rotation.z += -0.06 * rightSideSign;
-        }
-        if (rightUpperArmBone) {
-          rightUpperArmBone.rotation.x += sCycle * armAmp + sprintBlend * 0.24;
-          rightUpperArmBone.rotation.z += 0.06 * rightSideSign;
-        }
-        if (leftForearmBone) {
-          leftForearmBone.rotation.x += moveBlend * (0.28 + sprintBlend * 0.42 + Math.max(0, -sCycle) * 0.24);
-        }
-        if (rightForearmBone) {
-          rightForearmBone.rotation.x += moveBlend * (0.28 + sprintBlend * 0.42 + Math.max(0, sCycle) * 0.24);
-        }
-        if (chestBone) {
-          chestBone.rotation.y += -sCycle * moveBlend * (0.12 + sprintBlend * 0.1);
-        }
+    // Lobby entry touchdown knee-compression recovery wave (smooth planted landing!)
+    if (state.inLobby && state.lobbyState === 'entering' && !state.air) {
+      const stT = state.lobbyStateTime ?? 0;
+      if (stT >= 0.62 && stT <= 1.28) {
+        const landP = (stT - 0.62) / 0.66;
+        sqWave = Math.max(sqWave, Math.sin(landP * Math.PI) * 0.92);
       }
     }
 
-    if (!showWeapon || !hasFullIkRig || !chestBone) return;
+    const tClock = state.lobbyTime ?? walkCycleTime;
+    const breathPrimary = Math.sin(tClock * 2.05);
+    const breathSubtle = Math.sin(tClock * 4.1) * 0.22;
+    const breath = breathPrimary + breathSubtle;
+    const weightShift = Math.sin(tClock * 0.68);
 
-    // Target weapon pose in Chest local space + US Army military torso/head posture
-    // Kept well clear of chest armor (z <= -0.305) with angled stock outside torso edge so rifle never clips the body
+    // Target biomechanical bone values
+    let tHipY = hipsBaseY;
+    let tHipRx = 0;
+    let tHipRy = 0;
+    let tHipRz = 0;
+    let tLThighX = 0.09;
+    let tRThighX = -0.07;
+    let tLThighZ = 0.025 * rightSideSign;
+    let tRThighZ = -0.025 * rightSideSign;
+    let tLShinX = -0.14;
+    let tRShinX = -0.09;
+    let tLFootX = 0.05;
+    let tRFootX = 0.14;
+    let tSpineX = 0;
+    let tSpineY = 0;
+    let tSpineZ = 0;
+    let tChestY = 0;
+    let tChestZ = 0;
+    let tHeadX = 0;
+    let tHeadY = 0;
+    let tHeadZ = 0;
+    let tLArmX = 0.08;
+    let tLArmZ = -0.15 * rightSideSign;
+    let tRArmX = -0.06;
+    let tRArmZ = 0.15 * rightSideSign;
+    let tLForeX = 0.24;
+    let tRForeX = 0.24;
+
+    if (state.freefall) {
+      // Spread-eagle skydive aerodynamics
+      const flutter = Math.sin(walkCycleTime * 1.45) * 0.11;
+      tHipRx = 0.18;
+      tHipRz = flutter * 0.35;
+      tLThighX = -0.32 + flutter;
+      tRThighX = -0.26 - flutter;
+      tLShinX = -0.5;
+      tRShinX = -0.46;
+      tLFootX = -0.2;
+      tRFootX = -0.2;
+      tLArmX = -0.36 + flutter;
+      tLArmZ = -0.96 * rightSideSign;
+      tRArmX = -0.36 - flutter;
+      tRArmZ = 0.96 * rightSideSign;
+      tLForeX = 0.34;
+      tRForeX = 0.34;
+      tHeadX = 0.32;
+    } else if (state.air) {
+      // Dynamic athletic jump arc driven by vertical velocity (takeoff drive -> mid-air tuck -> landing prep)
+      const vy = state.vy ?? 0;
+      const rising = vy > 1.8;
+      const falling = vy < -1.8;
+      tHipY = hipsBaseY + (rising ? 0.04 : falling ? -0.02 : 0.02);
+      tHipRx = rising ? -0.14 : falling ? -0.22 : -0.18;
+      tHipRy = rising ? 0.08 * rightSideSign : -0.05 * rightSideSign;
+      tLThighX = rising ? 0.92 : falling ? 0.44 : 0.68;
+      tRThighX = rising ? -0.34 : falling ? 0.26 : 0.14;
+      tLShinX = rising ? -1.24 : falling ? -0.64 : -0.98;
+      tRShinX = rising ? -0.58 : falling ? -0.48 : -0.74;
+      tLFootX = rising ? -0.24 : 0.14;
+      tRFootX = rising ? 0.28 : 0.16;
+      tSpineX = rising ? -0.12 : -0.2;
+      tHeadX = rising ? 0.1 : 0.18;
+      tLArmX = rising ? 0.72 : 0.36;
+      tLArmZ = -0.42 * rightSideSign;
+      tRArmX = rising ? -0.4 : 0.32;
+      tRArmZ = 0.42 * rightSideSign;
+      tLForeX = 0.48;
+      tRForeX = 0.46;
+    } else {
+      // Grounded state: smooth continuous blend between Planted Athletic Idle <-> 3-Gear Walk/Jog/Sprint!
+      const spdScale = Math.max(0.35, Math.min(1.22, speedSmooth > 0.05 ? speedSmooth : sprintBlend > 0.45 ? 1.05 : 0.68));
+      const walkingBack = forwardSmooth < -0.25;
+      const swingDir = walkingBack ? -1 : 1;
+      const strideAmp = (0.48 + sprintBlend * 0.38) * (0.58 + spdScale * 0.42) * (1 - crouchBlend * 0.36);
+
+      // Idle planted athletic stance (feet firmly flat on floor, subtle organic weight transfer & micro-flexed knees)
+      const idleHipY = hipsBaseY - 0.004 + breath * 0.004 - crouchBlend * 0.22 - sqWave * 0.17;
+      const idleHipRx = -0.02 - crouchBlend * 0.11 - sqWave * 0.08;
+      const idleHipRy = (state.inLobby ? 0.16 : showWeapon ? 0.12 : 0.04) * rightSideSign + weightShift * 0.03;
+      const idleHipRz = weightShift * 0.022;
+
+      // Subtle grounded turn-in-place & sharp-reversal athletic pivot plant (lowers center of gravity & plants feet smoothly)
+      const turnWeight = Math.max(!state.moving ? Math.min(1, Math.abs(turnSmooth) * 0.26) : 0, pivotSmooth);
+      const turnStep = turnWeight > 0.04 ? Math.sin(turnStepPhase) * (0.095 + pivotSmooth * 0.14) * turnWeight : 0;
+      const pivotPlant = pivotSmooth * 0.85;
+
+      const idleLThigh = (state.inLobby ? 0.12 : 0.08) + weightShift * 0.02 + crouchBlend * 0.58 + sqWave * 0.44 + pivotPlant * 0.26 + turnStep;
+      const idleRThigh = (state.inLobby ? -0.09 : -0.07) - weightShift * 0.02 + crouchBlend * 0.56 + sqWave * 0.44 + pivotPlant * 0.24 - turnStep;
+      const idleLShin = -(state.inLobby ? 0.15 : 0.11) - Math.max(0, weightShift) * 0.03 - crouchBlend * 0.96 - sqWave * 0.72 - pivotPlant * 0.46 - Math.max(0, turnStep) * 0.58;
+      const idleRShin = -(state.inLobby ? 0.09 : 0.08) - Math.max(0, -weightShift) * 0.03 - crouchBlend * 0.92 - sqWave * 0.72 - pivotPlant * 0.44 - Math.max(0, -turnStep) * 0.58;
+      const idleLFoot = THREE.MathUtils.clamp(-(idleLThigh + idleLShin) * 0.88, -0.32, 0.46);
+      const idleRFoot = THREE.MathUtils.clamp(-(idleRThigh + idleRShin) * 0.88, -0.32, 0.46);
+
+      // 3-Gear Biomechanical Walk / Jog / Sprint Cycle
+      const strideDrop = Math.abs(sCycle) * strideAmp * 0.05;
+      const moveBob = bounce2 * (0.018 + sprintBlend * 0.03) * spdScale - strideDrop - sprintBlend * 0.022;
+      const walkHipY = Math.max(0.54, hipsBaseY + moveBob - crouchBlend * 0.21 - sqWave * 0.16 - pivotPlant * 0.055);
+      const turnBank = Math.max(-0.18, Math.min(0.18, -turnSmooth * (0.048 + pivotSmooth * 0.028) * (0.5 + sprintBlend * 0.5)));
+      const walkHipRx = (walkingBack ? 0.05 : -0.06) - sprintBlend * 0.12 - crouchBlend * 0.1 - pivotPlant * 0.05;
+      const walkHipRy = -sCycle * (0.09 + sprintBlend * 0.08) - strafeSmooth * 0.22 * rightSideSign;
+      const walkHipRz = cCycle * (0.032 + sprintBlend * 0.028) + strafeSmooth * 0.075 * rightSideSign + turnBank;
+
+      const walkLThigh = (sCycle >= 0 ? sCycle * strideAmp * 1.12 : sCycle * strideAmp * 0.88) + crouchBlend * 0.52 + sqWave * 0.36;
+      const walkRThigh = (-sCycle >= 0 ? -sCycle * strideAmp * 1.12 : -sCycle * strideAmp * 0.88) + crouchBlend * 0.52 + sqWave * 0.36;
+
+      const lSwing = Math.max(0, cCycle * swingDir);
+      const rSwing = Math.max(0, -cCycle * swingDir);
+      const lToeOff = Math.max(0, -sCycle * swingDir);
+      const rToeOff = Math.max(0, sCycle * swingDir);
+      const lStanceLoad = Math.max(0, -cCycle * swingDir);
+      const rStanceLoad = Math.max(0, cCycle * swingDir);
+
+      const swingKneePeak = (0.76 + sprintBlend * 0.52) * (0.64 + spdScale * 0.36);
+      const walkLShin = -Math.min(1.42, 0.07 + lSwing * swingKneePeak + lToeOff * (0.26 + sprintBlend * 0.22) + lStanceLoad * 0.07) - crouchBlend * 0.82 - sqWave * 0.58;
+      const walkRShin = -Math.min(1.42, 0.07 + rSwing * swingKneePeak + rToeOff * (0.26 + sprintBlend * 0.22) + rStanceLoad * 0.07) - crouchBlend * 0.82 - sqWave * 0.58;
+
+      const lFlatFoot = -(walkLThigh + walkLShin);
+      const rFlatFoot = -(walkRThigh + walkRShin);
+      const walkLFoot = THREE.MathUtils.clamp(
+        lStanceLoad * lFlatFoot * 0.78 + lToeOff * 0.32 + lSwing * 0.16 - Math.max(0, sCycle * swingDir) * 0.14,
+        -0.44,
+        0.54,
+      );
+      const walkRFoot = THREE.MathUtils.clamp(
+        rStanceLoad * rFlatFoot * 0.78 + rToeOff * 0.32 + rSwing * 0.16 - Math.max(0, -sCycle * swingDir) * 0.14,
+        -0.44,
+        0.54,
+      );
+
+      const strafeSplay = strafeSmooth * 0.13 * rightSideSign;
+
+      tHipY = THREE.MathUtils.lerp(idleHipY - pivotPlant * 0.05, walkHipY, moveBlend);
+      tHipRx = THREE.MathUtils.lerp(idleHipRx - pivotPlant * 0.04, walkHipRx, moveBlend);
+      tHipRy = THREE.MathUtils.lerp(idleHipRy, walkHipRy, moveBlend);
+      tHipRz = THREE.MathUtils.lerp(idleHipRz + turnBank * 0.6, walkHipRz, moveBlend);
+
+      tLThighX = THREE.MathUtils.lerp(idleLThigh, walkLThigh, moveBlend);
+      tRThighX = THREE.MathUtils.lerp(idleRThigh, walkRThigh, moveBlend);
+      tLThighZ = THREE.MathUtils.lerp(0.03 * rightSideSign, strafeSplay, moveBlend);
+      tRThighZ = THREE.MathUtils.lerp(-0.03 * rightSideSign, -strafeSplay, moveBlend);
+      tLShinX = Math.min(-0.04, THREE.MathUtils.lerp(idleLShin, walkLShin, moveBlend));
+      tRShinX = Math.min(-0.04, THREE.MathUtils.lerp(idleRShin, walkRShin, moveBlend));
+      tLFootX = THREE.MathUtils.lerp(idleLFoot, walkLFoot, moveBlend);
+      tRFootX = THREE.MathUtils.lerp(idleRFoot, walkRFoot, moveBlend);
+
+      // Upper-body biomechanical counter-rotation, banking lean, breathing & anticipatory head/chest pivot lead
+      const backLean = walkingBack ? Math.min(1, (-forwardSmooth - 0.2) * 1.2) * 0.11 : 0;
+      const forwardLean = !walkingBack ? moveBlend * (-0.07 - sprintBlend * 0.16) : 0;
+      const turnLead = Math.max(-0.46, Math.min(0.46, turnSmooth * (0.11 + pivotSmooth * 0.065)));
+
+      tSpineX = forwardLean + backLean + breath * 0.011 * (1 - moveBlend * 0.6) - crouchBlend * 0.14 - sqWave * 0.16 - pivotPlant * 0.06;
+      tSpineY = moveBlend * (sCycle * (0.07 + sprintBlend * 0.06) + strafeSmooth * 0.16 * rightSideSign) - turnLead * (0.34 + pivotSmooth * 0.24) * rightSideSign;
+      tSpineZ = moveBlend * (-strafeSmooth * 0.055 * rightSideSign + turnBank * 0.85) + (1 - moveBlend) * (-weightShift * 0.018 + turnBank * 0.65);
+      tHeadX = -(forwardLean + backLean) * 0.76 + crouchBlend * 0.12 - breath * 0.008;
+      tHeadY = -turnLead * (0.68 + pivotSmooth * 0.22) * rightSideSign + (1 - moveBlend) * Math.sin(tClock * 0.58) * 0.08 * (1 - pivotSmooth);
+      tHeadZ = -tSpineZ * 0.55;
+
+      // Natural unarmed arm swing & athletic relaxed idle arms
+      if (!showWeapon) {
+        const armAmp = (0.48 + sprintBlend * 0.44) * (0.62 + spdScale * 0.38);
+        const idleLArm = 0.08 + breath * 0.025 + weightShift * 0.02;
+        const idleRArm = -0.07 - breath * 0.025 - weightShift * 0.02;
+        const walkLArm = -sCycle * armAmp + sprintBlend * 0.22;
+        const walkRArm = sCycle * armAmp + sprintBlend * 0.22;
+        const walkLFore = 0.28 + sprintBlend * 0.62 + Math.max(0, -sCycle) * 0.28;
+        const walkRFore = 0.28 + sprintBlend * 0.62 + Math.max(0, sCycle) * 0.28;
+
+        tLArmX = THREE.MathUtils.lerp(idleLArm, walkLArm, moveBlend);
+        tRArmX = THREE.MathUtils.lerp(idleRArm, walkRArm, moveBlend);
+        tLArmZ = THREE.MathUtils.lerp(-0.16 * rightSideSign, -0.12 * rightSideSign, moveBlend);
+        tRArmZ = THREE.MathUtils.lerp(0.16 * rightSideSign, 0.12 * rightSideSign, moveBlend);
+        tLForeX = THREE.MathUtils.lerp(0.24, walkLFore, moveBlend);
+        tRForeX = THREE.MathUtils.lerp(0.24, walkRFore, moveBlend);
+        tChestY += -sCycle * moveBlend * (0.12 + sprintBlend * 0.11);
+      }
+    }
+
+    // Weapon posture & upper-body tactical overrides (Lobby Showcase / ADS / Fire / Sprint Carry / Combat Patrol)
     let tgtGx = -0.01 * rightSideSign;
     let tgtGy = -0.045;
     let tgtGz = -0.355;
@@ -898,172 +2412,243 @@ export function attachGlbHeroController(
     let tgtRy = 1.08 * rightSideSign;
     let tgtRz = -0.06 * rightSideSign;
 
-    let spineAddX = 0;
-    let spineAddY = 0;
-    let chestAddY = 0;
-    let chestAddZ = 0;
-    let headAddX = 0;
-    let headAddY = 0;
-    let headAddZ = 0;
+    if (showWeapon && hasFullIkRig && chestBone) {
+      if (state.inLobby && !state.air) {
+        // Smooth 3-Beat Tactical Showcase Cycle with cubic smoothstep envelopes (zero pops, grounded & heroic!)
+        const t = state.lobbyTime ?? 0;
+        const st = state.lobbyState ?? 'idle';
+        const stT = state.lobbyStateTime ?? 0;
+        const cycle = t % 10.4;
 
-    if (state.inLobby && !state.air) {
-      // Authentic US Army War Animation Sequence in Lobby (9.2s tactical combat cycle):
-      // 0.0-3.2s: Squared US Army Low-Ready Combat Guard (rifle held clearly forward of chest armor)
-      // 3.2-6.2s: High-Ready Target Acquisition & Tactical Sector Sweep (buttstock seated cleanly outside shoulder)
-      // 6.2-8.0s: US Army Tactical Chamber/Optic Check (angles rifle outward to inspect bolt & weapon skin)
-      // 8.0-9.2s: Crisp Snap back to Low-Ready Guard
-      const t = state.lobbyTime ?? 0;
-      const st = state.lobbyState ?? 'idle';
-      const stT = state.lobbyStateTime ?? 0;
-      const breath = Math.sin(t * 2.1);
+        const smoothBand = (val: number, start: number, end: number, edge = 0.65) => {
+          if (val <= start || val >= end) return 0;
+          const up = THREE.MathUtils.smoothstep(val, start, start + edge);
+          const down = 1 - THREE.MathUtils.smoothstep(val, end - edge, end);
+          return up * down;
+        };
 
-      const cycle = t % 9.2;
-      const aimSweepEnv =
-        cycle > 3.2 && cycle < 6.2
-          ? Math.sin(((cycle - 3.2) / 3.0) * Math.PI)
-          : 0;
-      const sweepDir = Math.sin((cycle - 3.2) * 2.3);
-      const inspectEnv =
-        cycle > 6.2 && cycle < 8.1
-          ? Math.sin(((cycle - 6.2) / 1.9) * Math.PI)
-          : 0;
-      const heroSnapEnv =
-        st === 'hero_pose' || st === 'squad_ready'
-          ? Math.sin(Math.min(1, stT / 1.8) * Math.PI)
-          : 0;
+        const aimSweepEnv = smoothBand(cycle, 3.4, 6.6, 0.72);
+        const sweepDir = Math.sin((cycle - 3.4) * 1.9);
+        const inspectEnv = smoothBand(cycle, 6.8, 9.4, 0.65);
+        const heroSnapEnv =
+          st === 'hero_pose' || st === 'squad_ready'
+            ? Math.sin(Math.min(1, stT / 1.85) * Math.PI)
+            : 0;
 
-      const highReady = Math.max(aimSweepEnv, heroSnapEnv);
+        const highReady = Math.max(aimSweepEnv, heroSnapEnv);
 
-      // Base US Army Low-Ready diagonal forward of chest (Right hand on grip, Left hand on barrel handguard)
-      const lowGx = -0.01 * rightSideSign;
-      const lowGy = -0.045 + breath * 0.006;
-      const lowGz = -0.355;
-      const lowRx = -0.18 + breath * 0.014;
-      const lowRy = 1.08 * rightSideSign;
-      const lowRz = -0.06 * rightSideSign;
+        // Beat 1: Grounded Low-Ready Combat Guard
+        const lowGx = -0.01 * rightSideSign + weightShift * 0.006;
+        const lowGy = -0.046 + breath * 0.0055;
+        const lowGz = -0.355;
+        const lowRx = -0.17 + breath * 0.012;
+        const lowRy = 1.06 * rightSideSign;
+        const lowRz = -0.055 * rightSideSign;
 
-      // US Army High-Ready Cheek-Weld Aim & Sector Sweep (clamped so buttstock stays outside right torso)
-      const highGx = 0.08 * rightSideSign;
-      const highGy = 0.035 + breath * 0.004;
-      const highGz = -0.31;
-      const highRx = 0.02;
-      const highRy = Math.max(0.45, 0.52 + sweepDir * 0.07) * rightSideSign;
-      const highRz = 0.02 * rightSideSign;
+        // Beat 2: High-Ready Shoulder Cheek-Weld Target Scan
+        const highGx = 0.082 * rightSideSign;
+        const highGy = 0.036 + breath * 0.003;
+        const highGz = -0.312;
+        const highRx = 0.02;
+        const highRy = Math.max(0.45, 0.52 + sweepDir * 0.08) * rightSideSign;
+        const highRz = 0.02 * rightSideSign;
 
-      // Blend Low-Ready -> High-Ready -> Tactical Chamber Check
-      tgtGx = THREE.MathUtils.lerp(lowGx, highGx, highReady);
-      tgtGy = THREE.MathUtils.lerp(lowGy, highGy, highReady);
-      tgtGz = THREE.MathUtils.lerp(lowGz, highGz, highReady);
-      tgtRx = THREE.MathUtils.lerp(lowRx, highRx, highReady);
-      tgtRy = THREE.MathUtils.lerp(lowRy, highRy, highReady);
-      tgtRz = THREE.MathUtils.lerp(lowRz, highRz, highReady);
+        tgtGx = THREE.MathUtils.lerp(lowGx, highGx, highReady);
+        tgtGy = THREE.MathUtils.lerp(lowGy, highGy, highReady);
+        tgtGz = THREE.MathUtils.lerp(lowGz, highGz, highReady);
+        tgtRx = THREE.MathUtils.lerp(lowRx, highRx, highReady);
+        tgtRy = THREE.MathUtils.lerp(lowRy, highRy, highReady);
+        tgtRz = THREE.MathUtils.lerp(lowRz, highRz, highReady);
 
-      if (inspectEnv > 0.01 && highReady < 0.35) {
-        tgtGx = THREE.MathUtils.lerp(tgtGx, 0.02 * rightSideSign, inspectEnv);
-        tgtGy = THREE.MathUtils.lerp(tgtGy, 0.01, inspectEnv);
-        tgtGz = THREE.MathUtils.lerp(tgtGz, -0.36, inspectEnv);
-        tgtRx = THREE.MathUtils.lerp(tgtRx, 0.05, inspectEnv);
-        tgtRy = THREE.MathUtils.lerp(tgtRy, 0.88 * rightSideSign, inspectEnv);
-        tgtRz = THREE.MathUtils.lerp(tgtRz, 0.24 * rightSideSign, inspectEnv);
+        // Beat 3: Tactical Rifle & Skin Inspection
+        if (inspectEnv > 0.01 && highReady < 0.35) {
+          tgtGx = THREE.MathUtils.lerp(tgtGx, 0.025 * rightSideSign, inspectEnv);
+          tgtGy = THREE.MathUtils.lerp(tgtGy, 0.012, inspectEnv);
+          tgtGz = THREE.MathUtils.lerp(tgtGz, -0.362, inspectEnv);
+          tgtRx = THREE.MathUtils.lerp(tgtRx, 0.06, inspectEnv);
+          tgtRy = THREE.MathUtils.lerp(tgtRy, 0.86 * rightSideSign, inspectEnv);
+          tgtRz = THREE.MathUtils.lerp(tgtRz, 0.26 * rightSideSign, inspectEnv);
+        }
+
+        tSpineX += -0.045 + breath * 0.011 - highReady * 0.045;
+        tSpineY += (-0.15 - highReady * 0.08 + sweepDir * aimSweepEnv * 0.14) * rightSideSign;
+        tChestY += (-0.12 - highReady * 0.1 + sweepDir * aimSweepEnv * 0.12) * rightSideSign;
+        tChestZ += weightShift * 0.016;
+        tHeadY += (0.22 + highReady * 0.14 - inspectEnv * 0.16 + Math.sin(t * 0.62) * 0.09) * rightSideSign;
+        tHeadX += 0.02 + highReady * 0.045 + inspectEnv * 0.13;
+        tHeadZ += highReady * 0.055 * rightSideSign;
+      } else if (state.ads || state.firing) {
+        const fireVib = state.firing ? Math.sin(walkCycleTime * 20) * 0.008 : 0;
+        const kickZ = recoilKick * 0.036;
+        const kickPitch = recoilKick * 0.092;
+        tgtGx = 0.11 * rightSideSign;
+        tgtGy = 0.04 + fireVib;
+        tgtGz = -0.305 + kickZ;
+        tgtRx = 0.02 + kickPitch;
+        tgtRy = 0.34 * rightSideSign;
+        tgtRz = 0.0;
+
+        tSpineX += (state.crouched ? -0.14 : -0.06) + recoilKick * 0.045;
+        tChestY += -0.2 * rightSideSign;
+        tHeadY += 0.18 * rightSideSign;
+        tHeadX += 0.04;
+        tHeadZ += 0.065 * rightSideSign;
+      } else if (state.moving && state.sprint) {
+        const s = Math.sin(walkCycleTime);
+        const c = Math.cos(walkCycleTime * 2);
+        tgtGx = -0.01 * rightSideSign + s * 0.018;
+        tgtGy = -0.032 + c * 0.016;
+        tgtGz = -0.355;
+        tgtRx = -0.15 + s * 0.05;
+        tgtRy = (1.06 + s * 0.09) * rightSideSign;
+        tgtRz = (-0.07 + s * 0.04) * rightSideSign;
+
+        tSpineX += -0.14;
+        tChestY += (-0.1 + s * 0.09) * rightSideSign;
+        tHeadX += 0.11;
+      } else if (state.moving) {
+        const s = Math.sin(walkCycleTime);
+        const c = Math.cos(walkCycleTime * 2);
+        tgtGx = 0.04 * rightSideSign + s * 0.008;
+        tgtGy = -0.01 + c * 0.01;
+        tgtGz = -0.335;
+        tgtRx = -0.09 + s * 0.024;
+        tgtRy = (0.62 + s * 0.055) * rightSideSign;
+        tgtRz = -0.03 * rightSideSign;
+
+        tSpineX += state.crouched ? -0.16 : -0.06;
+        tChestY += -0.15 * rightSideSign;
+        tHeadY += 0.12 * rightSideSign;
+      } else if (state.crouched) {
+        tgtGx = 0.06 * rightSideSign;
+        tgtGy = 0.015 + breath * 0.005;
+        tgtGz = -0.32;
+        tgtRx = -0.04;
+        tgtRy = 0.5 * rightSideSign;
+        tgtRz = -0.02 * rightSideSign;
+
+        tSpineX += -0.14;
+        tChestY += -0.16 * rightSideSign;
+        tHeadY += 0.14 * rightSideSign;
+        tHeadX += 0.09;
+      } else {
+        tgtGx = -0.01 * rightSideSign;
+        tgtGy = -0.04 + breath * 0.0055;
+        tgtGz = -0.35;
+        tgtRx = -0.17 + breath * 0.011;
+        tgtRy = 1.02 * rightSideSign;
+        tgtRz = -0.05 * rightSideSign;
+
+        tSpineX += -0.04;
+        tChestY += -0.14 * rightSideSign;
+        tHeadY += 0.12 * rightSideSign;
       }
-
-      // Athletic US Army combat posture (slight bladed fighting stance, squared shoulders, vigilant head scan)
-      spineAddX = -0.05 + breath * 0.012 - highReady * 0.04;
-      spineAddY = (-0.16 - highReady * 0.08 + sweepDir * aimSweepEnv * 0.14) * rightSideSign;
-      chestAddY = (-0.12 - highReady * 0.10 + sweepDir * aimSweepEnv * 0.12) * rightSideSign;
-      chestAddZ = Math.sin(t * 0.9) * 0.015;
-      headAddY = (0.24 + highReady * 0.14 - inspectEnv * 0.18 + Math.sin(t * 0.68) * 0.10) * rightSideSign;
-      headAddX = 0.02 + highReady * 0.04 + inspectEnv * 0.12;
-      headAddZ = highReady * 0.06 * rightSideSign;
-    } else if (state.ads || state.firing) {
-      // US Army Combat Firing / ADS Cheek-Weld Stance: buttstock tucked cleanly outside right shoulder pocket
-      const fireVib = state.firing ? Math.sin(walkCycleTime * 18) * 0.008 : 0;
-      const kickZ = recoilKick * 0.032;
-      const kickPitch = recoilKick * 0.085;
-      tgtGx = 0.11 * rightSideSign;
-      tgtGy = 0.04 + fireVib;
-      tgtGz = -0.305 + kickZ;
-      tgtRx = 0.02 + kickPitch;
-      tgtRy = 0.34 * rightSideSign;
-      tgtRz = 0.0;
-
-      spineAddX = state.crouched ? -0.14 : -0.06;
-      chestAddY = -0.20 * rightSideSign;
-      headAddY = 0.18 * rightSideSign;
-      headAddX = 0.04;
-      headAddZ = 0.065 * rightSideSign;
-    } else if (state.moving && state.sprint) {
-      // US Army Two-Handed Tactical Sprint Carry (rifle held forward across chest with sprint rhythm)
-      const s = Math.sin(walkCycleTime);
-      const c = Math.cos(walkCycleTime * 2);
-      tgtGx = -0.01 * rightSideSign + s * 0.016;
-      tgtGy = -0.03 + c * 0.014;
-      tgtGz = -0.355;
-      tgtRx = -0.15 + s * 0.045;
-      tgtRy = (1.06 + s * 0.08) * rightSideSign;
-      tgtRz = (-0.07 + s * 0.035) * rightSideSign;
-
-      spineAddX = -0.16;
-      chestAddY = (-0.10 + s * 0.08) * rightSideSign;
-      headAddX = 0.12;
-    } else if (state.moving) {
-      // US Army Patrol Combat Walk (muzzle controlled forward-ready, both hands braced)
-      const s = Math.sin(walkCycleTime);
-      const c = Math.cos(walkCycleTime * 2);
-      tgtGx = 0.04 * rightSideSign;
-      tgtGy = -0.01 + c * 0.009;
-      tgtGz = -0.335;
-      tgtRx = -0.09 + s * 0.022;
-      tgtRy = (0.62 + s * 0.05) * rightSideSign;
-      tgtRz = -0.03 * rightSideSign;
-
-      spineAddX = state.crouched ? -0.18 : -0.08;
-      chestAddY = -0.15 * rightSideSign;
-      headAddY = 0.12 * rightSideSign;
-    } else if (state.crouched) {
-      // US Army Kneeling Tactical Brace
-      const breath = Math.sin(walkCycleTime);
-      tgtGx = 0.06 * rightSideSign;
-      tgtGy = 0.015 + breath * 0.005;
-      tgtGz = -0.32;
-      tgtRx = -0.04;
-      tgtRy = 0.50 * rightSideSign;
-      tgtRz = -0.02 * rightSideSign;
-
-      spineAddX = -0.16;
-      chestAddY = -0.16 * rightSideSign;
-      headAddY = 0.14 * rightSideSign;
-      headAddX = 0.10;
-    } else {
-      // US Army Standing Combat Low-Ready Idle
-      const breath = Math.sin(walkCycleTime);
-      tgtGx = -0.01 * rightSideSign;
-      tgtGy = -0.04 + breath * 0.006;
-      tgtGz = -0.35;
-      tgtRx = -0.17 + breath * 0.012;
-      tgtRy = 1.02 * rightSideSign;
-      tgtRz = -0.05 * rightSideSign;
-
-      spineAddX = -0.04;
-      chestAddY = -0.14 * rightSideSign;
-      headAddY = 0.12 * rightSideSign;
     }
 
-    // Apply subtle US Army military torso/head posture overrides cleanly over base Idle/Run
+    // Apply silky exponential damping across all skeletal joints (zero jitter, zero abrupt pose snaps!)
+    const legDamp = state.air ? 15 : 17;
+    const bodyDamp = state.firing || state.ads ? 18 : 12;
+
+    curHipY = THREE.MathUtils.damp(curHipY, tHipY, legDamp, dt);
+    curHipRx = THREE.MathUtils.damp(curHipRx, tHipRx, bodyDamp, dt);
+    curHipRy = THREE.MathUtils.damp(curHipRy, tHipRy, bodyDamp, dt);
+    curHipRz = THREE.MathUtils.damp(curHipRz, tHipRz, bodyDamp, dt);
+
+    curLThighX = THREE.MathUtils.damp(curLThighX, tLThighX, legDamp, dt);
+    curRThighX = THREE.MathUtils.damp(curRThighX, tRThighX, legDamp, dt);
+    curLThighZ = THREE.MathUtils.damp(curLThighZ, tLThighZ, legDamp, dt);
+    curRThighZ = THREE.MathUtils.damp(curRThighZ, tRThighZ, legDamp, dt);
+    curLShinX = THREE.MathUtils.damp(curLShinX, tLShinX, legDamp, dt);
+    curRShinX = THREE.MathUtils.damp(curRShinX, tRShinX, legDamp, dt);
+    curLFootX = THREE.MathUtils.damp(curLFootX, tLFootX, legDamp, dt);
+    curRFootX = THREE.MathUtils.damp(curRFootX, tRFootX, legDamp, dt);
+
+    curSpineX = THREE.MathUtils.damp(curSpineX, tSpineX, bodyDamp, dt);
+    curSpineY = THREE.MathUtils.damp(curSpineY, tSpineY, bodyDamp, dt);
+    curSpineZ = THREE.MathUtils.damp(curSpineZ, tSpineZ, bodyDamp, dt);
+    curChestY = THREE.MathUtils.damp(curChestY, tChestY, bodyDamp, dt);
+    curChestZ = THREE.MathUtils.damp(curChestZ, tChestZ, bodyDamp, dt);
+    curHeadX = THREE.MathUtils.damp(curHeadX, tHeadX, bodyDamp, dt);
+    curHeadY = THREE.MathUtils.damp(curHeadY, tHeadY, bodyDamp, dt);
+    curHeadZ = THREE.MathUtils.damp(curHeadZ, tHeadZ, bodyDamp, dt);
+
+    if (hipsBone) {
+      hipsBone.position.y = curHipY;
+      hipsBone.rotation.set(curHipRx, curHipRy, curHipRz);
+    }
+    if (leftThighBone) {
+      leftThighBone.rotation.x = curLThighX;
+      leftThighBone.rotation.y = 0;
+      leftThighBone.rotation.z = curLThighZ;
+    }
+    if (rightThighBone) {
+      rightThighBone.rotation.x = curRThighX;
+      rightThighBone.rotation.y = 0;
+      rightThighBone.rotation.z = curRThighZ;
+    }
+    if (leftShinBone) leftShinBone.rotation.x = curLShinX;
+    if (rightShinBone) rightShinBone.rotation.x = curRShinX;
+    if (leftFootBone) leftFootBone.rotation.x = curLFootX;
+    if (rightFootBone) rightFootBone.rotation.x = curRFootX;
+
+    // Real-time zero-allocation boot-sole floor clamp: guarantees boots NEVER clip through lobby tarmac or match terrain
+    if (!state.air && !state.freefall && !state.inVehicle) {
+      const lDrop =
+        -hipToThighY + thighLen * Math.cos(curLThighX) + shinLen * Math.cos(curLThighX + curLShinX);
+      const rDrop =
+        -hipToThighY + thighLen * Math.cos(curRThighX) + shinLen * Math.cos(curRThighX + curRShinX);
+      const lToeDip = Math.abs(Math.sin(curLThighX + curLShinX + curLFootX)) * 0.042;
+      const rToeDip = Math.abs(Math.sin(curRThighX + curRShinX + curRFootX)) * 0.042;
+      const lowestSoleY = curHipY - Math.max(lDrop + lToeDip, rDrop + rToeDip) - bootSoleThickness;
+      const floorTargetY = 0.006;
+      if (lowestSoleY < floorTargetY) {
+        cloned.position.y = groundOffsetY + Math.min(0.32, floorTargetY - lowestSoleY);
+      } else if (!state.moving && lowestSoleY > floorTargetY + 0.004) {
+        cloned.position.y = groundOffsetY - Math.min(0.06, lowestSoleY - floorTargetY);
+      } else {
+        cloned.position.y = groundOffsetY;
+      }
+    }
+
     if (spineBone) {
-      spineBone.rotation.x += spineAddX;
-      spineBone.rotation.y += spineAddY;
+      spineBone.rotation.x += curSpineX;
+      spineBone.rotation.y += curSpineY;
+      spineBone.rotation.z += curSpineZ;
     }
-    chestBone.rotation.y += chestAddY;
-    chestBone.rotation.z += chestAddZ;
+    if (chestBone) {
+      chestBone.rotation.y += curChestY;
+      chestBone.rotation.z += curChestZ;
+    }
     if (headBone) {
-      headBone.rotation.x += headAddX;
-      headBone.rotation.y += headAddY;
-      headBone.rotation.z += headAddZ;
+      headBone.rotation.x += curHeadX;
+      headBone.rotation.y += curHeadY;
+      headBone.rotation.z += curHeadZ;
     }
+
+    if (!showWeapon) {
+      curLArmX = THREE.MathUtils.damp(curLArmX, tLArmX, legDamp, dt);
+      curLArmZ = THREE.MathUtils.damp(curLArmZ, tLArmZ, legDamp, dt);
+      curRArmX = THREE.MathUtils.damp(curRArmX, tRArmX, legDamp, dt);
+      curRArmZ = THREE.MathUtils.damp(curRArmZ, tRArmZ, legDamp, dt);
+      curLForeX = THREE.MathUtils.damp(curLForeX, tLForeX, legDamp, dt);
+      curRForeX = THREE.MathUtils.damp(curRForeX, tRForeX, legDamp, dt);
+      if (leftUpperArmBone) {
+        leftUpperArmBone.rotation.x = curLArmX;
+        leftUpperArmBone.rotation.z = curLArmZ;
+      }
+      if (rightUpperArmBone) {
+        rightUpperArmBone.rotation.x = curRArmX;
+        rightUpperArmBone.rotation.z = curRArmZ;
+      }
+      if (leftForearmBone) leftForearmBone.rotation.x = curLForeX;
+      if (rightForearmBone) rightForearmBone.rotation.x = curRForeX;
+      return;
+    }
+
+    if (!hasFullIkRig || !chestBone) return;
 
     // Smoothly damp gunSocket inside Chest space
-    const dampSpeed = state.firing || state.ads ? 26 : 14;
+    const dampSpeed = state.firing || state.ads ? 26 : 13;
     curGx = THREE.MathUtils.damp(curGx, tgtGx, dampSpeed, dt);
     curGy = THREE.MathUtils.damp(curGy, tgtGy, dampSpeed, dt);
     curGz = THREE.MathUtils.damp(curGz, tgtGz, dampSpeed, dt);
@@ -1084,7 +2669,7 @@ export function attachGlbHeroController(
     _ikPoleR.set(0.76 * rightSideSign, -0.62, 0.36);
     _ikPoleL.set(-0.74 * rightSideSign, -0.66, 0.34);
 
-    const ikWeight = state.air ? 0.78 : 1.0;
+    const ikWeight = state.air ? 0.8 : 1.0;
     solveTwoBoneArmIK(rightUpperArmBone, rightForearmBone, rightHand, _ikTargetR, _ikPoleR, ikWeight);
     solveTwoBoneArmIK(leftUpperArmBone, leftForearmBone, leftHand, _ikTargetL, _ikPoleL, ikWeight);
   };
@@ -1104,6 +2689,21 @@ export function attachGlbHeroController(
     if (gunGroup.parent === gunSocket) {
       hostGroup.add(gunGroup);
     }
+    if (textPlate) {
+      textPlate.sprite.removeFromParent();
+      textPlate.material.dispose();
+      textPlate.texture.dispose();
+    }
+    for (const m of clonedTintMaterials) {
+      m.dispose();
+    }
+    for (const obj of customGearObjects) {
+      obj.removeFromParent();
+    }
+    for (const g of customGearGeos) g.dispose();
+    for (const m of customGearMats) m.dispose();
+    for (const t of customGearTexs) t.dispose();
+    modularAttachment.dispose();
     handMedkit.removeFromParent();
     contactShadow.removeFromParent();
     cloned.removeFromParent();

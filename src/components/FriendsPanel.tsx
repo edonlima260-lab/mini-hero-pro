@@ -3,6 +3,7 @@ import { Check, Copy, Crown, Search, ThumbsUp, Trash2, UserPlus, Users, Wifi, X 
 import { getFormatDisplayLabel, getMapMeta, isClashFormat, isClashMapId, normalizeMapId, resolveFriendLook, resolveLookSummary } from '../game/constants';
 import { FriendItem, FriendStatus, GameFormat, IncomingFriendRequest, IncomingSquadInvite, MapId, OnlinePlayerSummary } from '../game/types';
 import { BannerPlate } from './BannerPlate';
+import { VerifiedVBadge } from './VerifiedVBadge';
 import { CharacterAvatarSvg } from './WeaponIcons';
 
 interface FriendsPanelProps {
@@ -18,6 +19,7 @@ interface FriendsPanelProps {
   squadIds: string[];
   pendingInviteIds: string[];
   playerNick: string;
+  playerVerified?: boolean;
   hasElitePass?: boolean;
   likedIds?: string[];
   shareInviteUrl?: string;
@@ -61,6 +63,7 @@ export const FriendsPanel: React.FC<FriendsPanelProps> = ({
   squadIds,
   pendingInviteIds,
   playerNick,
+  playerVerified = false,
   hasElitePass = false,
   likedIds = [],
   shareInviteUrl,
@@ -203,8 +206,9 @@ export const FriendsPanel: React.FC<FriendsPanelProps> = ({
             <span className="font-mono-num text-sky-300">{1 + squadFriends.length} / 4 jogadores</span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-amber-400/10 border border-amber-400/40">
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-amber-400/10 border border-amber-400/40">
               <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
+              {playerVerified && <VerifiedVBadge size="xs" />}
               <span className={`text-xs font-bold truncate ${hasElitePass ? 'elite-pass-name' : 'text-white'}`}>
                 {playerNick}
               </span>
@@ -232,6 +236,7 @@ export const FriendsPanel: React.FC<FriendsPanelProps> = ({
                   className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-sky-500/15 border border-sky-400/40"
                 >
                   <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                  {member.verified && <VerifiedVBadge size="xs" />}
                   <span
                     className={`text-xs font-semibold truncate ${
                       member.hasElitePass ? 'elite-pass-name font-bold' : 'text-white'
@@ -377,8 +382,9 @@ export const FriendsPanel: React.FC<FriendsPanelProps> = ({
                   className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-2.5 rounded-lg border border-emerald-400/45 bg-emerald-950/25"
                 >
                   <div className="min-w-0">
-                    <div className="text-xs font-bold text-emerald-300">
-                      Pedido de Amizade ·{' '}
+                    <div className="text-xs font-bold text-emerald-300 flex items-center gap-1.5 flex-wrap">
+                      <span>Pedido de Amizade ·</span>
+                      {req.fromLook.verified && <VerifiedVBadge size="xs" />}
                       <span className={req.fromLook.hasElitePass ? 'elite-pass-name' : 'text-white'}>
                         {req.fromNick}
                       </span>
@@ -420,8 +426,9 @@ export const FriendsPanel: React.FC<FriendsPanelProps> = ({
                   className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-2.5 rounded-lg border border-sky-400/45 bg-sky-950/25"
                 >
                   <div className="min-w-0">
-                    <div className="text-xs font-bold text-sky-300">
-                      Convite de Esquadrão ·{' '}
+                    <div className="text-xs font-bold text-sky-300 flex items-center gap-1.5 flex-wrap">
+                      <span>Convite de Esquadrão ·</span>
+                      {inv.fromLook.verified && <VerifiedVBadge size="xs" />}
                       <span className={inv.fromLook.hasElitePass ? 'elite-pass-name' : 'text-white'}>
                         {inv.fromNick}
                       </span>
@@ -508,7 +515,8 @@ export const FriendsPanel: React.FC<FriendsPanelProps> = ({
                           </div>
                         </BannerPlate>
                         <div className="min-w-0">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1.5">
+                            {op.look.verified && <VerifiedVBadge size="xs" />}
                             <span
                               className={`text-sm font-bold truncate ${
                                 op.look.hasElitePass ? 'elite-pass-name' : 'text-white'
@@ -634,7 +642,8 @@ export const FriendsPanel: React.FC<FriendsPanelProps> = ({
                       </BannerPlate>
 
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1.5">
+                          {friend.verified && <VerifiedVBadge size="xs" />}
                           <span
                             className={`text-sm font-bold truncate ${
                               friend.hasElitePass ? 'elite-pass-name' : 'text-white'

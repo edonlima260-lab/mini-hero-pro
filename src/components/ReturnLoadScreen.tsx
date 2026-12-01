@@ -2,6 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronRight, Map, Sparkles, Trophy } from 'lucide-react';
 import squadCombatImg from '../assets/images/loadscreen_squad_combat_1794673143371.jpg';
 import batjetDropImg from '../assets/images/loadscreen_batjet_drop_1794673573768.jpg';
+import mhpBatjetTowersImg from '../assets/images/loadscreen_mhp_batjet_towers_1796010037390.jpg';
+import mhpSniperRidgeImg from '../assets/images/loadscreen_mhp_sniper_ridge_1796010038613.jpg';
+import mhpTacticalClashImg from '../assets/images/loadscreen_mhp_tactical_clash_1796010038429.jpg';
+import mhpHeroHangarImg from '../assets/images/loadscreen_mhp_hero_hangar_1796010057196.jpg';
 import { CLASH_MATCH_PLAYERS, TOTAL_MATCH_PLAYERS, getMapMeta, hexCss, isClashMapId } from '../game/constants';
 import { CharacterLook, MapId, MatchMode } from '../game/types';
 import { CharacterAvatarSvg } from './WeaponIcons';
@@ -22,11 +26,21 @@ export interface ReturnLoadScreenProps {
   onComplete: () => void;
 }
 
+const RETURN_GALLERY = [
+  mhpHeroHangarImg,
+  mhpBatjetTowersImg,
+  mhpSniperRidgeImg,
+  mhpTacticalClashImg,
+  squadCombatImg,
+  batjetDropImg,
+];
+
 const TRANSITION_TIPS: string[] = [
+  'Dica: Pressione [TAB] ou [I] durante a partida para gerenciar sua mochila, equipar miras e descartar itens no chão.',
+  'Dica: Tiros distantes soam abafados pelo ar — escute os ecos dos disparos nos morros para planejar rotações.',
   'Dica: Colete silenciadores no mapa e pressione [N] para atirar sem revelar sua posição no minimapa.',
   'Dica: Granadas de fumaça [Y] criam cortina densa que bloqueia a linha de visão dos inimigos.',
-  'Dica: Confira a Loja de Dimas para desbloquear novos Heróis 3D em GLB com animações exclusivas.',
-  'Dica: Kits médicos e granadas ficam espalhados nas casas de Bermuda — saqueie antes do fechamento da zona.',
+  'Dica: Confira a Loja de Dimas para desbloquear novos Heróis 3D com animações exclusivas.',
 ];
 
 export const ReturnLoadScreen: React.FC<ReturnLoadScreenProps> = ({
@@ -78,7 +92,8 @@ export const ReturnLoadScreen: React.FC<ReturnLoadScreenProps> = ({
     };
   }, []);
 
-  const bgSrc = variant === 'match_ending' ? squadCombatImg : batjetDropImg;
+  const [bgIdx] = useState(() => Math.floor(Math.random() * RETURN_GALLERY.length));
+  const bgSrc = RETURN_GALLERY[bgIdx] || (variant === 'match_ending' ? squadCombatImg : batjetDropImg);
   const mapName = getMapMeta(mapId).name;
   const totalForMode = isClashMapId(mapId) ? CLASH_MATCH_PLAYERS : TOTAL_MATCH_PLAYERS;
   const modeLabel = matchMode === 'ranked' ? 'Partida Rankeada' : 'Partida Clássica';

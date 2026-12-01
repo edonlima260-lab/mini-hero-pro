@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { triggerArchiveDownload } from '../utils/downloadArchive';
 import {
   ArrowLeft,
@@ -8,14 +8,20 @@ import {
   ChevronRight,
   Clock,
   Coins,
+  Compass,
   Copy,
+  CreditCard,
   Crown,
   Diamond,
   Download,
+  Flame,
+  Gem,
   Lock,
   Mail,
   Maximize2,
   Minimize2,
+  Newspaper,
+  Plus,
   Settings,
   Shield,
   ShoppingBag,
@@ -37,34 +43,36 @@ import {
   APP_VERSION,
   BANNERS,
   BASE_CHARACTERS,
-  CEO_EMAIL,
-  CLASH_MAP_LIST,
   HEROES,
+  LATEST_GAME_UPDATE,
   MAP_LIST,
   PARACHUTE_SKINS,
   PASS_FREE,
   PASS_PREMIUM,
   SHOP_CATALOG,
-  TIME_PRESETS,
   WEAPONS,
   WEAPON_SKINS,
-  WEATHER_PRESETS,
-  clearCeoVerification,
   getMapMeta,
   getModeTotalPlayers,
   getPassLevel,
   isClashFormat,
   isClashMapId,
-  isHighDamageWeapon,
   itemDisplayName,
   formatKeyLabel,
   mergeHudLayout,
   parsePassReward,
   resolveRankTier,
-  verifyCeoIdentity,
 } from '../game/constants';
 import { getRankEmblemImage } from '../game/rankAssets';
-import { FriendItem, GameFormat, LoadoutConfig, LobbyTab, MapId, PlayerInventory } from '../game/types';
+import {
+  FriendItem,
+  GameFormat,
+  LoadoutConfig,
+  LobbyCameraMode,
+  LobbyTab,
+  MapId,
+  PlayerInventory,
+} from '../game/types';
 import {
   ElitePassEmblemSvg,
   PartnershipLogoSvg,
@@ -73,13 +81,30 @@ import {
   getPartnershipById,
   loadOrRotatePartnershipPass,
 } from '../game/partnershipPass';
+import { AnimatedAvatar } from './AnimatedAvatar';
 import { BannerPlate, WarBannerEffect } from './BannerPlate';
+import { CinematicModeSelectorModal } from './CinematicModeSelectorModal';
 import { ControlsSettings } from './ControlsSettings';
+import { DiamondStoreModal, type RechargeCreditReward } from './DiamondStoreModal';
+import { DimasRoyaleModal, type DimasRoyaleSpinResult } from './DimasRoyaleModal';
+import { GoldenSkullBadgeSvg, NetworkSignalBarsSvg } from './GameEventLogos';
+import { getActiveDimasRoyaleState } from '../game/dimasRoyale';
 import { GraphicsSettings } from './GraphicsSettings';
 import { HudCustomizer } from './HudCustomizer';
 import { PlayerProfile } from './PlayerProfile';
+import { SplitScreenArmory } from './SplitScreenArmory';
 import { UpdateBanner } from './UpdateBanner';
+import { VerifiedVBadge } from './VerifiedVBadge';
 import { CharacterAvatarSvg, ParachuteSvg, WeaponSvg } from './WeaponIcons';
+import { GameOfficialLogo, WeaponBrandLogo } from './WeaponLogos';
+import { PROFILE_AVATARS, getHeroPortrait } from '../game/heroPortraits';
+import type { RechargeCategory } from '../game/rechargeCatalog';
+import storeEventHeroesWarImg from '../assets/images/store_event_heroes_war_1795875658966.jpg';
+import storeEventLimitedEdImg from '../assets/images/store_event_limited_edition_1795875659708.jpg';
+import storeEventTacticalPassImg from '../assets/images/store_event_tactical_pass_1795875660879.jpg';
+import lobbyNewsUpdateImg from '../assets/images/lobby_news_update_villa_1795876482860.jpg';
+import lobbyNewsPassImg from '../assets/images/lobby_news_tactical_pass_1795876485295.jpg';
+import lobbyNewsOutfitsImg from '../assets/images/lobby_news_new_outfits_1795876484709.jpg';
 
 interface LobbyOverlayProps {
   loadout: LoadoutConfig;
@@ -100,9 +125,11 @@ interface LobbyOverlayProps {
   onUpdateLoadout: (next: LoadoutConfig) => void;
   onBuyItem: (key: string) => { ok: boolean; message: string };
   onBuyPremiumPass: () => { ok: boolean; message: string };
+  onCreditRecharge?: (reward: RechargeCreditReward) => void;
   partnershipPass?: PartnershipPassState;
   onBuyPartnershipPass?: () => { ok: boolean; message: string };
   onClaimPartnershipTier?: (tier: number) => { ok: boolean; message: string };
+  onDimasRoyaleSpin?: (spinCount: 1 | 11) => DimasRoyaleSpinResult;
   onOpenFriends: () => void;
   onKickSquadMember: (id: string) => void;
   onStartMatch: () => void;
@@ -110,6 +137,7 @@ interface LobbyOverlayProps {
   onPreviewEvoWeapon?: (skinIndex: number | null, evoLevel: number) => void;
   onPreviewHero?: (heroIdx: number | null) => void;
   onClearPreview?: () => void;
+  onLobbyCameraModeChange?: (mode: LobbyCameraMode) => void;
   onOpenWebsite?: () => void;
   serverAppVersion?: string | null;
   onForceUpdate?: () => void;
@@ -134,7 +162,6 @@ const HANGAR_MODES: { format: GameFormat; label: string; shortMeta: string }[] =
   { format: 'br', label: 'BATTLE ROYALE', shortMeta: '50 Jogadores · Bermuda' },
 ];
 
-const SECONDARY_WEAPON_IDS = [4, 5, 10, 12, 14];
 const REALISTIC_WEAPON_SKIN_INDICES = [8, 9, 10, 11, 12, 32, 33, 34, 35, 36, 37, 38, 39];
 
 export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
@@ -156,9 +183,11 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   onUpdateLoadout,
   onBuyItem,
   onBuyPremiumPass,
+  onCreditRecharge,
   partnershipPass,
   onBuyPartnershipPass,
   onClaimPartnershipTier,
+  onDimasRoyaleSpin,
   onOpenFriends,
   onKickSquadMember,
   onStartMatch,
@@ -166,6 +195,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   onPreviewEvoWeapon,
   onPreviewHero,
   onClearPreview,
+  onLobbyCameraModeChange,
   onOpenWebsite,
   serverAppVersion,
   onForceUpdate,
@@ -174,7 +204,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   const [activeTab, setActiveTab] = useState<LobbyTab>('lobby');
   const [passSubTab, setPassSubTab] = useState<'elite' | 'partnership'>('elite');
   const [shopSection, setShopSection] = useState<
-    'heroes' | 'evo_weapons' | 'realistic_weapons' | 'parachutes'
+    'heroes' | 'evo_weapons' | 'realistic_weapons' | 'parachutes' | 'avatars' | 'banners'
   >('heroes');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [evoPreviewLevel, setEvoPreviewLevel] = useState<number>(7);
@@ -184,16 +214,167 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [rankEmblemFailed, setRankEmblemFailed] = useState(false);
-  const [ceoEmailInput, setCeoEmailInput] = useState('');
-  const [ceoAuthFeedback, setCeoAuthFeedback] = useState<string | null>(null);
   const [downloadingUnity, setDownloadingUnity] = useState(false);
+  const [brokenEventBanners, setBrokenEventBanners] = useState<Record<string, boolean>>({});
+  const [newsModalOpen, setNewsModalOpen] = useState(false);
+  const [activeNewsIdx, setActiveNewsIdx] = useState(0);
+  const [brokenNewsImgs, setBrokenNewsImgs] = useState<Record<string, boolean>>({});
+  const [rechargeModalOpen, setRechargeModalOpen] = useState(false);
+  const [rechargeCategory, setRechargeCategory] = useState<RechargeCategory>('diamonds');
+  const [dimasRoyaleOpen, setDimasRoyaleOpen] = useState(false);
+  const [brokenRoyaleLogo, setBrokenRoyaleLogo] = useState(false);
+  const [brokenHeroPortraits, setBrokenHeroPortraits] = useState<Record<number, boolean>>({});
+  const shopCatalogRef = useRef<HTMLDivElement | null>(null);
+  const hasPendingServerUpdate = Boolean(serverAppVersion && serverAppVersion !== APP_VERSION);
+  const royaleState = getActiveDimasRoyaleState(nowMs);
+  const hasRoyaleLegendaryEquipped = Boolean(WEAPON_SKINS[loadout.ws]?.isRoyaleLegendary);
+
+  const openRechargeModal = (cat: RechargeCategory = 'diamonds') => {
+    onUiClick();
+    setModeDrawerOpen(false);
+    setRechargeCategory(cat);
+    setRechargeModalOpen(true);
+  };
+
+  const lobbyNewsItems = [
+    {
+      id: 'royale' as const,
+      tabLabel: `Dimas Royale · ${royaleState.daysLeft}d`,
+      kicker: `DIMAS ROYALE · TEMPORADA ${royaleState.activeSeason.seasonNumber} · ROTAÇÃO 30 DIAS`,
+      title: `${royaleState.activeSeason.title} — Fogo Real`,
+      summary: `${royaleState.activeSeason.tagline} Equipada com chamas 3D vivas, efeito de tiro ígneo, animação de morte em fogo e símbolo de caveira dourada brilhando ao lado do seu Nick. Troca automática para ${royaleState.nextSeason.title} ao fim dos 30 dias.`,
+      highlights: [
+        `Arma Lendária com Fogo Real 3D: ${royaleState.activeSeason.title}`,
+        'Efeito de tiro com labaredas + animação de morte 3D com caveira dourada',
+        `Símbolo de Caveira Dourada brilhando ao lado do seu Nick no abate · Restam ${royaleState.daysLeft} dias`,
+      ],
+      ctaLabel: 'Abrir Dimas Royale',
+      image: royaleState.activeSeason.bannerImg,
+      logoImg: royaleState.activeSeason.logoImg,
+      imageAlt: `${royaleState.activeSeason.title} envolta em chamas reais no Dimas Royale`,
+      fallbackGradient: 'from-amber-950 via-orange-950 to-slate-950',
+      accentText: 'text-amber-300',
+      accentBorder: 'border-amber-400/80',
+      ctaStyle: 'bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950',
+    },
+    {
+      id: 'update' as const,
+      tabLabel: hasPendingServerUpdate ? 'Nova Atualização!' : `Atualização ${LATEST_GAME_UPDATE.version}`,
+      kicker: hasPendingServerUpdate
+        ? `NOVA VERSÃO ${serverAppVersion} DISPONÍVEL NO SERVIDOR`
+        : `${LATEST_GAME_UPDATE.kicker} · ${LATEST_GAME_UPDATE.version}`,
+      title: hasPendingServerUpdate
+        ? `Atualização ${serverAppVersion} Pronta — Clique para Aplicar`
+        : LATEST_GAME_UPDATE.title,
+      summary: hasPendingServerUpdate
+        ? `Uma nova versão (${serverAppVersion}) foi publicada no servidor enquanto você jogava na ${APP_VERSION}. Clique em Atualizar Agora para aplicar todas as melhorias instantaneamente.`
+        : LATEST_GAME_UPDATE.summary,
+      highlights: LATEST_GAME_UPDATE.highlights,
+      ctaLabel: hasPendingServerUpdate ? `Atualizar p/ ${serverAppVersion}` : 'Ver 30 Avatares & Banners',
+      image: lobbyNewsUpdateImg,
+      logoImg: undefined,
+      imageAlt: 'Novidades da última atualização oficial com casas, morros, favelas, veículos de guerra e heróis 3D',
+      fallbackGradient: 'from-sky-900 via-teal-900 to-slate-950',
+      accentText: hasPendingServerUpdate ? 'text-amber-300' : 'text-sky-300',
+      accentBorder: hasPendingServerUpdate ? 'border-amber-400/75' : 'border-sky-400/50',
+      ctaStyle: hasPendingServerUpdate
+        ? 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+        : 'bg-sky-400 hover:bg-sky-300 text-slate-950',
+    },
+    {
+      id: 'pass' as const,
+      tabLabel: 'Passe Elite',
+      kicker: 'PASSE TÁTICO · TEMPORADA ELITE',
+      title: 'Recompensas & Nome Vermelho Brilhando',
+      summary:
+        'Suba até o Nível 30 do Passe Elite para desbloquear skins táticas exclusivas, bônus de diamantes, drops especiais de parceria e destaque vermelho luminoso no seu nome dentro da partida.',
+      highlights: [
+        '30 patamares com roupas táticas, skins de armas e paraquedas raros',
+        'Nome vermelho brilhando na partida e no lobby para assinantes Elite',
+        'Passe de Parceria 30 dias com recompensas exclusivas da temporada',
+      ],
+      ctaLabel: 'Abrir Passe Elite',
+      image: lobbyNewsPassImg,
+      logoImg: undefined,
+      imageAlt: 'Operador de elite com armadura preta e vermelha ao lado de caixa tática e drone no hangar',
+      fallbackGradient: 'from-rose-950 via-red-950 to-slate-950',
+      accentText: 'text-amber-300',
+      accentBorder: 'border-amber-400/55',
+      ctaStyle: 'bg-amber-400 hover:bg-amber-300 text-slate-950',
+    },
+    {
+      id: 'outfits' as const,
+      tabLabel: 'Heróis 3D',
+      kicker: 'LOJA DE HERÓIS · MODELOS 3D COMPLETOS',
+      title: 'Nova Striker, Marcus Cyber & Wrench Shadow',
+      summary:
+        '3 heróis exclusivos com roupas e equipamentos 3D modelados chegaram à Loja de Dimas junto com 30 avatares animados e 30 banners animados de guerra.',
+      highlights: [
+        'Heróis 3D reais com roupas completas: Nova Striker, Marcus Cyber e Wrench Shadow',
+        '30 Avatares Animados com molduras de energia e 30 Banners Animados na Loja',
+        'Pré-visualização 3D em tempo real no Hangar antes de equipar',
+      ],
+      ctaLabel: 'Ver Heróis na Loja',
+      image: lobbyNewsOutfitsImg,
+      logoImg: undefined,
+      imageAlt: 'Três heróis com novas roupas táticas de combate em destaque no hangar militar',
+      fallbackGradient: 'from-amber-950 via-slate-900 to-slate-950',
+      accentText: 'text-emerald-300',
+      accentBorder: 'border-emerald-400/50',
+      ctaStyle: 'bg-emerald-400 hover:bg-emerald-300 text-slate-950',
+    },
+  ];
+
+  const activeNewsItem = lobbyNewsItems[activeNewsIdx] || lobbyNewsItems[0];
 
   useEffect(() => {
-    if (activeTab !== 'pass') return;
+    if (hasPendingServerUpdate) {
+      setActiveNewsIdx(1);
+    }
+  }, [hasPendingServerUpdate]);
+
+  useEffect(() => {
+    if (activeTab !== 'lobby' || newsModalOpen || dimasRoyaleOpen) return;
+    const id = window.setInterval(() => {
+      setActiveNewsIdx((prev) => (prev + 1) % lobbyNewsItems.length);
+    }, 5500);
+    return () => window.clearInterval(id);
+  }, [activeTab, newsModalOpen, dimasRoyaleOpen, lobbyNewsItems.length]);
+
+  const handleNewsCta = (id: 'royale' | 'update' | 'pass' | 'outfits') => {
+    onUiClick();
+    setNewsModalOpen(false);
+    setModeDrawerOpen(false);
+    if (id === 'royale') {
+      setDimasRoyaleOpen(true);
+    } else if (id === 'update') {
+      if (hasPendingServerUpdate && onForceUpdate) {
+        onForceUpdate();
+        return;
+      }
+      setShopSection('avatars');
+      setActiveTab('shop');
+    } else if (id === 'pass') {
+      setPassSubTab('elite');
+      setActiveTab('pass');
+    } else {
+      setShopSection('heroes');
+      setActiveTab('shop');
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab !== 'pass' && activeTab !== 'lobby') return;
     setNowMs(Date.now());
     const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
     return () => window.clearInterval(id);
   }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'armory') {
+      onLobbyCameraModeChange?.('lobby');
+    }
+  }, [activeTab, onLobbyCameraModeChange]);
 
   const activePartnership = partnershipPass ?? loadOrRotatePartnershipPass().state;
   const partnerDef = getPartnershipById(activePartnership.activeId);
@@ -208,14 +389,11 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   const passLevel = getPassLevel(inventory.xp);
   const xpIntoLevel = (inventory.xp || 0) % 100;
   const displayNick = loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'MiniHero';
-  const avatarInitials = displayNick.replace(/[^a-zA-Z0-9]/g, '').slice(0, 2).toUpperCase() || 'MH';
   const onlineFriendsCount = friends.filter((f) => f.status === 'online').length;
   const squadFriends = squadIds
     .map((id) => friends.find((f) => f.id === id || f.playerId === id))
     .filter((f): f is FriendItem => Boolean(f));
   const isClashMode = isClashFormat(loadout.gameFormat) || isClashMapId(loadout.mapId);
-  const isClash1v1 = loadout.gameFormat === 'clash1v1';
-  const isClash2v2 = loadout.gameFormat === 'clash2v2';
   const modeTotalPlayers = getModeTotalPlayers(loadout.gameFormat, loadout.mapId);
 
   const currentModeIdx = Math.max(
@@ -267,56 +445,104 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
       {/* Top Bar: Clean Hangar HUD on 'lobby', Navigation Strip on sub-tabs */}
       {activeTab === 'lobby' ? (
         <header className="relative z-20 flex items-start justify-between gap-2 sm:gap-3 px-2.5 sm:px-5 pt-2.5 sm:pt-4 hud-contain">
-          {/* Top Left: Compact Player Profile Card */}
-          <button
-            type="button"
-            onClick={() => {
-              onUiClick();
-              setModeDrawerOpen(false);
-              setActiveTab('profile');
-            }}
-            className="pointer-events-auto flex items-center gap-2.5 bg-[#0f141e]/88 hover:bg-[#162032]/92 border border-white/15 hover:border-amber-400/50 rounded-[10px] px-2.5 sm:px-3.5 py-1.5 text-left transition-colors cursor-pointer shrink-0"
-          >
-            <div className="w-9 h-9 rounded-md bg-gradient-to-br from-[#f59e0b] to-[#ea580c] flex items-center justify-center font-display font-black text-sm text-white shrink-0 shadow-sm">
-              {avatarInitials}
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                {loadout.vf && (
-                  <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-sky-500 text-white text-[9px] font-extrabold uppercase leading-none">
-                    <Check className="w-2.5 h-2.5 stroke-[3]" />
-                    CEO
-                  </span>
-                )}
-                {inventory.prem && (
-                  <ElitePassEmblemSvg className="w-4 h-4 shrink-0" />
-                )}
-                <span className={`font-display text-xs sm:text-sm font-extrabold tracking-wide truncate max-w-[110px] sm:max-w-[160px] ${inventory.prem ? 'elite-pass-name' : 'text-white'}`}>
-                  {displayNick}
-                </span>
-              </div>
-              <div className="flex items-center gap-2 text-[11px] font-mono-num text-slate-300 mt-0.5">
-                <span className="text-amber-300 font-bold">NV. {passLevel}</span>
-                <span className="inline-flex items-center gap-0.5 text-amber-200">
-                  <Coins className="w-3 h-3 text-amber-400" />
-                  {inventory.g}
-                </span>
-                <span className="inline-flex items-center gap-0.5 text-sky-200">
-                  <Diamond className="w-3 h-3 text-sky-400" />
-                  {inventory.d}
-                </span>
-              </div>
-            </div>
-          </button>
+          {/* Top Left: Real Avatar + Equipped Banner Profile Card + Quick Recharge (+) */}
+          <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                onUiClick();
+                setModeDrawerOpen(false);
+                setActiveTab('profile');
+              }}
+              className="group relative overflow-hidden rounded-[10px] border border-white/20 hover:border-amber-400/75 text-left transition-all cursor-pointer shadow-lg"
+            >
+              <BannerPlate
+                bannerIndex={loadout.bn}
+                className="flex items-center gap-2.5 px-2.5 sm:px-3 py-1.5"
+              >
+                <AnimatedAvatar
+                  avatarId={loadout.avatarId}
+                  className="w-10 h-10 shadow"
+                  roundedClass="rounded-lg"
+                />
+                <div className="min-w-0 drop-shadow">
+                  <div className="flex items-center gap-1.5">
+                    {loadout.vf && <VerifiedVBadge size="xs" />}
+                    {inventory.vipPlan && (
+                      <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-purple-600 text-white text-[9px] font-black uppercase leading-none">
+                        <Crown className="w-2.5 h-2.5" />
+                        VIP
+                      </span>
+                    )}
+                    {inventory.prem && (
+                      <ElitePassEmblemSvg className="w-4 h-4 shrink-0" />
+                    )}
+                    {hasRoyaleLegendaryEquipped && (
+                      <GoldenSkullBadgeSvg className="w-4 h-4 shrink-0 golden-skull-glow" />
+                    )}
+                    <span
+                      className={`font-display text-xs sm:text-sm font-extrabold tracking-wide truncate max-w-[105px] sm:max-w-[155px] ${
+                        hasRoyaleLegendaryEquipped
+                          ? 'royale-gold-nick'
+                          : inventory.prem
+                            ? 'elite-pass-name'
+                            : 'text-white'
+                      }`}
+                    >
+                      {displayNick}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px] font-mono-num text-slate-100 mt-0.5">
+                    <span className="text-amber-300 font-extrabold drop-shadow">NV.{passLevel}</span>
+                    <span className="text-[10px] font-semibold text-slate-200/85 truncate max-w-[110px]">
+                      {rankInfo.fullLabel}
+                    </span>
+                  </div>
+                </div>
+              </BannerPlate>
+            </button>
 
-          {/* Top Center: Mode Carousel + Quick Classic/Ranked Switch */}
-          <div className="pointer-events-auto relative flex flex-col items-center gap-1.5">
-            <div className="flex items-center gap-1.5 sm:gap-3 bg-[#0f141e]/90 border border-white/15 rounded-[10px] px-2 sm:px-3 py-1.5 shadow-lg">
+            {/* Moedas (Dinheiro) & Diamantes (Dimas) fora da imagem de perfil, ao lado do botão de recarga */}
+            <div className="h-11 flex items-center rounded-[10px] bg-[#0b111d]/92 border border-white/15 shadow-[0_6px_18px_rgba(0,0,0,0.45)] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => openRechargeModal('coins')}
+                title="Saldo de Dinheiro (Moedas) — Clique para recarregar"
+                className="h-full px-2.5 flex items-center gap-1.5 text-xs font-mono-num font-extrabold text-amber-200 hover:bg-amber-400/12 transition-colors cursor-pointer"
+              >
+                <Coins className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>{inventory.g.toLocaleString('pt-BR')}</span>
+              </button>
+              <div className="w-px h-5 bg-white/15 shrink-0" />
+              <button
+                type="button"
+                onClick={() => openRechargeModal('diamonds')}
+                title="Saldo de Diamantes (Dimas) — Clique para comprar dimas"
+                className="h-full px-2.5 flex items-center gap-1.5 text-xs font-mono-num font-extrabold text-sky-200 hover:bg-sky-400/12 transition-colors cursor-pointer"
+              >
+                <Diamond className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <span>{inventory.d.toLocaleString('pt-BR')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openRechargeModal('diamonds')}
+                title="Comprar Diamantes (Dimas), Moedas ou Planos VIP (PIX / Cartão / Boleto)"
+                className="h-full px-2.5 bg-gradient-to-b from-sky-400 to-blue-600 hover:from-sky-300 hover:to-blue-500 border-l border-sky-200/40 text-slate-950 font-black text-xs flex items-center gap-1 cursor-pointer transition-transform active:scale-95"
+              >
+                <Plus className="w-4 h-4 stroke-[3]" />
+                <Gem className="w-3.5 h-3.5 hidden sm:block" />
+              </button>
+            </div>
+          </div>
+
+          {/* Top Center (Desktop): Sleek Mode Carousel & Cinematic Map Selector Trigger */}
+          <div className="hidden lg:flex pointer-events-auto relative flex-col items-center gap-1.5">
+            <div className="flex items-center gap-2 bg-[#0c1322]/88 backdrop-blur-md border border-white/14 rounded-xl px-2.5 py-1.5 shadow-xl">
               <button
                 type="button"
                 aria-label="Modo anterior"
                 onClick={() => cycleHangarMode(-1)}
-                className="w-7 h-7 rounded-md bg-white/8 hover:bg-amber-400/20 text-slate-100 hover:text-amber-300 flex items-center justify-center transition-colors cursor-pointer"
+                className="w-7 h-7 rounded-md bg-white/6 hover:bg-amber-400/20 text-slate-100 hover:text-amber-300 flex items-center justify-center transition-colors cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -324,15 +550,16 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                 type="button"
                 onClick={() => {
                   onUiClick();
-                  setModeDrawerOpen((prev) => !prev);
+                  setModeDrawerOpen(true);
                 }}
-                className="text-center min-w-[132px] sm:min-w-[192px] px-1 cursor-pointer group"
-                title="Clique para escolher mapa e opções da partida"
+                className="text-center min-w-[205px] px-2 cursor-pointer group"
+                title="Abrir seleção cinemática de modos e mapas"
               >
-                <div className="text-[9px] sm:text-[10px] uppercase tracking-[1.2px] text-slate-400 font-semibold leading-none">
-                  MODO DE JOGO · {getMapMeta(loadout.mapId).name}
+                <div className="text-[10px] uppercase tracking-[1.2px] text-slate-400 font-semibold leading-none flex items-center justify-center gap-1">
+                  <Compass className="w-3 h-3 text-amber-400" />
+                  <span>{getMapMeta(loadout.mapId).name}</span>
                 </div>
-                <div className="font-display text-xs sm:text-sm font-extrabold text-slate-50 group-hover:text-amber-300 tracking-wide mt-0.5 truncate transition-colors">
+                <div className="font-display text-sm font-extrabold text-slate-50 group-hover:text-amber-300 tracking-wide mt-0.5 truncate transition-colors">
                   {activeModeDef.label}
                 </div>
               </button>
@@ -340,153 +567,63 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                 type="button"
                 aria-label="Próximo modo"
                 onClick={() => cycleHangarMode(1)}
-                className="w-7 h-7 rounded-md bg-white/8 hover:bg-amber-400/20 text-slate-100 hover:text-amber-300 flex items-center justify-center transition-colors cursor-pointer"
+                className="w-7 h-7 rounded-md bg-white/6 hover:bg-amber-400/20 text-slate-100 hover:text-amber-300 flex items-center justify-center transition-colors cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Compact 1-tap Classic vs Ranked strip */}
-            <div className="flex items-center gap-1 bg-[#0f141e]/85 border border-white/12 rounded-md p-0.5 text-[10px] font-bold">
-              <button
-                type="button"
-                onClick={() => update({ matchMode: 'classic' })}
-                className={`px-2.5 py-0.5 rounded transition-colors cursor-pointer ${
-                  loadout.matchMode !== 'ranked'
-                    ? 'bg-sky-500/25 text-sky-200 border border-sky-400/50'
-                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
-                }`}
-              >
-                CLÁSSICA
-              </button>
-              <button
-                type="button"
-                onClick={() => update({ matchMode: 'ranked' })}
-                className={`px-2.5 py-0.5 rounded transition-colors cursor-pointer ${
-                  loadout.matchMode === 'ranked'
-                    ? 'bg-amber-500/25 text-amber-200 border border-amber-400/60'
-                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
-                }`}
-              >
-                RANKEADA · {rankInfo.fullLabel}
-              </button>
-            </div>
+            {/* Clean Segmented Classic / Ranked + Quick BR Island Switch */}
+            <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-0.5 bg-[#0b111e]/86 backdrop-blur-md border border-white/12 rounded-lg p-0.5 text-[10px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => update({ matchMode: 'classic' })}
+                  className={`px-2.5 py-0.5 rounded-md transition-colors cursor-pointer ${
+                    loadout.matchMode !== 'ranked'
+                      ? 'bg-sky-500/25 text-sky-200 border border-sky-400/50'
+                      : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                  }`}
+                >
+                  CLÁSSICA
+                </button>
+                <button
+                  type="button"
+                  onClick={() => update({ matchMode: 'ranked' })}
+                  className={`px-2.5 py-0.5 rounded-md transition-colors cursor-pointer ${
+                    loadout.matchMode === 'ranked'
+                      ? 'bg-amber-500/25 text-amber-200 border border-amber-400/60'
+                      : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                  }`}
+                >
+                  RANKEADA · {rankInfo.fullLabel}
+                </button>
+              </div>
 
-            {/* Expandable Mode & Arena Popover (only when user clicks mode title) */}
-            {modeDrawerOpen && (
-              <div className="absolute top-full mt-2 w-[290px] sm:w-[340px] bg-[#0f141e]/96 border border-white/15 rounded-xl p-3 shadow-2xl space-y-2.5 z-40">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-display font-bold text-amber-300 uppercase tracking-wider">
-                    Selecionar Modo &amp; Arena
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setModeDrawerOpen(false)}
-                    className="p-1 rounded text-slate-400 hover:text-white cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-1.5">
-                  {HANGAR_MODES.map((m) => {
-                    const active = (loadout.gameFormat || 'br') === m.format;
+              {!isClashMode && (
+                <div className="inline-flex items-center gap-0.5 bg-[#0b111e]/86 backdrop-blur-md border border-white/10 rounded-lg p-0.5 text-[10px] font-bold">
+                  {MAP_LIST.map((mp) => {
+                    const isActiveMap = loadout.mapId === mp.id;
                     return (
                       <button
-                        key={m.format}
+                        key={mp.id}
                         type="button"
-                        onClick={() => {
-                          const brMap: MapId = loadout.mapId === 'ilha_tropical' ? 'ilha_tropical' : 'bermuda';
-                          update({
-                            gameFormat: m.format,
-                            mapId: m.format === 'br' ? brMap : loadout.mapId || 'bermuda',
-                          });
-                        }}
-                        className={`px-2.5 py-2 rounded-md border text-left transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-amber-500/20 border-amber-400 text-white'
-                            : 'bg-slate-950/85 border-white/10 text-slate-300 hover:border-white/25'
+                        onClick={() => update({ gameFormat: 'br', mapId: mp.id })}
+                        className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                          isActiveMap
+                            ? mp.id === 'ilha_tropical'
+                              ? 'bg-teal-500/25 text-teal-200 border border-teal-400/60'
+                              : 'bg-amber-500/25 text-amber-200 border border-amber-400/60'
+                            : 'text-slate-400 hover:text-slate-200 border border-transparent'
                         }`}
                       >
-                        <div className="text-[11px] font-bold leading-tight truncate">{m.label}</div>
-                        <div className="text-[9px] text-slate-400 truncate mt-0.5">{m.shortMeta}</div>
+                        {mp.name}
                       </button>
                     );
                   })}
                 </div>
-
-                {!isClashMode && (
-                  <div className="pt-2 border-t border-white/10">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                      Mapa ({activeModeDef.label})
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {MAP_LIST.map((mp) => {
-                        const active = loadout.mapId === mp.id;
-                        return (
-                          <button
-                            key={mp.id}
-                            type="button"
-                            onClick={() => {
-                              update({ gameFormat: 'br', mapId: mp.id });
-                              setModeDrawerOpen(false);
-                            }}
-                            className={`px-2 py-1.5 rounded-md border text-left transition-colors cursor-pointer ${
-                              active
-                                ? 'bg-teal-500/20 border-teal-400 text-white'
-                                : 'bg-slate-950/85 border-white/10 text-slate-300 hover:border-white/25'
-                            }`}
-                          >
-                            <div className="text-[11px] font-bold leading-tight truncate">{mp.name}</div>
-                            <div className="text-[9px] text-slate-400 truncate">{mp.badge}</div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {isClashMode && (
-                  <div className="pt-2 border-t border-white/10">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                      Arena ({activeModeDef.label})
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5 max-h-[168px] overflow-y-auto game-scroll">
-                      {CLASH_MAP_LIST.map((mp) => {
-                        const active = loadout.mapId === mp.id;
-                        const activeFmt: GameFormat = isClash1v1 ? 'clash1v1' : isClash2v2 ? 'clash2v2' : 'clash4v4';
-                        return (
-                          <button
-                            key={mp.id}
-                            type="button"
-                            onClick={() => {
-                              update({ gameFormat: activeFmt, mapId: mp.id });
-                              setModeDrawerOpen(false);
-                            }}
-                            className={`px-2 py-1.5 rounded-md border text-left transition-colors cursor-pointer ${
-                              active
-                                ? 'bg-cyan-500/20 border-cyan-400 text-white'
-                                : 'bg-slate-950/85 border-white/10 text-slate-300 hover:border-white/25'
-                            }`}
-                          >
-                            <div className="text-[11px] font-bold leading-tight truncate">{mp.name}</div>
-                            <div className="text-[9px] text-slate-400 truncate">{mp.badge}</div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2 text-[10px] text-slate-400">
-                  <span>{activeModeDef.shortMeta}</span>
-                  <span className="font-mono-num text-emerald-300 font-semibold">
-                    {mpConnected ? `${onlinePlayersCount} online` : 'Offline'}
-                    {typeof mpLatencyMs === 'number' ? ` · ${mpLatencyMs}ms` : ''}
-                  </span>
-                </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
           {/* Top Right: Live Ping Readout + Compact Hangar Utility Icons */}
@@ -494,41 +631,56 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
             <div
               title={
                 mpConnected
-                  ? `Servidor Online · ${onlinePlayersCount} jogadores${typeof mpLatencyMs === 'number' ? ` · Ping ${mpLatencyMs}ms` : ''}`
+                  ? `Servidor Ultra-Low Latency · ${onlinePlayersCount} jogadores${
+                      typeof mpLatencyMs === 'number'
+                        ? ` · Ping ${mpLatencyMs}ms (${
+                            mpLatencyMs <= 65
+                              ? 'ULTRA'
+                              : mpLatencyMs <= 120
+                                ? 'ÓTIMO'
+                                : mpLatencyMs <= 185
+                                  ? 'BOM'
+                                  : 'ALTO'
+                          })`
+                        : ''
+                    }`
                   : 'Reconectando ao servidor multiplayer...'
               }
-              className="hidden sm:flex items-center gap-1.5 h-9 px-2.5 rounded-lg bg-[#0f141e]/88 border border-white/15 font-mono-num text-[11px] font-bold select-none"
+              className="hidden sm:flex items-center gap-1.5 h-9 px-2.5 rounded-lg bg-[#080e1a]/92 border border-white/15 font-mono-num text-[11px] font-bold select-none"
             >
-              {mpConnected ? (
-                <Wifi
-                  className={`w-3.5 h-3.5 shrink-0 ${
-                    typeof mpLatencyMs === 'number'
-                      ? mpLatencyMs <= 75
-                        ? 'text-emerald-400'
-                        : mpLatencyMs <= 140
-                          ? 'text-amber-400'
-                          : 'text-rose-400'
-                      : 'text-emerald-400'
-                  }`}
-                />
-              ) : (
-                <WifiOff className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-              )}
+              <NetworkSignalBarsSvg pingMs={mpLatencyMs ?? null} connected={mpConnected} className="w-4 h-3.5 shrink-0" />
               <span
                 className={
                   !mpConnected
                     ? 'text-rose-300'
                     : typeof mpLatencyMs === 'number'
-                      ? mpLatencyMs <= 75
+                      ? mpLatencyMs <= 65
                         ? 'text-emerald-300'
-                        : mpLatencyMs <= 140
-                          ? 'text-amber-300'
-                          : 'text-rose-300'
-                      : 'text-slate-300'
+                        : mpLatencyMs <= 120
+                          ? 'text-sky-300'
+                          : mpLatencyMs <= 185
+                            ? 'text-amber-300'
+                            : 'text-rose-300'
+                      : 'text-emerald-300'
                 }
               >
                 {mpConnected ? (typeof mpLatencyMs === 'number' ? `${mpLatencyMs}ms` : 'OK') : 'OFF'}
               </span>
+              {mpConnected && typeof mpLatencyMs === 'number' && (
+                <span
+                  className={`hidden md:inline text-[9px] uppercase tracking-wider ${
+                    mpLatencyMs <= 65
+                      ? 'text-emerald-400/90'
+                      : mpLatencyMs <= 120
+                        ? 'text-sky-400/90'
+                        : mpLatencyMs <= 185
+                          ? 'text-amber-400/90'
+                          : 'text-rose-400/90'
+                  }`}
+                >
+                  {mpLatencyMs <= 65 ? 'ULTRA' : mpLatencyMs <= 120 ? 'ÓTIMO' : mpLatencyMs <= 185 ? 'BOM' : 'ALTO'}
+                </span>
+              )}
             </div>
             {onOpenNotifications && (
               <button
@@ -701,69 +853,221 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   setModeDrawerOpen(false);
                   setActiveTab('shop');
                 }}
-                className="w-full text-left px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-lg bg-[#0f141e]/86 hover:bg-[#1a2234]/94 border border-white/14 hover:border-amber-400/50 text-slate-200 hover:text-amber-200 font-display text-[11px] sm:text-[13px] font-bold tracking-wider transition-colors cursor-pointer"
+                className="w-full text-left px-3 sm:px-3.5 py-2 sm:py-2.5 [@media(max-height:540px)]:py-1.5 rounded-lg bg-[#0f141e]/86 hover:bg-[#1a2234]/94 border border-white/14 hover:border-amber-400/50 text-slate-200 hover:text-amber-200 font-display text-[11px] sm:text-[13px] font-bold tracking-wider transition-colors cursor-pointer"
               >
                 LOJA
               </button>
+              {/* Free Fire-Style DIMAS ROYALE Lobby Rail Entry */}
+              <button
+                type="button"
+                onClick={() => {
+                  onUiClick();
+                  setModeDrawerOpen(false);
+                  setDimasRoyaleOpen(true);
+                }}
+                className="group relative w-full text-left px-2 sm:px-2.5 py-1.5 sm:py-2 [@media(max-height:540px)]:py-1 rounded-lg bg-gradient-to-r from-amber-950/92 via-orange-950/88 to-[#121622]/92 hover:from-amber-900/95 hover:to-orange-900/90 border border-amber-400/80 shadow-[0_0_18px_rgba(245,158,11,0.32)] transition-all cursor-pointer flex items-center gap-1.5 sm:gap-2"
+              >
+                <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-md overflow-hidden border border-amber-300/80 bg-slate-950 shrink-0">
+                  {!brokenRoyaleLogo ? (
+                    <img
+                      src={royaleState.activeSeason.logoImg}
+                      alt="Logo Dimas Royale"
+                      referrerPolicy="no-referrer"
+                      onError={() => setBrokenRoyaleLogo(true)}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <Flame className="w-4 h-4 text-amber-300 m-auto mt-1" />
+                  )}
+                </div>
+                <div className="min-w-0 leading-none">
+                  <div className="font-display text-[10px] sm:text-[11px] font-black tracking-wider text-amber-200 group-hover:text-yellow-100 truncate">
+                    DIMAS ROYALE
+                  </div>
+                  <div className="text-[8px] sm:text-[9px] font-mono-num font-bold text-orange-300 mt-0.5 truncate">
+                    {royaleState.daysLeft}d · Fogo Real
+                  </div>
+                </div>
+              </button>
             </aside>
 
-            {/* Right Compact Quick-Action Rail */}
-            <aside className="pointer-events-auto flex flex-col gap-1.5 sm:gap-2 w-[104px] sm:w-[126px] z-10 hud-contain">
-              <button
-                type="button"
-                onClick={() => {
-                  onUiClick();
-                  setModeDrawerOpen(false);
-                  onOpenFriends();
-                }}
-                className="relative w-full px-3 py-2 sm:py-2.5 rounded-lg bg-[#0f141e]/86 hover:bg-[#1a2234]/94 border border-white/14 hover:border-sky-400/60 text-slate-100 font-display text-[11px] sm:text-[13px] font-bold tracking-wider flex items-center justify-between gap-1.5 transition-colors cursor-pointer"
-              >
-                <span>AMIGOS</span>
-                <span className="font-mono-num text-[11px] text-emerald-300 font-bold">
-                  {onlineFriendsCount}
-                </span>
-                {pendingRequestsCount > 0 && (
-                  <span className="absolute -top-1.5 -right-1.5 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-mono-num font-bold leading-none">
-                    +{pendingRequestsCount}
+            {/* Right Compact Quick-Action Rail + Live Lobby News Card */}
+            <aside className="pointer-events-auto flex flex-col items-end gap-1.5 sm:gap-2 [@media(max-height:540px)]:gap-1 w-[144px] sm:w-[208px] z-10 hud-contain">
+              <div className="flex flex-col gap-1.5 sm:gap-2 [@media(max-height:540px)]:gap-1 w-[112px] sm:w-[138px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUiClick();
+                    setModeDrawerOpen(false);
+                    onOpenFriends();
+                  }}
+                  className="relative w-full px-3 py-2 sm:py-2.5 [@media(max-height:540px)]:py-1.5 rounded-lg bg-[#0f141e]/86 hover:bg-[#1a2234]/94 border border-white/14 hover:border-sky-400/60 text-slate-100 font-display text-[11px] sm:text-[13px] font-bold tracking-wider flex items-center justify-between gap-1.5 transition-colors cursor-pointer"
+                >
+                  <span>AMIGOS</span>
+                  <span className="font-mono-num text-[11px] text-emerald-300 font-bold">
+                    {onlineFriendsCount}
                   </span>
+                  {pendingRequestsCount > 0 && (
+                    <span className="absolute -top-1.5 -right-1.5 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-mono-num font-bold leading-none">
+                      +{pendingRequestsCount}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUiClick();
+                    setModeDrawerOpen(false);
+                    setActiveTab('challenges');
+                  }}
+                  className="w-full text-center px-3 py-2 sm:py-2.5 [@media(max-height:540px)]:py-1.5 rounded-lg bg-[#0f141e]/86 hover:bg-[#1a2234]/94 border border-white/14 hover:border-amber-400/50 text-slate-100 hover:text-amber-200 font-display text-[11px] sm:text-[13px] font-bold tracking-wider transition-colors cursor-pointer"
+                >
+                  EVENTOS
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUiClick();
+                    setModeDrawerOpen(false);
+                    setActiveTab('pass');
+                  }}
+                  className="w-full text-center px-3 py-2 [@media(max-height:540px)]:py-1.5 rounded-lg bg-[#0f141e]/86 hover:bg-[#1a2234]/94 border border-amber-400/35 hover:border-amber-400 text-amber-300 font-display text-[10px] sm:text-xs font-bold tracking-wider transition-colors cursor-pointer"
+                >
+                  PASSE ELITE
+                </button>
+              </div>
+
+              {/* Persistent Hangar News & Updates Preview Card (collapses thumbnail on short landscape viewports so it NEVER overlaps START) */}
+              <div
+                className={`w-full rounded-xl overflow-hidden bg-[#0c121e]/92 border shadow-xl ${
+                  hasPendingServerUpdate ? 'border-amber-400/80 ring-1 ring-amber-400/40' : 'border-white/16'
+                }`}
+              >
+                <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-white/10 [@media(max-height:540px)]:border-b-0 bg-[#080d16]/90">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUiClick();
+                      setModeDrawerOpen(false);
+                      setNewsModalOpen(true);
+                    }}
+                    className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-display font-extrabold tracking-wider text-amber-300 hover:text-amber-200 cursor-pointer"
+                  >
+                    <Newspaper className="w-3.5 h-3.5 shrink-0" />
+                    <span>{hasPendingServerUpdate ? 'ATUALIZAÇÃO' : `ANÚNCIOS · ${APP_VERSION}`}</span>
+                  </button>
+                  <div className="flex items-center gap-1">
+                    {lobbyNewsItems.map((item, idx) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          onUiClick();
+                          setActiveNewsIdx(idx);
+                        }}
+                        aria-label={`Ver destaque ${item.tabLabel}`}
+                        className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                          idx === activeNewsIdx ? 'w-4 bg-amber-400' : 'w-1.5 bg-white/25 hover:bg-white/50'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUiClick();
+                    setModeDrawerOpen(false);
+                    if (activeNewsItem.id === 'royale') {
+                      setDimasRoyaleOpen(true);
+                    } else {
+                      setNewsModalOpen(true);
+                    }
+                  }}
+                  className="group relative block [@media(max-height:540px)]:hidden w-full aspect-[16/9] overflow-hidden text-left cursor-pointer bg-slate-950"
+                >
+                  {!brokenNewsImgs[activeNewsItem.id] ? (
+                    <img
+                      src={activeNewsItem.image}
+                      alt={activeNewsItem.imageAlt}
+                      referrerPolicy="no-referrer"
+                      onError={() =>
+                        setBrokenNewsImgs((prev) => ({ ...prev, [activeNewsItem.id]: true }))
+                      }
+                      className="w-full h-full object-cover object-center group-hover:scale-[1.04] transition-transform duration-300"
+                    />
+                  ) : (
+                    <div className={`w-full h-full bg-gradient-to-br ${activeNewsItem.fallbackGradient}`} />
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#060a12] via-[#060a12]/48 to-transparent" />
+                  {activeNewsItem.logoImg && !brokenRoyaleLogo && (
+                    <div className="absolute top-1.5 right-1.5 w-8 h-8 rounded-lg overflow-hidden border border-amber-400/85 bg-slate-950 shadow-[0_0_12px_rgba(245,158,11,0.65)]">
+                      <img
+                        src={activeNewsItem.logoImg}
+                        alt="Logo oficial da arma do Dimas Royale"
+                        referrerPolicy="no-referrer"
+                        onError={() => setBrokenRoyaleLogo(true)}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  )}
+                  <div className="absolute inset-x-0 bottom-0 p-2 sm:p-2.5">
+                    <div className={`text-[9px] font-extrabold uppercase tracking-wider truncate ${activeNewsItem.accentText}`}>
+                      {activeNewsItem.tabLabel}
+                    </div>
+                    <div className="font-display text-[11px] sm:text-xs font-extrabold text-white leading-tight line-clamp-2 mt-0.5">
+                      {activeNewsItem.title}
+                    </div>
+                  </div>
+                </button>
+                {hasPendingServerUpdate && onForceUpdate && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUiClick();
+                      onForceUpdate();
+                    }}
+                    className="w-full py-1.5 px-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 text-[10px] font-black uppercase tracking-wider cursor-pointer transition-colors"
+                  >
+                    Aplicar Atualização {serverAppVersion} Agora
+                  </button>
                 )}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onUiClick();
-                  setModeDrawerOpen(false);
-                  setActiveTab('challenges');
-                }}
-                className="w-full text-center px-3 py-2 sm:py-2.5 rounded-lg bg-[#0f141e]/86 hover:bg-[#1a2234]/94 border border-white/14 hover:border-amber-400/50 text-slate-100 hover:text-amber-200 font-display text-[11px] sm:text-[13px] font-bold tracking-wider transition-colors cursor-pointer"
-              >
-                EVENTOS
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onUiClick();
-                  setModeDrawerOpen(false);
-                  setActiveTab('pass');
-                }}
-                className="w-full text-center px-3 py-2 rounded-lg bg-[#0f141e]/86 hover:bg-[#1a2234]/94 border border-amber-400/35 hover:border-amber-400 text-amber-300 font-display text-[10px] sm:text-xs font-bold tracking-wider transition-colors cursor-pointer"
-              >
-                PASSE ELITE
-              </button>
+              </div>
             </aside>
           </>
         )}
 
-        {/* Drawer Panel for Non-Lobby Tabs */}
-        {activeTab !== 'lobby' && (
+        {/* SPLIT-SCREEN 3D ARMORY & HERO SHOWCASE (Layout 4: Unobstructed Left 3D Hangar + Right Translucent Drawer) */}
+        {activeTab === 'armory' && (
+          <div className="absolute inset-0 pointer-events-none">
+            <SplitScreenArmory
+              loadout={loadout}
+              inventory={inventory}
+              onUpdateLoadout={update}
+              onOpenShopSection={(sec) => {
+                setShopSection(sec);
+                setActiveTab('shop');
+              }}
+              onCameraModeChange={onLobbyCameraModeChange}
+              onTriggerHeroPose={onTriggerHeroPose}
+              onPreviewEvoWeapon={onPreviewEvoWeapon}
+              onPreviewHero={onPreviewHero}
+              onClearPreview={onClearPreview}
+              onUiClick={onUiClick}
+            />
+          </div>
+        )}
+
+        {/* Drawer Panel for Other Non-Lobby Tabs */}
+        {activeTab !== 'lobby' && activeTab !== 'armory' && (
           <section className="pointer-events-auto mx-auto my-auto w-full max-w-4xl max-h-[calc(100dvh-86px)] bg-[#0b1320]/96 border border-white/15 rounded-xl flex flex-col overflow-hidden overscroll-contain shadow-2xl hud-contain">
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10">
               <h2 className="font-display text-lg font-bold text-white tracking-wide flex items-center gap-2">
                 {activeTab === 'profile' && <><User className="w-5 h-5 text-sky-400" /> Perfil do Jogador</>}
-                {activeTab === 'armory' && <><Swords className="w-5 h-5 text-amber-400" /> Armário e Aparência</>}
                 {activeTab === 'pass' && <><Crown className="w-5 h-5 text-red-400" /> Passe Elite &amp; Parceria 30 Dias (Nível {passLevel}/30)</>}
                 {activeTab === 'challenges' && <><Sparkles className="w-5 h-5 text-sky-400" /> Desafios Diários</>}
-                {activeTab === 'shop' && <><ShoppingBag className="w-5 h-5 text-emerald-400" /> Loja Remasterizada · Heróis, Armas &amp; Paraquedas</>}
+                {activeTab === 'shop' && <><ShoppingBag className="w-5 h-5 text-emerald-400" /> Loja Oficial · Heróis 3D, Armas, Avatares &amp; Banners</>}
                 {activeTab === 'career' && <><Trophy className="w-5 h-5 text-amber-400" /> Estatísticas de Carreira</>}
                 {activeTab === 'settings' && <><Shield className="w-5 h-5 text-sky-400" /> Configurações</>}
               </h2>
@@ -793,445 +1097,10 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                 <PlayerProfile
                   loadout={loadout}
                   inventory={inventory}
+                  onUpdateLoadout={update}
                   onStartMatch={onStartMatch}
                   onUiClick={onUiClick}
                 />
-              )}
-
-              {/* ARMORY TAB */}
-              {activeTab === 'armory' && (
-                <>
-                  {/* Nickname & Verification */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-400 mb-1.5">Apelido em partida</label>
-                      <div className="flex items-center gap-2">
-                        <User className="w-4 h-4 text-slate-400 shrink-0" />
-                        <input
-                          type="text"
-                          maxLength={14}
-                          value={loadout.nick}
-                          placeholder="Seu nome"
-                          onChange={(e) => onUpdateLoadout({ ...loadout, nick: e.target.value.slice(0, 14) })}
-                          className="w-full px-3 py-2 rounded-md bg-slate-950 border border-white/15 text-white text-sm focus:outline-none focus:border-amber-400"
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <span className="block text-xs font-semibold text-slate-400 mb-1.5">
-                        Selo Verificado (Exclusivo CEO)
-                      </span>
-                      {loadout.vf ? (
-                        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-md bg-sky-500/15 border border-sky-400/50">
-                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-200">
-                            <span className="w-4 h-4 rounded-full bg-sky-500 text-white flex items-center justify-center">
-                              <Check className="w-3 h-3 stroke-[3]" />
-                            </span>
-                            CEO Verificado ({CEO_EMAIL})
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              clearCeoVerification();
-                              update({ vf: false });
-                              setCeoAuthFeedback('Selo CEO desativado.');
-                            }}
-                            className="px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-white/15 text-[11px] font-semibold text-slate-200 cursor-pointer"
-                          >
-                            Sair
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="space-y-1.5">
-                          <div className="flex gap-2">
-                            <input
-                              type="email"
-                              value={ceoEmailInput}
-                              onChange={(e) => {
-                                setCeoEmailInput(e.target.value);
-                                if (ceoAuthFeedback) setCeoAuthFeedback(null);
-                              }}
-                              placeholder="E-mail oficial do CEO"
-                              className="flex-1 min-w-0 px-3 py-2 rounded-md bg-slate-950 border border-white/15 text-white text-xs focus:outline-none focus:border-sky-400"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onUiClick();
-                                const ok = verifyCeoIdentity(ceoEmailInput);
-                                if (ok) {
-                                  update({ vf: true });
-                                  setCeoEmailInput('');
-                                  setCeoAuthFeedback('Selo Verificado do CEO ativado.');
-                                } else {
-                                  setCeoAuthFeedback('Acesso restrito: apenas o e-mail do CEO pode ativar.');
-                                }
-                              }}
-                              className="px-3 py-2 rounded-md bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold whitespace-nowrap cursor-pointer"
-                            >
-                              Autenticar CEO
-                            </button>
-                          </div>
-                          {ceoAuthFeedback && (
-                            <p className="text-[11px] text-amber-300">{ceoAuthFeedback}</p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Base Character */}
-                  <div>
-                    <div className="text-xs font-semibold text-slate-400 mb-2">Personagem Base</div>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                      {BASE_CHARACTERS.map((c, i) => (
-                        <button
-                          key={c.n}
-                          onClick={() => update({ sel: i })}
-                          className={`flex items-center gap-3 p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
-                            loadout.sel === i
-                              ? 'bg-amber-400/15 border-amber-400 text-white'
-                              : 'bg-slate-950/70 border-white/10 text-slate-300 hover:border-white/25'
-                          }`}
-                        >
-                          <CharacterAvatarSvg look={c} baseIndex={i} className="w-7 h-10 shrink-0" />
-                          <span className="font-semibold text-xs">{c.n}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* 10 Rigged 3D GLB Heroes */}
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-amber-300 uppercase tracking-wider">
-                        Heróis 3D em GLB (10 Personagens Rigados &amp; Animados)
-                      </span>
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-emerald-200">
-                        Correr · Pular · Curar · Lootear · Atirar
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
-                      {HEROES.map((h, i) => {
-                        const heroIdx = i + 1;
-                        const key = `hr${heroIdx}`;
-                        const owned = heroIdx === 1 || inventory.own.includes(key);
-                        const selected = (loadout.hr || 1) === heroIdx;
-                        const isSpecialTier = heroIdx >= 7;
-                        return (
-                          <button
-                            key={key}
-                            onClick={() => (owned ? update({ hr: heroIdx, ou: 0, an: 0 }) : setActiveTab('shop'))}
-                            className={`relative overflow-hidden flex items-center gap-2.5 p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
-                              selected
-                                ? 'bg-amber-400/20 border-amber-400 text-white'
-                                : isSpecialTier
-                                  ? 'bg-slate-950/90 border-sky-400/40 text-slate-200 hover:border-amber-400/70'
-                                  : 'bg-slate-950/75 border-white/15 text-slate-200 hover:border-white/35'
-                            } ${!owned ? 'opacity-65' : ''}`}
-                          >
-                            {isSpecialTier && <WarBannerEffect variant="elite" className="opacity-55" />}
-                            <CharacterAvatarSvg look={h} baseIndex={loadout.sel} className="relative z-10 w-8 h-11 shrink-0" />
-                            <div className="relative z-10 min-w-0">
-                              <div className="text-xs font-bold truncate flex items-center gap-1">
-                                {!owned && <Lock className="w-3 h-3 text-amber-400 shrink-0" />}
-                                {h.n}
-                              </div>
-                              <div className="text-[10px] text-amber-300/90 truncate">{h.subtitle || 'Herói 3D GLB'}</div>
-                              <div className="text-[10px] text-slate-300 truncate">{h.ab}</div>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Weapons & Skins */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <div className="text-xs font-semibold text-slate-400 mb-2">
-                        Arma Principal (Fuzis, SMGs &amp; Snipers · Alto Dano com Banner Animado)
-                      </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                        {[0, 1, 2, 3, 7, 8, 9, 13, 16, 17, 6, 11, 15].map((id) => {
-                          const highDmg = isHighDamageWeapon(id);
-                          return (
-                            <button
-                              key={id}
-                              onClick={() => update({ pri: id })}
-                              className={`relative overflow-hidden flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-md border text-xs font-semibold cursor-pointer ${
-                                loadout.pri === id
-                                  ? 'bg-amber-400/15 border-amber-400 text-white'
-                                  : highDmg
-                                    ? 'bg-slate-950 border-orange-400/45 text-slate-100'
-                                    : 'bg-slate-950 border-white/10 text-slate-300'
-                              }`}
-                            >
-                              {highDmg && <WarBannerEffect variant="high_dmg" className="opacity-70" />}
-                              <div className="relative z-10 min-w-0 text-left">
-                                <div className="truncate">{WEAPONS[id].n}</div>
-                                <div className={`text-[9px] font-mono-num ${highDmg ? 'text-amber-300 font-bold' : 'text-slate-400'}`}>
-                                  {WEAPONS[id].dmg} dano{highDmg ? ' · ELITE' : ''}
-                                </div>
-                              </div>
-                              <WeaponSvg weaponIndex={id} skinIndex={loadout.ws} className="relative z-10 w-11 h-5 shrink-0" />
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="text-xs font-semibold text-slate-400 mb-2">Arma Secundária &amp; Acessórios</div>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-3">
-                        {SECONDARY_WEAPON_IDS.map((wId, secIdx) => {
-                          const w = WEAPONS[wId];
-                          const highDmg = isHighDamageWeapon(wId);
-                          return (
-                            <button
-                              key={w.id}
-                              onClick={() => update({ sec: secIdx })}
-                              className={`relative overflow-hidden flex flex-col items-center justify-between gap-1 px-2 py-2 rounded-md border text-xs font-semibold cursor-pointer ${
-                                loadout.sec === secIdx
-                                  ? 'bg-amber-400/15 border-amber-400 text-white'
-                                  : highDmg
-                                    ? 'bg-slate-950 border-orange-400/45 text-slate-100'
-                                    : 'bg-slate-950 border-white/10 text-slate-300'
-                              }`}
-                            >
-                              {highDmg && <WarBannerEffect variant="high_dmg" className="opacity-65" />}
-                              <WeaponSvg weaponIndex={w.id} skinIndex={loadout.ws} className="relative z-10 w-12 h-5" />
-                              <span className="relative z-10 truncate">{w.n}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        {(['Padrão', 'Mira 4x', 'Mira 8x'] as const).map((label, scIdx) => (
-                          <button
-                            key={label}
-                            onClick={() => update({ sc: scIdx as 0 | 1 | 2 })}
-                            className={`px-2.5 py-1.5 rounded-md border text-xs font-semibold cursor-pointer ${
-                              loadout.sc === scIdx
-                                ? 'bg-sky-400/20 border-sky-400 text-sky-200'
-                                : 'bg-slate-950 border-white/10 text-slate-300'
-                            }`}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                        <div className="px-2.5 py-1.5 rounded-md border border-emerald-400/30 bg-emerald-500/10 text-xs font-semibold text-emerald-200">
-                          Silenciador: Saque em Partida [N]
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Weapon Skins & Evo HDR Stage Simulator */}
-                  <div className="space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-xs font-semibold text-slate-400">
-                        Skin da Arma · Evolução HDR em Partida (abates elevam a arma de Nv.1 até Nv.7)
-                      </div>
-                      {WEAPON_SKINS[loadout.ws]?.isEvo && (
-                        <div className="flex items-center gap-1 bg-slate-950/90 border border-amber-400/40 rounded-md px-2 py-1">
-                          <span className="text-[10px] font-bold text-amber-300 uppercase tracking-wider mr-1">
-                            Testar Evo HDR
-                          </span>
-                          {[1, 3, 5, 7].map((lvl) => (
-                            <button
-                              key={lvl}
-                              type="button"
-                              onClick={() => {
-                                onUiClick();
-                                setEvoPreviewLevel(lvl);
-                                onPreviewEvoWeapon?.(loadout.ws, lvl);
-                                showToast(`Prévia 3D HDR: ${WEAPON_SKINS[loadout.ws]?.n} · Nv.${lvl}`);
-                              }}
-                              className={`px-2 py-0.5 rounded text-[10px] font-mono-num font-bold cursor-pointer transition-colors ${
-                                evoPreviewLevel === lvl
-                                  ? 'bg-amber-400 text-slate-950'
-                                  : 'bg-slate-900 text-slate-300 hover:text-white'
-                              }`}
-                            >
-                              Nv.{lvl}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {WEAPON_SKINS.map((ws, i) => {
-                        const owned = inventory.own.includes(`ws${i}`);
-                        const hasFx = Boolean(ws.effectType || ws.isGlowing);
-                        const isEvo = Boolean(ws.isEvo);
-                        const isEliteSkin = i >= 13;
-                        return (
-                          <button
-                            key={ws.n}
-                            onClick={() => {
-                              if (owned) {
-                                update({ ws: i });
-                                if (isEvo || hasFx) {
-                                  onPreviewEvoWeapon?.(i, isEvo ? evoPreviewLevel : 7);
-                                }
-                              } else {
-                                onUiClick();
-                                onPreviewEvoWeapon?.(i, 7);
-                                setShopSection('evo_weapons');
-                                setActiveTab('shop');
-                              }
-                            }}
-                            className={`relative overflow-hidden flex items-center gap-2 px-3 py-1.5 rounded-md border text-xs font-semibold cursor-pointer ${
-                              isEvo ? 'mhp-evo-sheen' : ''
-                            } ${
-                              loadout.ws === i
-                                ? 'bg-amber-400/15 border-amber-400 text-white'
-                                : isEvo
-                                  ? 'bg-slate-950 border-amber-400/55 text-amber-50'
-                                  : ws.effectType
-                                    ? 'bg-slate-950 border-amber-400/35 text-slate-100'
-                                    : hasFx
-                                      ? 'bg-slate-950 border-sky-400/35 text-slate-200'
-                                      : 'bg-slate-950 border-white/10 text-slate-300'
-                            } ${!owned ? 'opacity-70' : ''}`}
-                          >
-                            {(hasFx || isEliteSkin) && (
-                              <WarBannerEffect variant={isEliteSkin ? 'elite' : 'high_dmg'} className="opacity-65" />
-                            )}
-                            {!owned && <Lock className="relative z-10 w-3 h-3 text-amber-400" />}
-                            <WeaponSvg weaponIndex={loadout.pri} skinIndex={i} className="relative z-10 w-11 h-5" />
-                            <span className="relative z-10">{ws.n}</span>
-                            {hasFx && (
-                              <span
-                                className={`relative z-10 text-[9px] font-mono-num font-bold uppercase ${
-                                  isEvo ? 'text-amber-300' : 'text-sky-300'
-                                }`}
-                              >
-                                · {ws.effectLabel || 'HDR'}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="text-xs font-semibold text-slate-400 mb-2">Skin do Paraquedas (Salto da Aeronave Tática)</div>
-                    <div className="flex flex-wrap gap-2">
-                      {PARACHUTE_SKINS.map((ps, i) => {
-                        const owned = inventory.own.includes(`ps${i}`);
-                        return (
-                          <button
-                            key={ps.n}
-                            onClick={() => (owned ? update({ parachuteSkin: i }) : setActiveTab('shop'))}
-                            className={`flex items-center gap-2 px-3 py-1.5 rounded-md border text-xs font-semibold cursor-pointer ${
-                              loadout.parachuteSkin === i
-                                ? 'bg-amber-400/15 border-amber-400 text-white'
-                                : 'bg-slate-950 border-white/10 text-slate-300'
-                            } ${!owned ? 'opacity-60' : ''}`}
-                          >
-                            {!owned && <Lock className="w-3 h-3 text-amber-400" />}
-                            <ParachuteSvg skinIndex={i} className="w-7 h-5" />
-                            <span>{ps.n}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="text-xs font-semibold text-slate-400 mb-2">
-                      Banner do Perfil, Banners de Guerra &amp; Modelos Mestre / Desafiante
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {BANNERS.map((b, i) => {
-                        const owned = inventory.own.includes(`bn${i}`);
-                        return (
-                          <button
-                            key={b.n}
-                            onClick={() => (owned ? update({ bn: i }) : setActiveTab('shop'))}
-                            className={`flex items-center gap-2 px-3 py-1.5 rounded-md border text-xs font-semibold cursor-pointer ${
-                              loadout.bn === i
-                                ? 'bg-amber-400/15 border-amber-400 text-white'
-                                : b.seasonBadge
-                                  ? 'bg-slate-950 border-amber-400/50 text-amber-100'
-                                  : b.warTheme
-                                    ? 'bg-slate-950 border-orange-400/40 text-slate-100'
-                                    : 'bg-slate-950 border-white/10 text-slate-300'
-                            } ${!owned ? 'opacity-65' : ''}`}
-                          >
-                            {!owned && <Lock className="w-3 h-3 text-amber-400" />}
-                            <BannerPlate bannerIndex={i} className="w-14 h-5 rounded-sm border border-white/25 shrink-0" />
-                            <span>{b.n}</span>
-                            {b.seasonBadge ? (
-                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/60 text-amber-200 uppercase">
-                                {b.seasonBadge}
-                              </span>
-                            ) : b.warTheme ? (
-                              <span className="text-[9px] px-1 py-0.5 rounded bg-red-600/30 border border-amber-400/50 text-amber-200 uppercase">
-                                Guerra
-                              </span>
-                            ) : null}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Time & Weather */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <div className="text-xs font-semibold text-slate-400 mb-2">Horário da Ilha</div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {TIME_PRESETS.map(([name], i) => (
-                          <button
-                            key={name}
-                            onClick={() => update({ tm: i })}
-                            className={`px-2.5 py-1.5 rounded-md border text-xs font-semibold cursor-pointer ${
-                              loadout.tm === i
-                                ? 'bg-amber-400/15 border-amber-400 text-white'
-                                : 'bg-slate-950 border-white/10 text-slate-300'
-                            }`}
-                          >
-                            {name}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="flex items-center justify-between gap-2 mb-2">
-                        <span className="text-xs font-semibold text-slate-400">Clima Inicial</span>
-                        <button
-                          onClick={() => update({ dynamicWeather: !loadout.dynamicWeather })}
-                          className={`px-2 py-0.5 rounded border text-[11px] font-semibold cursor-pointer ${
-                            loadout.dynamicWeather
-                              ? 'bg-sky-500/20 border-sky-400 text-sky-200'
-                              : 'bg-slate-950 border-white/10 text-slate-400'
-                          }`}
-                        >
-                          Ciclo Dinâmico: {loadout.dynamicWeather ? 'Ligado' : 'Desligado'}
-                        </button>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {WEATHER_PRESETS.map((name, i) => (
-                          <button
-                            key={name}
-                            onClick={() => update({ wx: i })}
-                            className={`px-2.5 py-1.5 rounded-md border text-xs font-semibold cursor-pointer ${
-                              loadout.wx === i
-                                ? 'bg-amber-400/15 border-amber-400 text-white'
-                                : 'bg-slate-950 border-white/10 text-slate-300'
-                            }`}
-                          >
-                            {name}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </>
               )}
 
               {/* PASS TAB: Passe Tático Elite (com Emblema) + Passe de Parceria Aleatória (30 Dias) */}
@@ -1724,44 +1593,217 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                 </div>
               )}
 
-              {/* SHOP TAB: Loja de Dimas · Heróis 3D GLB + Arsenal Evolutivo HDR */}
+              {/* SHOP TAB: Loja de Dimas · Eventos Temáticos + Heróis 3D GLB + Arsenal */}
               {activeTab === 'shop' && (
-                <div className="space-y-5">
-                  <div className="rounded-xl border border-sky-400/35 bg-gradient-to-br from-[#0e192a] via-[#111827] to-[#0a1220] p-4 space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-amber-300 mb-1">
-                          Loja de Dimas · Unity HDRP Showcase
+                <div className="space-y-4">
+                  {/* 3 Thematic Event Banners Showcase (Heróis de Guerra · Edição Limitada · Passe Tático) */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    {/* Banner 1: Heróis de Guerra */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUiClick();
+                        setShopSection('heroes');
+                        onPreviewHero?.(7);
+                        shopCatalogRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                      }}
+                      className={`group relative aspect-[16/9] w-full rounded-xl overflow-hidden border text-left transition-all cursor-pointer ${
+                        shopSection === 'heroes'
+                          ? 'border-amber-400 shadow-[0_10px_28px_rgba(251,191,36,0.22)]'
+                          : 'border-white/15 hover:border-amber-400/70'
+                      }`}
+                    >
+                      {!brokenEventBanners.heroes ? (
+                        <img
+                          src={storeEventHeroesWarImg}
+                          alt="Evento Heróis de Guerra — Operadores táticos de elite"
+                          referrerPolicy="no-referrer"
+                          onError={() => setBrokenEventBanners((prev) => ({ ...prev, heroes: true }))}
+                          className="absolute inset-0 w-full h-full object-cover object-[24%_center] scale-[1.1] origin-left group-hover:scale-[1.14] transition-transform duration-500"
+                        />
+                      ) : (
+                        <div className="absolute inset-0 bg-gradient-to-br from-amber-950 via-slate-900 to-slate-950 flex items-center justify-end pr-6">
+                          <Shield className="w-16 h-16 text-amber-400/30" />
                         </div>
-                        <h3 className="font-display text-lg font-bold text-white">
+                      )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-slate-950/95 via-slate-950/50 to-slate-950/15" />
+                      <div className="absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-950/35 to-transparent" />
+                      <div className="relative z-10 h-full p-3.5 sm:p-4 flex flex-col justify-between">
+                        <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-amber-300">
+                          Evento de Combate · {HEROES.length} Heróis 3D
+                        </div>
+                        <div className="space-y-1">
+                          <h3 className="font-display text-lg sm:text-xl font-extrabold text-white leading-tight tracking-wide">
+                            Heróis de Guerra
+                          </h3>
+                          <p className="text-[11px] sm:text-xs text-slate-200/90 line-clamp-1">
+                            Esquadrão de elite com habilidades táticas exclusivas
+                          </p>
+                          <div className="pt-1 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-amber-300 group-hover:text-amber-200">
+                            <span>Ver Heróis</span>
+                            <ChevronRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+                          </div>
+                        </div>
+                      </div>
+                    </button>
+
+                    {/* Banner 2: Edição Limitada */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUiClick();
+                        setShopSection('evo_weapons');
+                        setEvoPreviewLevel(7);
+                        const firstEvo = WEAPON_SKINS.findIndex((s) => s.isEvo);
+                        if (firstEvo >= 0) onPreviewEvoWeapon?.(firstEvo, 7);
+                        shopCatalogRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                      }}
+                      className={`group relative aspect-[16/9] w-full rounded-xl overflow-hidden border text-left transition-all cursor-pointer ${
+                        shopSection === 'evo_weapons' || shopSection === 'realistic_weapons'
+                          ? 'border-amber-400 shadow-[0_10px_28px_rgba(251,191,36,0.22)]'
+                          : 'border-white/15 hover:border-amber-400/70'
+                      }`}
+                    >
+                      {!brokenEventBanners.limited ? (
+                        <img
+                          src={storeEventLimitedEdImg}
+                          alt="Evento Edição Limitada — Arsenal exclusivo ouro e obsidiana"
+                          referrerPolicy="no-referrer"
+                          onError={() => setBrokenEventBanners((prev) => ({ ...prev, limited: true }))}
+                          className="absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
+                        />
+                      ) : (
+                        <div className="absolute inset-0 bg-gradient-to-br from-yellow-950 via-slate-900 to-slate-950 flex items-center justify-end pr-6">
+                          <Sparkles className="w-16 h-16 text-amber-300/30" />
+                        </div>
+                      )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-slate-950/95 via-slate-950/50 to-slate-950/15" />
+                      <div className="absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-950/35 to-transparent" />
+                      <div className="relative z-10 h-full p-3.5 sm:p-4 flex flex-col justify-between">
+                        <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-amber-200">
+                          Cofre Exclusivo · Evo HDR Nv.7
+                        </div>
+                        <div className="space-y-1">
+                          <h3 className="font-display text-lg sm:text-xl font-extrabold text-white leading-tight tracking-wide">
+                            Edição Limitada
+                          </h3>
+                          <p className="text-[11px] sm:text-xs text-slate-200/90 line-clamp-1">
+                            Skins evolutivas em obsidiana e ouro escovado
+                          </p>
+                          <div className="pt-1 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-amber-300 group-hover:text-amber-200">
+                            <span>Explorar Cofre</span>
+                            <ChevronRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+                          </div>
+                        </div>
+                      </div>
+                    </button>
+
+                    {/* Banner 3: Passe Tático */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUiClick();
+                        onClearPreview?.();
+                        setPassSubTab('elite');
+                        setActiveTab('pass');
+                      }}
+                      className="group relative aspect-[16/9] w-full rounded-xl overflow-hidden border border-white/15 hover:border-sky-400/80 text-left transition-all cursor-pointer"
+                    >
+                      {!brokenEventBanners.pass ? (
+                        <img
+                          src={storeEventTacticalPassImg}
+                          alt="Evento Passe Tático — Suprimentos e recompensas de temporada"
+                          referrerPolicy="no-referrer"
+                          onError={() => setBrokenEventBanners((prev) => ({ ...prev, pass: true }))}
+                          className="absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
+                        />
+                      ) : (
+                        <div className="absolute inset-0 bg-gradient-to-br from-sky-950 via-slate-900 to-slate-950 flex items-center justify-end pr-6">
+                          <Crown className="w-16 h-16 text-sky-400/30" />
+                        </div>
+                      )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-slate-950/95 via-slate-950/50 to-slate-950/15" />
+                      <div className="absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-950/35 to-transparent" />
+                      <div className="relative z-10 h-full p-3.5 sm:p-4 flex flex-col justify-between">
+                        <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-sky-300">
+                          Temporada Ativa · Nível {passLevel}
+                        </div>
+                        <div className="space-y-1">
+                          <h3 className="font-display text-lg sm:text-xl font-extrabold text-white leading-tight tracking-wide">
+                            Passe Tático
+                          </h3>
+                          <p className="text-[11px] sm:text-xs text-slate-200/90 line-clamp-1">
+                            Drops táticos, skins sazonais e nome em destaque
+                          </p>
+                          <div className="pt-1 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-sky-300 group-hover:text-sky-200">
+                            <span>Abrir Passe</span>
+                            <ChevronRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+                          </div>
+                        </div>
+                      </div>
+                    </button>
+                  </div>
+
+                  <div
+                    ref={shopCatalogRef}
+                    className="rounded-xl border border-sky-400/35 bg-gradient-to-br from-[#0e192a] via-[#111827] to-[#0a1220] p-4 space-y-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <GameOfficialLogo />
+                        <h3 className="font-display text-lg font-bold text-white pt-1">
                           {shopSection === 'heroes'
-                            ? '10 Heróis em 3D (GLB) com Texturas HDRP'
+                            ? `${HEROES.length} Heróis Reais em 3D (GLB) com Roupas & Texturas HDRP`
                             : shopSection === 'evo_weapons'
                               ? 'Arsenal Evolutivo HDR · Skins Evo (Nv.1 → Nv.7)'
                               : shopSection === 'realistic_weapons'
-                                ? 'Arsenal Militar Realista · Acabamentos Reais'
-                                : 'Paraquedas Táticos Reais · 7 Células Ram-Air'}
+                                ? 'Arsenal Militar Realista · Logos Reais de Fabricantes'
+                                : shopSection === 'avatars'
+                                  ? `${PROFILE_AVATARS.length} Avatares Animados · Molduras de Energia em Movimento`
+                                  : shopSection === 'banners'
+                                    ? `${BANNERS.length} Banners Animados · Efeitos Cinemáticos de Guerra`
+                                    : 'Paraquedas Táticos Reais · 7 Células Ram-Air'}
                         </h3>
                         <p className="text-xs text-slate-300">
                           {shopSection === 'heroes'
-                            ? 'Rig 3D GLB completo com texturas avançadas 1024px e animações realistas de caminhada, corrida e salto.'
+                            ? 'Todos os heróis em modelo 3D GLB com nick verificado 3D, roupas modeladas e retrato realista.'
                             : shopSection === 'evo_weapons'
-                              ? 'Armas evolutivas com cristais 3D, anéis de plasma e Bloom HDR que evoluem a cada abate na partida.'
+                              ? 'Armas evolutivas com cristais 3D, anéis de plasma, logos oficiais e Bloom HDR que evoluem na partida.'
                               : shopSection === 'realistic_weapons'
-                                ? 'Pinturas militares reais em Nogueira, Multicam Selva, Cerakote FDE, Ghillie, Aço Damasco e Cromo 24K.'
-                                : '13 paraquedas táticos reais com velame curvo de 7 células em nylon ripstop e insígnias militares.'}
+                                ? 'Pinturas militares reais com insígnias de fabricantes (Colt, HK, Kalashnikov, FN, Barrett, AI).'
+                                : shopSection === 'avatars'
+                                  ? '30 avatares colecionáveis com aura giratória, brilho diagonal e animação viva para o seu perfil e lobby.'
+                                  : shopSection === 'banners'
+                                    ? '30 banners animados exclusivos com fogo, relâmpagos, plasma e temas de guerra para destacar seu perfil.'
+                                    : '13 paraquedas táticos reais com velame curvo de 7 células em nylon ripstop e insígnias militares.'}
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <div className="flex items-center gap-3 text-xs font-mono-num font-bold bg-slate-950/90 border border-white/10 px-3 py-1.5 rounded-md">
                           <span className="flex items-center gap-1 text-amber-300">
-                            <Coins className="w-3.5 h-3.5" /> {inventory.g}
+                            <Coins className="w-3.5 h-3.5" /> {inventory.g.toLocaleString('pt-BR')}
                           </span>
                           <span className="text-white/20">|</span>
                           <span className="flex items-center gap-1 text-sky-300">
-                            <Diamond className="w-3.5 h-3.5" /> {inventory.d}
+                            <Diamond className="w-3.5 h-3.5" /> {inventory.d.toLocaleString('pt-BR')}
                           </span>
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => openRechargeModal('diamonds')}
+                          className="px-3 py-1.5 rounded-md bg-gradient-to-r from-emerald-500 to-sky-500 hover:from-emerald-400 hover:to-sky-400 text-slate-950 text-xs font-black uppercase tracking-wider cursor-pointer whitespace-nowrap flex items-center gap-1.5 shadow"
+                        >
+                          <CreditCard className="w-3.5 h-3.5" />
+                          Recarregar Dimas (PIX / Cartão)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openRechargeModal('plans')}
+                          className="px-3 py-1.5 rounded-md bg-purple-600 hover:bg-purple-500 text-white text-xs font-black uppercase tracking-wider cursor-pointer whitespace-nowrap flex items-center gap-1"
+                        >
+                          <Crown className="w-3.5 h-3.5" />
+                          Planos VIP
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
@@ -1835,6 +1877,34 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                         >
                           Armas Evo HDR ({WEAPON_SKINS.filter((s) => s.isEvo).length})
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUiClick();
+                            setShopSection('avatars');
+                          }}
+                          className={`px-3 py-1.5 rounded-md text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                            shopSection === 'avatars'
+                              ? 'bg-amber-400 text-slate-950'
+                              : 'bg-slate-950/85 border border-fuchsia-400/40 text-fuchsia-200 hover:text-white'
+                          }`}
+                        >
+                          Avatares Animados ({PROFILE_AVATARS.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUiClick();
+                            setShopSection('banners');
+                          }}
+                          className={`px-3 py-1.5 rounded-md text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                            shopSection === 'banners'
+                              ? 'bg-amber-400 text-slate-950'
+                              : 'bg-slate-950/85 border border-rose-400/40 text-rose-200 hover:text-white'
+                          }`}
+                        >
+                          Banners Animados ({BANNERS.length})
+                        </button>
                       </div>
 
                       {shopSection === 'evo_weapons' && (
@@ -1864,91 +1934,143 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                       )}
                     </div>
 
-                    {/* Section 1: 10 3D GLB Heroes */}
+                    {/* Section 1: All Textured 3D GLB Heroes with Photorealistic Portraits (New Diamond Heroes Featured First) */}
                     {shopSection === 'heroes' && (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
-                        {HEROES.map((h, i) => {
-                          const heroIdx = i + 1;
-                          const key = `hr${heroIdx}`;
-                          const price = SHOP_CATALOG[key];
-                          const isStarter = heroIdx === 1;
-                          const owned = isStarter || inventory.own.includes(key);
-                          const equipped = (loadout.hr || 1) === heroIdx;
-                          const isEliteTier = heroIdx >= 7;
-                          return (
-                            <div
-                              key={key}
-                              className={`relative overflow-hidden rounded-lg border p-3 flex flex-col items-center text-center gap-2 transition-colors ${
-                                equipped
-                                  ? 'bg-slate-950/95 border-amber-400 shadow-[0_0_16px_rgba(251,191,36,0.2)]'
-                                  : owned
-                                    ? 'bg-slate-950/90 border-emerald-400/45'
-                                    : isEliteTier
-                                      ? 'bg-slate-950/85 border-sky-400/40 hover:border-amber-400/70'
-                                      : 'bg-slate-950/85 border-white/15 hover:border-amber-400/70'
-                              }`}
-                            >
-                              {isEliteTier && <WarBannerEffect variant="elite" className="opacity-65" />}
-                              <div className="relative z-10 w-full flex items-center justify-between text-[10px] font-bold uppercase tracking-wider">
-                                <span className="text-sky-300">GLB HDR</span>
-                                <span className="text-amber-300">
-                                  {isStarter ? 'Inicial' : h.arm ? `+${h.arm} ARM` : h.spd ? 'Ágil' : 'Elite'}
-                                </span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onUiClick();
-                                  onPreviewHero?.(heroIdx);
-                                  showToast(`Prévia 3D HDR: ${h.n}`);
-                                }}
-                                title="Visualizar herói no palco 3D HDR"
-                                className="relative z-10 h-16 flex items-center justify-center cursor-pointer hover:scale-105 transition-transform"
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                        {HEROES.map((h, i) => ({ h, i }))
+                          .sort((a, b) => {
+                            const aRank = a.h.skeletonHero ? 3 : a.i >= 16 ? 1 : 0;
+                            const bRank = b.h.skeletonHero ? 3 : b.i >= 16 ? 1 : 0;
+                            if (aRank !== bRank) return bRank - aRank;
+                            return a.i - b.i;
+                          })
+                          .map(({ h, i }) => {
+                            const heroIdx = i + 1;
+                            const key = `hr${heroIdx}`;
+                            const price = SHOP_CATALOG[key];
+                            const isStarter = heroIdx === 1;
+                            const isNewHero = heroIdx >= 17 || Boolean(h.skeletonHero);
+                            const owned = isStarter || inventory.own.includes(key);
+                            const equipped = !loadout.customGlbId && (loadout.hr || 1) === heroIdx;
+                            const isEliteTier = heroIdx >= 7;
+                            const portraitSrc = getHeroPortrait(i);
+                            const isGoldPrice = price?.[1] === 'g';
+                            return (
+                              <div
+                                key={key}
+                                className={`group relative overflow-hidden rounded-xl border flex flex-col transition-all ${
+                                  equipped
+                                    ? 'bg-slate-950/95 border-amber-400 shadow-[0_0_20px_rgba(251,191,36,0.28)]'
+                                    : isNewHero && !owned
+                                      ? 'bg-slate-950/95 border-rose-400/70 shadow-[0_0_22px_rgba(244,63,94,0.22)] hover:border-amber-300'
+                                      : owned
+                                        ? 'bg-slate-950/90 border-emerald-400/45'
+                                        : isEliteTier
+                                          ? 'bg-slate-950/90 border-sky-400/40 hover:border-amber-400/75'
+                                          : 'bg-slate-950/90 border-white/15 hover:border-amber-400/75'
+                                }`}
                               >
-                                <CharacterAvatarSvg look={h} baseIndex={loadout.sel} className="w-11 h-16" />
-                              </button>
-                              <div className="relative z-10 min-w-0 w-full">
-                                <div className="text-xs font-bold text-white truncate">{h.n}</div>
-                                <div className="text-[10px] text-amber-300/90 truncate">{h.subtitle || 'Herói 3D GLB'}</div>
-                                <div className="text-[10px] text-slate-300 line-clamp-2 mt-0.5">{h.ab}</div>
-                              </div>
-                              {owned ? (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    onClearPreview?.();
-                                    update({ hr: heroIdx, ou: 0, an: 0 });
-                                    showToast(`${h.n} equipado no personagem 3D!`);
-                                  }}
-                                  className={`relative z-10 mt-auto w-full py-1.5 rounded text-xs font-bold cursor-pointer flex items-center justify-center gap-1 ${
-                                    equipped
-                                      ? 'bg-emerald-500/25 border border-emerald-400 text-emerald-300'
-                                      : 'bg-slate-800 hover:bg-slate-700 text-white border border-white/15'
-                                  }`}
-                                >
-                                  <Check className="w-3.5 h-3.5" />
-                                  <span>{equipped ? 'Equipado' : 'Equipar'}</span>
-                                </button>
-                              ) : price ? (
+                                {/* Real Photorealistic Hero Portrait */}
                                 <button
                                   type="button"
                                   onClick={() => {
                                     onUiClick();
-                                    const res = onBuyItem(key);
-                                    if (res.ok) {
-                                      onPreviewHero?.(heroIdx);
-                                    }
-                                    showToast(res.message);
+                                    onPreviewHero?.(heroIdx);
+                                    showToast(`Prévia 3D GLB HDR: ${h.n}`);
                                   }}
-                                  className="relative z-10 mt-auto w-full py-1.5 rounded bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-bold font-mono-num cursor-pointer flex items-center justify-center gap-1"
+                                  title="Clique para inspecionar o modelo 3D GLB no Hangar"
+                                  className="relative aspect-[4/4] w-full overflow-hidden bg-slate-900 cursor-pointer"
                                 >
-                                  <Diamond className="w-3.5 h-3.5" />
-                                  <span>{price[0]}</span>
+                                  {!brokenHeroPortraits[i] ? (
+                                    <img
+                                      src={portraitSrc}
+                                      alt={h.n || 'Herói 3D GLB'}
+                                      referrerPolicy="no-referrer"
+                                      onError={() => setBrokenHeroPortraits((prev) => ({ ...prev, [i]: true }))}
+                                      className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
+                                    />
+                                  ) : (
+                                    <div className="w-full h-full flex items-center justify-center bg-slate-900">
+                                      <CharacterAvatarSvg look={h} baseIndex={loadout.sel} className="w-16 h-24" />
+                                    </div>
+                                  )}
+                                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/25 to-transparent" />
+                                  <div className="absolute top-2 left-2 right-2 flex items-center justify-between text-[9px] font-black uppercase tracking-wider">
+                                    {isNewHero ? (
+                                      <span className="px-1.5 py-0.5 rounded bg-rose-500 text-white shadow">
+                                        NOVO
+                                      </span>
+                                    ) : (
+                                      <span className="px-1.5 py-0.5 rounded bg-slate-950/85 border border-sky-400/45 text-sky-300">
+                                        GLB 3D
+                                      </span>
+                                    )}
+                                    <span className="px-1.5 py-0.5 rounded bg-slate-950/85 border border-amber-400/45 text-amber-300">
+                                      {isStarter ? 'INICIAL' : h.arm ? `+${h.arm} ARM` : h.spd ? 'ÁGIL' : 'ELITE'}
+                                    </span>
+                                  </div>
+                                  <div className="absolute bottom-2 left-2.5 right-2.5 text-left">
+                                    <div className="font-display text-sm font-black text-white leading-tight truncate drop-shadow">
+                                      {h.n}
+                                    </div>
+                                    <div className="text-[10px] font-bold text-amber-300 truncate">
+                                      {h.subtitle || 'Herói 3D GLB'}
+                                    </div>
+                                  </div>
                                 </button>
-                              ) : null}
-                            </div>
-                          );
-                        })}
+
+                                <div className="p-2.5 flex-1 flex flex-col gap-2">
+                                  <div className="text-[10px] text-slate-300 line-clamp-2 leading-relaxed">
+                                    {h.ab}
+                                  </div>
+                                  {owned ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        onClearPreview?.();
+                                        update({ hr: heroIdx, ou: 0, an: 0, customGlbId: null, customGlbName: undefined });
+                                        showToast(`${h.n} equipado!`);
+                                      }}
+                                      className={`mt-auto w-full py-1.5 rounded-lg text-xs font-bold cursor-pointer flex items-center justify-center gap-1 ${
+                                        equipped
+                                          ? 'bg-emerald-500/25 border border-emerald-400 text-emerald-300'
+                                          : 'bg-slate-800 hover:bg-slate-700 text-white border border-white/15'
+                                      }`}
+                                    >
+                                      <Check className="w-3.5 h-3.5" />
+                                      <span>{equipped ? 'Equipado' : 'Equipar'}</span>
+                                    </button>
+                                  ) : price ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        onUiClick();
+                                        const res = onBuyItem(key);
+                                        if (res.ok) {
+                                          onPreviewHero?.(heroIdx);
+                                        } else if (res.message.includes('Saldo insuficiente')) {
+                                          openRechargeModal(isGoldPrice ? 'coins' : 'diamonds');
+                                        }
+                                        showToast(res.message);
+                                      }}
+                                      className={`mt-auto w-full py-1.5 rounded-lg text-slate-950 text-xs font-black font-mono-num cursor-pointer flex items-center justify-center gap-1 ${
+                                        isGoldPrice
+                                          ? 'bg-amber-400 hover:bg-amber-300'
+                                          : 'bg-sky-400 hover:bg-sky-300'
+                                      }`}
+                                    >
+                                      {isGoldPrice ? (
+                                        <Coins className="w-3.5 h-3.5" />
+                                      ) : (
+                                        <Diamond className="w-3.5 h-3.5" />
+                                      )}
+                                      <span>{price[0]}</span>
+                                    </button>
+                                  ) : null}
+                                </div>
+                              </div>
+                            );
+                          })}
                       </div>
                     )}
 
@@ -1972,9 +2094,11 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                               }`}
                             >
                               <WarBannerEffect variant="elite" className="opacity-55" />
-                              <div className="relative z-10 flex items-center justify-between text-[10px] font-mono-num font-bold uppercase">
-                                <span style={{ color: accentHex }}>{ws.effectLabel || 'EVO Nv.7'}</span>
-                                <span className="text-slate-400">HDR Bloom</span>
+                              <div className="relative z-10 flex items-center justify-between gap-1">
+                                <WeaponBrandLogo weaponId={WEAPONS[loadout.pri]?.n || ws.n} size="sm" />
+                                <span className="text-[9px] font-mono-num font-black uppercase shrink-0" style={{ color: accentHex }}>
+                                  {ws.effectLabel || 'EVO Nv.7'}
+                                </span>
                               </div>
 
                               <button
@@ -2051,6 +2175,293 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                                   <span>{price[0]}</span>
                                 </button>
                               ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Section 3: Realistic Military Weapon Skins */}
+                    {shopSection === 'realistic_weapons' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+                        {REALISTIC_WEAPON_SKIN_INDICES.map((skinIdx) => {
+                          const ws = WEAPON_SKINS[skinIdx];
+                          if (!ws) return null;
+                          const key = `ws${skinIdx}`;
+                          const price = SHOP_CATALOG[key];
+                          const owned = inventory.own.includes(key);
+                          const equipped = loadout.ws === skinIdx;
+                          return (
+                            <div
+                              key={key}
+                              className={`relative rounded-lg border p-3 flex flex-col gap-2.5 transition-colors ${
+                                equipped
+                                  ? 'bg-slate-950/95 border-amber-400 shadow-[0_0_16px_rgba(251,191,36,0.2)]'
+                                  : 'bg-slate-950/90 border-white/15 hover:border-emerald-400/65'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <WeaponBrandLogo weaponId={ws.n} size="sm" />
+                                <span className="text-[9px] font-mono-num font-bold uppercase text-emerald-300 shrink-0">
+                                  REAL
+                                </span>
+                              </div>
+                              <div className="h-16 rounded-md bg-slate-900/80 border border-white/10 flex items-center justify-center">
+                                <WeaponSvg weaponIndex={loadout.pri} skinIndex={skinIdx} className="w-28 h-10" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-white truncate">{ws.n}</div>
+                                <div className="text-[10px] text-slate-300 truncate">{ws.sub}</div>
+                              </div>
+                              {owned ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onClearPreview?.();
+                                    update({ ws: skinIdx });
+                                    showToast(`${ws.n} equipada no arsenal!`);
+                                  }}
+                                  className={`mt-auto w-full py-1.5 rounded text-xs font-bold cursor-pointer flex items-center justify-center gap-1 ${
+                                    equipped
+                                      ? 'bg-emerald-500/25 border border-emerald-400 text-emerald-300'
+                                      : 'bg-slate-800 hover:bg-slate-700 text-white border border-white/15'
+                                  }`}
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>{equipped ? 'Equipada' : 'Equipar'}</span>
+                                </button>
+                              ) : price ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onUiClick();
+                                    const res = onBuyItem(key);
+                                    if (res.ok) update({ ws: skinIdx });
+                                    showToast(res.message);
+                                  }}
+                                  className={`mt-auto w-full py-1.5 rounded text-slate-950 text-xs font-bold font-mono-num cursor-pointer flex items-center justify-center gap-1 ${
+                                    price[1] === 'd'
+                                      ? 'bg-sky-400 hover:bg-sky-300'
+                                      : 'bg-amber-400 hover:bg-amber-300'
+                                  }`}
+                                >
+                                  {price[1] === 'd' ? <Diamond className="w-3.5 h-3.5" /> : <Coins className="w-3.5 h-3.5" />}
+                                  <span>{price[0]}</span>
+                                </button>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Section 4: Tactical Ram-Air Parachutes */}
+                    {shopSection === 'parachutes' && (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                        {PARACHUTE_SKINS.map((ps, pIdx) => {
+                          if (pIdx === 0) return null;
+                          const key = `ps${pIdx}`;
+                          const price = SHOP_CATALOG[key];
+                          const owned = inventory.own.includes(key);
+                          const equipped = loadout.parachuteSkin === pIdx;
+                          return (
+                            <div
+                              key={key}
+                              className={`relative rounded-lg border p-3 flex flex-col items-center text-center gap-2 transition-colors ${
+                                equipped
+                                  ? 'bg-slate-950/95 border-amber-400 shadow-[0_0_16px_rgba(251,191,36,0.2)]'
+                                  : 'bg-slate-950/90 border-white/15 hover:border-sky-400/65'
+                              }`}
+                            >
+                              <div className="h-14 flex items-center justify-center">
+                                <ParachuteSvg skinIndex={pIdx} className="w-20 h-14" />
+                              </div>
+                              <div className="min-w-0 w-full">
+                                <div className="text-xs font-bold text-white truncate">{ps.n}</div>
+                                <div className="text-[10px] text-slate-300 truncate">Velame Ram-Air · 7 Células</div>
+                              </div>
+                              {owned ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onClearPreview?.();
+                                    update({ parachuteSkin: pIdx });
+                                    showToast(`Paraquedas ${ps.n} equipado!`);
+                                  }}
+                                  className={`mt-auto w-full py-1.5 rounded text-xs font-bold cursor-pointer flex items-center justify-center gap-1 ${
+                                    equipped
+                                      ? 'bg-emerald-500/25 border border-emerald-400 text-emerald-300'
+                                      : 'bg-slate-800 hover:bg-slate-700 text-white border border-white/15'
+                                  }`}
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>{equipped ? 'Equipado' : 'Equipar'}</span>
+                                </button>
+                              ) : price ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onUiClick();
+                                    const res = onBuyItem(key);
+                                    if (res.ok) update({ parachuteSkin: pIdx });
+                                    showToast(res.message);
+                                  }}
+                                  className={`mt-auto w-full py-1.5 rounded text-slate-950 text-xs font-bold font-mono-num cursor-pointer flex items-center justify-center gap-1 ${
+                                    price[1] === 'd'
+                                      ? 'bg-sky-400 hover:bg-sky-300'
+                                      : 'bg-amber-400 hover:bg-amber-300'
+                                  }`}
+                                >
+                                  {price[1] === 'd' ? <Diamond className="w-3.5 h-3.5" /> : <Coins className="w-3.5 h-3.5" />}
+                                  <span>{price[0]}</span>
+                                </button>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Section 5: 30 Animated Profile Avatars */}
+                    {shopSection === 'avatars' && (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+                        {PROFILE_AVATARS.map((av) => {
+                          const key = `av${av.id}`;
+                          const price = SHOP_CATALOG[key];
+                          const owned = av.id === 0 || inventory.own.includes(key);
+                          const equipped = (loadout.avatarId ?? 0) === av.id;
+                          return (
+                            <div
+                              key={key}
+                              className={`relative rounded-xl border p-3 flex flex-col items-center text-center gap-2 transition-colors ${
+                                equipped
+                                  ? 'bg-slate-950/95 border-amber-400 shadow-[0_0_18px_rgba(251,191,36,0.25)]'
+                                  : 'bg-slate-950/90 border-white/15 hover:border-fuchsia-400/65'
+                              }`}
+                            >
+                              <AnimatedAvatar
+                                avatar={av}
+                                className="w-20 h-20"
+                                roundedClass="rounded-xl"
+                                showRarityTag
+                              />
+                              <div className="min-w-0 w-full">
+                                <div className="text-xs font-bold text-white truncate">{av.name}</div>
+                                <div className="text-[10px] text-slate-300 truncate">{av.title}</div>
+                              </div>
+                              {owned ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onClearPreview?.();
+                                    update({ avatarId: av.id });
+                                    showToast(`Avatar animado ${av.name} equipado!`);
+                                  }}
+                                  className={`mt-auto w-full py-1.5 rounded text-xs font-bold cursor-pointer flex items-center justify-center gap-1 ${
+                                    equipped
+                                      ? 'bg-emerald-500/25 border border-emerald-400 text-emerald-300'
+                                      : 'bg-slate-800 hover:bg-slate-700 text-white border border-white/15'
+                                  }`}
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>{equipped ? 'Equipado' : 'Equipar'}</span>
+                                </button>
+                              ) : price ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onUiClick();
+                                    const res = onBuyItem(key);
+                                    if (res.ok) update({ avatarId: av.id });
+                                    showToast(res.message);
+                                  }}
+                                  className={`mt-auto w-full py-1.5 rounded text-slate-950 text-xs font-bold font-mono-num cursor-pointer flex items-center justify-center gap-1 ${
+                                    price[1] === 'd'
+                                      ? 'bg-sky-400 hover:bg-sky-300'
+                                      : 'bg-amber-400 hover:bg-amber-300'
+                                  }`}
+                                >
+                                  {price[1] === 'd' ? <Diamond className="w-3.5 h-3.5" /> : <Coins className="w-3.5 h-3.5" />}
+                                  <span>{price[0]}</span>
+                                </button>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Section 6: 30 Animated Banners */}
+                    {shopSection === 'banners' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                        {BANNERS.map((bn, bIdx) => {
+                          const key = `bn${bIdx}`;
+                          const price = SHOP_CATALOG[key];
+                          const owned = bIdx === 0 || inventory.own.includes(key);
+                          const equipped = loadout.bn === bIdx;
+                          return (
+                            <div
+                              key={key}
+                              className={`relative rounded-xl border p-2.5 flex flex-col gap-2 transition-colors ${
+                                equipped
+                                  ? 'bg-slate-950/95 border-amber-400 shadow-[0_0_18px_rgba(251,191,36,0.25)]'
+                                  : 'bg-slate-950/90 border-white/15 hover:border-rose-400/65'
+                              }`}
+                            >
+                              <BannerPlate
+                                bannerIndex={bIdx}
+                                className="w-full h-14 rounded-lg border border-white/20 px-3"
+                              >
+                                <div className="flex items-center justify-between w-full gap-2">
+                                  <span className="font-display text-xs font-extrabold text-white drop-shadow truncate">
+                                    {bn.n}
+                                  </span>
+                                  <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-black/55 border border-white/20 text-amber-200 shrink-0">
+                                    ANIMADO
+                                  </span>
+                                </div>
+                              </BannerPlate>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-semibold text-slate-300 truncate">
+                                  Banner #{bIdx + 1} · {bn.n}
+                                </span>
+                                {owned ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onClearPreview?.();
+                                      update({ bn: bIdx });
+                                      showToast(`Banner animado ${bn.n} equipado!`);
+                                    }}
+                                    className={`px-3 py-1.5 rounded text-xs font-bold cursor-pointer flex items-center gap-1 shrink-0 ${
+                                      equipped
+                                        ? 'bg-emerald-500/25 border border-emerald-400 text-emerald-300'
+                                        : 'bg-slate-800 hover:bg-slate-700 text-white border border-white/15'
+                                    }`}
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>{equipped ? 'Equipado' : 'Equipar'}</span>
+                                  </button>
+                                ) : price ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onUiClick();
+                                      const res = onBuyItem(key);
+                                      if (res.ok) update({ bn: bIdx });
+                                      showToast(res.message);
+                                    }}
+                                    className={`px-3 py-1.5 rounded text-slate-950 text-xs font-bold font-mono-num cursor-pointer flex items-center gap-1 shrink-0 ${
+                                      price[1] === 'd'
+                                        ? 'bg-sky-400 hover:bg-sky-300'
+                                        : 'bg-amber-400 hover:bg-amber-300'
+                                    }`}
+                                  >
+                                    {price[1] === 'd' ? <Diamond className="w-3.5 h-3.5" /> : <Coins className="w-3.5 h-3.5" />}
+                                    <span>{price[0]}</span>
+                                  </button>
+                                ) : null}
+                              </div>
                             </div>
                           );
                         })}
@@ -2307,6 +2718,13 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
         )}
       </div>
 
+      {/* Lobby Toast Feedback (e.g., Map Selected from News Panel) */}
+      {activeTab === 'lobby' && feedbackMsg && (
+        <div className="pointer-events-none fixed left-1/2 -translate-x-1/2 bottom-20 sm:bottom-24 z-20 px-4 py-2 rounded-lg bg-[#0b1320]/96 border border-amber-400/50 text-amber-200 text-xs sm:text-sm font-bold shadow-xl">
+          {feedbackMsg}
+        </div>
+      )}
+
       {/* Bottom Hangar Action Bar (Lobby Tab Only) */}
       {activeTab === 'lobby' && (
         <footer className="relative z-10 flex items-end justify-between gap-2.5 sm:gap-3 px-2.5 sm:px-5 pb-2.5 sm:pb-4 hud-contain">
@@ -2334,6 +2752,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                     key={ally.id}
                     className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/20 text-[10px] font-semibold text-white"
                   >
+                    {ally.verified && <VerifiedVBadge size="xs" />}
                     <span className="truncate max-w-[70px]">{ally.nick}</span>
                     <button
                       type="button"
@@ -2382,22 +2801,246 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
             )}
           </div>
 
-          {/* Bottom Right: Glowing Amber START Button */}
-          <button
-            type="button"
-            onClick={() => {
-              onUiClick();
-              setModeDrawerOpen(false);
-              onStartMatch();
-            }}
-            className="pointer-events-auto shrink-0 px-8 sm:px-12 py-2.5 sm:py-3 rounded-[10px] bg-gradient-to-b from-[#fbbf24] to-[#ea580c] border-2 border-[#fde68a] text-white font-display font-black tracking-[2px] shadow-[0_0_24px_rgba(245,158,11,0.5)] hover:brightness-110 hover:scale-[1.03] active:scale-[0.98] transition-all cursor-pointer flex flex-col items-center leading-none"
-          >
-            <span className="text-xl sm:text-2xl">START</span>
-            <span className="text-[9px] sm:text-[10px] font-bold tracking-[1.4px] text-amber-100/95 mt-0.5 uppercase">
-              {loadout.matchMode === 'ranked' ? 'RANKEADA' : 'CLÁSSICA'} · {modeTotalPlayers}P
-            </span>
-          </button>
+          {/* Bottom Right: Compact Mobile Mode Selector + Glowing Amber START Focal Anchor */}
+          <div className="pointer-events-auto flex flex-col items-end gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                onUiClick();
+                setModeDrawerOpen(true);
+              }}
+              className="lg:hidden flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0b1220]/92 backdrop-blur-md border border-white/16 hover:border-amber-400/60 text-left shadow-lg cursor-pointer transition-colors"
+            >
+              <Compass className="w-4 h-4 text-amber-400 shrink-0" />
+              <div className="min-w-0 leading-tight">
+                <div className="text-[9px] font-bold uppercase tracking-wider text-slate-400 truncate">
+                  {getMapMeta(loadout.mapId).name} · Trocar Modo
+                </div>
+                <div className="font-display text-xs font-extrabold text-white truncate">
+                  {activeModeDef.label}
+                </div>
+              </div>
+              <ChevronRight className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onUiClick();
+                setModeDrawerOpen(false);
+                onStartMatch();
+              }}
+              className="shrink-0 px-8 sm:px-12 py-2.5 sm:py-3 rounded-[10px] bg-gradient-to-b from-[#fbbf24] to-[#ea580c] border-2 border-[#fde68a] text-white font-display font-black tracking-[2px] shadow-[0_0_24px_rgba(245,158,11,0.5)] hover:brightness-110 hover:scale-[1.03] active:scale-[0.98] transition-all cursor-pointer flex flex-col items-center leading-none"
+            >
+              <span className="text-xl sm:text-2xl">START</span>
+              <span className="text-[9px] sm:text-[10px] font-bold tracking-[1.4px] text-amber-100/95 mt-0.5 uppercase">
+                {loadout.matchMode === 'ranked' ? 'RANKEADA' : 'CLÁSSICA'} · {modeTotalPlayers}P
+              </span>
+            </button>
+          </div>
         </footer>
+      )}
+
+      {/* CINEMATIC WIDESCREEN MODE & MAP SELECTOR MODAL (Layout 5) */}
+      {modeDrawerOpen && activeTab === 'lobby' && (
+        <CinematicModeSelectorModal
+          loadout={loadout}
+          rankLabel={rankInfo.fullLabel}
+          onlinePlayersCount={onlinePlayersCount}
+          mpConnected={mpConnected}
+          mpLatencyMs={mpLatencyMs}
+          onUpdateLoadout={update}
+          onStartMatch={onStartMatch}
+          onClose={() => setModeDrawerOpen(false)}
+          onUiClick={onUiClick}
+        />
+      )}
+
+      {/* Lobby News & Updates Showcase Modal */}
+      {newsModalOpen && activeTab === 'lobby' && (
+        <div
+          className="fixed inset-0 z-30 pointer-events-auto bg-black/78 flex items-center justify-center p-3 sm:p-5"
+          onClick={() => setNewsModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-3xl max-h-[90dvh] bg-[#0b1320]/98 border border-white/16 rounded-xl flex flex-col overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header + Category Tabs */}
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 border-b border-white/10 bg-[#080e19]">
+              <div className="flex items-center gap-2">
+                <Newspaper className="w-4 h-4 text-amber-400 shrink-0" />
+                <h2 className="font-display text-sm sm:text-base font-extrabold text-white tracking-wider uppercase">
+                  Central de Novidades · v{APP_VERSION}
+                </h2>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {lobbyNewsItems.map((item, idx) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      onUiClick();
+                      setActiveNewsIdx(idx);
+                    }}
+                    className={`px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-bold tracking-wide transition-colors cursor-pointer ${
+                      idx === activeNewsIdx
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-white/6 hover:bg-white/12 text-slate-300'
+                    }`}
+                  >
+                    {item.tabLabel}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUiClick();
+                    setNewsModalOpen(false);
+                  }}
+                  className="ml-1 p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                  aria-label="Fechar novidades"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Scrollable Body */}
+            <div className="overflow-y-auto game-scroll p-4 sm:p-5 space-y-4">
+              {/* Featured 16:9 In-Game Artwork Banner */}
+              <div className="relative rounded-xl overflow-hidden border border-white/14 bg-slate-950 aspect-[16/9]">
+                {!brokenNewsImgs[activeNewsItem.id] ? (
+                  <img
+                    src={activeNewsItem.image}
+                    alt={activeNewsItem.imageAlt}
+                    referrerPolicy="no-referrer"
+                    onError={() =>
+                      setBrokenNewsImgs((prev) => ({ ...prev, [activeNewsItem.id]: true }))
+                    }
+                    className="w-full h-full object-cover object-center"
+                  />
+                ) : (
+                  <div className={`w-full h-full bg-gradient-to-br ${activeNewsItem.fallbackGradient}`} />
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-[#060a12] via-[#060a12]/45 to-transparent" />
+
+                {/* Prev / Next Arrows */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUiClick();
+                    setActiveNewsIdx((prev) => (prev + lobbyNewsItems.length - 1) % lobbyNewsItems.length);
+                  }}
+                  aria-label="Novidade anterior"
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg bg-[#080d16]/85 hover:bg-[#131d30] border border-white/18 text-white flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUiClick();
+                    setActiveNewsIdx((prev) => (prev + 1) % lobbyNewsItems.length);
+                  }}
+                  aria-label="Próxima novidade"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg bg-[#080d16]/85 hover:bg-[#131d30] border border-white/18 text-white flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+
+                <div className="absolute inset-x-0 bottom-0 p-4 sm:p-5 flex items-end gap-3">
+                  {activeNewsItem.logoImg && !brokenRoyaleLogo && (
+                    <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl overflow-hidden border-2 border-amber-400/85 bg-slate-950 shrink-0 shadow-[0_0_20px_rgba(245,158,11,0.55)]">
+                      <img
+                        src={activeNewsItem.logoImg}
+                        alt="Logo oficial da arma do Dimas Royale"
+                        referrerPolicy="no-referrer"
+                        onError={() => setBrokenRoyaleLogo(true)}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className={`text-[10px] sm:text-[11px] font-extrabold uppercase tracking-[0.14em] ${activeNewsItem.accentText}`}>
+                      {activeNewsItem.kicker}
+                    </div>
+                    <h3 className="font-display text-lg sm:text-2xl font-black text-white tracking-wide mt-0.5">
+                      {activeNewsItem.title}
+                    </h3>
+                  </div>
+                </div>
+              </div>
+
+              {/* Description + Patch Highlights + Primary Action */}
+              <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-4 items-end">
+                <div className="space-y-2.5">
+                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                    {activeNewsItem.summary}
+                  </p>
+                  <ul className="space-y-1.5 text-xs text-slate-200">
+                    {activeNewsItem.highlights.map((line) => (
+                      <li key={line} className="flex items-start gap-2">
+                        <Check className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                        <span>{line}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleNewsCta(activeNewsItem.id)}
+                  className={`shrink-0 px-5 py-2.5 rounded-lg font-display text-xs sm:text-sm font-black uppercase tracking-wider transition-colors cursor-pointer shadow-lg ${activeNewsItem.ctaStyle}`}
+                >
+                  {activeNewsItem.ctaLabel}
+                </button>
+              </div>
+
+              {/* Visual Switcher Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 pt-2 border-t border-white/10">
+                {lobbyNewsItems.map((item, idx) => {
+                  const selected = idx === activeNewsIdx;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        onUiClick();
+                        setActiveNewsIdx(idx);
+                      }}
+                      className={`group relative rounded-lg overflow-hidden border text-left transition-all cursor-pointer aspect-[16/9] bg-slate-950 ${
+                        selected
+                          ? `${item.accentBorder} ring-1 ring-amber-400/70`
+                          : 'border-white/12 opacity-75 hover:opacity-100'
+                      }`}
+                    >
+                      {!brokenNewsImgs[item.id] ? (
+                        <img
+                          src={item.image}
+                          alt={item.imageAlt}
+                          referrerPolicy="no-referrer"
+                          onError={() =>
+                            setBrokenNewsImgs((prev) => ({ ...prev, [item.id]: true }))
+                          }
+                          className="w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className={`w-full h-full bg-gradient-to-br ${item.fallbackGradient}`} />
+                      )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#060a12] via-[#060a12]/45 to-transparent" />
+                      <div className="absolute inset-x-0 bottom-0 p-1.5 sm:p-2">
+                        <div className="text-[9px] sm:text-[10px] font-display font-extrabold text-white truncate">
+                          {item.tabLabel}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Quick Graphics Settings Modal from Lobby */}
@@ -2436,6 +3079,53 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
           </div>
         </div>
       )}
+      {/* Dimas Royale Modal (Free Fire Luck Royale with 30-Day Automatic Legendary Rotation) */}
+      {dimasRoyaleOpen && (
+        <DimasRoyaleModal
+          loadout={loadout}
+          inventory={inventory}
+          onSpin={(count) =>
+            onDimasRoyaleSpin
+              ? onDimasRoyaleSpin(count)
+              : { ok: false, message: 'Dimas Royale indisponível no momento.' }
+          }
+          onEquipSkin={(weaponIndex, skinIndex) => {
+            update({ pri: weaponIndex, ws: skinIndex });
+            showToast(`Arma Lendária equipada: ${WEAPON_SKINS[skinIndex]?.n || 'Dimas Royale'}!`);
+          }}
+          onOpenRecharge={() => {
+            setDimasRoyaleOpen(false);
+            openRechargeModal('diamonds');
+          }}
+          onPreviewWeapon3D={onPreviewEvoWeapon}
+          onLobbyCameraModeChange={onLobbyCameraModeChange}
+          onClose={() => setDimasRoyaleOpen(false)}
+          onUiClick={onUiClick}
+        />
+      )}
+
+      {/* Diamond, Coins & VIP Plans Brazilian Checkout Modal (PIX 70581140214 / Cartão / Bancos / Boleto) */}
+      <div className="pointer-events-auto">
+        <DiamondStoreModal
+          open={rechargeModalOpen}
+          initialCategory={rechargeCategory}
+          playerId={_localPlayerId || 'MHP-PLAYER'}
+          playerNick={displayNick}
+          currentDiamonds={inventory.d}
+          currentCoins={inventory.g}
+          activeVipPlan={inventory.vipPlan ?? null}
+          onClose={() => setRechargeModalOpen(false)}
+          onCreditPurchase={(reward) => {
+            onCreditRecharge?.(reward);
+            showToast(
+              `Recarga creditada! +${reward.diamonds.toLocaleString('pt-BR')} Dimas${
+                reward.coins > 0 ? ` +${reward.coins.toLocaleString('pt-BR')} Moedas` : ''
+              }`,
+            );
+          }}
+          onUiClick={onUiClick}
+        />
+      </div>
     </div>
   );
 });

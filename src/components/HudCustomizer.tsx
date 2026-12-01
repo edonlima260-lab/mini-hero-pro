@@ -5,28 +5,35 @@ import {
   ArrowRight,
   ArrowUp,
   Camera,
+  Check,
   Eye,
   EyeOff,
+  FolderOpen,
   MapPin,
   Maximize2,
   Mic,
   Monitor,
   Palette,
   Pause,
+  Pencil,
   RotateCcw,
+  Save,
   Shield,
   Skull,
   Sliders,
   Smartphone,
+  Trash2,
   Users,
 } from 'lucide-react';
 import {
   DEFAULT_HUD_CUSTOM,
   HUD_MODULE_META,
   HUD_PRESET_LAYOUTS,
+  HUD_SLOT_DEFAULTS,
   HUD_THEMES,
   TOTAL_MATCH_PLAYERS,
   cloneDefaultHudLayout,
+  loadSavedHudSlots,
   mergeHudCustom,
   mergeHudLayout,
 } from '../game/constants';
@@ -47,6 +54,8 @@ import {
   HudPresetId,
   HudThemeId,
   LoadoutConfig,
+  SavedHudSlot,
+  SavedHudSlotId,
   TouchButtonShape,
 } from '../game/types';
 import { HudActionIcon } from './HudIcons';
@@ -84,6 +93,129 @@ export const HudCustomizer: React.FC<HudCustomizerProps> = ({
   const [subTab, setSubTab] = useState<'layout' | 'style'>('layout');
   const [selectedId, setSelectedId] = useState<HudModuleId>('weapons');
   const [previewTouch, setPreviewTouch] = useState<boolean>(loadout.touchHud || true);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [justSaved, setJustSaved] = useState(false);
+  const [editingSlotId, setEditingSlotId] = useState<SavedHudSlotId | null>(null);
+  const [editingSlotName, setEditingSlotName] = useState('');
+  const saveTimerRef = useRef<number | null>(null);
+
+  const savedSlots = loadSavedHudSlots(loadout.savedHudSlots);
+  const activeSlotId: SavedHudSlotId | null = loadout.activeHudSlotId ?? null;
+
+  const showSaveFeedback = (msg: string) => {
+    setSaveNotice(msg);
+    setJustSaved(true);
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      setJustSaved(false);
+      setSaveNotice(null);
+    }, 3200);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+    };
+  }, []);
+
+  const formatSavedAt = (ts: number) => {
+    try {
+      const d = new Date(ts);
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mi = String(d.getMinutes()).padStart(2, '0');
+      return `${dd}/${mm} ${hh}:${mi}`;
+    } catch {
+      return 'Salvo';
+    }
+  };
+
+  const handleSaveToSlot = (slotId: SavedHudSlotId) => {
+    onUiClick();
+    const defMeta = HUD_SLOT_DEFAULTS.find((d) => d.id === slotId);
+    const existing = savedSlots[slotId];
+    const slotName = existing?.name?.trim() || defMeta?.defaultName || slotId.toUpperCase();
+    const snapshot: SavedHudSlot = {
+      id: slotId,
+      name: slotName,
+      updatedAt: Date.now(),
+      layout: mergeHudLayout(loadout.hudLayout),
+      custom: mergeHudCustom(loadout.hudCustom),
+      touchHud: loadout.touchHud,
+    };
+    const nextSlots: Partial<Record<SavedHudSlotId, SavedHudSlot>> = {
+      ...savedSlots,
+      [slotId]: snapshot,
+    };
+    onUpdateLoadout({
+      ...loadout,
+      hudLayout: snapshot.layout,
+      hudCustom: snapshot.custom,
+      savedHudSlots: nextSlots,
+      activeHudSlotId: slotId,
+    });
+    showSaveFeedback(`HUD salvo em "${slotName}"`);
+  };
+
+  const handleQuickSaveCurrent = () => {
+    const targetSlot: SavedHudSlotId = activeSlotId || 'slot1';
+    handleSaveToSlot(targetSlot);
+  };
+
+  const handleLoadSlot = (slotId: SavedHudSlotId) => {
+    const slot = savedSlots[slotId];
+    if (!slot) return;
+    onUiClick();
+    onUpdateLoadout({
+      ...loadout,
+      hudLayout: mergeHudLayout(slot.layout),
+      hudCustom: mergeHudCustom(slot.custom),
+      touchHud: typeof slot.touchHud === 'boolean' ? slot.touchHud : loadout.touchHud,
+      savedHudSlots: savedSlots,
+      activeHudSlotId: slotId,
+    });
+    showSaveFeedback(`HUD "${slot.name}" carregado`);
+  };
+
+  const handleDeleteSlot = (slotId: SavedHudSlotId) => {
+    const slot = savedSlots[slotId];
+    if (!slot) return;
+    onUiClick();
+    const nextSlots: Partial<Record<SavedHudSlotId, SavedHudSlot>> = { ...savedSlots };
+    delete nextSlots[slotId];
+    onUpdateLoadout({
+      ...loadout,
+      savedHudSlots: nextSlots,
+      activeHudSlotId: activeSlotId === slotId ? null : activeSlotId,
+    });
+    showSaveFeedback(`Slot "${slot.name}" limpo`);
+  };
+
+  const handleCommitSlotRename = (slotId: SavedHudSlotId) => {
+    const existing = savedSlots[slotId];
+    const trimmed = editingSlotName.trim().slice(0, 28);
+    setEditingSlotId(null);
+    if (!existing || !trimmed || trimmed === existing.name) return;
+    const nextSlots: Partial<Record<SavedHudSlotId, SavedHudSlot>> = {
+      ...savedSlots,
+      [slotId]: {
+        ...existing,
+        name: trimmed,
+        updatedAt: Date.now(),
+      },
+    };
+    onUpdateLoadout({
+      ...loadout,
+      savedHudSlots: nextSlots,
+    });
+    showSaveFeedback(`Renomeado para "${trimmed}"`);
+  };
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{
@@ -514,19 +646,164 @@ export const HudCustomizer: React.FC<HudCustomizerProps> = ({
           </div>
           <button
             type="button"
+            onClick={handleQuickSaveCurrent}
+            className={`px-3 py-1.5 rounded-md border text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+              justSaved
+                ? 'bg-emerald-500 border-emerald-300 text-slate-950 shadow-[0_0_12px_rgba(16,185,129,0.45)]'
+                : 'bg-emerald-500/20 hover:bg-emerald-500/35 border-emerald-400/70 text-emerald-200'
+            }`}
+          >
+            {justSaved ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
+            <span>{justSaved ? 'HUD Salvo' : 'Salvar HUD'}</span>
+          </button>
+          <button
+            type="button"
             onClick={() => {
               onUiClick();
               onUpdateLoadout({
                 ...loadout,
                 hudLayout: cloneDefaultHudLayout(),
                 hudCustom: { ...DEFAULT_HUD_CUSTOM },
+                savedHudSlots: savedSlots,
+                activeHudSlotId: null,
               });
+              showSaveFeedback('HUD atual restaurado para o padrão (seus slots salvos foram mantidos)');
             }}
             className="px-3 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-white/15 text-xs font-semibold text-amber-300 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Restaurar Tudo</span>
           </button>
+        </div>
+      </div>
+
+      {/* Saved Custom HUD Slots (HUD 1 / HUD 2 / HUD 3) */}
+      <div className="bg-slate-950/80 border border-white/10 rounded-lg p-2.5 sm:p-3 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Save className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span className="text-xs font-bold text-white">Meus HUDs Salvos</span>
+            <span className="text-[10px] text-slate-400">
+              Salve até 3 configurações completas (posição, tamanho, tema, cores e mira)
+            </span>
+          </div>
+          {saveNotice && (
+            <div className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-[11px] font-bold text-emerald-200 flex items-center gap-1">
+              <Check className="w-3 h-3 shrink-0" />
+              <span>{saveNotice}</span>
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          {HUD_SLOT_DEFAULTS.map((slotMeta) => {
+            const saved = savedSlots[slotMeta.id];
+            const isActive = activeSlotId === slotMeta.id && Boolean(saved);
+            const isEditing = editingSlotId === slotMeta.id;
+            const slotTheme = saved ? HUD_THEMES[saved.custom.theme] : null;
+            return (
+              <div
+                key={slotMeta.id}
+                className={`rounded-lg border p-2.5 flex flex-col justify-between gap-2 transition-colors ${
+                  isActive
+                    ? 'bg-emerald-500/10 border-emerald-400/65'
+                    : saved
+                      ? 'bg-slate-900/85 border-white/12'
+                      : 'bg-slate-950/60 border-dashed border-white/12'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-1.5 min-w-0">
+                  <div className="min-w-0 flex-1">
+                    {isEditing ? (
+                      <input
+                        type="text"
+                        value={editingSlotName}
+                        maxLength={28}
+                        autoFocus
+                        onChange={(e) => setEditingSlotName(e.target.value)}
+                        onBlur={() => handleCommitSlotRename(slotMeta.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleCommitSlotRename(slotMeta.id);
+                          if (e.key === 'Escape') setEditingSlotId(null);
+                        }}
+                        className="w-full px-1.5 py-0.5 rounded bg-slate-950 border border-amber-400/70 text-xs font-bold text-white outline-none"
+                      />
+                    ) : (
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {saved && (
+                          <span
+                            className="w-2.5 h-2.5 rounded-sm shrink-0 border border-white/30"
+                            style={{ backgroundColor: saved.custom.accentColor }}
+                          />
+                        )}
+                        <span className="text-xs font-bold text-white truncate">
+                          {saved ? saved.name : slotMeta.defaultName}
+                        </span>
+                        {saved && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onUiClick();
+                              setEditingSlotId(slotMeta.id);
+                              setEditingSlotName(saved.name);
+                            }}
+                            title="Renomear HUD salvo"
+                            className="text-slate-400 hover:text-amber-300 shrink-0 cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                      {saved
+                        ? `${slotTheme?.label || 'Personalizado'} · ${formatSavedAt(saved.updatedAt)}`
+                        : `Slot vazio · ${slotMeta.hint}`}
+                    </div>
+                  </div>
+                  {isActive && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/25 border border-emerald-400/60 text-[9px] font-extrabold text-emerald-200 uppercase shrink-0">
+                      Ativo
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleSaveToSlot(slotMeta.id)}
+                    className="flex-1 px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/50 text-[11px] font-bold text-emerald-200 flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <Save className="w-3 h-3" />
+                    <span>{saved ? 'Atualizar' : 'Salvar aqui'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!saved}
+                    onClick={() => handleLoadSlot(slotMeta.id)}
+                    className={`flex-1 px-2 py-1 rounded border text-[11px] font-bold flex items-center justify-center gap-1 transition-colors ${
+                      saved
+                        ? 'bg-amber-400/15 hover:bg-amber-400/30 border-amber-400/55 text-amber-200 cursor-pointer'
+                        : 'bg-slate-900/60 border-white/5 text-slate-600 cursor-not-allowed'
+                    }`}
+                  >
+                    <FolderOpen className="w-3 h-3" />
+                    <span>Carregar</span>
+                  </button>
+                  {saved && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSlot(slotMeta.id)}
+                      title="Limpar este slot"
+                      className="p-1 rounded bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/40 text-rose-300 cursor-pointer transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 
@@ -546,7 +823,10 @@ export const HudCustomizer: React.FC<HudCustomizerProps> = ({
                       onUpdateLoadout({
                         ...loadout,
                         hudLayout: mergeHudLayout(preset.layout),
+                        savedHudSlots: savedSlots,
+                        activeHudSlotId: null,
                       });
+                      showSaveFeedback(`Preset "${preset.label}" aplicado`);
                     }}
                     className="text-left px-2.5 py-2 rounded-lg bg-slate-950/85 hover:bg-slate-900 border border-white/12 hover:border-amber-400/55 transition-colors cursor-pointer"
                   >

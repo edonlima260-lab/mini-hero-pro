@@ -1,14 +1,10 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  Bell,
   Check,
   Play,
-  Shield,
-  ThumbsUp,
-  Trophy,
-  UserPlus,
-  Users,
-  Wifi,
+  Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { getFormatDisplayLabel, getMapMeta, isClashFormat, normalizeMapId } from '../game/constants';
@@ -19,6 +15,12 @@ import {
   OnlinePlayerSummary,
   SquadMatchLaunchEvent,
 } from '../game/types';
+import {
+  GameNotificationEmblem,
+  MiniHeroProOfficialLogo,
+  SocialFriendCrest,
+  SquadTacticalCrest,
+} from './GameEventLogos';
 
 interface NotificationCenterProps {
   toastMessage: string | null;
@@ -43,21 +45,77 @@ interface NotificationCenterProps {
   onUiClick: () => void;
 }
 
-const ACCENT_MAP: Record<AppNotificationItem['accent'], { border: string; bar: string; icon: string }> = {
-  red: { border: 'border-rose-400/50', bar: 'bg-rose-400', icon: 'text-rose-300' },
-  amber: { border: 'border-amber-400/55', bar: 'bg-amber-400', icon: 'text-amber-300' },
-  cyan: { border: 'border-sky-400/50', bar: 'bg-sky-400', icon: 'text-sky-300' },
-  emerald: { border: 'border-emerald-400/50', bar: 'bg-emerald-400', icon: 'text-emerald-300' },
-  pink: { border: 'border-pink-400/50', bar: 'bg-pink-400', icon: 'text-pink-300' },
+type InboxFilter = 'all' | 'squad' | 'social' | 'combat' | 'system';
+
+const THEME_BY_ACCENT: Record<
+  AppNotificationItem['accent'],
+  { border: string; topRim: string; kicker: string; bar: string }
+> = {
+  red: {
+    border: 'border-rose-500/45',
+    topRim: 'from-transparent via-rose-400/80 to-transparent',
+    kicker: 'text-rose-300',
+    bar: 'bg-rose-400',
+  },
+  amber: {
+    border: 'border-amber-400/50',
+    topRim: 'from-transparent via-amber-400/85 to-transparent',
+    kicker: 'text-amber-300',
+    bar: 'bg-amber-400',
+  },
+  cyan: {
+    border: 'border-sky-400/45',
+    topRim: 'from-transparent via-sky-400/80 to-transparent',
+    kicker: 'text-sky-300',
+    bar: 'bg-sky-400',
+  },
+  emerald: {
+    border: 'border-emerald-400/45',
+    topRim: 'from-transparent via-emerald-400/80 to-transparent',
+    kicker: 'text-emerald-300',
+    bar: 'bg-emerald-400',
+  },
+  pink: {
+    border: 'border-pink-400/45',
+    topRim: 'from-transparent via-pink-400/80 to-transparent',
+    kicker: 'text-pink-300',
+    bar: 'bg-pink-400',
+  },
 };
 
-function NotificationKindIcon({ kind, className }: { kind: AppNotificationItem['kind']; className?: string }) {
-  if (kind === 'squad') return <Users className={className} />;
-  if (kind === 'friend') return <Wifi className={className} />;
-  if (kind === 'match') return <Play className={className} />;
-  if (kind === 'rank') return <Trophy className={className} />;
-  if (kind === 'like') return <ThumbsUp className={className} />;
-  return <Shield className={className} />;
+function getKindKicker(kind: AppNotificationItem['kind']): string {
+  switch (kind) {
+    case 'squad':
+      return 'COMANDO DE SQUAD';
+    case 'friend':
+      return 'REDE DE AMIGOS';
+    case 'match':
+      return 'DESPACHO DE PARTIDA';
+    case 'rank':
+      return 'PRESTÍGIO & PATENTE';
+    case 'like':
+      return 'HONRA EM COMBATE';
+    case 'system':
+    default:
+      return 'MINI HERO PRO · OFICIAL';
+  }
+}
+
+function formatRelativeTime(ts: number): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 45) return 'agora';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHr = Math.floor(diffMin / 60);
+  return `${diffHr}h`;
+}
+
+function loadMutedPref(): boolean {
+  try {
+    return localStorage.getItem('mhp_notif_muted') === '1';
+  } catch {
+    return false;
+  }
 }
 
 export const NotificationCenter: React.FC<NotificationCenterProps> = ({
@@ -82,28 +140,85 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   onClearFeed,
   onUiClick,
 }) => {
-  const activeToastQueue = feedItems.slice(0, 3);
+  const [filter, setFilter] = useState<InboxFilter>('all');
+  const [muted, setMuted] = useState<boolean>(loadMutedPref);
+
+  const toggleMute = () => {
+    onUiClick();
+    setMuted((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('mhp_notif_muted', next ? '1' : '0');
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  };
+
+  const activeToastQueue = muted ? [] : feedItems.slice(0, 3);
   const hasVisibleStack =
-    Boolean(toastMessage) ||
-    Boolean(urlInviterId) ||
     Boolean(pendingLaunch) ||
+    Boolean(urlInviterId) ||
     incomingFriendReqs.length > 0 ||
     incomingSquadInvites.length > 0 ||
+    (!muted && Boolean(toastMessage)) ||
     activeToastQueue.length > 0;
+
+  const totalPendingCount =
+    (pendingLaunch ? 1 : 0) +
+    incomingSquadInvites.length +
+    incomingFriendReqs.length +
+    feedItems.length;
+
+  const filteredFeedItems = useMemo(() => {
+    if (filter === 'all') return feedItems;
+    if (filter === 'squad') return feedItems.filter((i) => i.kind === 'squad' || i.kind === 'match');
+    if (filter === 'social') return feedItems.filter((i) => i.kind === 'friend' || i.kind === 'like');
+    if (filter === 'combat') return feedItems.filter((i) => i.kind === 'rank' || i.kind === 'match');
+    return feedItems.filter((i) => i.kind === 'system');
+  }, [feedItems, filter]);
+
+  const showPendingLaunchInTab = filter === 'all' || filter === 'squad' || filter === 'combat';
+  const showSquadInvitesInTab = filter === 'all' || filter === 'squad';
+  const showFriendReqsInTab = filter === 'all' || filter === 'social';
+
+  const tabCounts: Record<InboxFilter, number> = {
+    all: totalPendingCount,
+    squad:
+      (pendingLaunch ? 1 : 0) +
+      incomingSquadInvites.length +
+      feedItems.filter((i) => i.kind === 'squad' || i.kind === 'match').length,
+    social:
+      incomingFriendReqs.length +
+      feedItems.filter((i) => i.kind === 'friend' || i.kind === 'like').length,
+    combat:
+      (pendingLaunch ? 1 : 0) +
+      feedItems.filter((i) => i.kind === 'rank' || i.kind === 'match').length,
+    system: feedItems.filter((i) => i.kind === 'system').length,
+  };
 
   return (
     <>
-      {/* Stacked Live Tactical Notification Cards */}
+      {/* Advanced Live Tactical Notification Stack (Original Mini Hero Pro Emblems) */}
       {hasVisibleStack && (
-        <div className="fixed top-[calc(var(--sat)+62px)] right-3 sm:right-4 z-50 flex flex-col gap-2 w-80 max-w-[calc(100vw-1.5rem)] pointer-events-auto">
+        <div className="fixed top-[calc(var(--sat)+62px)] right-3 sm:right-4 z-50 flex flex-col gap-2 w-[332px] max-w-[calc(100vw-1.5rem)] pointer-events-auto">
           {pendingLaunch && (
-            <div className="animate-notif-in relative overflow-hidden rounded-lg bg-[#0d1726] border border-amber-400/70 shadow-2xl p-3 space-y-2">
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-bold text-amber-300 min-w-0">
-                  <Play className="w-4 h-4 shrink-0 fill-current" />
-                  <span className="truncate">
-                    Squad em Partida · {pendingLaunch.leaderNick}
-                  </span>
+            <div className="animate-notif-in relative overflow-hidden rounded-lg bg-[#080e1a] border border-amber-400/75 shadow-[0_14px_34px_rgba(0,0,0,0.68)] p-3 space-y-2.5">
+              <div className="absolute top-0 inset-x-0 h-[2px] bg-gradient-to-r from-transparent via-amber-400 to-transparent" />
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-md bg-amber-500/12 border border-amber-400/35 flex items-center justify-center shrink-0">
+                    <SquadTacticalCrest className="w-7 h-7" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-mono-num font-bold uppercase tracking-widest text-amber-300">
+                      DESPACHO DE SQUAD · PRIORIDADE
+                    </div>
+                    <div className="text-xs font-display font-bold text-white truncate">
+                      {pendingLaunch.leaderNick} iniciou partida
+                    </div>
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -117,10 +232,14 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <div className="text-[11px] text-slate-200 font-medium">
-                {getFormatDisplayLabel(pendingLaunch.gameFormat)} ·{' '}
-                {getMapMeta(normalizeMapId(pendingLaunch.mapId)).name} ·{' '}
-                {pendingLaunch.matchMode === 'ranked' ? 'Rankeada' : 'Clássica'}
+              <div className="px-2.5 py-1.5 rounded bg-slate-950/85 border border-white/10 text-[11px] font-medium text-slate-200 flex items-center justify-between gap-2">
+                <span className="truncate">
+                  {getFormatDisplayLabel(pendingLaunch.gameFormat)} ·{' '}
+                  {getMapMeta(normalizeMapId(pendingLaunch.mapId)).name}
+                </span>
+                <span className="text-[10px] font-bold uppercase text-amber-300 shrink-0">
+                  {pendingLaunch.matchMode === 'ranked' ? 'Rankeada' : 'Clássica'}
+                </span>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -129,7 +248,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                     onUiClick();
                     onJoinSquadLaunch(pendingLaunch);
                   }}
-                  className="flex-1 min-h-[40px] px-3 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  className="flex-1 min-h-[40px] px-3 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold uppercase tracking-wide flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
                   <span>Entrar Agora</span>
@@ -140,7 +259,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                     onUiClick();
                     onDismissSquadLaunch();
                   }}
-                  className="min-h-[40px] px-3 rounded-md bg-slate-800 hover:bg-slate-700 border border-white/15 text-xs font-semibold text-slate-200 whitespace-nowrap cursor-pointer"
+                  className="min-h-[40px] px-3 rounded-md bg-slate-900 hover:bg-slate-800 border border-white/15 text-xs font-semibold text-slate-200 whitespace-nowrap cursor-pointer"
                 >
                   Depois
                 </button>
@@ -148,11 +267,17 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
             </div>
           )}
 
-          {toastMessage && (
-            <div className="animate-notif-in relative overflow-hidden rounded-lg bg-[#0d1522] border border-amber-400/50 px-3.5 py-2.5 text-xs font-semibold text-amber-200 shadow-2xl flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Bell className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span className="truncate">{toastMessage}</span>
+          {!muted && toastMessage && (
+            <div className="animate-notif-in relative overflow-hidden rounded-lg bg-[#080e1a] border border-amber-400/55 shadow-[0_12px_30px_rgba(0,0,0,0.62)] px-3 py-2.5 flex items-center justify-between gap-2.5">
+              <div className="absolute top-0 inset-x-0 h-[1.5px] bg-gradient-to-r from-transparent via-amber-400/85 to-transparent" />
+              <div className="flex items-center gap-2.5 min-w-0">
+                <MiniHeroProOfficialLogo className="w-7 h-7 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[9px] font-mono-num font-bold uppercase tracking-widest text-amber-300/90">
+                    MINI HERO PRO · COMANDO
+                  </div>
+                  <div className="text-xs font-semibold text-white truncate">{toastMessage}</div>
+                </div>
               </div>
               <button
                 type="button"
@@ -162,29 +287,35 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
               >
                 <X className="w-3.5 h-3.5" />
               </button>
-              <div className="animate-notif-progress absolute bottom-0 left-0 right-0 h-0.5 bg-amber-400/80" />
+              <div className="animate-notif-progress absolute bottom-0 left-0 right-0 h-0.5 bg-amber-400/85" />
             </div>
           )}
 
           {urlInviterId && (() => {
             const liveInviter = onlinePlayers.find((p) => p.playerId === urlInviterId);
             return (
-              <div className="animate-notif-in p-3 rounded-lg bg-[#0b1320] border border-amber-400/55 shadow-xl space-y-2">
-                <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
-                  <UserPlus className="w-4 h-4 shrink-0" />
-                  <span className="truncate">
-                    Convite Direto · {liveInviter ? liveInviter.nick : urlInviterId}
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-300">
-                  ID <span className="font-mono-num text-sky-300">{urlInviterId}</span>{' '}
-                  {liveInviter ? 'está online agora!' : 'convidou você para jogar online.'}
+              <div className="animate-notif-in relative overflow-hidden p-3 rounded-lg bg-[#080e1a] border border-amber-400/55 shadow-[0_12px_30px_rgba(0,0,0,0.62)] space-y-2.5">
+                <div className="absolute top-0 inset-x-0 h-[1.5px] bg-gradient-to-r from-transparent via-amber-400/85 to-transparent" />
+                <div className="flex items-center gap-2.5">
+                  <SocialFriendCrest className="w-8 h-8 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-mono-num font-bold uppercase tracking-widest text-amber-300">
+                      CONVITE DIRETO OFICIAL
+                    </div>
+                    <div className="text-xs font-bold text-white truncate">
+                      {liveInviter ? liveInviter.nick : urlInviterId}
+                    </div>
+                    <div className="text-[11px] text-slate-300 truncate">
+                      ID <span className="font-mono-num text-sky-300">{urlInviterId}</span>{' '}
+                      {liveInviter ? 'está online no hangar' : 'enviou um convite de combate'}
+                    </div>
+                  </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={onAcceptUrlInvite}
-                    className="flex-1 min-h-[40px] px-2.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold flex items-center justify-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                    className="flex-1 min-h-[40px] px-2.5 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <Check className="w-3.5 h-3.5" />
                     <span>Adicionar &amp; Jogar</span>
@@ -192,7 +323,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                   <button
                     type="button"
                     onClick={onDismissUrlInvite}
-                    className="min-h-[40px] px-3 rounded bg-slate-800 hover:bg-slate-700 border border-white/15 text-xs font-semibold text-slate-200 whitespace-nowrap shrink-0 cursor-pointer"
+                    className="min-h-[40px] px-3 rounded-md bg-slate-900 hover:bg-slate-800 border border-white/15 text-xs font-semibold text-slate-200 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     Dispensar
                   </button>
@@ -204,20 +335,26 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
           {incomingFriendReqs.map((req) => (
             <div
               key={req.fromPlayerId}
-              className="animate-notif-in p-3 rounded-lg bg-[#0b1320] border border-emerald-400/50 shadow-xl space-y-2"
+              className="animate-notif-in relative overflow-hidden p-3 rounded-lg bg-[#080e1a] border border-emerald-400/50 shadow-[0_12px_30px_rgba(0,0,0,0.62)] space-y-2.5"
             >
-              <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
-                <UserPlus className="w-4 h-4 shrink-0" />
-                <span className="truncate">Pedido de Amizade · {req.fromNick}</span>
-              </div>
-              <div className="text-[11px] text-slate-300">
-                ID <span className="font-mono-num text-sky-300">{req.fromPlayerId}</span> · Nv. {req.fromLevel}
+              <div className="absolute top-0 inset-x-0 h-[1.5px] bg-gradient-to-r from-transparent via-emerald-400/85 to-transparent" />
+              <div className="flex items-center gap-2.5">
+                <SocialFriendCrest className="w-8 h-8 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[10px] font-mono-num font-bold uppercase tracking-widest text-emerald-300">
+                    SOLICITAÇÃO DE AMIZADE
+                  </div>
+                  <div className="text-xs font-bold text-white truncate">{req.fromNick}</div>
+                  <div className="text-[11px] font-mono-num text-slate-300">
+                    ID <span className="text-sky-300">{req.fromPlayerId}</span> · Nv. {req.fromLevel}
+                  </div>
+                </div>
               </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => onRespondFriendRequest(req.fromPlayerId, true)}
-                  className="flex-1 min-h-[40px] px-2.5 rounded bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-bold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
+                  className="flex-1 min-h-[40px] px-2.5 rounded-md bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
                 >
                   <Check className="w-3.5 h-3.5" />
                   <span>Aceitar</span>
@@ -225,7 +362,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                 <button
                   type="button"
                   onClick={() => onRespondFriendRequest(req.fromPlayerId, false)}
-                  className="min-h-[40px] px-3 rounded bg-slate-800 hover:bg-slate-700 border border-white/15 text-xs font-semibold text-slate-200 whitespace-nowrap cursor-pointer"
+                  className="min-h-[40px] px-3 rounded-md bg-slate-900 hover:bg-slate-800 border border-white/15 text-xs font-semibold text-slate-200 whitespace-nowrap cursor-pointer"
                 >
                   Recusar
                 </button>
@@ -239,26 +376,28 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
             return (
               <div
                 key={`${inv.squadId}-${inv.fromPlayerId}`}
-                className="animate-notif-in p-3 rounded-lg bg-[#0b1320] border border-sky-400/55 shadow-xl space-y-2"
+                className="animate-notif-in relative overflow-hidden p-3 rounded-lg bg-[#080e1a] border border-sky-400/55 shadow-[0_12px_30px_rgba(0,0,0,0.62)] space-y-2.5"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-bold text-sky-300 min-w-0">
-                    <Users className="w-4 h-4 shrink-0" />
-                    <span className="truncate">
-                      {isClash ? `Convite ${getFormatDisplayLabel(inv.gameFormat ?? 'clash4v4')}` : 'Convite de Esquadrão'} · {inv.fromNick}
-                    </span>
+                <div className="absolute top-0 inset-x-0 h-[1.5px] bg-gradient-to-r from-transparent via-sky-400/85 to-transparent" />
+                <div className="flex items-center gap-2.5">
+                  <SquadTacticalCrest className="w-8 h-8 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-mono-num font-bold uppercase tracking-widest text-sky-300">
+                      {isClash ? `CONVITE ${getFormatDisplayLabel(inv.gameFormat ?? 'clash4v4')}` : 'CONVITE DE ESQUADRÃO'}
+                    </div>
+                    <div className="text-xs font-bold text-white truncate">{inv.fromNick}</div>
+                    <div className="text-[11px] text-slate-300 truncate">
+                      ID <span className="font-mono-num text-sky-300">{inv.fromPlayerId}</span> · Nv. {inv.fromLevel}
+                      {mapLabel ? ` · ${mapLabel}` : ''}
+                      {inv.matchMode === 'ranked' ? ' · Rankeada' : ''}
+                    </div>
                   </div>
-                </div>
-                <div className="text-[11px] text-slate-300">
-                  ID <span className="font-mono-num text-sky-300">{inv.fromPlayerId}</span> · Nv. {inv.fromLevel}
-                  {mapLabel ? ` · ${mapLabel}` : ''}
-                  {inv.matchMode === 'ranked' ? ' · Rankeada' : ''}
                 </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => onRespondSquadInvite(inv, true)}
-                    className="flex-1 min-h-[40px] px-2.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
+                    className="flex-1 min-h-[40px] px-2.5 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
                   >
                     <Check className="w-3.5 h-3.5" />
                     <span>Entrar no Squad</span>
@@ -266,7 +405,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                   <button
                     type="button"
                     onClick={() => onRespondSquadInvite(inv, false)}
-                    className="min-h-[40px] px-3 rounded bg-slate-800 hover:bg-slate-700 border border-white/15 text-xs font-semibold text-slate-200 whitespace-nowrap cursor-pointer"
+                    className="min-h-[40px] px-3 rounded-md bg-slate-900 hover:bg-slate-800 border border-white/15 text-xs font-semibold text-slate-200 whitespace-nowrap cursor-pointer"
                   >
                     Recusar
                   </button>
@@ -276,16 +415,25 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
           })}
 
           {activeToastQueue.map((item) => {
-            const theme = ACCENT_MAP[item.accent];
+            const theme = THEME_BY_ACCENT[item.accent];
             return (
               <div
                 key={item.id}
-                className={`animate-notif-in relative overflow-hidden p-3 rounded-lg bg-[#0b1320]/95 border ${theme.border} shadow-xl space-y-2`}
+                className={`animate-notif-in relative overflow-hidden p-3 rounded-lg bg-[#080e1a] border ${theme.border} shadow-[0_12px_30px_rgba(0,0,0,0.62)] space-y-2`}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <NotificationKindIcon kind={item.kind} className={`w-4 h-4 shrink-0 ${theme.icon}`} />
+                <div className={`absolute top-0 inset-x-0 h-[1.5px] bg-gradient-to-r ${theme.topRim}`} />
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <GameNotificationEmblem kind={item.kind} className="w-8 h-8 shrink-0" />
                     <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className={`text-[9px] font-mono-num font-bold uppercase tracking-widest truncate ${theme.kicker}`}>
+                          {getKindKicker(item.kind)}
+                        </span>
+                        <span className="text-[10px] font-mono-num text-slate-500 shrink-0">
+                          {formatRelativeTime(item.createdAt)}
+                        </span>
+                      </div>
                       <div className="text-xs font-bold text-white truncate">{item.title}</div>
                       <div className="text-[11px] text-slate-300 truncate">{item.detail}</div>
                     </div>
@@ -310,7 +458,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                       onInviteFriendById(item.meta!.playerId!);
                       onDismissFeedItem(item.id);
                     }}
-                    className="w-full min-h-[38px] px-2.5 rounded bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/45 text-sky-200 text-xs font-bold cursor-pointer"
+                    className="w-full min-h-[40px] px-2.5 rounded-md bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/45 text-sky-200 text-xs font-bold cursor-pointer"
                   >
                     {item.actionLabel}
                   </button>
@@ -322,24 +470,50 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
         </div>
       )}
 
-      {/* Expandable Notification Center Drawer */}
+      {/* Advanced Command Notification Center Modal Drawer */}
       {inboxOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 pointer-events-auto"
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-3 sm:p-4 pointer-events-auto"
           onClick={() => onToggleInbox(false)}
         >
           <div
-            className="w-full max-w-lg max-h-[82dvh] bg-[#0b1320] border border-white/15 rounded-xl flex flex-col overflow-hidden shadow-2xl"
+            className="relative w-full max-w-xl max-h-[84dvh] bg-[#080e1a] border border-white/15 rounded-xl flex flex-col overflow-hidden shadow-[0_24px_60px_rgba(0,0,0,0.8)]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
-              <div className="flex items-center gap-2">
-                <Bell className="w-4 h-4 text-amber-400" />
-                <h2 className="font-display text-base font-bold text-white tracking-wide">
-                  Central de Notificações
-                </h2>
+            <div className="absolute top-0 inset-x-0 h-[2px] bg-gradient-to-r from-transparent via-amber-400/90 to-transparent" />
+
+            {/* Header with Official Mini Hero Pro Crest */}
+            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-[#0b1322]">
+              <div className="flex items-center gap-3 min-w-0">
+                <MiniHeroProOfficialLogo className="w-9 h-9 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[10px] font-mono-num font-bold uppercase tracking-widest text-amber-300">
+                    MINI HERO PRO · COMUNICAÇÕES
+                  </div>
+                  <h2 className="font-display text-base font-bold text-white tracking-wide flex items-center gap-2">
+                    <span>Central de Notificações</span>
+                    {totalPendingCount > 0 && (
+                      <span className="font-mono-num text-[11px] font-bold px-1.5 py-0.5 rounded bg-amber-400/15 border border-amber-400/40 text-amber-300">
+                        {totalPendingCount}
+                      </span>
+                    )}
+                  </h2>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={toggleMute}
+                  title={muted ? 'Reativar alertas flutuantes' : 'Silenciar alertas flutuantes'}
+                  className={`min-h-[36px] px-2.5 rounded-md border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    muted
+                      ? 'bg-rose-950/60 border-rose-400/45 text-rose-200'
+                      : 'bg-slate-900 hover:bg-slate-800 border-white/10 text-slate-300'
+                  }`}
+                >
+                  {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-400" />}
+                  <span className="hidden sm:inline">{muted ? 'Silenciado' : 'Ativo'}</span>
+                </button>
                 {feedItems.length > 0 && (
                   <button
                     type="button"
@@ -347,9 +521,10 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                       onUiClick();
                       onClearFeed();
                     }}
-                    className="px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-white/10 text-[11px] font-semibold text-slate-300 cursor-pointer"
+                    className="min-h-[36px] px-2.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-white/10 text-[11px] font-semibold text-slate-300 flex items-center gap-1 cursor-pointer"
                   >
-                    Limpar tudo
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Limpar</span>
                   </button>
                 )}
                 <button
@@ -358,7 +533,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                     onUiClick();
                     onToggleInbox(false);
                   }}
-                  className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                  className="w-9 h-9 rounded-md text-slate-400 hover:text-white hover:bg-white/10 flex items-center justify-center cursor-pointer"
                   aria-label="Fechar central de notificações"
                 >
                   <X className="w-4 h-4" />
@@ -366,24 +541,83 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
               </div>
             </div>
 
-            <div className="p-4 overflow-y-auto game-scroll space-y-2.5">
-              {incomingSquadInvites.length === 0 &&
-              incomingFriendReqs.length === 0 &&
-              feedItems.length === 0 &&
-              !pendingLaunch ? (
-                <div className="py-10 text-center text-xs text-slate-400">
-                  Nenhuma notificação pendente no momento. Convites de Squad, alertas de amigos online e promoções de patente aparecem aqui.
+            {/* Category Filter Bar */}
+            <div className="px-4 py-2 border-b border-white/10 bg-[#0a111e] flex items-center gap-1.5 overflow-x-auto">
+              {(
+                [
+                  { id: 'all', label: 'Todas' },
+                  { id: 'squad', label: 'Squad' },
+                  { id: 'social', label: 'Amigos' },
+                  { id: 'combat', label: 'Combate' },
+                  { id: 'system', label: 'Sistema' },
+                ] as const
+              ).map((tab) => {
+                const active = filter === tab.id;
+                const count = tabCounts[tab.id];
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      onUiClick();
+                      setFilter(tab.id);
+                    }}
+                    className={`min-h-[34px] px-3 rounded-md text-xs font-bold whitespace-nowrap flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-slate-900/90 text-slate-300 hover:text-white border border-white/10'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    {count > 0 && (
+                      <span
+                        className={`font-mono-num text-[10px] px-1.5 py-0.2 rounded ${
+                          active ? 'bg-slate-950/20 text-slate-950' : 'bg-white/10 text-slate-200'
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Scrollable Inbox Feed */}
+            <div className="p-4 overflow-y-auto game-scroll space-y-2.5 flex-1">
+              {!(showPendingLaunchInTab && pendingLaunch) &&
+              !(showSquadInvitesInTab && incomingSquadInvites.length > 0) &&
+              !(showFriendReqsInTab && incomingFriendReqs.length > 0) &&
+              filteredFeedItems.length === 0 ? (
+                <div className="py-10 flex flex-col items-center justify-center text-center gap-3">
+                  <MiniHeroProOfficialLogo className="w-14 h-14 opacity-55" />
+                  <div className="space-y-1 max-w-xs">
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-200">
+                      Nenhuma comunicação pendente
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      Convites de Squad, despachos de partida, amigos online e conquistas de patente aparecem aqui em tempo real.
+                    </p>
+                  </div>
                 </div>
               ) : (
                 <>
-                  {pendingLaunch && (
-                    <div className="p-3 rounded-lg bg-amber-500/15 border border-amber-400/50 space-y-2">
-                      <div className="text-xs font-bold text-amber-300">
-                        Líder iniciou partida: {pendingLaunch.leaderNick}
-                      </div>
-                      <div className="text-[11px] text-slate-200">
-                        {getFormatDisplayLabel(pendingLaunch.gameFormat)} ·{' '}
-                        {getMapMeta(normalizeMapId(pendingLaunch.mapId)).name}
+                  {showPendingLaunchInTab && pendingLaunch && (
+                    <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-400/55 space-y-2.5">
+                      <div className="flex items-center gap-2.5">
+                        <SquadTacticalCrest className="w-9 h-9 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-mono-num font-bold uppercase tracking-widest text-amber-300">
+                            PARTIDA DE SQUAD ATIVA
+                          </div>
+                          <div className="text-xs font-bold text-white truncate">
+                            Líder {pendingLaunch.leaderNick} iniciou o combate
+                          </div>
+                          <div className="text-[11px] text-slate-300">
+                            {getFormatDisplayLabel(pendingLaunch.gameFormat)} ·{' '}
+                            {getMapMeta(normalizeMapId(pendingLaunch.mapId)).name}
+                          </div>
+                        </div>
                       </div>
                       <button
                         type="button"
@@ -392,87 +626,106 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                           onToggleInbox(false);
                           onJoinSquadLaunch(pendingLaunch);
                         }}
-                        className="w-full min-h-[40px] rounded bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold cursor-pointer"
+                        className="w-full min-h-[40px] rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold uppercase tracking-wide flex items-center justify-center gap-1.5 cursor-pointer"
                       >
-                        Entrar na Partida do Squad
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span>Entrar na Partida do Squad</span>
                       </button>
                     </div>
                   )}
 
-                  {incomingSquadInvites.map((inv) => (
-                    <div
-                      key={`drawer-${inv.squadId}-${inv.fromPlayerId}`}
-                      className="p-3 rounded-lg bg-sky-950/35 border border-sky-400/45 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-sky-300 truncate">
-                          Convite Squad · {inv.fromNick}
+                  {showSquadInvitesInTab &&
+                    incomingSquadInvites.map((inv) => (
+                      <div
+                        key={`drawer-${inv.squadId}-${inv.fromPlayerId}`}
+                        className="p-3 rounded-lg bg-sky-950/30 border border-sky-400/45 flex items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <SquadTacticalCrest className="w-8 h-8 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-[10px] font-mono-num font-bold uppercase tracking-widest text-sky-300">
+                              CONVITE DE ESQUADRÃO
+                            </div>
+                            <div className="text-xs font-bold text-white truncate">{inv.fromNick}</div>
+                            <div className="text-[11px] text-slate-300">
+                              {getFormatDisplayLabel(inv.gameFormat ?? 'br')} · Nv. {inv.fromLevel}
+                            </div>
+                          </div>
                         </div>
-                        <div className="text-[11px] text-slate-300">
-                          {getFormatDisplayLabel(inv.gameFormat ?? 'br')} · Nv. {inv.fromLevel}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => onRespondSquadInvite(inv, true)}
+                            className="min-h-[36px] px-3 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold cursor-pointer"
+                          >
+                            Aceitar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onRespondSquadInvite(inv, false)}
+                            className="min-h-[36px] px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 cursor-pointer"
+                          >
+                            Recusar
+                          </button>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => onRespondSquadInvite(inv, true)}
-                          className="px-3 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold cursor-pointer"
-                        >
-                          Aceitar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onRespondSquadInvite(inv, false)}
-                          className="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 cursor-pointer"
-                        >
-                          Recusar
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    ))}
 
-                  {incomingFriendReqs.map((req) => (
-                    <div
-                      key={`drawer-req-${req.fromPlayerId}`}
-                      className="p-3 rounded-lg bg-emerald-950/35 border border-emerald-400/45 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-emerald-300 truncate">
-                          Pedido de Amizade · {req.fromNick}
+                  {showFriendReqsInTab &&
+                    incomingFriendReqs.map((req) => (
+                      <div
+                        key={`drawer-req-${req.fromPlayerId}`}
+                        className="p-3 rounded-lg bg-emerald-950/30 border border-emerald-400/45 flex items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <SocialFriendCrest className="w-8 h-8 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-[10px] font-mono-num font-bold uppercase tracking-widest text-emerald-300">
+                              PEDIDO DE AMIZADE
+                            </div>
+                            <div className="text-xs font-bold text-white truncate">{req.fromNick}</div>
+                            <div className="text-[11px] font-mono-num text-slate-300">
+                              ID {req.fromPlayerId} · Nv. {req.fromLevel}
+                            </div>
+                          </div>
                         </div>
-                        <div className="text-[11px] font-mono-num text-slate-300">
-                          ID {req.fromPlayerId} · Nv. {req.fromLevel}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => onRespondFriendRequest(req.fromPlayerId, true)}
+                            className="min-h-[36px] px-3 rounded-md bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-bold cursor-pointer"
+                          >
+                            Aceitar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onRespondFriendRequest(req.fromPlayerId, false)}
+                            className="min-h-[36px] px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 cursor-pointer"
+                          >
+                            Recusar
+                          </button>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => onRespondFriendRequest(req.fromPlayerId, true)}
-                          className="px-3 py-1.5 rounded bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-bold cursor-pointer"
-                        >
-                          Aceitar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onRespondFriendRequest(req.fromPlayerId, false)}
-                          className="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 cursor-pointer"
-                        >
-                          Recusar
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    ))}
 
-                  {feedItems.map((item) => {
-                    const theme = ACCENT_MAP[item.accent];
+                  {filteredFeedItems.map((item) => {
+                    const theme = THEME_BY_ACCENT[item.accent];
                     return (
                       <div
                         key={`drawer-${item.id}`}
-                        className={`p-3 rounded-lg bg-slate-950/80 border ${theme.border} flex items-center justify-between gap-3`}
+                        className={`p-3 rounded-lg bg-[#0d1526] border ${theme.border} flex items-center justify-between gap-3`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <NotificationKindIcon kind={item.kind} className={`w-4 h-4 shrink-0 ${theme.icon}`} />
+                          <GameNotificationEmblem kind={item.kind} className="w-8 h-8 shrink-0" />
                           <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className={`text-[9px] font-mono-num font-bold uppercase tracking-widest truncate ${theme.kicker}`}>
+                                {getKindKicker(item.kind)}
+                              </span>
+                              <span className="text-[10px] font-mono-num text-slate-500 shrink-0">
+                                {formatRelativeTime(item.createdAt)}
+                              </span>
+                            </div>
                             <div className="text-xs font-bold text-white truncate">{item.title}</div>
                             <div className="text-[11px] text-slate-300 truncate">{item.detail}</div>
                           </div>
@@ -486,7 +739,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                                 onInviteFriendById(item.meta!.playerId!);
                                 onDismissFeedItem(item.id);
                               }}
-                              className="px-2.5 py-1.5 rounded bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-200 text-xs font-bold cursor-pointer"
+                              className="min-h-[36px] px-2.5 rounded-md bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-200 text-xs font-bold cursor-pointer"
                             >
                               {item.actionLabel}
                             </button>
@@ -494,7 +747,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                           <button
                             type="button"
                             onClick={() => onDismissFeedItem(item.id)}
-                            className="p-1 text-slate-400 hover:text-white cursor-pointer"
+                            className="p-1.5 text-slate-400 hover:text-white cursor-pointer"
                             aria-label="Remover"
                           >
                             <X className="w-3.5 h-3.5" />

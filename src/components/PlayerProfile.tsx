@@ -2,10 +2,10 @@ import React, { useState } from 'react';
 import {
   Award,
   Calendar,
-  Check,
   Crosshair,
   Crown,
   Flame,
+  Lock,
   Play,
   Skull,
   ThumbsUp,
@@ -13,22 +13,25 @@ import {
   Trophy,
 } from 'lucide-react';
 import {
+  BANNERS,
   BASE_CHARACTERS,
   HEROES,
   SEASON_PRESTIGE_MODELS,
   WEEKLY_MISSIONS,
   getPassLevel,
-  resolveLook,
   resolveRankTier,
 } from '../game/constants';
 import { LoadoutConfig, PlayerInventory } from '../game/types';
 import { ElitePassEmblemSvg } from '../game/partnershipPass';
+import { PROFILE_AVATARS, getProfileAvatar } from '../game/heroPortraits';
+import { AnimatedAvatar } from './AnimatedAvatar';
 import { BannerPlate, WarBannerEffect } from './BannerPlate';
-import { CharacterAvatarSvg } from './WeaponIcons';
+import { VerifiedVBadge } from './VerifiedVBadge';
 
 interface PlayerProfileProps {
   loadout: LoadoutConfig;
   inventory: PlayerInventory;
+  onUpdateLoadout?: (patch: Partial<LoadoutConfig>) => void;
   onStartMatch: () => void;
   onUiClick: () => void;
 }
@@ -53,11 +56,13 @@ function formatDuration(seconds: number): string {
 export const PlayerProfile: React.FC<PlayerProfileProps> = ({
   loadout,
   inventory,
+  onUpdateLoadout,
   onStartMatch,
   onUiClick,
 }) => {
   const [chartMetric, setChartMetric] = useState<'kd' | 'winRate'>('kd');
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const activeAvatar = getProfileAvatar(loadout.avatarId);
 
   const displayNick = loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Jogador';
   const activeHero = loadout.hr ? HEROES[loadout.hr - 1] : null;
@@ -131,19 +136,19 @@ export const PlayerProfile: React.FC<PlayerProfileProps> = ({
         >
           <div className="w-full flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <div className="w-14 h-16 rounded-lg bg-[#0b1320]/85 border border-white/25 flex items-center justify-center shrink-0">
-              <CharacterAvatarSvg
-                look={resolveLook(loadout)}
-                baseIndex={loadout.sel}
-                className="w-10 h-14"
-              />
-            </div>
+            <AnimatedAvatar
+              avatarId={loadout.avatarId}
+              className="w-16 h-16 shadow-[0_6px_20px_rgba(0,0,0,0.65)]"
+              roundedClass="rounded-xl"
+              showRarityTag
+            />
             <div>
-              <div className="flex items-center gap-2">
-                {loadout.vf && (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500 text-white text-[10px] font-extrabold uppercase tracking-wider shrink-0">
-                    <Check className="w-3 h-3 stroke-[3]" />
-                    CEO
+              <div className="flex items-center gap-2 flex-wrap">
+                {loadout.vf && <VerifiedVBadge size="sm" showLabel />}
+                {inventory.vipPlan && (
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-600 text-white text-[10px] font-black uppercase tracking-wider shrink-0">
+                    <Crown className="w-3 h-3" />
+                    VIP {inventory.vipPlan}
                   </span>
                 )}
                 {inventory.prem && (
@@ -247,6 +252,107 @@ export const PlayerProfile: React.FC<PlayerProfileProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Interactive Profile Avatar & Banner Customizer */}
+      {onUpdateLoadout && (
+        <div className="bg-slate-950/80 border border-sky-400/25 rounded-xl p-4 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-sm font-bold text-white">
+                Avatar Realista &amp; Banner do Perfil no Lobby
+              </h4>
+              <p className="text-xs text-slate-400">
+                Escolha sua foto de operador em alta definição e o banner exibidos no topo do Lobby e no Perfil
+              </p>
+            </div>
+            <span className="text-[11px] font-bold text-sky-300">
+              Equipado: {activeAvatar.name} · {BANNERS[loadout.bn]?.n || 'Padrão'}
+            </span>
+          </div>
+
+          {/* 30 Animated Profile Avatars */}
+          <div className="space-y-1.5">
+            <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+              Avatares Animados ({PROFILE_AVATARS.filter((av) => av.id === 0 || inventory.own.includes(`av${av.id}`)).length}/{PROFILE_AVATARS.length} desbloqueados · desbloqueie mais na Loja)
+            </div>
+            <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-10 gap-2 max-h-56 overflow-y-auto game-scroll pr-1">
+              {PROFILE_AVATARS.map((av) => {
+                const owned = av.id === 0 || inventory.own.includes(`av${av.id}`);
+                const selected = (loadout.avatarId ?? 0) === av.id;
+                return (
+                  <button
+                    key={av.id}
+                    type="button"
+                    disabled={!owned}
+                    onClick={() => {
+                      if (!owned) return;
+                      onUiClick();
+                      onUpdateLoadout({ avatarId: av.id });
+                    }}
+                    className={`group relative rounded-xl transition-all aspect-square p-0.5 ${
+                      !owned
+                        ? 'opacity-50 cursor-not-allowed'
+                        : selected
+                          ? 'ring-2 ring-amber-400 scale-[1.03] cursor-pointer'
+                          : 'hover:scale-[1.03] cursor-pointer'
+                    }`}
+                    title={owned ? `${av.name} · ${av.title}` : `${av.name} (Disponível na Loja · Avatares)`}
+                  >
+                    <AnimatedAvatar
+                      avatar={av}
+                      className="w-full h-full"
+                      roundedClass="rounded-xl"
+                    />
+                    {!owned && (
+                      <div className="absolute inset-0 rounded-xl bg-slate-950/60 flex items-center justify-center">
+                        <Lock className="w-4 h-4 text-amber-300" />
+                      </div>
+                    )}
+                    <div className="absolute inset-x-0.5 bottom-0.5 rounded-b-lg bg-gradient-to-t from-black/95 via-black/55 to-transparent px-1 py-0.5 text-[8px] font-extrabold text-white truncate text-center">
+                      {av.name}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Unlocked Banners Quick Picker */}
+          <div className="space-y-1.5">
+            <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+              Seus Banners Desbloqueados (clique para equipar no Lobby)
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 max-h-40 overflow-y-auto game-scroll pr-1">
+              {BANNERS.map((banner, idx) => {
+                const owned = idx === 0 || inventory.own.includes(`bn${idx}`);
+                if (!owned) return null;
+                const active = loadout.bn === idx;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      onUiClick();
+                      onUpdateLoadout({ bn: idx });
+                    }}
+                    className={`rounded-lg overflow-hidden border-2 text-left transition-all cursor-pointer ${
+                      active
+                        ? 'border-amber-400 ring-1 ring-amber-400/60'
+                        : 'border-white/15 hover:border-white/40'
+                    }`}
+                  >
+                    <BannerPlate bannerIndex={idx} className="w-full h-11 px-2.5">
+                      <span className="text-[10px] font-extrabold text-white drop-shadow truncate">
+                        {banner.n}
+                      </span>
+                    </BannerPlate>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Season Master & Challenger Prestige Models */}
       <div className="bg-slate-950/75 border border-amber-400/25 rounded-xl p-4 space-y-3">

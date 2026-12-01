@@ -12,9 +12,12 @@ import {
   X,
 } from 'lucide-react';
 import cinematicJetStrikeImg from '../assets/images/cinematic_jet_strike_1794674811008.jpg';
-import cinematicFirefightImg from '../assets/images/cinematic_firefight_action_1794674811540.jpg';
 import batjetDropImg from '../assets/images/loadscreen_batjet_drop_1794673573768.jpg';
 import militaryBaseLobbyImg from '../assets/images/lobby_military_base_tanks_1795093985233.jpg';
+import mhpBatjetTowersImg from '../assets/images/loadscreen_mhp_batjet_towers_1796010037390.jpg';
+import mhpSniperRidgeImg from '../assets/images/loadscreen_mhp_sniper_ridge_1796010038613.jpg';
+import mhpTacticalClashImg from '../assets/images/loadscreen_mhp_tactical_clash_1796010038429.jpg';
+import mhpHeroHangarImg from '../assets/images/loadscreen_mhp_hero_hangar_1796010057196.jpg';
 import { TOTAL_MATCH_PLAYERS, formatKeyLabel } from '../game/constants';
 import { AnimatedGameLogo } from './AnimatedGameLogo';
 import {
@@ -103,13 +106,16 @@ interface MuzzleFlash {
   maxLife: number;
 }
 
-const VIDEO_DURATION_SEC = 12;
-
+const SCENE_SEC = 3;
 const SCENE_CHAPTERS = [
-  { start: 0, end: 4, label: 'Esquadrão de Jatos Stealth' },
-  { start: 4, end: 8, label: 'Zona de Fogo Cruzado' },
-  { start: 8, end: 12, label: 'Impacto · Mini Herói Pro' },
+  { start: 0, end: 3, label: 'Mini Hero Pro · Bat-Jet sobre Torres' },
+  { start: 3, end: 6, label: 'Mini Hero Pro · Choque Tático na Chuva' },
+  { start: 6, end: 9, label: 'Mini Hero Pro · Sniper nos Morros' },
+  { start: 9, end: 12, label: 'Mini Hero Pro · Hangar do Esquadrão' },
+  { start: 12, end: 15, label: 'Mini Hero Pro · Ataque Supersônico' },
+  { start: 15, end: 18, label: 'Mini Hero Pro · Salto na Ilha' },
 ];
+const VIDEO_DURATION_SEC = SCENE_CHAPTERS.length * SCENE_SEC;
 
 export const LobbyVideoLoadScreen: React.FC<LobbyVideoLoadScreenProps> = ({
   mode,
@@ -251,9 +257,17 @@ export const LobbyVideoLoadScreen: React.FC<LobbyVideoLoadScreenProps> = ({
     // Soften heavy camera shake only if OS sets reduced motion — NEVER freeze the video!
     const reducedShake = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
+    const bgSources = [
+      mhpBatjetTowersImg,
+      mhpTacticalClashImg,
+      mhpSniperRidgeImg,
+      mhpHeroHangarImg,
+      cinematicJetStrikeImg,
+      batjetDropImg,
+    ];
     const bgImages: HTMLImageElement[] = [];
-    const loadedFlags = [false, false, false];
-    [cinematicJetStrikeImg, cinematicFirefightImg, batjetDropImg].forEach((src, idx) => {
+    const loadedFlags = bgSources.map(() => false);
+    bgSources.forEach((src, idx) => {
       const img = new window.Image();
       img.referrerPolicy = 'no-referrer';
       img.onload = () => {
@@ -573,7 +587,7 @@ export const LobbyVideoLoadScreen: React.FC<LobbyVideoLoadScreenProps> = ({
         timeRef.current = (timeRef.current + dt) % VIDEO_DURATION_SEC;
         if (!isBackdropRef.current) {
           uiSyncAccum += dt;
-          if (uiSyncAccum >= 0.08) {
+          if (uiSyncAccum >= 0.25) {
             uiSyncAccum = 0;
             setVideoTime(timeRef.current);
           }
@@ -616,16 +630,36 @@ export const LobbyVideoLoadScreen: React.FC<LobbyVideoLoadScreenProps> = ({
       ctx.fillRect(0, 0, w, h);
       ctx.translate(shakeX, shakeY);
 
-      // 3-scene video reel crossfades with Ken Burns pan & zoom
+      // 6-scene Mini Hero Pro video reel crossfades with Ken Burns pan & zoom
       const t = timeRef.current;
-      const scene0Alpha = t < 4 ? 1 : t < 5 ? 1 - (t - 4) : t > 11 ? t - 11 : 0;
-      const scene1Alpha = t >= 3.5 && t < 8.5 ? Math.min(1, t - 3.5) * (t > 7.5 ? 8.5 - t : 1) : 0;
-      const scene2Alpha = t >= 7.5 ? Math.min(1, t - 7.5) * (t > 11 ? 12 - t : 1) : 0;
+      const totalScenes = bgImages.length;
+      const rawIdx = t / SCENE_SEC;
+      const curScene = Math.floor(rawIdx) % totalScenes;
+      const nextScene = (curScene + 1) % totalScenes;
+      const frac = rawIdx - Math.floor(rawIdx);
+      const nextAlpha = frac > 0.74 ? Math.min(1, (frac - 0.74) / 0.26) : 0;
+      const curAlpha = 1 - nextAlpha * 0.85;
 
-      const zoomBase = 1.06 + Math.sin(t * 0.55) * 0.04;
-      if (loadedFlags[0]) drawBackdropImage(bgImages[0], zoomBase, Math.sin(t * 0.8) * 18, Math.cos(t * 0.6) * 8, scene0Alpha);
-      if (loadedFlags[1]) drawBackdropImage(bgImages[1], zoomBase + 0.03, -Math.sin(t * 0.9) * 20, Math.sin(t * 0.5) * 10, scene1Alpha);
-      if (loadedFlags[2]) drawBackdropImage(bgImages[2], zoomBase + 0.05, Math.cos(t * 0.7) * 16, -Math.sin(t * 0.7) * 10, scene2Alpha);
+      const zoomBase = 1.05 + Math.sin(t * 0.5) * 0.04;
+      const panDir = curScene % 2 === 0 ? 1 : -1;
+      if (loadedFlags[curScene]) {
+        drawBackdropImage(
+          bgImages[curScene],
+          zoomBase + frac * 0.04,
+          panDir * Math.sin(t * 0.72) * 18,
+          Math.cos(t * 0.55) * 9,
+          curAlpha,
+        );
+      }
+      if (nextAlpha > 0.01 && loadedFlags[nextScene]) {
+        drawBackdropImage(
+          bgImages[nextScene],
+          zoomBase + 0.02,
+          -panDir * Math.sin(t * 0.72) * 16,
+          -Math.cos(t * 0.55) * 8,
+          nextAlpha,
+        );
+      }
 
       // Dark tactical contrast grade + widescreen letterbox feel (cached on resize)
       if (cachedBgGrad) {

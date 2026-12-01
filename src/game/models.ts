@@ -1272,24 +1272,28 @@ export function buildWeapon(): GunGroup {
   G.add(fxGroup);
 
   // ── Animated Elemental & Legendary 3D Skin Attachments ─────────────────────
-  // 1. Animated Fire Flame Shader Sheath (GLSL rising flames wrapping barrel & receiver)
+  // 1. Animated Fire Flame Shader Sheath (GLSL rising flames wrapping barrel, receiver & magazine)
   const fireAuraGroup = new THREE.Group();
   fireAuraGroup.visible = false;
   const fireAuraMat = createAnimatedFlameShaderMat(0xff4500, 0xfef08a);
   const flameBladeGeo = getSharedFlameBladeGeo();
   const flameOffsets: [number, number, number, number, number][] = [
-    [0, 0.085, -0.16, 0, 1.0],
-    [0, 0.085, -0.44, 0, 0.92],
-    [0.055, 0.055, -0.32, Math.PI * 0.35, 0.82],
-    [-0.055, 0.055, -0.32, -Math.PI * 0.35, 0.82],
-    [0, 0.07, -0.62, Math.PI * 0.5, 0.72],
+    [0, 0.085, -0.14, 0, 1.08],
+    [0, 0.088, -0.34, Math.PI * 0.12, 1.04],
+    [0, 0.082, -0.52, -Math.PI * 0.1, 0.96],
+    [0.056, 0.055, -0.26, Math.PI * 0.38, 0.9],
+    [-0.056, 0.055, -0.26, -Math.PI * 0.38, 0.9],
+    [0.052, 0.052, -0.48, Math.PI * 0.44, 0.84],
+    [-0.052, 0.052, -0.48, -Math.PI * 0.44, 0.84],
+    [0, 0.068, -0.66, Math.PI * 0.5, 0.82],
+    [0, -0.05, -0.05, Math.PI * 0.25, 0.72],
   ];
   for (let i = 0; i < flameOffsets.length; i++) {
     const [fx, fy, fz, ry, sc] = flameOffsets[i];
     const blade = new THREE.Mesh(flameBladeGeo, fireAuraMat);
     blade.position.set(fx, fy, fz);
     blade.rotation.y = ry;
-    blade.scale.set(sc, sc * 1.12, sc);
+    blade.scale.set(sc, sc * 1.18, sc);
     fireAuraGroup.add(blade);
   }
   G.add(fireAuraGroup);
@@ -1656,11 +1660,12 @@ export function applyWeaponSkin(gun: GunGroup, weaponIndex: number, skinIndex: n
   const rHex = isDefaultSkin ? prof.receiverHex : q.c;
   const pbr = getWeaponPBRMaps(rFinish, rHex);
   if (gun.mat.map !== pbr.map) {
+    const hadMap = Boolean(gun.mat.map);
     gun.mat.map = pbr.map;
     gun.mat.normalMap = pbr.normalMap;
     gun.mat.roughnessMap = pbr.roughnessMap;
     gun.mat.metalnessMap = pbr.metalnessMap;
-    gun.mat.needsUpdate = true;
+    if (!hadMap) gun.mat.needsUpdate = true;
   }
   gun.mat.color.setHex(0xffffff);
   const effMt = isDefaultSkin ? prof.receiverMetal : q.mt;
@@ -1683,11 +1688,12 @@ export function applyWeaponSkin(gun: GunGroup, weaponIndex: number, skinIndex: n
       fMt = 0.04;
       // Contrast steel receiver against wood furniture on "Madeira & Aço" skin
       const steelPbr = getWeaponPBRMaps('matte', 0x3b424c);
+      const hadSteelMap = Boolean(gun.mat.map);
       gun.mat.map = steelPbr.map;
       gun.mat.normalMap = steelPbr.normalMap;
       gun.mat.roughnessMap = steelPbr.roughnessMap;
       gun.mat.metalnessMap = steelPbr.metalnessMap;
-      gun.mat.needsUpdate = true;
+      if (!hadSteelMap) gun.mat.needsUpdate = true;
     } else if (q.finish === 'fde' || q.finish === 'camo') {
       fFinish = q.finish;
       fHex = q.c;
@@ -1704,11 +1710,12 @@ export function applyWeaponSkin(gun: GunGroup, weaponIndex: number, skinIndex: n
   }
   const fPbr = getWeaponPBRMaps(fFinish, fHex);
   if (gun.furnitureMat.map !== fPbr.map) {
+    const hadFurnMap = Boolean(gun.furnitureMat.map);
     gun.furnitureMat.map = fPbr.map;
     gun.furnitureMat.normalMap = fPbr.normalMap;
     gun.furnitureMat.roughnessMap = fPbr.roughnessMap;
     gun.furnitureMat.metalnessMap = fPbr.metalnessMap;
-    gun.furnitureMat.needsUpdate = true;
+    if (!hadFurnMap) gun.furnitureMat.needsUpdate = true;
   }
   gun.furnitureMat.color.setHex(0xffffff);
   gun.furnitureMat.roughness = fFinish === 'wood' ? 0.92 : 0.98;
@@ -1732,16 +1739,21 @@ export function applyWeaponSkin(gun: GunGroup, weaponIndex: number, skinIndex: n
 
   // Toggle animated Fire, Ice, Sparkling Diamond, and Glowing Dragon 3D attachments
   const eff = !isDefaultSkin ? q.effectType : undefined;
-  const showFire = eff === 'fire_flame' || eff === 'dragon_fire' || (!isDefaultSkin && q.finish === 'fire');
+  const isRoyaleFire = eff === 'royale_inferno' || Boolean(q.isRoyaleLegendary);
+  const showFire =
+    isRoyaleFire || eff === 'fire_flame' || eff === 'dragon_fire' || (!isDefaultSkin && q.finish === 'fire');
   const showIce = eff === 'frost_crystals' || (!isDefaultSkin && q.finish === 'ice');
   const showDiamond = eff === 'diamond_sparkle' || (!isDefaultSkin && q.finish === 'diamond');
   const showDragon = eff === 'dragon_lights' || eff === 'dragon_fire' || (!isDefaultSkin && q.finish === 'dragon');
 
   if (gun.fireAuraGroup) {
     gun.fireAuraGroup.visible = showFire;
+    gun.fireAuraGroup.scale.setScalar(isRoyaleFire ? 1.18 : 1.0);
     if (showFire && gun.fireAuraMat) {
-      gun.fireAuraMat.uniforms.uColorOuter.value.setHex(glowHex);
-      gun.fireAuraMat.uniforms.uColorCore.value.setHex(eff === 'dragon_fire' ? 0xfde047 : 0xfff7ed);
+      gun.fireAuraMat.uniforms.uColorOuter.value.setHex(isRoyaleFire ? 0xff4500 : glowHex);
+      gun.fireAuraMat.uniforms.uColorCore.value.setHex(
+        isRoyaleFire ? 0xfff3b0 : eff === 'dragon_fire' ? 0xfde047 : 0xfff7ed,
+      );
     }
   }
   if (gun.iceCrystalGroup) {
@@ -1759,7 +1771,7 @@ export function applyWeaponSkin(gun: GunGroup, weaponIndex: number, skinIndex: n
 
   if (gun.muzzleFlashMat) {
     gun.muzzleFlashMat.color.setHex(!isDefaultSkin ? (q.muzzleColor ?? (showGlow ? glowHex : 0xffd54f)) : 0xffd54f);
-    gun.muzzleFlashMat.color.multiplyScalar(isEvo ? 1.85 : 1.45);
+    gun.muzzleFlashMat.color.multiplyScalar(isRoyaleFire ? 2.2 : isEvo ? 1.85 : 1.45);
   }
   setGunDimensions(gun, weaponIndex);
 }
@@ -1967,9 +1979,14 @@ export function updateWeaponGlow(
     gun.glowMat.emissiveIntensity = 0.92 + wave * 0.54;
   }
 
-  // 1. Animated Fire Flame Shader tick
+  // 1. Animated Fire Flame Shader tick (extra blazing intensity for Dimas Royale Legendary skins)
   if (gun.fireAuraGroup?.visible && gun.fireAuraMat) {
-    gun.fireAuraMat.uniforms.uTime.value = timeSec;
+    const isRoyale = q.effectType === 'royale_inferno' || Boolean(q.isRoyaleLegendary);
+    gun.fireAuraMat.uniforms.uTime.value = isRoyale ? timeSec * 1.28 : timeSec;
+    if (isRoyale) {
+      const flicker = 1.12 + 0.14 * Math.sin(timeSec * 11.5);
+      gun.fireAuraGroup.scale.set(1.15, flicker * 1.15, 1.15);
+    }
   }
 
   // 2. Animated Ice Crystal hover & glacial shimmer
@@ -2235,7 +2252,7 @@ export function buildCharacter(s: CharacterLook): CharacterGroup {
     rightArm.add(rShoulder, rUpper, rFore, rHand, f1, f2);
 
     const gun = buildWeapon();
-    gun.position.set(-0.08, -0.09, -0.52);
+    gun.position.set(-0.07, -0.14, -0.44);
     gun.scale.setScalar(0.88);
     rightArm.add(gun);
     upperBody.add(rightArm);
@@ -2326,6 +2343,348 @@ export function buildCharacter(s: CharacterLook): CharacterGroup {
       [new THREE.BoxGeometry(0.46, 0.72, 0.32).translate(0, 0.56, 0), 0x38bdf8],
       [new THREE.BoxGeometry(0.58, 0.96, 0.44).translate(0, 1.46, 0), 0xfacc15],
       [new THREE.BoxGeometry(0.24, 0.24, 0.30).translate(0, 2.08, 0), 0xa855f7],
+    ];
+    lod2Group.add(new THREE.Mesh(mergeColorPartsRaw(l2Parts), proxyMat));
+    return g;
+  }
+
+  // Dedicated 3D Articulated Skeleton Warrior Hero ("Esqueleto Real" — full bone-white skull, open ribcage, spine, pelvis, paired forearm/shin bones, 5-finger skeletal hands holding weapons!)
+  if (s.skeletonHero) {
+    const boneMat = new THREE.MeshPhysicalMaterial({
+      color: 0xeee9df,
+      roughness: 0.46,
+      metalness: 0.04,
+      clearcoat: 0.14,
+      clearcoatRoughness: 0.62,
+    });
+    const boneShadeMat = new THREE.MeshStandardMaterial({
+      color: 0xc9c1b2,
+      roughness: 0.64,
+      metalness: 0.05,
+    });
+    const socketMat = new THREE.MeshStandardMaterial({
+      color: 0x0b0f17,
+      roughness: 0.92,
+      metalness: 0.04,
+    });
+    const eyeGlintMat = new THREE.MeshStandardMaterial({
+      color: 0xbae6fd,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.85,
+      roughness: 0.18,
+      metalness: 0.1,
+    });
+
+    const addBoneShaft = (
+      parent: THREE.Object3D,
+      a: [number, number, number],
+      b: [number, number, number],
+      rTop: number,
+      rBot: number,
+      mat: THREE.Material = boneMat,
+    ) => {
+      const va = new THREE.Vector3(a[0], a[1], a[2]);
+      const vb = new THREE.Vector3(b[0], b[1], b[2]);
+      const dir = vb.clone().sub(va);
+      const len = dir.length();
+      if (len < 0.001) return;
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, len, 8), mat);
+      shaft.position.copy(va).addScaledVector(dir, 0.5);
+      shaft.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      shaft.castShadow = true;
+      shaft.receiveShadow = true;
+      parent.add(shaft);
+    };
+
+    // Ground contact shadow disc planted at y = 0.008
+    const skelShadow = new THREE.Mesh(
+      new THREE.CircleGeometry(0.44, 18),
+      new THREE.MeshBasicMaterial({
+        map: getContactShadowTex(),
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.72,
+      }),
+    );
+    skelShadow.rotation.x = -Math.PI / 2;
+    skelShadow.position.y = 0.008;
+    lod0Group.add(skelShadow);
+
+    const upperBody = new THREE.Group();
+    upperBody.position.set(0, 0.88, 0);
+
+    // Sculpted Pelvis & Sacrum
+    const sacrum = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.14, 7), boneShadeMat);
+    sacrum.rotation.x = Math.PI;
+    sacrum.position.set(0, 0.03, 0.04);
+    sacrum.castShadow = true;
+    upperBody.add(sacrum);
+
+    for (const side of [-1, 1]) {
+      const ilium = new THREE.Mesh(new THREE.SphereGeometry(0.115, 10, 8), boneMat);
+      ilium.scale.set(0.82, 0.92, 0.52);
+      ilium.position.set(side * 0.125, 0.06, -0.01);
+      ilium.rotation.z = side * -0.26;
+      ilium.castShadow = true;
+      upperBody.add(ilium);
+
+      const hipCup = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.018, 6, 10), boneShadeMat);
+      hipCup.position.set(side * 0.145, -0.01, 0);
+      hipCup.rotation.y = Math.PI / 2;
+      upperBody.add(hipCup);
+    }
+    const pubisBridge = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.20, 7), boneMat);
+    pubisBridge.rotation.z = Math.PI / 2;
+    pubisBridge.position.set(0, -0.025, -0.045);
+    upperBody.add(pubisBridge);
+
+    // Articulated Spine (8 stacked vertebrae + dorsal processes)
+    for (let v = 0; v < 8; v++) {
+      const vy = 0.10 + v * 0.072;
+      const vz = 0.042 - Math.sin((v / 7) * Math.PI) * 0.025;
+      const disc = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.038 - v * 0.0012, 0.041 - v * 0.0012, 0.044, 9),
+        v % 2 === 0 ? boneMat : boneShadeMat,
+      );
+      disc.position.set(0, vy, vz);
+      disc.castShadow = true;
+      upperBody.add(disc);
+
+      const spinous = new THREE.Mesh(new THREE.ConeGeometry(0.014, 0.042, 5), boneShadeMat);
+      spinous.rotation.x = Math.PI * 0.58;
+      spinous.position.set(0, vy - 0.005, vz + 0.042);
+      upperBody.add(spinous);
+    }
+
+    // Open Curved Ribcage (6 pairs of tubular bone ribs + central sternum + clavicles + scapulae)
+    const sternum = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.25, 0.026), boneMat);
+    sternum.position.set(0, 0.45, -0.118);
+    sternum.rotation.x = 0.08;
+    sternum.castShadow = true;
+    upperBody.add(sternum);
+
+    for (let r = 0; r < 6; r++) {
+      const ry = 0.56 - r * 0.052;
+      const rxScale = r === 0 ? 0.84 : r === 5 ? 0.78 : 1.06 - Math.abs(r - 2) * 0.06;
+      const ribRad = 0.145 * rxScale;
+      const ribArc = new THREE.Mesh(
+        new THREE.TorusGeometry(ribRad, 0.0145, 7, 16, Math.PI * (r >= 4 ? 1.48 : 1.72)),
+        r % 2 === 0 ? boneMat : boneShadeMat,
+      );
+      ribArc.rotation.x = Math.PI / 2 + 0.14;
+      ribArc.rotation.z = -Math.PI * 0.36;
+      ribArc.scale.set(1.14, 0.86, 1);
+      ribArc.position.set(0, ry, -0.01);
+      ribArc.castShadow = true;
+      upperBody.add(ribArc);
+    }
+
+    // Clavicles & Scapulae
+    for (const side of [-1, 1]) {
+      addBoneShaft(upperBody, [side * 0.03, 0.585, -0.105], [side * 0.245, 0.595, -0.01], 0.017, 0.019, boneMat);
+      const scapula = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.16, 0.024), boneShadeMat);
+      scapula.position.set(side * 0.125, 0.49, 0.095);
+      scapula.rotation.y = side * 0.22;
+      scapula.rotation.z = side * -0.16;
+      scapula.castShadow = true;
+      upperBody.add(scapula);
+    }
+
+    // Sculpted 3D Skull Group (cranium, brow ridge, cheekbones, dark eye sockets + spectral glint, nasal cavity, teeth & jaw)
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 0.68, 0);
+
+    const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.155, 16, 14), boneMat);
+    cranium.position.set(0, 0.175, 0.01);
+    cranium.scale.set(0.94, 1.08, 1.06);
+    cranium.castShadow = true;
+    cranium.receiveShadow = true;
+    headGroup.add(cranium);
+
+    const browRidge = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.036, 0.075), boneMat);
+    browRidge.position.set(0, 0.19, -0.118);
+    headGroup.add(browRidge);
+
+    for (const side of [-1, 1]) {
+      const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), boneMat);
+      cheek.position.set(side * 0.092, 0.112, -0.105);
+      cheek.scale.set(0.95, 0.85, 0.85);
+      headGroup.add(cheek);
+
+      const eyeSocket = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 8), socketMat);
+      eyeSocket.position.set(side * 0.056, 0.15, -0.126);
+      eyeSocket.scale.set(1.02, 0.92, 0.58);
+      headGroup.add(eyeSocket);
+
+      const eyeGlint = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), eyeGlintMat);
+      eyeGlint.position.set(side * 0.056, 0.15, -0.144);
+      headGroup.add(eyeGlint);
+    }
+
+    const nasalCavity = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.046, 4), socketMat);
+    nasalCavity.position.set(0, 0.108, -0.146);
+    headGroup.add(nasalCavity);
+
+    const maxilla = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.068, 0.052, 12), boneMat);
+    maxilla.position.set(0, 0.078, -0.092);
+    headGroup.add(maxilla);
+
+    const teethBack = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.036, 0.04), socketMat);
+    teethBack.position.set(0, 0.055, -0.132);
+    headGroup.add(teethBack);
+
+    for (let t = -2; t <= 2; t++) {
+      const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.026, 0.016), boneMat);
+      tooth.position.set(t * 0.02, 0.057, -0.148);
+      headGroup.add(tooth);
+    }
+
+    const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.048, 0.115), boneShadeMat);
+    jaw.position.set(0, 0.024, -0.088);
+    jaw.castShadow = true;
+    headGroup.add(jaw);
+
+    upperBody.add(headGroup);
+
+    // Articulated Skeletal Right Arm (shoulder -> humerus -> elbow -> radius & ulna -> 5 skeletal fingers gripping weapon!)
+    const rightArm = new THREE.Group();
+    rightArm.position.set(0.265, 0.56, 0);
+    const rShoulderBall = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), boneMat);
+    rightArm.add(rShoulderBall);
+    addBoneShaft(rightArm, [0, 0, 0], [-0.02, -0.24, -0.05], 0.025, 0.021, boneMat);
+    const rElbow = new THREE.Mesh(new THREE.SphereGeometry(0.033, 8, 8), boneShadeMat);
+    rElbow.position.set(-0.02, -0.24, -0.05);
+    rightArm.add(rElbow);
+    // Paired radius & ulna bones leading directly to pistol grip
+    addBoneShaft(rightArm, [-0.01, -0.24, -0.05], [-0.058, -0.23, -0.31], 0.016, 0.013, boneMat);
+    addBoneShaft(rightArm, [-0.03, -0.25, -0.05], [-0.078, -0.245, -0.31], 0.014, 0.012, boneShadeMat);
+    const rWrist = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.034, 0.052), boneMat);
+    rWrist.position.set(-0.068, -0.235, -0.325);
+    rightArm.add(rWrist);
+    // 4 bony fingers + thumb curled firmly around the weapon's pistol grip
+    for (let fi = 0; fi < 4; fi++) {
+      const fBone = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.007, 0.064, 6), boneMat);
+      fBone.position.set(-0.055, -0.22 - fi * 0.014, -0.352);
+      fBone.rotation.z = Math.PI * 0.44;
+      fBone.rotation.y = 0.25;
+      rightArm.add(fBone);
+    }
+    const rThumb = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.008, 0.052, 6), boneShadeMat);
+    rThumb.position.set(-0.088, -0.21, -0.342);
+    rThumb.rotation.z = -0.65;
+    rightArm.add(rThumb);
+
+    // Mount weapon directly in right skeletal hand (pistol grip centered inside palm/fingers!)
+    const gun = buildWeapon();
+    gun.position.set(-0.07, -0.14, -0.45);
+    gun.scale.setScalar(0.88);
+    rightArm.add(gun);
+    upperBody.add(rightArm);
+
+    // Articulated Skeletal Left Arm (shoulder -> humerus -> radius & ulna -> 5 bony fingers supporting rifle barrel!)
+    const leftArm = new THREE.Group();
+    leftArm.position.set(-0.265, 0.56, 0);
+    const lShoulderBall = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), boneMat);
+    leftArm.add(lShoulderBall);
+    addBoneShaft(leftArm, [0, 0, 0], [0, -0.27, -0.05], 0.025, 0.021, boneMat);
+    const lElbow = new THREE.Mesh(new THREE.SphereGeometry(0.033, 8, 8), boneShadeMat);
+    lElbow.position.set(0, -0.27, -0.05);
+    leftArm.add(lElbow);
+    addBoneShaft(leftArm, [-0.01, -0.27, -0.05], [0.01, -0.52, -0.16], 0.016, 0.013, boneMat);
+    addBoneShaft(leftArm, [0.012, -0.27, -0.05], [0.03, -0.52, -0.16], 0.014, 0.012, boneShadeMat);
+    const lWrist = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.034, 0.052), boneMat);
+    lWrist.position.set(0.02, -0.54, -0.17);
+    leftArm.add(lWrist);
+    for (let fi = 0; fi < 4; fi++) {
+      const fBone = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.007, 0.068, 6), boneMat);
+      fBone.position.set(0.004 + fi * 0.011, -0.575, -0.195);
+      fBone.rotation.x = 0.42;
+      leftArm.add(fBone);
+    }
+    upperBody.add(leftArm);
+
+    lod0Group.add(upperBody);
+    g.upperBody = upperBody;
+    g.headGroup = headGroup;
+    g.rightArm = rightArm;
+    g.leftArm = leftArm;
+    g.gun = gun;
+
+    // Articulated Skeletal Legs (femur -> patella knee -> tibia & fibula -> skeletal feet planted flush at y = 0!)
+    const shins: THREE.Group[] = [];
+    const feet: THREE.Group[] = [];
+    g.legs = [-0.145, 0.145].map((lx) => {
+      const lg = new THREE.Group();
+      lg.position.set(lx, 0.88, 0);
+      const hipBall = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 8), boneMat);
+      lg.add(hipBall);
+      addBoneShaft(lg, [0, 0, 0], [0, -0.44, 0], 0.032, 0.026, boneMat);
+
+      const sg = new THREE.Group();
+      sg.position.set(0, -0.44, 0);
+      const kneeCondyle = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), boneShadeMat);
+      kneeCondyle.scale.set(1.12, 0.88, 1.0);
+      sg.add(kneeCondyle);
+      const patella = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 6), boneMat);
+      patella.position.set(0, 0.005, -0.042);
+      patella.scale.set(1, 1.1, 0.55);
+      sg.add(patella);
+      // Paired tibia & fibula
+      addBoneShaft(sg, [0, 0, 0], [0, -0.38, 0], 0.027, 0.022, boneMat);
+      addBoneShaft(sg, [lx > 0 ? 0.022 : -0.022, -0.02, 0.012], [lx > 0 ? 0.02 : -0.02, -0.37, 0.008], 0.012, 0.011, boneShadeMat);
+
+      const fg = new THREE.Group();
+      fg.position.set(0, -0.38, 0);
+      const ankle = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), boneShadeMat);
+      fg.add(ankle);
+      const calcaneus = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.048, 0.09), boneMat);
+      calcaneus.position.set(0, -0.034, 0.012);
+      calcaneus.castShadow = true;
+      fg.add(calcaneus);
+      // 4 articulated skeletal toe rays resting flush on ground (y = -0.06 -> world y = 0.00)
+      for (let ti = -1.5; ti <= 1.5; ti += 1) {
+        const toe = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.008, 0.135, 6), boneMat);
+        toe.rotation.x = Math.PI / 2;
+        toe.position.set(ti * 0.019, -0.046, -0.072);
+        toe.castShadow = true;
+        fg.add(toe);
+      }
+      sg.add(fg);
+      feet.push(fg);
+
+      lg.add(sg);
+      shins.push(sg);
+      lod0Group.add(lg);
+      return lg;
+    });
+    g.shins = shins;
+    g.feet = feet;
+
+    // Lightweight LOD1 & LOD2 bone-white silhouettes for Esqueleto Real
+    const proxyMat = getLodProxyMat();
+    const l1Parts: [THREE.BufferGeometry, number][] = [
+      [new THREE.CylinderGeometry(0.16, 0.12, 0.56, 8).translate(0, 1.24, 0), 0xebe6dc],
+      [new THREE.SphereGeometry(0.16, 10, 8).translate(0, 1.76, 0), 0xf4f0e8],
+    ];
+    lod1Group.add(new THREE.Mesh(mergeColorPartsRaw(l1Parts), proxyMat));
+    const legGeo = getLodSimpleLegGeo();
+    const lod1LegMat = new THREE.MeshStandardMaterial({ color: 0xe2dcd0, roughness: 0.65 });
+    g.lod1Legs = [-0.145, 0.145].map((lx) => {
+      const lm = new THREE.Mesh(legGeo, lod1LegMat);
+      lm.position.set(lx, 0.88, 0);
+      lm.scale.set(0.55, 1, 0.55);
+      lod1Group.add(lm);
+      return lm;
+    });
+    const lod1Gun = new THREE.Mesh(getLodSimpleGunGeo(), proxyMat);
+    lod1Gun.position.set(0.24, 1.2, -0.24);
+    lod1Group.add(lod1Gun);
+    g.lod1Gun = lod1Gun;
+
+    const l2Parts: [THREE.BufferGeometry, number][] = [
+      [new THREE.BoxGeometry(0.28, 0.84, 0.20).translate(0, 0.42, 0), 0xd8d1c2],
+      [new THREE.BoxGeometry(0.38, 0.68, 0.24).translate(0, 1.22, 0), 0xebe6dc],
+      [new THREE.BoxGeometry(0.28, 0.32, 0.28).translate(0, 1.78, 0), 0xf4f0e8],
     ];
     lod2Group.add(new THREE.Mesh(mergeColorPartsRaw(l2Parts), proxyMat));
     return g;
@@ -3175,7 +3534,7 @@ export function buildCharacter(s: CharacterLook): CharacterGroup {
 
   // Mount Gun inside rightArm so pistol grip sits squarely in the right hand with the buttstock 100% clear of the chest
   const gun = buildWeapon();
-  gun.position.set(-0.08, -0.09, -0.52);
+  gun.position.set(-0.07, -0.12, -0.46);
   gun.scale.setScalar(0.88);
   rightArm.add(gun);
   upperBody.add(rightArm);
@@ -3407,17 +3766,31 @@ export function buildCharacter(s: CharacterLook): CharacterGroup {
 
   if (s.glbModel) {
     const hideProcedural = [upperBody, ...g.legs];
+    for (const part of hideProcedural) {
+      if (part !== gun) part.visible = false;
+    }
+    const attachOptions = {
+      labelText: s.playerNick || s.n,
+      labelSub: s.playerNick ? `${s.n} · ${s.subtitle || 'Operador 3D GLB'}` : s.subtitle || 'Operador 3D GLB',
+      accentHex: s.accentHex || '#38bdf8',
+      verified: Boolean(s.verified),
+      customHeroStyle: s.customHeroStyle,
+      tint: s.glbTint,
+      modularOutfit: s.modularOutfit,
+    };
     const cachedGlb = getCachedHeroGlb(s.glbModel);
     if (cachedGlb) {
-      g.glbController = attachGlbHeroController(cachedGlb, lod0Group, gun, hideProcedural);
+      g.glbController = attachGlbHeroController(cachedGlb, lod0Group, gun, hideProcedural, attachOptions);
     } else {
       void preloadHeroGlb(s.glbModel)
         .then((gltf) => {
           if (g.glbDisposed) return;
-          g.glbController = attachGlbHeroController(gltf, lod0Group, gun, hideProcedural);
+          g.glbController = attachGlbHeroController(gltf, lod0Group, gun, hideProcedural, attachOptions);
         })
         .catch(() => {
-          /* keep fallback procedural mesh if GLB fails */
+          for (const part of hideProcedural) {
+            if (part !== gun) part.visible = true;
+          }
         });
     }
   }
@@ -4086,136 +4459,180 @@ export interface PlaneMeshGroup extends THREE.Group {
   props: THREE.Group[];
 }
 
-// Compact stealth Bat-Jet (~11.5m wingspan, ~11m length) replacing the oversized white cargo plane
+// Heavy Stealth Bat-Jet (~25m wingspan, ~24m length) — larger, imposing Batman aircraft with low draw-call footprint
 export function buildPlane(): PlaneMeshGroup {
   const g = new THREE.Group() as PlaneMeshGroup;
+  const jet = new THREE.Group();
 
-  const matteBlack = new THREE.MeshStandardMaterial({ color: 0x12151c, roughness: 0.38, metalness: 0.72 });
-  const carbonTrim = new THREE.MeshStandardMaterial({ color: 0x1e2430, roughness: 0.28, metalness: 0.85 });
-  const goldTrim = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.28, metalness: 0.9, emissive: 0x451a03, emissiveIntensity: 0.2 });
+  const matteBlack = new THREE.MeshStandardMaterial({ color: 0x10131a, roughness: 0.36, metalness: 0.74 });
+  const carbonTrim = new THREE.MeshStandardMaterial({ color: 0x1e2533, roughness: 0.28, metalness: 0.86 });
+  const goldTrim = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
+    roughness: 0.26,
+    metalness: 0.9,
+    emissive: 0x451a03,
+    emissiveIntensity: 0.28,
+  });
   const canopyMat = new THREE.MeshStandardMaterial({
     color: 0x0f172a,
     roughness: 0.08,
     metalness: 0.92,
     emissive: 0x0284c7,
-    emissiveIntensity: 0.28,
+    emissiveIntensity: 0.34,
   });
-  const afterburnerMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9 });
+  const afterburnerMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.92 });
   const coreBurnMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+  const navRedMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  const navGreenMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
 
   // Central stealth fuselage & angular nose cone
-  const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.95, 7.6, 8), matteBlack);
+  const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 1.05, 8.2, 8), matteBlack);
   hull.rotation.x = Math.PI / 2;
-  hull.scale.set(1.35, 0.72, 1);
-  g.add(hull);
+  hull.scale.set(1.42, 0.76, 1);
+  jet.add(hull);
 
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.66, 3.1, 6), matteBlack);
+  // Armored dorsal spine & underbelly drop bay
+  const spine = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.42, 5.4), carbonTrim);
+  spine.position.set(0, 0.44, 0.35);
+  jet.add(spine);
+
+  const bellyBay = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.36, 4.2), carbonTrim);
+  bellyBay.position.set(0, -0.56, 0.55);
+  jet.add(bellyBay);
+
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.72, 3.4, 6), matteBlack);
   nose.rotation.x = -Math.PI / 2;
-  nose.scale.set(1.25, 1, 0.65);
-  nose.position.set(0, -0.04, -5.25);
-  g.add(nose);
+  nose.scale.set(1.28, 1, 0.66);
+  nose.position.set(0, -0.04, -5.65);
+  jet.add(nose);
 
-  // Dorsal gold tactical Bat-crest stripe
-  const crest = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.08, 3.4), goldTrim);
-  crest.position.set(0, 0.45, 0.3);
-  g.add(crest);
+  // Dorsal gold tactical Bat-crest stripe & emblem wings
+  const crest = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.09, 3.8), goldTrim);
+  crest.position.set(0, 0.68, 0.35);
+  jet.add(crest);
+
+  const batEmblem = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.07, 0.72), goldTrim);
+  batEmblem.position.set(0, 0.68, 0.15);
+  jet.add(batEmblem);
 
   // Smoked armored cockpit canopy
-  const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.64, 12, 8), canopyMat);
-  canopy.scale.set(0.88, 0.56, 2.25);
-  canopy.position.set(0, 0.52, -1.75);
-  g.add(canopy);
+  const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.68, 12, 8), canopyMat);
+  canopy.scale.set(0.92, 0.58, 2.35);
+  canopy.position.set(0, 0.62, -1.85);
+  jet.add(canopy);
 
-  // Sculpted scalloped Bat-Wing silhouette (ExtrudeGeometry)
+  // Sculpted scalloped Bat-Wing silhouette (wider & bolder)
   const wingShape = new THREE.Shape();
-  wingShape.moveTo(0, -2.5);
-  wingShape.lineTo(1.35, -1.8);
-  wingShape.lineTo(5.75, 1.45);
-  wingShape.lineTo(5.1, 2.85);
-  wingShape.quadraticCurveTo(3.8, 1.85, 2.95, 2.65);
-  wingShape.quadraticCurveTo(1.85, 1.75, 1.15, 2.45);
-  wingShape.lineTo(0, 2.2);
-  wingShape.lineTo(-1.15, 2.45);
-  wingShape.quadraticCurveTo(-1.85, 1.75, -2.95, 2.65);
-  wingShape.quadraticCurveTo(-3.8, 1.85, -5.1, 2.85);
-  wingShape.lineTo(-5.75, 1.45);
-  wingShape.lineTo(-1.35, -1.8);
+  wingShape.moveTo(0, -2.8);
+  wingShape.lineTo(1.55, -2.0);
+  wingShape.lineTo(6.45, 1.45);
+  wingShape.lineTo(5.75, 3.15);
+  wingShape.quadraticCurveTo(4.25, 2.05, 3.25, 2.95);
+  wingShape.quadraticCurveTo(2.05, 1.9, 1.25, 2.7);
+  wingShape.lineTo(0, 2.45);
+  wingShape.lineTo(-1.25, 2.7);
+  wingShape.quadraticCurveTo(-2.05, 1.9, -3.25, 2.95);
+  wingShape.quadraticCurveTo(-4.25, 2.05, -5.75, 3.15);
+  wingShape.lineTo(-6.45, 1.45);
+  wingShape.lineTo(-1.55, -2.0);
   wingShape.closePath();
 
   const wingGeo = new THREE.ExtrudeGeometry(wingShape, {
-    depth: 0.16,
+    depth: 0.2,
     bevelEnabled: true,
-    bevelThickness: 0.04,
-    bevelSize: 0.08,
+    bevelThickness: 0.05,
+    bevelSize: 0.09,
     bevelSegments: 1,
   });
   wingGeo.rotateX(Math.PI / 2);
   const wings = new THREE.Mesh(wingGeo, matteBlack);
-  wings.position.set(0, 0.06, 0.55);
-  g.add(wings);
+  wings.position.set(0, 0.08, 0.55);
+  jet.add(wings);
 
-  // Forward Bat-Canards
+  // Forward Bat-Canards, Armored Air Intakes & Wingtip Navigation Beacons
+  const canardGeo = new THREE.BoxGeometry(1.35, 0.08, 0.72);
+  const intakeGeo = new THREE.BoxGeometry(0.76, 0.58, 2.35);
+  const stripeGeo = new THREE.BoxGeometry(3.4, 0.06, 0.24);
+  const navGeo = new THREE.SphereGeometry(0.14, 6, 5);
   for (const sx of [-1, 1]) {
-    const canard = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.07, 0.65), carbonTrim);
-    canard.position.set(sx * 1.1, 0.05, -2.7);
+    const canard = new THREE.Mesh(canardGeo, carbonTrim);
+    canard.position.set(sx * 1.25, 0.06, -2.95);
     canard.rotation.y = sx * -0.45;
-    g.add(canard);
+    jet.add(canard);
 
-    // Wingtip tactical navigation beacons
-    const nav = new THREE.Mesh(
-      new THREE.SphereGeometry(0.11, 6, 5),
-      new THREE.MeshBasicMaterial({ color: sx < 0 ? 0xef4444 : 0x22c55e }),
-    );
-    nav.position.set(sx * 5.65, 0.02, 2.05);
-    g.add(nav);
+    const intake = new THREE.Mesh(intakeGeo, carbonTrim);
+    intake.position.set(sx * 1.38, -0.02, -0.35);
+    jet.add(intake);
+
+    const wingStripe = new THREE.Mesh(stripeGeo, goldTrim);
+    wingStripe.position.set(sx * 3.55, 0.16, 0.95);
+    wingStripe.rotation.y = sx * 0.42;
+    jet.add(wingStripe);
+
+    const nav = new THREE.Mesh(navGeo, sx < 0 ? navRedMat : navGreenMat);
+    nav.position.set(sx * 6.32, 0.05, 2.2);
+    jet.add(nav);
   }
 
   // Twin canted Bat-Ear vertical tail stabilizers
+  const finGeo = new THREE.BoxGeometry(0.14, 2.15, 1.65);
+  const finTrimGeo = new THREE.BoxGeometry(0.16, 0.18, 1.3);
   for (const sx of [-1, 1]) {
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.85, 1.45), carbonTrim);
-    fin.position.set(sx * 1.35, 0.92, 2.65);
+    const fin = new THREE.Mesh(finGeo, carbonTrim);
+    fin.position.set(sx * 1.55, 1.05, 2.85);
     fin.rotation.z = sx * -0.34;
     fin.rotation.x = 0.24;
-    g.add(fin);
+    jet.add(fin);
 
-    const finTrim = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.16, 1.15), goldTrim);
-    finTrim.position.set(sx * 1.62, 1.62, 2.9);
+    const finTrim = new THREE.Mesh(finTrimGeo, goldTrim);
+    finTrim.position.set(sx * 1.85, 1.85, 3.12);
     finTrim.rotation.z = sx * -0.34;
     finTrim.rotation.x = 0.24;
-    g.add(finTrim);
+    jet.add(finTrim);
   }
 
-  // Twin rear jet nacelles with spinning turbine cores & glowing afterburners
+  // Twin heavy rear jet nacelles with spinning turbine cores & glowing afterburners
   g.props = [];
-  const nozzleGeo = new THREE.CylinderGeometry(0.42, 0.34, 1.8, 10);
+  const nozzleGeo = new THREE.CylinderGeometry(0.48, 0.38, 2.05, 10);
   nozzleGeo.rotateX(Math.PI / 2);
-  const flameGeo = new THREE.ConeGeometry(0.32, 1.65, 8);
+  const flameGeo = new THREE.ConeGeometry(0.38, 2.25, 8);
   flameGeo.rotateX(Math.PI / 2);
-  const bladeGeo = new THREE.BoxGeometry(0.58, 0.08, 0.05);
+  const innerFlameGeo = new THREE.ConeGeometry(0.22, 1.3, 6);
+  innerFlameGeo.rotateX(Math.PI / 2);
+  const bladeGeo = new THREE.BoxGeometry(0.68, 0.09, 0.06);
 
   for (const sx of [-1, 1]) {
     const pod = new THREE.Mesh(nozzleGeo, carbonTrim);
-    pod.position.set(sx * 0.92, 0.02, 3.05);
-    g.add(pod);
+    pod.position.set(sx * 1.05, 0.02, 3.25);
+    jet.add(pod);
 
     const flame = new THREE.Mesh(flameGeo, afterburnerMat);
-    flame.position.set(sx * 0.92, 0.02, 4.65);
-    g.add(flame);
+    flame.position.set(sx * 1.05, 0.02, 5.15);
+    jet.add(flame);
 
-    const innerFlame = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.95, 6), coreBurnMat);
-    innerFlame.rotation.x = Math.PI / 2;
-    innerFlame.position.set(sx * 0.92, 0.02, 4.35);
-    g.add(innerFlame);
+    const innerFlame = new THREE.Mesh(innerFlameGeo, coreBurnMat);
+    innerFlame.position.set(sx * 1.05, 0.02, 4.72);
+    jet.add(innerFlame);
 
     const turbine = new THREE.Group();
-    turbine.position.set(sx * 0.92, 0.02, 3.9);
+    turbine.position.set(sx * 1.05, 0.02, 4.22);
     const b1 = new THREE.Mesh(bladeGeo, goldTrim);
     const b2 = new THREE.Mesh(bladeGeo, goldTrim);
     b2.rotation.z = Math.PI / 2;
     turbine.add(b1, b2);
-    g.add(turbine);
+    jet.add(turbine);
     g.props.push(turbine);
   }
+
+  // Scale up the Bat-Jet dramatically (~2.15x) for an unmistakable heroic Batman aircraft silhouette
+  jet.scale.setScalar(2.15);
+  jet.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh) {
+      obj.castShadow = false;
+      obj.receiveShadow = false;
+    }
+  });
+  g.add(jet);
 
   return g;
 }

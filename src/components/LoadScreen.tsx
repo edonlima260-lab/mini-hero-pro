@@ -3,9 +3,12 @@ import { ChevronRight, Globe, Shield, Users, Volume2, VolumeX, Wifi } from 'luci
 import tacticalDesktopSplash from '../assets/images/loadscreen_island_drop_1794673141719.jpg';
 import tacticalPortraitSplash from '../assets/images/cinematic_firefight_action_1794674811540.jpg';
 import cinematicJetStrikeImg from '../assets/images/cinematic_jet_strike_1794674811008.jpg';
-import cinematicFirefightImg from '../assets/images/cinematic_firefight_action_1794674811540.jpg';
 import loadscreenArsenalImg from '../assets/images/loadscreen_realistic_arsenal_1794673575133.jpg';
 import loadscreenAirdropImg from '../assets/images/loadscreen_airdrop_supply_1794673143054.jpg';
+import mhpBatjetTowersImg from '../assets/images/loadscreen_mhp_batjet_towers_1796010037390.jpg';
+import mhpHeroHangarImg from '../assets/images/loadscreen_mhp_hero_hangar_1796010057196.jpg';
+import mhpSniperRidgeImg from '../assets/images/loadscreen_mhp_sniper_ridge_1796010038613.jpg';
+import mhpTacticalClashImg from '../assets/images/loadscreen_mhp_tactical_clash_1796010038429.jpg';
 import { APP_VERSION, TOTAL_MATCH_PLAYERS } from '../game/constants';
 import { AnimatedGameLogo } from './AnimatedGameLogo';
 import {
@@ -69,20 +72,25 @@ interface ReactorRing {
   color: string;
 }
 
-const TRAILER_DURATION_SEC = 16;
-
+const SCENE_SLIDE_SEC = 3;
 const TRAILER_CHAPTERS = [
-  { start: 0, end: 4, title: 'ESQUADRÃO ELITE · PROTOCOLO TÁTICO', sub: 'Heróis 3D em GLB & Ação Imediata' },
-  { start: 4, end: 8, title: 'INVASÃO AÉREA · JATO TÁTICO', sub: 'Salto Tático de Alta Altitude' },
-  { start: 8, end: 12, title: 'ARSENAL 3D · FOGO REAL', sub: 'Skins PBR & Balística Avançada' },
-  { start: 12, end: 16, title: 'BERMUDA & SQUAD 4V4', sub: 'Convergência Multijogador' },
+  { start: 0, end: 3, title: 'MINI HERO PRO · BAT-JET SOBRE TORRES', sub: 'Salto Estratégico sobre Morros e Torres Gigantes' },
+  { start: 3, end: 6, title: 'MINI HERO PRO · HANGAR DO ESQUADRÃO', sub: 'Heróis de Elite Prontos para a Operação' },
+  { start: 6, end: 9, title: 'MINI HERO PRO · VIGIA DA SERRA', sub: 'Snipers de Longa Distância & Drops Aéreos' },
+  { start: 9, end: 12, title: 'MINI HERO PRO · CHOQUE NA CHUVA', sub: 'Paredes de Gelo & Combate Tático sob Chuva' },
+  { start: 12, end: 15, title: 'MINI HERO PRO · INVASÃO NA ILHA', sub: 'Terreno 3D Realista & Exploração Total' },
+  { start: 15, end: 18, title: 'MINI HERO PRO · ATAQUE AÉREO', sub: 'Jatos Supersônicos & Ação em Alta Altitude' },
+  { start: 18, end: 21, title: 'MINI HERO PRO · ARSENAL BALÍSTICO', sub: '18 Armas com Sons Reais, Ecos e Acessórios' },
+  { start: 21, end: 24, title: 'MINI HERO PRO · DROP DE SUPRIMENTOS', sub: 'Bermuda Battle Royale & Arenas Squad 4v4' },
 ];
+const TRAILER_DURATION_SEC = TRAILER_CHAPTERS.length * SCENE_SLIDE_SEC;
 
 const LOADING_TIPS: string[] = [
-  'Dica: Todos saltam desarmados da Aeronave Tática — procure armas e munições ao pousar.',
-  'Dica: Desbloqueie os 10 Heróis 3D em GLB na Loja de Dimas com animações completas de corrida, salto, loot, cura e tiro.',
-  'Dica: Adicione jogadores reais pelo Nick ou ID e jogue junto em Bermuda ou nas 5 arenas Squad 4v4.',
+  'Dica: Pressione [TAB] ou [I] na partida para abrir o Inventário, equipar miras/silenciadores e descartar itens no chão.',
+  'Dica: Tiros distantes soam abafados pelo ar — ouça os ecos nos morros para localizar confrontos no mapa.',
+  'Dica: Todos saltam desarmados do Bat-Jet — pouse perto de casas ou torres para coletar armas e mochila.',
   'Dica: Paredes de gelo bloqueiam disparos inimigos imediatamente durante trocas em campo aberto.',
+  'Dica: Colete silenciadores, miras térmicas, coronhas e carregadores para turbinar seu arsenal na partida.',
 ];
 
 // Heroic minor-to-major brass/strings progression (Hz roots & triads)
@@ -113,6 +121,7 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
   const [videoTime, setVideoTime] = useState(0);
   const [audioMuted, setAudioMuted] = useState(false);
   const [audioUnlocked, setAudioUnlocked] = useState(false);
+  const manualSeekSecRef = useRef<number | null>(null);
 
   const audioMutedRef = useRef(audioMuted);
   audioMutedRef.current = audioMuted;
@@ -299,19 +308,35 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
     [],
   );
 
-  // Attempt autoplay + unlock on first user interaction anywhere on LoadScreen
+  // Attempt autoplay + unlock ONCE on first user interaction anywhere on LoadScreen (prevents overlapping audio bursts)
   useEffect(() => {
+    let unlockedOnce = false;
+    const removeUnlockListeners = () => {
+      window.removeEventListener('touchstart', unlock);
+      window.removeEventListener('touchend', unlock);
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('click', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+
     const ctx = ensureAudioReady();
     if (ctx && ctx.state === 'running') {
+      unlockedOnce = true;
       playTrailerSfx('chord', 0);
       playTrailerSfx('taiko');
     }
 
     const unlock = () => {
+      if (unlockedOnce) {
+        removeUnlockListeners();
+        return;
+      }
       const unlockedCtx = ensureAudioReady();
       if (unlockedCtx) {
         void unlockMobileAudioContext(unlockedCtx).then((ok) => {
-          if (ok || unlockedCtx.state === 'running') {
+          if (!unlockedOnce && (ok || unlockedCtx.state === 'running')) {
+            unlockedOnce = true;
+            removeUnlockListeners();
             setAudioUnlocked(true);
             playTrailerSfx('chord', 0);
             playTrailerSfx('taiko');
@@ -320,11 +345,13 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
       }
     };
 
-    window.addEventListener('touchstart', unlock, { passive: true });
-    window.addEventListener('touchend', unlock, { passive: true });
-    window.addEventListener('pointerdown', unlock, { passive: true });
-    window.addEventListener('click', unlock, { passive: true });
-    window.addEventListener('keydown', unlock, { passive: true });
+    if (!unlockedOnce) {
+      window.addEventListener('touchstart', unlock, { passive: true });
+      window.addEventListener('touchend', unlock, { passive: true });
+      window.addEventListener('pointerdown', unlock, { passive: true });
+      window.addEventListener('click', unlock, { passive: true });
+      window.addEventListener('keydown', unlock, { passive: true });
+    }
 
     // Orchestral theme pulse every 3.9s & rhythmic taiko beat
     let chordStep = 1;
@@ -367,10 +394,13 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
     let cancelled = false;
     let settled = 0;
     const sources = [
+      mhpBatjetTowersImg,
+      mhpHeroHangarImg,
+      mhpSniperRidgeImg,
+      mhpTacticalClashImg,
       tacticalDesktopSplash,
       tacticalPortraitSplash,
       cinematicJetStrikeImg,
-      cinematicFirefightImg,
       loadscreenArsenalImg,
       loadscreenAirdropImg,
     ];
@@ -437,16 +467,19 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
       arr[idx] = img;
     };
 
-    const sceneImages: HTMLImageElement[] = [];
-    const loaded = [false, false, false, false, false, false];
-    [
+    const sceneSources = [
+      mhpBatjetTowersImg,
+      mhpHeroHangarImg,
+      mhpSniperRidgeImg,
+      mhpTacticalClashImg,
       tacticalDesktopSplash,
-      tacticalPortraitSplash,
       cinematicJetStrikeImg,
       loadscreenArsenalImg,
-      cinematicFirefightImg,
       loadscreenAirdropImg,
-    ].forEach((src, i) => loadImg(src, i, loaded, sceneImages));
+    ];
+    const sceneImages: HTMLImageElement[] = [];
+    const loaded = sceneSources.map(() => false);
+    sceneSources.forEach((src, i) => loadImg(src, i, loaded, sceneImages));
 
     const jets: JetEntity[] = [];
     const tracers: TracerBeam[] = [];
@@ -676,37 +709,46 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
       const isPortrait = h > w * 1.05;
 
       if (dt > 0) {
-        elapsed = (elapsed + dt) % TRAILER_DURATION_SEC;
+        const isMobileScreen = Math.min(w, h) < 768;
+        if (manualSeekSecRef.current !== null) {
+          elapsed = manualSeekSecRef.current % TRAILER_DURATION_SEC;
+          manualSeekSecRef.current = null;
+          setVideoTime(elapsed);
+        } else {
+          elapsed = (elapsed + dt) % TRAILER_DURATION_SEC;
+        }
         uiSync += dt;
-        if (uiSync >= 0.09) {
+        if (uiSync >= 0.25) {
           uiSync = 0;
           setVideoTime(elapsed);
         }
 
-        const chap = Math.floor(elapsed / 4);
+        const chap = Math.floor(elapsed / SCENE_SLIDE_SEC) % sceneSources.length;
         if (chap !== lastChapter) {
           lastChapter = chap;
-          flashWhite = reducedShake ? 0.14 : 0.28;
-          shake = Math.max(shake, reducedShake ? 1.5 : 6);
+          flashWhite = reducedShake ? 0.14 : 0.24;
+          shake = Math.max(shake, reducedShake ? 1.5 : 5);
           playTrailerSfx('taiko');
         }
 
         jetTimer -= dt;
         if (jetTimer <= 0) {
           spawnJetSquad(w, h);
-          jetTimer = chap === 1 ? 1.15 : 2.5;
+          jetTimer = (chap === 0 || chap === 5 ? 1.25 : 2.6) * (isMobileScreen ? 1.35 : 1.0);
         }
 
         tracerTimer -= dt;
         if (tracerTimer <= 0) {
-          spawnTracerFire(w, h);
-          tracerTimer = chap === 2 ? 0.085 : 0.22;
+          if (tracers.length < (isMobileScreen ? 10 : 22)) {
+            spawnTracerFire(w, h);
+          }
+          tracerTimer = (chap === 3 || chap === 6 ? 0.095 : 0.24) * (isMobileScreen ? 1.45 : 1.0);
         }
 
         ringTimer -= dt;
         if (ringTimer <= 0) {
           spawnArcPulse(w, h);
-          ringTimer = chap === 0 || chap === 3 ? 1.1 : 1.9;
+          ringTimer = (chap === 1 || chap === 7 ? 1.15 : 2.0) * (isMobileScreen ? 1.3 : 1.0);
         }
       }
 
@@ -722,25 +764,35 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
       ctx.fillRect(0, 0, w, h);
       ctx.translate(sx, sy);
 
-      // 4-chapter crossfading Tactical Squad & Combat scenes with Ken Burns pan & zoom
-      const heroSplashIdx = isPortrait ? 1 : 0;
-      const a0 = elapsed < 4 ? 1 : elapsed < 4.8 ? 1 - (elapsed - 4) / 0.8 : elapsed > 15.2 ? (elapsed - 15.2) / 0.8 : 0;
-      const a1 = elapsed >= 3.4 && elapsed < 8.6 ? Math.min(1, (elapsed - 3.4) / 0.7) * (elapsed > 7.8 ? Math.max(0, (8.6 - elapsed) / 0.8) : 1) : 0;
-      const a2 = elapsed >= 7.6 && elapsed < 12.6 ? Math.min(1, (elapsed - 7.6) / 0.7) * (elapsed > 11.8 ? Math.max(0, (12.6 - elapsed) / 0.8) : 1) : 0;
-      const a3 = elapsed >= 11.6 ? Math.min(1, (elapsed - 11.6) / 0.7) * (elapsed > 15.2 ? Math.max(0, (16 - elapsed) / 0.8) : 1) : 0;
+      // 8-scene smooth crossfading Mini Hero Pro loading screen gallery with Ken Burns motion
+      const sceneCount = sceneImages.length;
+      const exactIdx = elapsed / SCENE_SLIDE_SEC;
+      const curIdx = Math.floor(exactIdx) % sceneCount;
+      const nextIdx = (curIdx + 1) % sceneCount;
+      const localFrac = exactIdx - Math.floor(exactIdx);
+      const fadeStart = 0.76;
+      const nextAlpha = localFrac > fadeStart ? Math.min(1, (localFrac - fadeStart) / (1 - fadeStart)) : 0;
+      const curAlpha = 1 - nextAlpha * 0.88;
 
-      const zoom = 1.06 + Math.sin(elapsed * 0.45) * 0.045;
-      if (loaded[heroSplashIdx]) {
-        drawCoverImage(sceneImages[heroSplashIdx], zoom, Math.sin(elapsed * 0.5) * 16, Math.cos(elapsed * 0.4) * 8, a0);
+      const zoom = 1.05 + Math.sin(elapsed * 0.42) * 0.04;
+      const panSign = curIdx % 2 === 0 ? 1 : -1;
+      if (loaded[curIdx]) {
+        drawCoverImage(
+          sceneImages[curIdx],
+          zoom + localFrac * 0.04,
+          panSign * Math.sin(elapsed * 0.55) * 18,
+          Math.cos(elapsed * 0.42) * 9,
+          curAlpha,
+        );
       }
-      if (loaded[2]) {
-        drawCoverImage(sceneImages[2], zoom + 0.04, -Math.sin(elapsed * 0.7) * 20, Math.sin(elapsed * 0.45) * 10, a1);
-      }
-      if (loaded[3]) {
-        drawCoverImage(sceneImages[3], zoom + 0.05, Math.cos(elapsed * 0.65) * 18, -Math.sin(elapsed * 0.6) * 9, a2);
-      }
-      if (loaded[5]) {
-        drawCoverImage(sceneImages[5], zoom + 0.03, Math.sin(elapsed * 0.55) * 15, Math.cos(elapsed * 0.55) * 10, a3);
+      if (nextAlpha > 0.01 && loaded[nextIdx]) {
+        drawCoverImage(
+          sceneImages[nextIdx],
+          zoom + 0.02,
+          -panSign * Math.sin(elapsed * 0.55) * 16,
+          -Math.cos(elapsed * 0.42) * 8,
+          nextAlpha,
+        );
       }
 
       if (scrimGrad) {
@@ -941,7 +993,7 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
       <main className="relative z-10 flex-1 flex flex-col items-center justify-center text-center px-5">
         <div className="max-w-xl w-full flex flex-col items-center">
           <div className="text-[11px] sm:text-xs font-bold tracking-[0.22em] text-amber-300 uppercase mb-3">
-            {APP_VERSION} · Unity 6 HDRP · AgX &amp; APV · Heróis 3D GLB
+            {APP_VERSION} · Engine 6.0 Unificada · HDRP AgX · Sombras 2K · Mobile &amp; PC 120 FPS
           </div>
 
           <AnimatedGameLogo
@@ -992,13 +1044,38 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
         </div>
       </main>
 
-      {/* Bottom Video Timeline + Shimmering Loading Bar with iOS/Android Safe Area */}
+      {/* Bottom Video Timeline + Mini Hero Pro Loading Screen Switcher + Shimmering Loading Bar */}
       <footer className="relative z-10 mhp-safe-x mhp-safe-bottom sm:px-10 sm:pb-8">
         <div className="max-w-xl mx-auto space-y-2">
+          {/* Interactive Mini Hero Pro Loading Screen Scene Dots */}
+          <div className="flex items-center justify-between gap-2 text-[10px] sm:text-[11px]">
+            <span className="font-display font-bold uppercase tracking-wider text-amber-300 truncate">
+              {activeChapter.title}
+            </span>
+            <div className="flex items-center gap-1 shrink-0">
+              {TRAILER_CHAPTERS.map((chap, idx) => {
+                const isCur = videoTime >= chap.start && videoTime < chap.end;
+                return (
+                  <button
+                    key={chap.title}
+                    type="button"
+                    onClick={() => {
+                      manualSeekSecRef.current = chap.start + 0.05;
+                    }}
+                    title={`Tela ${idx + 1}/${TRAILER_CHAPTERS.length}: ${chap.title}`}
+                    className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                      isCur ? 'w-5 bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.85)]' : 'w-2 bg-white/30 hover:bg-white/60'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+          </div>
+
           <div className="flex items-center justify-between gap-3 text-xs">
             <span className="font-semibold text-slate-100 truncate drop-shadow">{statusText}</span>
             <span className="font-mono-num font-bold text-amber-300 shrink-0">
-              {progress}% · {videoTime.toFixed(1)}s/{TRAILER_DURATION_SEC}s
+              {progress}% · Tela {Math.min(TRAILER_CHAPTERS.length, Math.floor(videoTime / SCENE_SLIDE_SEC) + 1)}/{TRAILER_CHAPTERS.length}
             </span>
           </div>
           <div className="h-2.5 rounded-full bg-slate-950/90 overflow-hidden border border-white/15">

@@ -13,14 +13,18 @@ import {
   KeybindMap,
   LoadoutConfig,
   MapId,
+  ModularOutfitConfig,
   ParachuteSkinDef,
   ParticleDensityLevel,
   PlayerInventory,
   RankTierInfo,
+  SavedHudSlot,
+  SavedHudSlotId,
   WeaponDef,
   WeaponSkinDef,
   WeeklyMissionProgress,
 } from './types';
+import { PROFILE_AVATARS } from './heroPortraits';
 
 export const TOTAL_MATCH_PLAYERS = 50;
 export const CLASH_MATCH_PLAYERS = 8;
@@ -267,14 +271,14 @@ export const MAP_LIST: MapMeta[] = [
     id: 'bermuda',
     name: 'Bermuda',
     subtitle: 'Peak · Clock Tower · Factory · Pochinok · Mill',
-    badge: 'BATTLE ROYALE',
+    badge: 'RANK & CLÁSSICO',
     accent: '#fbbf24',
   },
   {
     id: 'ilha_tropical',
     name: 'Ilha Tropical',
-    subtitle: 'Rio Central · Vila Costeira · Ponte · Montanhas',
-    badge: 'NOVO MAPA',
+    subtitle: 'Casas c/ Muros, Móveis & Vidros · Rio · Ponte',
+    badge: 'RANK & NOVO MAPA',
     accent: '#14b8a6',
   },
 ];
@@ -409,10 +413,10 @@ export const CLASH_SHOP_ITEMS: ClashShopItemDef[] = [
 ];
 
 export const BASE_CHARACTERS: CharacterLook[] = [
-  { n: 'Kael', s: 0xf1c27d, t: 0x1e88e5, p: 0x37474f, h: 0x222222 },
-  { n: 'Luna', s: 0xc68642, t: 0xe91e63, p: 0x4a148c, h: 0x3e2723 },
-  { n: 'Rex', s: 0x8d5524, t: 0x43a047, p: 0x263238, h: 0xffd54f },
-  { n: 'Zara', s: 0xffdbac, t: 0xff9800, p: 0x1a237e, h: 0xb71c1c },
+  { n: 'Kael', subtitle: 'Operador Vanguarda GLB', glbModel: '/models/heroes/lobo_alfa.glb?v=ff2026', glbTint: { armorHex: 0x3b82f6, clothHex: 0x334155 }, accentHex: '#38bdf8', s: 0xf1c27d, t: 0x1e88e5, p: 0x37474f, h: 0x222222 },
+  { n: 'Luna', subtitle: 'Recon Noturna GLB', glbModel: '/models/heroes/jenny_comandante.glb?v=ff2026', glbTint: { armorHex: 0xec4899, clothHex: 0x3b1d5a }, accentHex: '#ec4899', s: 0xc68642, t: 0xe91e63, p: 0x4a148c, h: 0x3e2723 },
+  { n: 'Rex', subtitle: 'Assalto Tático GLB', glbModel: '/models/heroes/sombra_urbana.glb?v=ff2026', glbTint: { armorHex: 0x4d7c0f, clothHex: 0x293326 }, accentHex: '#4ade80', s: 0x8d5524, t: 0x43a047, p: 0x263238, h: 0xffd54f },
+  { n: 'Zara', subtitle: 'Infiltradora GLB', glbModel: '/models/heroes/coelha_cyber.glb?v=ff2026', glbTint: { armorHex: 0xf97316, clothHex: 0x1e293b }, accentHex: '#fb923c', s: 0xffdbac, t: 0xff9800, p: 0x1a237e, h: 0xb71c1c },
 ];
 
 export const BOT_NAMES = [
@@ -618,7 +622,7 @@ export const HEROES: Partial<CharacterLook>[] = [
   {
     n: 'Coelha Cyber',
     subtitle: 'Unidade Recon 3D GLB',
-    glbModel: '/models/heroes/coelha_cyber.glb?v=ff2026',
+    glbModel: '/models/heroes/coelha_cyber.glb?v=real2026',
     accentHex: '#38bdf8',
     s: 0x1e293b,
     t: 0xe2e8f0,
@@ -636,7 +640,7 @@ export const HEROES: Partial<CharacterLook>[] = [
   {
     n: 'Titã Mech',
     subtitle: 'Bípede Blindado GLB',
-    glbModel: '/models/heroes/tita_mech.glb?v=ff2026',
+    glbModel: '/models/heroes/tita_mech.glb?v=real2026',
     accentHex: '#94a3b8',
     s: 0x475569,
     t: 0x64748b,
@@ -655,7 +659,7 @@ export const HEROES: Partial<CharacterLook>[] = [
   {
     n: 'Sombra Urbana',
     subtitle: 'Infiltrador de Capuz GLB',
-    glbModel: '/models/heroes/sombra_urbana.glb?v=ff2026',
+    glbModel: '/models/heroes/sombra_urbana.glb?v=real2026',
     accentHex: '#a1a1aa',
     s: 0x52525b,
     t: 0x71717a,
@@ -671,7 +675,7 @@ export const HEROES: Partial<CharacterLook>[] = [
   {
     n: 'Lobo Alfa',
     subtitle: 'Predador Cibernético GLB',
-    glbModel: '/models/heroes/lobo_alfa.glb?v=ff2026',
+    glbModel: '/models/heroes/lobo_alfa.glb?v=real2026',
     accentHex: '#f59e0b',
     s: 0x78716c,
     t: 0x64748b,
@@ -688,7 +692,7 @@ export const HEROES: Partial<CharacterLook>[] = [
   {
     n: 'Android Chappie',
     subtitle: 'Autômato Tático GLB',
-    glbModel: '/models/heroes/android_chappie.glb?v=ff2026',
+    glbModel: '/models/heroes/android_chappie.glb?v=real2026',
     accentHex: '#facc15',
     s: 0x334155,
     t: 0xe2e8f0,
@@ -707,7 +711,7 @@ export const HEROES: Partial<CharacterLook>[] = [
   {
     n: 'Agente Tóxico',
     subtitle: 'Bio-Operador Hazmat GLB',
-    glbModel: '/models/heroes/agente_toxico.glb?v=ff2026',
+    glbModel: '/models/heroes/agente_toxico.glb?v=real2026',
     accentHex: '#22c55e',
     s: 0x18181b,
     t: 0x22c55e,
@@ -725,7 +729,7 @@ export const HEROES: Partial<CharacterLook>[] = [
   {
     n: 'Jenny Comandante',
     subtitle: 'Boina Marrom Tática GLB',
-    glbModel: '/models/heroes/jenny_comandante.glb?v=ff2026',
+    glbModel: '/models/heroes/jenny_comandante.glb?v=real2026',
     accentHex: '#b45309',
     s: 0xeab69a,
     t: 0x7c5344,
@@ -740,7 +744,7 @@ export const HEROES: Partial<CharacterLook>[] = [
   {
     n: 'Jenny Frota Estelar',
     subtitle: 'Capitã Carmesim GLB',
-    glbModel: '/models/heroes/jenny_estelar.glb?v=ff2026',
+    glbModel: '/models/heroes/jenny_estelar.glb?v=real2026',
     accentHex: '#ef4444',
     s: 0xeab69a,
     t: 0xc24949,
@@ -756,7 +760,7 @@ export const HEROES: Partial<CharacterLook>[] = [
   {
     n: 'Jenny Corsária',
     subtitle: 'Veterana Tapa-Olho GLB',
-    glbModel: '/models/heroes/jenny_corsaria.glb?v=ff2026',
+    glbModel: '/models/heroes/jenny_corsaria.glb?v=real2026',
     accentHex: '#a855f7',
     s: 0xe8b294,
     t: 0x463d73,
@@ -772,7 +776,7 @@ export const HEROES: Partial<CharacterLook>[] = [
   {
     n: 'Agente Terno Branco',
     subtitle: 'Diretor Executivo GLB',
-    glbModel: '/models/heroes/agente_terno.glb?v=ff2026',
+    glbModel: '/models/heroes/agente_terno.glb?v=real2026',
     accentHex: '#e2e8f0',
     s: 0xd4a48e,
     t: 0xf1f5f9,
@@ -787,7 +791,9 @@ export const HEROES: Partial<CharacterLook>[] = [
   },
   {
     n: 'US Army Ranger',
-    subtitle: 'Exército EUA · Multicam OCP',
+    subtitle: 'Exército EUA · Multicam GLB',
+    glbModel: '/models/heroes/lobo_alfa.glb?v=real2026',
+    glbTint: { armorHex: 0x6f7a4f, clothHex: 0x5d6443, accentHex: 0x84cc16 },
     accentHex: '#84cc16',
     s: 0xdba988,
     t: 0x5c6443,
@@ -802,11 +808,13 @@ export const HEROES: Partial<CharacterLook>[] = [
     usArmy: 'ranger',
     arm: 45,
     spd: 1.1,
-    ab: '+45 colete OCP · +10% velocidade · Exército EUA',
+    ab: '+45 colete OCP · +10% velocidade · Modelo 3D GLB',
   },
   {
     n: 'US Delta Force',
-    subtitle: 'Forças Especiais SOCOM EUA',
+    subtitle: 'Forças Especiais SOCOM GLB',
+    glbModel: '/models/heroes/sombra_urbana.glb?v=real2026',
+    glbTint: { armorHex: 0x2e373b, clothHex: 0x1f2529, accentHex: 0x38bdf8 },
     accentHex: '#38bdf8',
     s: 0xd4a182,
     t: 0x262c29,
@@ -823,11 +831,13 @@ export const HEROES: Partial<CharacterLook>[] = [
     arm: 55,
     spd: 1.08,
     ice: 2,
-    ab: '+55 blindagem SOCOM · +8% vel · +2 gelos · EUA',
+    ab: '+55 blindagem SOCOM · +8% vel · +2 gelos · Modelo 3D GLB',
   },
   {
     n: 'US Marine Desert',
-    subtitle: 'Fuzileiros Navais EUA · Marpat',
+    subtitle: 'Fuzileiros Navais Marpat GLB',
+    glbModel: '/models/heroes/lobo_alfa.glb?v=real2026',
+    glbTint: { armorHex: 0xc2ab7e, clothHex: 0xa48d65, accentHex: 0xeab308 },
     accentHex: '#eab308',
     s: 0xd8a380,
     t: 0xa6936c,
@@ -842,11 +852,13 @@ export const HEROES: Partial<CharacterLook>[] = [
     arm: 40,
     regen: 1.8,
     spd: 1.06,
-    ab: '+40 colete deserto · +1.8 HP/s · USMC EUA',
+    ab: '+40 colete deserto · +1.8 HP/s · Modelo 3D GLB',
   },
   {
     n: 'Sniper Ghillie Floresta',
-    subtitle: 'Traje Ghillie Completo EUA',
+    subtitle: 'Traje Ghillie Floresta GLB',
+    glbModel: '/models/heroes/agente_toxico.glb?v=real2026',
+    glbTint: { armorHex: 0x4a6630, clothHex: 0x354a24, accentHex: 0x22c55e },
     accentHex: '#22c55e',
     s: 0xc99a7a,
     t: 0x3b4a24,
@@ -860,11 +872,13 @@ export const HEROES: Partial<CharacterLook>[] = [
     ghillieFull: true,
     arm: 35,
     spd: 1.12,
-    ab: 'Ghillie Completo 3D · +12% vel · +35 colete · Sniper EUA',
+    ab: 'Ghillie 3D GLB · +12% vel · +35 colete · Sniper EUA',
   },
   {
     n: 'Sniper Ghillie Deserto',
-    subtitle: 'Ghillie Árido Completo EUA',
+    subtitle: 'Ghillie Árido Tático GLB',
+    glbModel: '/models/heroes/agente_toxico.glb?v=real2026',
+    glbTint: { armorHex: 0xb09664, clothHex: 0x8f794d, accentHex: 0xf59e0b },
     accentHex: '#f59e0b',
     s: 0xd19f7d,
     t: 0x8f7c54,
@@ -880,11 +894,13 @@ export const HEROES: Partial<CharacterLook>[] = [
     arm: 35,
     spd: 1.12,
     regen: 1.5,
-    ab: 'Ghillie Deserto Completo · +12% vel · +1.5 HP/s · EUA',
+    ab: 'Ghillie Deserto GLB · +12% vel · +1.5 HP/s · EUA',
   },
   {
     n: 'Zé Paz',
-    subtitle: 'Cartoon 3D · Moicano Roxo & Shorts Azul',
+    subtitle: 'Operador Urbano Dourado GLB',
+    glbModel: '/models/heroes/agente_terno.glb?v=real2026',
+    glbTint: { armorHex: 0xfacc15, clothHex: 0x38bdf8, accentHex: 0xa855f7 },
     accentHex: '#facc15',
     s: 0xfacc15,
     t: 0xfacc15,
@@ -892,11 +908,188 @@ export const HEROES: Partial<CharacterLook>[] = [
     h: 0xa855f7,
     boot: 0xfacc15,
     emb: 0xd8b4fe,
-    cartoonBean: true,
     arm: 35,
     spd: 1.12,
     regen: 1.2,
-    ab: '+12% velocidade · +35 colete · +1.2 HP/s · Personagem 3D Cartoon',
+    ab: '+12% velocidade · +35 colete · +1.2 HP/s · Modelo 3D GLB',
+  },
+  {
+    n: 'Nova Striker',
+    subtitle: 'Herói Cinético Carmesim GLB',
+    glbModel: '/models/heroes/agente_terno.glb?v=real2026',
+    glbTint: { armorHex: 0xe11d48, clothHex: 0x1e1b4b, accentHex: 0xf43f5e },
+    customHeroStyle: 'nova_striker',
+    accentHex: '#f43f5e',
+    s: 0xe6b59a,
+    t: 0x1e1b4b,
+    p: 0x17143b,
+    h: 0x1f1815,
+    armor: 1,
+    emb: 0xf43f5e,
+    glow: 0xf43f5e,
+    boot: 0x261d3a,
+    arm: 45,
+    spd: 1.15,
+    regen: 1.5,
+    ab: '+15% velocidade · +45 armadura cinética · +1.5 HP/s · Modelo 3D GLB',
+  },
+  {
+    n: 'Marcus Cyber',
+    subtitle: 'Operador Hacker Urbano GLB',
+    glbModel: '/models/heroes/agente_terno.glb?v=real2026',
+    glbTint: { armorHex: 0x3b6ea5, clothHex: 0x2f3542, accentHex: 0x38bdf8 },
+    customHeroStyle: 'marcus_cyber',
+    accentHex: '#38bdf8',
+    s: 0x8d5b3e,
+    t: 0x3b6ea5,
+    p: 0x374151,
+    h: 0x18181b,
+    helm: 0x3b6ea5,
+    mask: 0x111827,
+    emb: 0x38bdf8,
+    glow: 0x38bdf8,
+    boot: 0xb48454,
+    arm: 40,
+    spd: 1.14,
+    ice: 3,
+    ab: '+14% agilidade hacker · +40 colete · +3 gelos · Modelo 3D GLB',
+  },
+  {
+    n: 'Wrench Shadow',
+    subtitle: 'Rebelde Digital Mascarado GLB',
+    glbModel: '/models/heroes/sombra_urbana.glb?v=real2026',
+    glbTint: { armorHex: 0x27272a, clothHex: 0x18181b, accentHex: 0xef4444 },
+    customHeroStyle: 'wrench_shadow',
+    accentHex: '#ef4444',
+    s: 0xd9a88c,
+    t: 0x27272a,
+    p: 0x2c3648,
+    h: 0x27272a,
+    mask: 0x09090b,
+    eyes: 0xf8fafc,
+    armor: 1,
+    emb: 0xef4444,
+    glow: 0xef4444,
+    boot: 0x18181b,
+    arm: 50,
+    spd: 1.12,
+    regen: 2.2,
+    ab: '+12% velocidade · +50 colete cravado · +2.2 HP/s · Modelo 3D GLB',
+  },
+  // 5 Novos Operadores Táticos Realistas em Alta Definição GLB (hr20..hr24 — Desbloqueados!)
+  {
+    n: 'Capitão BOPE',
+    subtitle: 'Operações Especiais NVG · GLB Realista',
+    glbModel: '/models/heroes/swat_bope.glb?v=real2026',
+    accentHex: '#22c55e',
+    s: 0xd4a482,
+    t: 0x16191f,
+    p: 0x12151a,
+    h: 0x14171c,
+    helm: 0x181c22,
+    nvg: 0x22c55e,
+    headset: 0x1e2228,
+    mask: 0x111418,
+    boot: 0x101216,
+    emb: 0x22c55e,
+    glow: 0x22c55e,
+    arm: 60,
+    spd: 1.12,
+    ice: 2,
+    ab: 'Capacete FAST + NVG 4 lentes · +60 colete · +12% vel · GLB Realista',
+  },
+  {
+    n: 'Espectro Ghillie',
+    subtitle: 'Atirador Camuflagem 3D · GLB Realista',
+    glbModel: '/models/heroes/sniper_ghillie.glb?v=real2026',
+    accentHex: '#84cc16',
+    s: 0xcf9e7a,
+    t: 0x3b4d29,
+    p: 0x324023,
+    h: 0x2b381e,
+    helm: 0x3a4a28,
+    mask: 0x232d19,
+    boot: 0x3d3324,
+    emb: 0x84cc16,
+    ghillieCloak: true,
+    ghillieLeaves: true,
+    arm: 45,
+    spd: 1.14,
+    regen: 1.8,
+    ab: 'Manto Ghillie 3D em folhas · +14% vel · +1.8 HP/s · GLB Realista',
+  },
+  {
+    n: 'Valkíria Urbana',
+    subtitle: 'Agente Couro & Kevlar · GLB Realista',
+    glbModel: '/models/heroes/agente_urbana.glb?v=real2026',
+    accentHex: '#f43f5e',
+    s: 0xe6b496,
+    t: 0x20232b,
+    p: 0x1a1d24,
+    h: 0x241815,
+    boot: 0x191412,
+    emb: 0xf43f5e,
+    glow: 0xf43f5e,
+    arm: 50,
+    spd: 1.16,
+    regen: 1.6,
+    ab: 'Jaqueta couro PBR & coldre · +16% agilidade · +50 colete · GLB Realista',
+  },
+  {
+    n: 'Titã Vanguarda',
+    subtitle: 'Comandante Juggernaut · GLB Realista',
+    glbModel: '/models/heroes/comandante_blindado.glb?v=real2026',
+    accentHex: '#f59e0b',
+    s: 0x334155,
+    t: 0x28323e,
+    p: 0x1f2730,
+    h: 0x2b3642,
+    helm: 0x242e38,
+    metallic: true,
+    armor: 1,
+    boot: 0x181e24,
+    emb: 0xf59e0b,
+    glow: 0xf59e0b,
+    arm: 75,
+    spd: 1.02,
+    ice: 2,
+    ab: 'Armadura Juggernaut cerâmica · +75 blindagem · +2 gelos · GLB Realista',
+  },
+  {
+    n: 'Falcão Piloto',
+    subtitle: 'Piloto Caça Tático · GLB Realista',
+    glbModel: '/models/heroes/piloto_combate.glb?v=real2026',
+    accentHex: '#38bdf8',
+    s: 0xd9a684,
+    t: 0x364334,
+    p: 0x2e392c,
+    h: 0x22262b,
+    helm: 0x1e242c,
+    boot: 0x1c1917,
+    emb: 0x38bdf8,
+    glow: 0x38bdf8,
+    arm: 50,
+    spd: 1.15,
+    regen: 2.0,
+    ab: 'Capacete HGU-55 + arnês de voo · +15% vel · +2.0 HP/s · GLB Realista',
+  },
+  // Herói Esqueleto 3D Articulado exclusivo da Loja de Dimas (hr25)
+  {
+    n: 'Esqueleto Real',
+    subtitle: 'Guerreiro Ósseo 3D · Loja Dimas',
+    accentHex: '#e2e8f0',
+    s: 0xebe6dc,
+    t: 0xdcd6c9,
+    p: 0xcfc8b9,
+    h: 0xf4f0e8,
+    boot: 0xd8d1c2,
+    emb: 0x38bdf8,
+    glow: 0xe2e8f0,
+    skeletonHero: true,
+    arm: 65,
+    spd: 1.16,
+    regen: 2.2,
+    ab: 'Esqueleto 3D articulado completo · +65 colete · +16% vel · +2.2 HP/s',
   },
 ];
 
@@ -950,6 +1143,10 @@ export const WEAPON_SKINS: WeaponSkinDef[] = [
   { n: 'Diamante Real Prismático Evo', c: 0xe0f2fe, mt: 0.99, em: 0x38bdf8, finish: 'diamond', sub: 'Facetas & Brilhos Estelares · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xf8fafc, pulseSpeed: 3.7, effectType: 'diamond_sparkle', trailColor: 0xf0f9ff, muzzleColor: 0xbae6fd, effectLabel: 'DIAMANTE' },
   { n: 'Dragão Imperial Luzes Evo', c: 0x451a03, mt: 0.95, em: 0xfbbf24, finish: 'dragon', sub: 'Asas, Escamas & Luzes Douradas · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xfde047, pulseSpeed: 4.2, effectType: 'dragon_lights', trailColor: 0xfbbf24, muzzleColor: 0xfef08a, effectLabel: 'DRAGÃO LUZ' },
   { n: 'Dragão Carmesim Luminoso Evo', c: 0x4c0519, mt: 0.94, em: 0xf43f5e, finish: 'dragon', sub: 'Olhos & Luzes Dracônicas HDR · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xfb7185, pulseSpeed: 4.5, effectType: 'dragon_lights', trailColor: 0xf43f5e, muzzleColor: 0xfda4af, effectLabel: 'DRAGÃO HDR' },
+  // Dimas Royale — Skins Lendárias de Fogo Real com Efeito de Tiro, Animação de Morte & Caveira Dourada (ws46..ws48)
+  { n: 'AK-47 Dragão Ígneo Royale', c: 0x1e130b, mt: 0.97, em: 0xff6a00, finish: 'fire', sub: 'Fogo Real 3D · Tiro Ígneo · Caveira Dourada no Abate', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xff8c00, pulseSpeed: 4.6, effectType: 'royale_inferno', trailColor: 0xff9500, muzzleColor: 0xfde047, effectLabel: 'LENDÁRIA ROYALE', isRoyaleLegendary: true, royaleSeason: 1, deathEffect: 'inferno_skull' },
+  { n: 'M4A1 Fênix Infernal Royale', c: 0x260909, mt: 0.96, em: 0xff3d00, finish: 'fire', sub: 'Chamas Fênix 3D · Tiro Vulcânico · Caveira Dourada', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xff5722, pulseSpeed: 4.8, effectType: 'royale_inferno', trailColor: 0xff5722, muzzleColor: 0xffd54f, effectLabel: 'LENDÁRIA ROYALE', isRoyaleLegendary: true, royaleSeason: 2, deathEffect: 'phoenix_fire' },
+  { n: 'AWM Ceifador Solar Royale', c: 0x1a1407, mt: 0.98, em: 0xf59e0b, finish: 'fire', sub: 'Fogo Solar 3D · Tiro Incandescente · Caveira Dourada', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xfbbf24, pulseSpeed: 4.7, effectType: 'royale_inferno', trailColor: 0xfbbf24, muzzleColor: 0xfff59d, effectLabel: 'LENDÁRIA ROYALE', isRoyaleLegendary: true, royaleSeason: 3, deathEffect: 'solar_reaper' },
 ];
 
 export const PARACHUTE_SKINS: ParachuteSkinDef[] = [
@@ -1063,12 +1260,12 @@ export const MAG_TIERS: MagTierConfig[] = [
 ];
 
 export const BANNERS: BannerDef[] = [
-  { n: 'Padrão', bg: 'linear-gradient(90deg,#1e3a63,#2f6bb0)' },
-  { n: 'Chamas', bg: 'linear-gradient(90deg,#b71c1c,#ff6f00,#ffca28)' },
-  { n: 'Neon', bg: 'linear-gradient(90deg,#00e5ff,#7c4dff,#ff4081)' },
-  { n: 'Floresta', bg: 'repeating-linear-gradient(45deg,#1b5e20 0 10px,#2e7d32 10px 20px)' },
-  { n: 'Ouro', bg: 'linear-gradient(90deg,#8d6e00,#ffd54f,#8d6e00)' },
-  { n: 'Galáxia', bg: 'radial-gradient(circle at 20% 50%,#7c4dff,transparent 40%),radial-gradient(circle at 80% 40%,#00e5ff,transparent 40%),#0b1030' },
+  { n: 'Vanguarda Azul', bg: 'linear-gradient(125deg,#0c1e38 0%,#1e3a63 50%,#2f6bb0 100%)', warTheme: 'storm', sub: 'Animado · Pulso Tático Inicial' },
+  { n: 'Chamas Vivas', bg: 'linear-gradient(125deg,#7f1d1d 0%,#ff6f00 55%,#ffca28 100%)', warTheme: 'real_fire', sub: 'Animado · Brasas & Fogo Vivo' },
+  { n: 'Neon Cibernético', bg: 'linear-gradient(125deg,#082f49 0%,#7c4dff 55%,#ff4081 100%)', warTheme: 'tracers', sub: 'Animado · Traçantes Neon' },
+  { n: 'Selva Tática', bg: 'linear-gradient(125deg,#0f291e 0%,#1b5e20 55%,#4ade80 100%)', warTheme: 'armor', sub: 'Animado · Radar de Selva' },
+  { n: 'Ouro Imperial', bg: 'linear-gradient(125deg,#451a03 0%,#d97706 50%,#fde047 100%)', warTheme: 'challenger', sub: 'Animado · Brilho Dourado' },
+  { n: 'Galáxia Quântica', bg: 'linear-gradient(125deg,#090d26 0%,#5b21b6 50%,#06b6d4 100%)', warTheme: 'real_lightning', sub: 'Animado · Descarga Estelar' },
   // Banners Animados de Guerra (bn6..bn11)
   { n: 'Bombardeio Aéreo', bg: 'linear-gradient(125deg,#18090c 0%,#7f1d1d 55%,#d97706 100%)', warTheme: 'bombardment', sub: 'Guerra · Mísseis & Explosões' },
   { n: 'Frente de Batalha', bg: 'linear-gradient(125deg,#0f172a 0%,#334155 48%,#b91c1c 100%)', warTheme: 'frontline', sub: 'Guerra · Traçantes & Fogo' },
@@ -1186,6 +1383,39 @@ export const BANNERS: BannerDef[] = [
     sub: 'Sinal Noturno · Chuva & Relâmpago',
     seasonBadge: 'MORCEGO',
   },
+  // Novos Banners Animados Coleção 30 (bn26..bn29)
+  {
+    n: 'Morro em Chamas',
+    bg: 'linear-gradient(125deg,#1f0705 0%,#b91c1c 48%,#f97316 82%,#fde047 100%)',
+    warTheme: 'war_siege',
+    imageKey: 'siege',
+    sub: 'Favela & Laje · Combate Intenso',
+    seasonBadge: 'MORRO WAR',
+  },
+  {
+    n: 'Esquadrão Apache',
+    bg: 'linear-gradient(125deg,#071324 0%,#1d4ed8 46%,#38bdf8 82%,#f59e0b 100%)',
+    warTheme: 'war_chopper',
+    imageKey: 'chopper',
+    sub: 'Helicópteros de Guerra · Ataque Aéreo',
+    seasonBadge: 'APACHE V5',
+  },
+  {
+    n: 'Blindado Supremo',
+    bg: 'linear-gradient(125deg,#121810 0%,#3f6212 46%,#eab308 82%,#fef08a 100%)',
+    warTheme: 'war_tanks',
+    imageKey: 'tanks',
+    sub: 'Tanques Pesados · Fronteira Real',
+    seasonBadge: 'TANK PRO',
+  },
+  {
+    n: 'Verificado Lendário',
+    bg: 'linear-gradient(125deg,#1a1002 0%,#b45309 42%,#fbbf24 76%,#fffbeb 100%)',
+    warTheme: 'challenger',
+    imageKey: 'real_dragon',
+    sub: 'Edição V Oficial · Brilho Dourado',
+    seasonBadge: 'VERIFICADO V',
+  },
 ];
 
 export interface SeasonPrestigeModel {
@@ -1252,7 +1482,7 @@ export const TIME_PRESETS: [string, number][] = [
   ['Ciclo 24h', 0],
 ];
 
-export const WEATHER_PRESETS = ['Limpo', 'Nublado', 'Chuva', 'Neblina', 'Tempestade de Areia'];
+export const WEATHER_PRESETS = ['Limpo', 'Nublado', 'Chuvoso'];
 
 // Loja — Heróis 3D GLB + Arsenal Evolutivo HDR + Skins Realistas + 13 Paraquedas Reais
 export const SHOP_CATALOG: Record<string, [number, 'g' | 'd']> = {
@@ -1268,6 +1498,10 @@ export const SHOP_CATALOG: Record<string, [number, 'g' | 'd']> = {
   hr12: [1600, 'g'],
   hr13: [1400, 'g'],
   hr15: [1800, 'g'],
+  hr17: [350, 'd'],
+  hr18: [420, 'd'],
+  hr19: [480, 'd'],
+  hr25: [450, 'd'],
   // Skins de Armas Evolutivas HDR (Nv.1 → Nv.7 em partida)
   ws24: [190, 'd'],
   ws25: [210, 'd'],
@@ -1310,6 +1544,66 @@ export const SHOP_CATALOG: Record<string, [number, 'g' | 'd']> = {
   ps11: [1150, 'g'],
   ps12: [125, 'd'],
   ps13: [150, 'd'],
+  // 30 Avatares Animados na Loja (av0 é grátis inicial; av1..av29 compráveis)
+  av1: [600, 'g'],
+  av2: [650, 'g'],
+  av3: [700, 'g'],
+  av4: [800, 'g'],
+  av5: [850, 'g'],
+  av6: [900, 'g'],
+  av7: [950, 'g'],
+  av8: [120, 'd'],
+  av9: [130, 'd'],
+  av10: [140, 'd'],
+  av11: [1000, 'g'],
+  av12: [1100, 'g'],
+  av13: [95, 'd'],
+  av14: [1050, 'g'],
+  av15: [1150, 'g'],
+  av16: [110, 'd'],
+  av17: [1200, 'g'],
+  av18: [1250, 'g'],
+  av19: [160, 'd'],
+  av20: [165, 'd'],
+  av21: [175, 'd'],
+  av22: [135, 'd'],
+  av23: [140, 'd'],
+  av24: [145, 'd'],
+  av25: [150, 'd'],
+  av26: [155, 'd'],
+  av27: [1300, 'g'],
+  av28: [185, 'd'],
+  av29: [210, 'd'],
+  // 30 Banners Animados na Loja (bn0 é grátis inicial; bn1..bn29 compráveis)
+  bn1: [550, 'g'],
+  bn2: [600, 'g'],
+  bn3: [650, 'g'],
+  bn4: [750, 'g'],
+  bn5: [850, 'g'],
+  bn6: [900, 'g'],
+  bn7: [950, 'g'],
+  bn8: [1000, 'g'],
+  bn9: [1050, 'g'],
+  bn10: [1100, 'g'],
+  bn11: [1150, 'g'],
+  bn12: [120, 'd'],
+  bn13: [150, 'd'],
+  bn14: [125, 'd'],
+  bn15: [145, 'd'],
+  bn16: [130, 'd'],
+  bn17: [135, 'd'],
+  bn18: [140, 'd'],
+  bn19: [145, 'd'],
+  bn20: [150, 'd'],
+  bn21: [165, 'd'],
+  bn22: [180, 'd'],
+  bn23: [185, 'd'],
+  bn24: [195, 'd'],
+  bn25: [190, 'd'],
+  bn26: [160, 'd'],
+  bn27: [175, 'd'],
+  bn28: [170, 'd'],
+  bn29: [220, 'd'],
 };
 
 // Passe Elite Tático Completo (Níveis 1 a 30 — Trilha Grátis + Trilha Elite)
@@ -1427,10 +1721,27 @@ export const hexCss = (n: number) => '#' + n.toString(16).padStart(6, '0');
 
 export function resolveLook(lo: LoadoutConfig): CharacterLook {
   const heroIdx = lo.hr >= 1 && lo.hr <= HEROES.length ? lo.hr - 1 : 0;
-  return {
+  const baseLook: CharacterLook = {
     ...(BASE_CHARACTERS[lo.sel] || BASE_CHARACTERS[0]),
     ...HEROES[heroIdx],
+    playerNick: lo.nick?.trim() || undefined,
+    verified: Boolean(lo.vf),
+    modularOutfit: lo.modularOutfit,
+    customGlbId: lo.customGlbId || null,
+    customGlbName: lo.customGlbName,
   };
+  if (lo.customGlbId) {
+    return {
+      ...baseLook,
+      n: lo.customGlbName || 'Mod .GLB',
+      subtitle: 'Personagem Mod .GLB',
+      glbModel: `custom-glb://${lo.customGlbId}`,
+      glbTint: undefined,
+      customHeroStyle: undefined,
+      accentHex: '#38bdf8',
+    };
+  }
+  return baseLook;
 }
 
 export function itemDisplayName(key: string): string {
@@ -1440,6 +1751,7 @@ export function itemDisplayName(key: string): string {
   if (prefix === 'ws') return WEAPON_SKINS[idx]?.n || key;
   if (prefix === 'ps') return PARACHUTE_SKINS[idx]?.n || key;
   if (prefix === 'bn') return BANNERS[idx]?.n || key;
+  if (prefix === 'av') return PROFILE_AVATARS[idx]?.name || key;
   return key;
 }
 
@@ -1970,6 +2282,7 @@ export const DEFAULT_LOADOUT: LoadoutConfig = {
   dynamicWeather: true,
   hr: 1,
   nick: '',
+  avatarId: 0,
   bn: 0,
   an: 0,
   vf: false,
@@ -2002,6 +2315,23 @@ export const DEFAULT_LOADOUT: LoadoutConfig = {
   mapId: 'bermuda',
   hudLayout: cloneDefaultHudLayout(),
   hudCustom: { ...DEFAULT_HUD_CUSTOM },
+  savedHudSlots: {},
+  activeHudSlotId: null,
+  modularOutfit: {
+    headgear: 'none',
+    vest: 'none',
+    gear: 'none',
+    outfitTint: '#181c22',
+  },
+  customGlbId: null,
+  customGlbName: undefined,
+};
+
+export const DEFAULT_MODULAR_OUTFIT: ModularOutfitConfig = {
+  headgear: 'none',
+  vest: 'none',
+  gear: 'none',
+  outfitTint: '#181c22',
 };
 
 export function getIsoWeekKey(date = new Date()): string {
@@ -2089,7 +2419,7 @@ export function createDefaultInventory(): PlayerInventory {
   return {
     g: 5000,
     d: 5000,
-    own: ['ou0', 'ws0', 'ws5', 'ws6', 'ws7', 'ws40', 'ps0', 'hr1', 'hr11', 'hr14', 'hr16', 'bn0', 'bn16', 'bn22', 'bn23', 'bn24', 'bn25'],
+    own: ['ou0', 'ws0', 'ws5', 'ws6', 'ws7', 'ws40', 'ps0', 'hr1', 'hr11', 'hr14', 'hr16', 'hr20', 'hr21', 'hr22', 'hr23', 'hr24', 'bn0', 'bn16', 'bn22', 'bn23', 'bn24', 'bn25'],
     xp: 0,
     prem: false,
     likes: 0,
@@ -2123,6 +2453,82 @@ export function mergeHudLayout(saved?: Partial<HudLayoutMap>): HudLayoutMap {
   return base;
 }
 
+export const SAVED_HUD_SLOTS_STORAGE_KEY = 'mhp_saved_huds_v1';
+
+export const HUD_SLOT_DEFAULTS: { id: SavedHudSlotId; defaultName: string; hint: string }[] = [
+  { id: 'slot1', defaultName: 'HUD 1 · Principal', hint: 'Battle Royale' },
+  { id: 'slot2', defaultName: 'HUD 2 · 4 Dedos', hint: 'Claw / Mobile' },
+  { id: 'slot3', defaultName: 'HUD 3 · Clash', hint: 'CS 4v4 / Rápido' },
+];
+
+const VALID_HUD_SLOT_IDS: SavedHudSlotId[] = ['slot1', 'slot2', 'slot3'];
+
+export function sanitizeSavedHudSlots(
+  raw: unknown,
+): Partial<Record<SavedHudSlotId, SavedHudSlot>> {
+  const result: Partial<Record<SavedHudSlotId, SavedHudSlot>> = {};
+  if (!raw || typeof raw !== 'object') return result;
+  const obj = raw as Record<string, unknown>;
+  for (const id of VALID_HUD_SLOT_IDS) {
+    const entry = obj[id];
+    if (!entry || typeof entry !== 'object') continue;
+    const rec = entry as Record<string, unknown>;
+    if (!rec.layout || typeof rec.layout !== 'object') continue;
+    const defMeta = HUD_SLOT_DEFAULTS.find((d) => d.id === id);
+    const rawName = typeof rec.name === 'string' ? rec.name.trim().slice(0, 28) : '';
+    result[id] = {
+      id,
+      name: rawName || defMeta?.defaultName || id.toUpperCase(),
+      updatedAt: typeof rec.updatedAt === 'number' && Number.isFinite(rec.updatedAt) ? rec.updatedAt : Date.now(),
+      layout: mergeHudLayout(rec.layout as Partial<HudLayoutMap>),
+      custom: mergeHudCustom(rec.custom as Partial<HudCustomStyle>),
+      touchHud: typeof rec.touchHud === 'boolean' ? rec.touchHud : undefined,
+    };
+  }
+  return result;
+}
+
+export function loadSavedHudSlots(
+  fromLoadout?: unknown,
+): Partial<Record<SavedHudSlotId, SavedHudSlot>> {
+  const fromLo = sanitizeSavedHudSlots(fromLoadout);
+  let fromBackup: Partial<Record<SavedHudSlotId, SavedHudSlot>> = {};
+  try {
+    const raw = localStorage.getItem(SAVED_HUD_SLOTS_STORAGE_KEY);
+    if (raw) {
+      fromBackup = sanitizeSavedHudSlots(JSON.parse(raw));
+    }
+  } catch {
+    // ignore storage read errors
+  }
+  const merged: Partial<Record<SavedHudSlotId, SavedHudSlot>> = {};
+  for (const id of VALID_HUD_SLOT_IDS) {
+    const a = fromLo[id];
+    const b = fromBackup[id];
+    if (a && b) {
+      merged[id] = a.updatedAt >= b.updatedAt ? a : b;
+    } else if (a) {
+      merged[id] = a;
+    } else if (b) {
+      merged[id] = b;
+    }
+  }
+  return merged;
+}
+
+export function saveHudSlotsBackup(
+  slots: Partial<Record<SavedHudSlotId, SavedHudSlot>> | undefined,
+): void {
+  try {
+    localStorage.setItem(
+      SAVED_HUD_SLOTS_STORAGE_KEY,
+      JSON.stringify(sanitizeSavedHudSlots(slots)),
+    );
+  } catch {
+    // ignore storage write errors
+  }
+}
+
 export function loadSavedLoadout(): LoadoutConfig {
   try {
     const raw = localStorage.getItem('mhp_v2_lo');
@@ -2143,7 +2549,7 @@ export function loadSavedLoadout(): LoadoutConfig {
         mergedLayout.touchRight = { ...DEFAULT_HUD_LAYOUT.touchRight };
         mergedLayout.touchFireLeft = { ...DEFAULT_HUD_LAYOUT.touchFireLeft };
       }
-      if (mergedLayout.actions.xPct >= 10 && mergedLayout.actions.yPct <= 8) {
+      if (!parsed.hudV5Fixed && mergedLayout.actions.xPct >= 10 && mergedLayout.actions.yPct <= 8) {
         mergedLayout.actions = { ...DEFAULT_HUD_LAYOUT.actions };
       }
       // Migrate players to the new 10-hero GLB roster (Coelha Cyber = hr 1)
@@ -2160,6 +2566,10 @@ export function loadSavedLoadout(): LoadoutConfig {
         ...parsed,
         pri: validPri,
         hr: validHr,
+        wx:
+          typeof parsed.wx === 'number' && parsed.wx >= 0 && parsed.wx < WEATHER_PRESETS.length
+            ? parsed.wx
+            : 0,
         ou: 0,
         an: 0,
         vf: isCeoVerified(),
@@ -2208,6 +2618,19 @@ export function loadSavedLoadout(): LoadoutConfig {
         gameFormat: normalizeGameFormat(parsed.gameFormat, normalizeMapId(parsed.mapId)),
         hudLayout: mergedLayout,
         hudCustom: mergeHudCustom(parsed.hudCustom),
+        savedHudSlots: loadSavedHudSlots(parsed.savedHudSlots),
+        activeHudSlotId:
+          parsed.activeHudSlotId === 'slot1' ||
+          parsed.activeHudSlotId === 'slot2' ||
+          parsed.activeHudSlotId === 'slot3'
+            ? parsed.activeHudSlotId
+            : null,
+        modularOutfit:
+          parsed.modularOutfit && typeof parsed.modularOutfit === 'object'
+            ? { ...DEFAULT_MODULAR_OUTFIT, ...parsed.modularOutfit }
+            : { ...DEFAULT_MODULAR_OUTFIT },
+        customGlbId: typeof parsed.customGlbId === 'string' && parsed.customGlbId.length > 0 ? parsed.customGlbId : null,
+        customGlbName: typeof parsed.customGlbName === 'string' ? parsed.customGlbName : undefined,
       };
       if (merged.gameFormat === 'br' && !isLargeIslandMapId(merged.mapId)) {
         merged.mapId = 'bermuda';
@@ -2231,6 +2654,10 @@ export function loadSavedLoadout(): LoadoutConfig {
         ...DEFAULT_LOADOUT,
         ...parsed,
         hr: 1,
+        wx:
+          typeof parsed.wx === 'number' && parsed.wx >= 0 && parsed.wx < WEATHER_PRESETS.length
+            ? parsed.wx
+            : 0,
         ou: 0,
         an: 0,
         sens: baseSens,
@@ -2253,7 +2680,13 @@ export function loadSavedLoadout(): LoadoutConfig {
   } catch {
     // ignore storage errors
   }
-  return { ...DEFAULT_LOADOUT, vf: isCeoVerified(), keybinds: { ...DEFAULT_KEYBINDS } };
+  return {
+    ...DEFAULT_LOADOUT,
+    vf: isCeoVerified(),
+    keybinds: { ...DEFAULT_KEYBINDS },
+    savedHudSlots: loadSavedHudSlots(),
+    activeHudSlotId: null,
+  };
 }
 
 export function loadSavedInventory(): PlayerInventory {
@@ -2318,10 +2751,21 @@ export function loadSavedInventory(): PlayerInventory {
 
 export function saveLoadout(lo: LoadoutConfig): void {
   try {
+    const cleanSlots = sanitizeSavedHudSlots(lo.savedHudSlots);
     localStorage.setItem(
       'mhp_v2_lo',
-      JSON.stringify({ ...lo, hudV3Fixed: true, hudV4Fixed: true, glareFixV1: true, glbHeroesV1: true, unityHdrV2: true }),
+      JSON.stringify({
+        ...lo,
+        savedHudSlots: cleanSlots,
+        hudV3Fixed: true,
+        hudV4Fixed: true,
+        hudV5Fixed: true,
+        glareFixV1: true,
+        glbHeroesV1: true,
+        unityHdrV2: true,
+      }),
     );
+    saveHudSlotsBackup(cleanSlots);
   } catch {
     // ignore
   }
@@ -2352,6 +2796,8 @@ export function resolveFriendLook(f: FriendItem): CharacterLook {
   return {
     ...(BASE_CHARACTERS[f.sel] || BASE_CHARACTERS[0]),
     ...(HEROES[Math.max(0, (f.hr || 1) - 1)] || HEROES[0]),
+    playerNick: f.nick,
+    verified: Boolean(f.verified),
   };
 }
 
@@ -2374,10 +2820,14 @@ export function resolveLookSummary(look: {
   hr: number;
   ou: number;
   an: number;
+  verified?: boolean;
+  nick?: string;
 }): CharacterLook {
   return {
     ...(BASE_CHARACTERS[look.sel] || BASE_CHARACTERS[0]),
     ...(HEROES[Math.max(0, (look.hr || 1) - 1)] || HEROES[0]),
+    playerNick: look.nick,
+    verified: Boolean(look.verified),
   };
 }
 
@@ -2422,7 +2872,21 @@ export function saveFriends(friends: FriendItem[]): void {
   }
 }
 
-export const APP_VERSION = 'v3.5.1';
+export const APP_VERSION = 'v6.0.0';
+export const LATEST_GAME_UPDATE = {
+  version: APP_VERSION,
+  kicker: 'ATUALIZAÇÃO OFICIAL · ENGINE 6.0 UNIFICADA',
+  title: 'Engine 6.0 Super Real — Gráficos PBR, Climas, Água, Folhagem & +FPS Mobile/PC',
+  summary:
+    'Toda a estrutura gráfica e de performance foi atualizada para a Engine 6.0: céu volumétrico com raios e tempestades, água com reflexo solar realista, grama e árvores com luz translúcida sem pop-in, hangar 3D PBR com texturas reais e otimização pesada de GPU para rodar liso em qualquer celular e PC.',
+  highlights: [
+    'Céu volumétrico 4-oitavas com disco solar, lua, estrelas, chuva inclinada pelo vento e relâmpagos reais em tempestades',
+    'Água PBR com brilho especular do sol nas ondas e folhagem/gramas com iluminação translúcida e transição suave de distância',
+    'Hangar 3D do Lobby reconstruído com asfalto PBR, paredes de aço industrial, caixas táticas, sombras de contato e câmera suave',
+    'Otimização avançada Mobile & PC: eliminação de passe redundante de GPU no celular, pool de partículas O(1) e zero vazamento de memória',
+    'Correção geral de bugs: áudio da tela inicial sem sobreposição, recuperação automática de contexto WebGL e entrega instantânea de Dimas',
+  ],
+} as const;
 export const GAME_SLUG = 'mini-hero-pro';
 export const PUBLIC_PLAY_URL = 'https://ais-pre-o2wulpdk4yf5ja7putdkji-550480304714.us-east1.run.app';
 

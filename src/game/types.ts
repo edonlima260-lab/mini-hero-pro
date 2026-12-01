@@ -77,6 +77,17 @@ export interface HudModuleTransform {
 
 export type HudLayoutMap = Record<HudModuleId, HudModuleTransform>;
 
+export type SavedHudSlotId = 'slot1' | 'slot2' | 'slot3';
+
+export interface SavedHudSlot {
+  id: SavedHudSlotId;
+  name: string;
+  updatedAt: number;
+  layout: HudLayoutMap;
+  custom: HudCustomStyle;
+  touchHud?: boolean;
+}
+
 export interface RankTierInfo {
   id: string;
   name: string;
@@ -125,6 +136,10 @@ export interface CharacterLook {
   ghillie?: boolean;
   flightMask?: boolean;
   glbModel?: string;
+  glbTint?: { armorHex?: number; clothHex?: number; accentHex?: number };
+  customHeroStyle?: 'nova_striker' | 'marcus_cyber' | 'wrench_shadow';
+  playerNick?: string;
+  verified?: boolean;
   accentHex?: string;
   subtitle?: string;
   shieldBack?: boolean;
@@ -152,6 +167,21 @@ export interface CharacterLook {
   goldCrown?: boolean;
   wavyBlonde?: boolean;
   cartoonBean?: boolean;
+  skeletonHero?: boolean;
+  modularOutfit?: ModularOutfitConfig;
+  customGlbId?: string | null;
+  customGlbName?: string;
+}
+
+export type ModularHeadgearId = 'none' | 'nvg_helmet' | 'balaclava' | 'beret' | 'pilot_visor' | 'ghillie_hood';
+export type ModularVestId = 'none' | 'plate_carrier' | 'heavy_juggernaut' | 'ghillie_mantle' | 'flight_harness';
+export type ModularBackGearId = 'none' | 'tactical_pack' | 'tactical_cape' | 'radio_pack';
+
+export interface ModularOutfitConfig {
+  headgear: ModularHeadgearId;
+  vest: ModularVestId;
+  gear: ModularBackGearId;
+  outfitTint: string;
 }
 
 export type WeaponSkinFinish =
@@ -177,6 +207,7 @@ export type WeaponSkinFinish =
 
 export type WeaponSkinEffectType =
   | 'fire_flame'
+  | 'royale_inferno'
   | 'dragon_fire'
   | 'dragon_lights'
   | 'diamond_sparkle'
@@ -202,6 +233,9 @@ export interface WeaponSkinDef {
   effectLabel?: string;
   isEvo?: boolean;
   evoMaxLevel?: number;
+  isRoyaleLegendary?: boolean;
+  royaleSeason?: number;
+  deathEffect?: 'inferno_skull' | 'phoenix_fire' | 'solar_reaper';
 }
 
 export interface ParachuteSkinDef {
@@ -273,6 +307,7 @@ export interface LoadoutConfig {
   dynamicWeather: boolean;
   hr: number;
   nick: string;
+  avatarId?: number;
   bn: number;
   an: number;
   vf: boolean;
@@ -305,6 +340,11 @@ export interface LoadoutConfig {
   mapId: MapId;
   hudLayout: HudLayoutMap;
   hudCustom?: HudCustomStyle;
+  savedHudSlots?: Partial<Record<SavedHudSlotId, SavedHudSlot>>;
+  activeHudSlotId?: SavedHudSlotId | null;
+  modularOutfit?: ModularOutfitConfig;
+  customGlbId?: string | null;
+  customGlbName?: string;
 }
 
 export interface ChallengeProgress {
@@ -345,6 +385,9 @@ export interface PlayerInventory {
   own: string[];
   xp: number;
   prem: boolean;
+  vipPlan?: 'weekly' | 'monthly' | 'pro' | null;
+  vipExpiresAt?: string | null;
+  ordersCount?: number;
   likes: number;
   likedIds?: string[];
   bonus5kGranted?: boolean;
@@ -374,6 +417,9 @@ export interface KillFeedItem {
   victimElitePass?: boolean;
   killerVerified?: boolean;
   victimVerified?: boolean;
+  killerGoldenSkull?: boolean;
+  killerRoyaleLegendary?: boolean;
+  killerSkinName?: string;
 }
 
 export type GameNotificationKind =
@@ -452,6 +498,8 @@ export interface SpectatorHudState {
   spectatorIndex: number;
 }
 
+export type DamageHitKind = 'normal' | 'crit' | 'armor_break' | 'gloo' | 'incoming';
+
 export interface DamageNumberItem {
   id: number;
   x: number;
@@ -459,6 +507,16 @@ export interface DamageNumberItem {
   amount: number;
   isHeadshot: boolean;
   isIncoming: boolean;
+  kind?: DamageHitKind;
+  isLethal?: boolean;
+  armorAbsorbed?: boolean;
+  spreadX?: number;
+  peakY?: number;
+  driftY?: number;
+  tiltDeg?: number;
+  scalePeak?: number;
+  distanceM?: number;
+  comboIndex?: number;
 }
 
 export type FriendStatus = 'online' | 'offline' | 'ingame';
@@ -542,6 +600,7 @@ export interface FriendItem {
   playerId?: string;
   isReal?: boolean;
   hasElitePass?: boolean;
+  verified?: boolean;
   likes?: number;
   nick: string;
   level: number;
@@ -565,6 +624,20 @@ export interface SquadTeammateHud {
   muted: boolean;
   speaking: boolean;
   hasElitePass?: boolean;
+  verified?: boolean;
+  slotNumber: number;
+  colorHex: string;
+  locationName: string;
+  compassDir: string;
+  statusLabel?: string;
+  inVehicle?: boolean;
+  airborne?: boolean;
+  isRealFriend?: boolean;
+  screenX: number;
+  screenY: number;
+  onScreen: boolean;
+  edgeAngleDeg: number;
+  nearCrosshair?: boolean;
 }
 
 export interface VoicePeerHud {
@@ -690,6 +763,7 @@ export interface HudSnapshot {
   loadoutSlots: [number, number, number];
   ammo: number[];
   reserve: number[];
+  ammoByCaliber?: Record<string, number>;
   reloading: number; // 0..1
   healing: number; // 0..1
   grenades: number;
@@ -743,6 +817,8 @@ export interface HudSnapshot {
   bannerMessage: string;
   streakMessage: string;
   killBannerActive?: boolean;
+  killBannerGoldenSkull?: boolean;
+  killBannerSkinName?: string;
   glooPreviewActive?: boolean;
   fps: number;
   pingMs?: number;
@@ -751,6 +827,7 @@ export interface HudSnapshot {
   silencer: boolean;
   scopeLevel: 0 | 1 | 2;
   scopeVariant: HoloScopeType;
+  unlockedScopes?: HoloScopeType[];
   scopeLabel: string;
   stockLevel: AttachmentTier;
   stockLabel: string;
@@ -766,6 +843,7 @@ export interface HudSnapshot {
   activeWeaponSkinGlow: boolean;
   activeWeaponSkinName: string;
   activeWeaponSkinIndex?: number;
+  activeWeaponRoyaleLegendary?: boolean;
   weaponSlotSkins?: Record<number, number>;
   paused: boolean;
   pointerLocked: boolean;
@@ -788,6 +866,25 @@ export interface HudSnapshot {
   matchLikes: number;
   spectator: SpectatorHudState | null;
   clash?: ClashHudState;
+  nearbyLoot?: NearbyGroundLootHud[];
+}
+
+export type LobbyCameraMode = 'lobby' | 'armory_hero' | 'armory_weapon';
+
+export interface NearbyGroundLootHud {
+  uid: string;
+  source: 'weapon' | 'consumable' | 'ammo' | 'attachment' | 'backpack' | 'drone';
+  name: string;
+  detail: string;
+  distM: number;
+  weaponIndex?: number;
+  skinIndex?: number;
+  itemKind?: 'silencer' | 'medkit' | 'frag' | 'smoke' | 'ice_wall';
+  ammoCaliber?: '5.56mm' | '7.62mm' | '9mm' | '.50 AE' | '12 ga' | '.338';
+  amount?: number;
+  attachCategory?: 'scope' | 'stock' | 'mag';
+  attachValue?: number;
+  backpackLevel?: BackpackLevel;
 }
 
 export interface MatchSummary {

@@ -4,6 +4,7 @@ import { FriendsPanel } from './components/FriendsPanel';
 import { IntroDropOverlay } from './components/IntroDropOverlay';
 import { LoadScreen } from './components/LoadScreen';
 import { LobbyOverlay } from './components/LobbyOverlay';
+import type { RechargeCreditReward } from './components/DiamondStoreModal';
 import { LobbyVideoLoadScreen } from './components/LobbyVideoLoadScreen';
 import { MatchHud } from './components/MatchHud';
 import { MatchSummaryModal } from './components/MatchSummaryModal';
@@ -55,6 +56,12 @@ import {
   toggleFullscreen,
 } from './game/fullscreen';
 import { MultiplayerClient } from './game/multiplayer';
+import {
+  DIMAS_ROYALE_COST_SINGLE,
+  DIMAS_ROYALE_COST_TEN,
+  rollDimasRoyaleSpins,
+} from './game/dimasRoyale';
+import type { DimasRoyaleSpinResult } from './components/DimasRoyaleModal';
 import {
   PartnershipPassState,
   getPartnershipById,
@@ -108,6 +115,7 @@ function onlinePlayerToFriend(op: OnlinePlayerSummary, forcedStatus?: FriendItem
     pri: op.look.pri,
     ws: op.look.ws,
     hasElitePass: Boolean(op.look.hasElitePass),
+    verified: Boolean(op.look.verified),
   };
 }
 
@@ -273,6 +281,16 @@ export default function App() {
   const restartTriggerRef = useRef<((payload: { buildId?: string; appVersion?: string; serverEpoch?: number; serverRestart?: boolean; countdownSec?: number }) => void) | null>(null);
   const phaseRef = useRef<GamePhase>(phase);
   phaseRef.current = phase;
+  const lobbyEnteredAtRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (phase === 'lobby') {
+      lobbyEnteredAtRef.current = Date.now();
+      setServerToast(null);
+    } else if (phase === 'loading' || phase === 'website') {
+      setServerToast(null);
+    }
+  }, [phase]);
 
   const shareInviteUrl = useMemo(
     () => buildShareInviteUrl(localPlayerId, loadout.mapId, loadout.matchMode),
@@ -280,6 +298,8 @@ export default function App() {
   );
 
   const pushToast = useCallback((msg: string) => {
+    // Suppress automatic notifications on entry / loading screens
+    if (phaseRef.current !== 'lobby') return;
     setServerToast(msg);
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
@@ -460,16 +480,14 @@ export default function App() {
 
       const buildId = typeof data.buildId === 'string' && data.buildId ? data.buildId : '';
       const clientOutdated = isClientVersionOutdated(APP_VERSION, nextVersion);
-      const isFirstSnapshot = !initialBuildIdRef.current && Boolean(buildId);
-      if (isFirstSnapshot) {
+      if (!initialBuildIdRef.current && buildId) {
         initialBuildIdRef.current = buildId;
       }
-      const buildChanged = Boolean(buildId && initialBuildIdRef.current && buildId !== initialBuildIdRef.current);
-      const explicitRestart = Boolean(data.serverRestart && (buildChanged || epochBumped || clientOutdated));
 
-      if (!clientOutdated && !buildChanged && !epochBumped && !explicitRestart) return;
+      // Only reload the game when an actual newer game version (APP_VERSION) is published.
+      if (!clientOutdated) return;
 
-      const reloadStamp = buildId ? `${buildId}_${nextEpoch ?? 0}` : `ver_${nextVersion || Date.now()}`;
+      const reloadStamp = `ver_${nextVersion || buildId || Date.now()}`;
       let recentlyApplied = false;
       try {
         const lastStamp = sessionStorage.getItem('mhp_auto_applied_build');
@@ -582,7 +600,7 @@ export default function App() {
 
     const timer = window.setInterval(() => {
       void checkVersion();
-    }, 6_000);
+    }, 30_000);
 
     const onFocusOrVisible = () => {
       if (document.visibilityState !== 'hidden') {
@@ -731,22 +749,24 @@ export default function App() {
           }
         }
         prevOnlineFriendIdsRef.current = currentOnlineFriendIds;
-        newlyOnline.forEach((live) => {
-          const activeFmt =
-            isClashFormat(loadoutRef.current.gameFormat)
-              ? loadoutRef.current.gameFormat
-              : isClashMapId(loadoutRef.current.mapId)
-                ? 'clash4v4'
-                : 'br';
-          pushAppNotification({
-            kind: 'friend',
-            title: `${live.nick} entrou online`,
-            detail: `Disponível para ${getFormatDisplayLabel(activeFmt)} · Nv. ${live.level}`,
-            accent: 'emerald',
-            actionLabel: 'Chamar p/ Squad',
-            meta: { playerId: live.playerId },
+        if (phaseRef.current === 'lobby' && Date.now() - lobbyEnteredAtRef.current > 6500) {
+          newlyOnline.forEach((live) => {
+            const activeFmt =
+              isClashFormat(loadoutRef.current.gameFormat)
+                ? loadoutRef.current.gameFormat
+                : isClashMapId(loadoutRef.current.mapId)
+                  ? 'clash4v4'
+                  : 'br';
+            pushAppNotification({
+              kind: 'friend',
+              title: `${live.nick} entrou online`,
+              detail: `Disponível para ${getFormatDisplayLabel(activeFmt)} · Nv. ${live.level}`,
+              accent: 'emerald',
+              actionLabel: 'Chamar p/ Squad',
+              meta: { playerId: live.playerId },
+            });
           });
-        });
+        }
 
         setFriends((prev) => {
           let changed = false;
@@ -773,7 +793,8 @@ export default function App() {
                   f.bn !== live.look.bn ||
                   f.pri !== live.look.pri ||
                   f.ws !== live.look.ws ||
-                  Boolean(f.hasElitePass) !== Boolean(live.look.hasElitePass)))
+                  Boolean(f.hasElitePass) !== Boolean(live.look.hasElitePass) ||
+                  Boolean(f.verified) !== Boolean(live.look.verified)))
             ) {
               changed = true;
               return live
@@ -792,6 +813,7 @@ export default function App() {
                     pri: live.look.pri,
                     ws: live.look.ws,
                     hasElitePass: Boolean(live.look.hasElitePass),
+                    verified: Boolean(live.look.verified),
                   }
                 : { ...f, status: 'offline' as const };
             }
@@ -905,6 +927,9 @@ export default function App() {
           accent: 'amber',
         });
         engineRef.current?.sound.uiClick();
+      },
+      onPaymentCredited: (ev) => {
+        creditRechargeRef.current?.(ev);
       },
       onServerRestartUpdate: (ev) => {
         restartTriggerRef.current?.({
@@ -1175,16 +1200,18 @@ export default function App() {
           }, 5000);
         },
         onDamageNumber: (dmg) => {
-          setDamageNumbers((prev) => [...prev.slice(-10), dmg]);
+          setDamageNumbers((prev) => [...prev.slice(-23), dmg]);
+          const lifeMs = dmg.isHeadshot || dmg.kind === 'crit' || dmg.isLethal ? 960 : 840;
           window.setTimeout(() => {
             setDamageNumbers((prev) => prev.filter((d) => d.id !== dmg.id));
-          }, 850);
+          }, lifeMs);
         },
         onNotification: (item) => {
-          setNotifications((prev) => [...prev.slice(-4), item]);
+          setNotifications((prev) => [...prev.slice(-1), item]);
+          const lifeMs = item.kind === 'loot' || item.kind === 'system' ? 1650 : 2400;
           window.setTimeout(() => {
             setNotifications((prev) => prev.filter((n) => n.id !== item.id));
-          }, 3600);
+          }, lifeMs);
         },
         onMatchEnd: (matchSummary) => {
           applyMatchRewards(matchSummary);
@@ -1252,6 +1279,7 @@ export default function App() {
     (next: LoadoutConfig) => {
       const prev = loadoutRef.current;
       const sanitized: LoadoutConfig = { ...next, vf: isCeoVerified() };
+      loadoutRef.current = sanitized;
       setLoadout(sanitized);
       saveLoadout(sanitized);
       engineRef.current?.updateLoadout(sanitized);
@@ -1403,13 +1431,115 @@ export default function App() {
     };
   }, [inventory]);
 
+  const creditedOrdersRef = useRef<Set<string>>(
+    (() => {
+      try {
+        const raw = window.localStorage.getItem('mhp_credited_orders_v1');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) return new Set<string>(parsed.slice(-120).map(String));
+        }
+      } catch {
+        // ignore storage errors
+      }
+      return new Set<string>();
+    })(),
+  );
+  const creditRechargeRef = useRef<((reward: RechargeCreditReward) => void) | null>(null);
+
+  const handleCreditRecharge = useCallback(
+    (reward: RechargeCreditReward) => {
+      const orderKey = String(reward.orderId || '').trim().toUpperCase();
+      if (orderKey && creditedOrdersRef.current.has(orderKey)) {
+        return;
+      }
+      if (orderKey) {
+        creditedOrdersRef.current.add(orderKey);
+        try {
+          window.localStorage.setItem(
+            'mhp_credited_orders_v1',
+            JSON.stringify(Array.from(creditedOrdersRef.current).slice(-120)),
+          );
+        } catch {
+          // ignore storage errors
+        }
+        fetch('/api/payments/ack', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderId: orderKey, playerId: localPlayerId }),
+        }).catch(() => {});
+      }
+
+      setInventory((prev) => {
+        const next: PlayerInventory = {
+          ...prev,
+          d: prev.d + Math.max(0, reward.diamonds || 0),
+          g: prev.g + Math.max(0, reward.coins || 0),
+          prem: prev.prem || Boolean(reward.grantElitePass),
+          vipPlan: reward.vipPlan ?? prev.vipPlan ?? null,
+          vipExpiresAt: reward.vipExpiresAt ?? prev.vipExpiresAt ?? null,
+          ordersCount: (prev.ordersCount ?? 0) + 1,
+        };
+        saveInventory(next);
+        return next;
+      });
+      engineRef.current?.playPassPurchaseChime();
+      const summary = `+${reward.diamonds.toLocaleString('pt-BR')} Dimas${
+        reward.coins > 0 ? ` +${reward.coins.toLocaleString('pt-BR')} Moedas` : ''
+      }`;
+      setServerToast(`Pagamento aprovado automaticamente (${orderKey || reward.orderId})! ${summary}`);
+      pushAppNotification({
+        kind: 'system',
+        title: 'Diamantes Creditados na Hora!',
+        detail: `${reward.productName} · ${summary}`,
+        accent: 'emerald',
+      });
+    },
+    [localPlayerId, pushAppNotification],
+  );
+
+  useEffect(() => {
+    creditRechargeRef.current = handleCreditRecharge;
+  }, [handleCreditRecharge]);
+
+  // Recover any automatically paid orders when returning from a bank app or reopening the game
+  useEffect(() => {
+    let active = true;
+    const syncPendingCredits = async () => {
+      try {
+        const res = await fetch(`/api/payments/pending-credits?playerId=${encodeURIComponent(localPlayerId)}`);
+        if (!res.ok) return;
+        const data = (await res.json()) as { ok?: boolean; credits?: RechargeCreditReward[] };
+        if (!active || !data?.ok || !Array.isArray(data.credits)) return;
+        for (const reward of data.credits) {
+          creditRechargeRef.current?.(reward);
+        }
+      } catch {
+        // ignore transient network error
+      }
+    };
+    void syncPendingCredits();
+    const onVisible = () => {
+      if (!document.hidden) {
+        void syncPendingCredits();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [localPlayerId]);
+
   useEffect(() => {
     const checkRotation = () => {
       const { state, rotated } = loadOrRotatePartnershipPass();
       if (rotated) {
         setPartnershipPass(state);
-        const nextBrand = getPartnershipById(state.activeId);
-        setServerToast(`Nova parceria aleatória de 30 dias ativa: ${nextBrand.brandName}!`);
+        if (phaseRef.current === 'lobby' && Date.now() - lobbyEnteredAtRef.current > 6500) {
+          const nextBrand = getPartnershipById(state.activeId);
+          setServerToast(`Nova parceria aleatória de 30 dias ativa: ${nextBrand.brandName}!`);
+        }
       }
     };
     const timer = window.setInterval(checkRotation, 30_000);
@@ -1512,6 +1642,63 @@ export default function App() {
       return { ok: true, message: `Resgatado: ${reward.label}!` };
     },
     [inventory, partnershipPass],
+  );
+
+  const handleDimasRoyaleSpin = useCallback(
+    (spinCount: 1 | 11): DimasRoyaleSpinResult => {
+      const cost = spinCount === 11 ? DIMAS_ROYALE_COST_TEN : DIMAS_ROYALE_COST_SINGLE;
+      if (inventory.d < cost) {
+        return {
+          ok: false,
+          message: `Diamantes insuficientes (necessário ${cost} Dimas).`,
+        };
+      }
+
+      const ownSet = new Set(inventory.own);
+      const { rewards, nextProgress } = rollDimasRoyaleSpins(spinCount, ownSet);
+      let bonusDiamonds = 0;
+      let bonusCoins = 0;
+      let wonLegendary = false;
+
+      for (const rw of rewards) {
+        if (rw.isGrandPrize) wonLegendary = true;
+        if (rw.prize.kind === 'diamonds') {
+          bonusDiamonds += rw.prize.amount ?? 0;
+        } else if (rw.prize.kind === 'coins') {
+          bonusCoins += rw.prize.amount ?? 0;
+        } else if (rw.prize.kind === 'skin' && rw.prize.itemKey) {
+          if (rw.isDuplicate) {
+            bonusDiamonds += rw.convertedDiamonds;
+            bonusCoins += rw.convertedCoins;
+          } else {
+            ownSet.add(rw.prize.itemKey);
+          }
+        }
+      }
+
+      const nextInv: PlayerInventory = {
+        ...inventory,
+        d: inventory.d - cost + bonusDiamonds,
+        g: inventory.g + bonusCoins,
+        own: Array.from(ownSet),
+      };
+      setInventory(nextInv);
+      saveInventory(nextInv);
+      if (wonLegendary) {
+        engineRef.current?.playPassPurchaseChime();
+      } else {
+        engineRef.current?.sound.uiClick();
+      }
+      return {
+        ok: true,
+        message: wonLegendary
+          ? 'PARABÉNS! Você conquistou a Skin Lendária de Fogo Real no Dimas Royale!'
+          : `${spinCount === 11 ? '10+1 Giros' : '1 Giro'} concluído no Dimas Royale!`,
+        rewards,
+        nextProgress,
+      };
+    },
+    [inventory],
   );
 
   const upsertRealFriend = useCallback((entry: FriendItem) => {
@@ -1722,6 +1909,7 @@ export default function App() {
           pri: req.fromLook.pri,
           ws: req.fromLook.ws,
           hasElitePass: Boolean(req.fromLook.hasElitePass),
+          verified: Boolean(req.fromLook.verified),
         });
         pushToast(`${req.fromNick} agora está na sua lista de amigos!`);
       }
@@ -1986,6 +2174,10 @@ export default function App() {
     engineRef.current?.setMinimapCanvas(canvas);
   }, []);
 
+  const bindTeammateOverlay = useCallback((el: HTMLDivElement | null) => {
+    engineRef.current?.setTeammateOverlay(el);
+  }, []);
+
   const toggleExpandMap = useCallback((expanded: boolean) => {
     engineRef.current?.setExpandedMap(expanded);
   }, []);
@@ -2041,6 +2233,19 @@ export default function App() {
       toggleSprint: () => engineRef.current?.toggleSprint(),
       vehicleBoost: (active: boolean) => engineRef.current?.setVehicleBoost(active),
       vehicleHorn: () => engineRef.current?.honkVehicleHorn(),
+      inventoryOpenChange: (open: boolean) => engineRef.current?.setInventoryOpen(open),
+      dropWeapon: (slotIdx: number) => engineRef.current?.dropPlayerWeapon(slotIdx),
+      equipScope: (variant: 0 | 1 | 2 | 3 | 4 | 5) => engineRef.current?.equipPlayerScope(variant),
+      dropAttachment: (kind: 'scope' | 'silencer' | 'stock' | 'mag') =>
+        engineRef.current?.dropPlayerAttachment(kind),
+      dropSupply: (
+        kind: 'medkit' | 'frag' | 'smoke' | 'ice_wall' | 'drone' | 'ammo',
+        ammoCaliber?: '5.56mm' | '7.62mm' | '9mm' | '.50 AE' | '12 ga' | '.338',
+        amount?: number,
+      ) => engineRef.current?.dropPlayerSupply(kind, ammoCaliber, amount),
+      pickupNearbyLoot: (uid: string) => engineRef.current?.pickupNearbyGroundLoot(uid),
+      setLobbyCameraMode: (mode: 'lobby' | 'armory_hero' | 'armory_weapon') =>
+        engineRef.current?.setLobbyCameraMode(mode),
     }),
     [],
   );
@@ -2108,8 +2313,8 @@ export default function App() {
         </div>
       )}
 
-      {/* Advanced Real-Time Notification Center & Lobby Inbox */}
-      {phase !== 'playing' && phase !== 'intro_drop' && phase !== 'website' && (
+      {/* Advanced Real-Time Notification Center & Lobby Inbox (Hidden on entry/loading screens) */}
+      {phase === 'lobby' && (
         <NotificationCenter
           toastMessage={serverToast}
           onDismissToast={() => setServerToast(null)}
@@ -2219,9 +2424,11 @@ export default function App() {
             onUpdateLoadout={handleUpdateLoadout}
             onBuyItem={handleBuyItem}
             onBuyPremiumPass={handleBuyPremiumPass}
+            onCreditRecharge={handleCreditRecharge}
             partnershipPass={partnershipPass}
             onBuyPartnershipPass={handleBuyPartnershipPass}
             onClaimPartnershipTier={handleClaimPartnershipTier}
+            onDimasRoyaleSpin={handleDimasRoyaleSpin}
             onOpenFriends={handleOpenFriends}
             onKickSquadMember={handleKickSquadMember}
             onStartMatch={handleStartMatchClick}
@@ -2229,6 +2436,7 @@ export default function App() {
             onPreviewEvoWeapon={engineActions.previewEvoWeapon}
             onPreviewHero={engineActions.previewHero}
             onClearPreview={engineActions.clearPreview}
+            onLobbyCameraModeChange={engineActions.setLobbyCameraMode}
             onOpenWebsite={handleOpenWebsite}
             serverAppVersion={serverAppVersion}
             onForceUpdate={handleForceUpdateClick}
@@ -2248,6 +2456,7 @@ export default function App() {
               squadIds={squadIds}
               pendingInviteIds={pendingInviteIds}
               playerNick={loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Você'}
+              playerVerified={Boolean(loadout.vf)}
               hasElitePass={inventory.prem}
               likedIds={inventory.likedIds ?? []}
               shareInviteUrl={shareInviteUrl}
@@ -2299,6 +2508,7 @@ export default function App() {
             onToggleFullscreen={handleToggleFullscreen}
             onUiClick={engineActions.uiClick}
             onBindMinimap={bindMinimap}
+            onBindTeammateOverlay={bindTeammateOverlay}
             onToggleExpandMap={toggleExpandMap}
             onUpdateLoadout={handleUpdateLoadout}
             onApplyHudPreset={handleApplyHudPreset}
@@ -2348,6 +2558,12 @@ export default function App() {
             onToggleSprint={engineActions.toggleSprint}
             onVehicleBoost={engineActions.vehicleBoost}
             onVehicleHorn={engineActions.vehicleHorn}
+            onInventoryOpenChange={engineActions.inventoryOpenChange}
+            onDropWeapon={engineActions.dropWeapon}
+            onEquipScope={engineActions.equipScope}
+            onDropAttachment={engineActions.dropAttachment}
+            onDropSupply={engineActions.dropSupply}
+            onPickupNearbyLoot={engineActions.pickupNearbyLoot}
           />
         </HudErrorBoundary>
       )}

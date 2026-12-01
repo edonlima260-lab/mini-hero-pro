@@ -82,6 +82,18 @@ export interface ServerRestartUpdateEvent {
   updatedAt?: string;
 }
 
+export interface MultiplayerPaymentCreditedEvent {
+  diamonds: number;
+  coins: number;
+  grantElitePass: boolean;
+  vipPlan: 'weekly' | 'monthly' | 'pro' | null;
+  vipExpiresAt: string | null;
+  orderId: string;
+  productName: string;
+  amountBrl: number;
+  method: 'pix' | 'card' | 'bank' | 'boleto';
+}
+
 export interface MultiplayerCallbacks {
   onConnectionChange?: (connected: boolean) => void;
   onLatencyChange?: (latencyMs: number | null) => void;
@@ -106,6 +118,7 @@ export interface MultiplayerCallbacks {
   onMatchIceWall?: (ev: MultiplayerIceWallEvent) => void;
   onMatchGrenade?: (ev: MultiplayerGrenadeEvent) => void;
   onMatchLikeReceived?: (ev: MultiplayerLikeReceivedEvent) => void;
+  onPaymentCredited?: (ev: MultiplayerPaymentCreditedEvent) => void;
   onServerRestartUpdate?: (ev: ServerRestartUpdateEvent) => void;
   onToast?: (message: string) => void;
 }
@@ -113,12 +126,16 @@ export interface MultiplayerCallbacks {
 export class MultiplayerClient {
   public readonly playerId: string;
   public latencyMs: number | null = null;
+  public jitterMs = 0;
+  public netQuality: 'ultra' | 'good' | 'fair' | 'poor' = 'ultra';
   private callbacks: MultiplayerCallbacks = {};
   private ws: WebSocket | null = null;
   private disposed = false;
   private reconnectTimer: number | null = null;
   private pingTimer: number | null = null;
   private reconnectAttempt = 0;
+  private lastSentStateKey = '';
+  private lastSentStateAt = 0;
 
   private profile: {
     nick: string;
@@ -241,9 +258,15 @@ export class MultiplayerClient {
     };
 
     socket.onmessage = (ev) => {
+      const raw = typeof ev.data === 'string' ? ev.data : String(ev.data);
+      // Zero-parse sub-millisecond fast-path for compact "q<ms>" pong responses
+      if (raw.length <= 24 && raw.charCodeAt(0) === 113) {
+        this.recordRttSample(Number(raw.slice(1)));
+        return;
+      }
       let msg: Record<string, unknown>;
       try {
-        msg = JSON.parse(String(ev.data)) as Record<string, unknown>;
+        msg = JSON.parse(raw) as Record<string, unknown>;
       } catch {
         return;
       }
@@ -256,6 +279,8 @@ export class MultiplayerClient {
       }
       this.stopPingLoop();
       this.latencyMs = null;
+      this.jitterMs = 0;
+      this.lastSentStateKey = '';
       this.callbacks.onLatencyChange?.(null);
       this.callbacks.onConnectionChange?.(false);
       if (!this.disposed) {
@@ -270,13 +295,21 @@ export class MultiplayerClient {
 
   private rttSamples: number[] = [];
   private pingWarmupTimer: number | null = null;
+  private pingWarmupTimer2: number | null = null;
+  private pingWarmupTimer3: number | null = null;
+  private pingInFlightAt = 0;
   private visibilityListenerBound = false;
+  private readonly isMobileNet =
+    typeof window !== 'undefined' &&
+    (Boolean(window.matchMedia?.('(pointer:coarse)').matches) ||
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
 
   private readonly onVisibilityChange = (): void => {
     if (this.disposed || typeof document === 'undefined') return;
     if (document.hidden) return;
-    // Reset stale RTT samples when returning from a background tab to eliminate artificial 1000ms+ spikes
+    // Reset stale RTT samples when returning from a background tab to eliminate artificial spikes
     this.rttSamples = [];
+    this.pingInFlightAt = 0;
     if (this.isConnected()) {
       if (this.pingWarmupTimer !== null) window.clearTimeout(this.pingWarmupTimer);
       this.pingWarmupTimer = window.setTimeout(() => {
@@ -284,20 +317,68 @@ export class MultiplayerClient {
         if (this.isConnected() && !document.hidden) {
           this.sendPingFrame();
         }
-      }, 120);
+      }, 65);
     }
   };
+
+  private recordRttSample(sentAt: number): void {
+    this.pingInFlightAt = 0;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (!Number.isFinite(sentAt) || sentAt <= 0) return;
+    const delta = performance.now() - sentAt;
+    // Reject stalled-tab or GC-frozen outlier pongs (> 900ms)
+    if (delta <= 0 || delta >= 900) return;
+    const rawRtt = Math.max(1, Math.min(999, Math.round(delta)));
+
+    // Strongly dampen transient main-thread frame-stall / GC spikes once wire baseline is known
+    if (this.latencyMs !== null && this.rttSamples.length >= 3 && rawRtt > this.latencyMs + 42) {
+      this.rttSamples.push(Math.round(this.latencyMs + (rawRtt - this.latencyMs) * 0.14));
+    } else {
+      this.rttSamples.push(rawRtt);
+    }
+    if (this.rttSamples.length > 16) this.rttSamples.shift();
+
+    const sorted = [...this.rttSamples].sort((a, b) => a - b);
+    // p10 propagation floor isolates true physical wire RTT from main-thread rAF scheduling noise
+    const p10 = sorted[Math.floor((sorted.length - 1) * 0.1)];
+    const p75 = sorted[Math.min(sorted.length - 1, Math.ceil((sorted.length - 1) * 0.75))];
+    this.jitterMs = Math.max(0, Math.round((p75 - p10) * 0.4));
+
+    // Asymmetric EMA: descend rapidly when true lower RTT arrives, rise slowly on noise
+    if (this.latencyMs === null) {
+      this.latencyMs = p10;
+    } else if (p10 < this.latencyMs) {
+      this.latencyMs = Math.round(this.latencyMs * 0.35 + p10 * 0.65);
+    } else {
+      this.latencyMs = Math.round(this.latencyMs * 0.78 + p10 * 0.22);
+    }
+
+    this.netQuality =
+      this.latencyMs <= 65
+        ? 'ultra'
+        : this.latencyMs <= 120
+          ? 'good'
+          : this.latencyMs <= 185
+            ? 'fair'
+            : 'poor';
+    this.callbacks.onLatencyChange?.(this.latencyMs);
+  }
 
   private sendPingFrame(): void {
     if (!this.isConnected() || !this.ws) return;
     if (typeof document !== 'undefined' && document.hidden) return;
-    if (this.ws.bufferedAmount > 2048) return;
-    this.ws.send(`{"type":"net:ping","t":${Math.round(performance.now())}}`);
+    // Never enqueue ping probes behind a congested write queue or overlap in-flight pings
+    if (this.ws.bufferedAmount > 512) return;
+    const now = performance.now();
+    if (this.pingInFlightAt > 0 && now - this.pingInFlightAt < 650) return;
+    this.pingInFlightAt = now;
+    this.ws.send(`p${now.toFixed(1)}`);
   }
 
   private startPingLoop(): void {
     this.stopPingLoop();
     this.rttSamples = [];
+    this.pingInFlightAt = 0;
     if (!this.visibilityListenerBound && typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.onVisibilityChange);
       this.visibilityListenerBound = true;
@@ -306,16 +387,32 @@ export class MultiplayerClient {
     this.pingWarmupTimer = window.setTimeout(() => {
       this.pingWarmupTimer = null;
       this.sendPingFrame();
-    }, 380);
+    }, 120);
+    this.pingWarmupTimer2 = window.setTimeout(() => {
+      this.pingWarmupTimer2 = null;
+      this.sendPingFrame();
+    }, 280);
+    this.pingWarmupTimer3 = window.setTimeout(() => {
+      this.pingWarmupTimer3 = null;
+      this.sendPingFrame();
+    }, 480);
     this.pingTimer = window.setInterval(() => {
       this.sendPingFrame();
-    }, 2400);
+    }, 950);
   }
 
   private stopPingLoop(): void {
     if (this.pingWarmupTimer !== null) {
       window.clearTimeout(this.pingWarmupTimer);
       this.pingWarmupTimer = null;
+    }
+    if (this.pingWarmupTimer2 !== null) {
+      window.clearTimeout(this.pingWarmupTimer2);
+      this.pingWarmupTimer2 = null;
+    }
+    if (this.pingWarmupTimer3 !== null) {
+      window.clearTimeout(this.pingWarmupTimer3);
+      this.pingWarmupTimer3 = null;
     }
     if (this.pingTimer !== null) {
       window.clearInterval(this.pingTimer);
@@ -460,22 +557,44 @@ export class MultiplayerClient {
   public leaveOnlineMatch(): void {
     if (!this.activeRoomId) return;
     this.activeRoomId = null;
+    this.lastSentStateKey = '';
     this.sendJson({ type: 'match:leave' });
   }
 
   public sendState(state: SendStatePayload): void {
     if (!this.activeRoomId || !this.isConnected()) return;
     // Drop stale movement snapshots if WebSocket send buffer is congested (prevents bufferbloat ping spikes)
-    if (this.ws && this.ws.bufferedAmount > 4096) return;
+    if (this.ws && this.ws.bufferedAmount > 896) return;
+    const now = performance.now();
+    const minPaceMs = this.isMobileNet ? 62 : 48;
+    if (!state.look && !state.nick && now - this.lastSentStateAt < minPaceMs) {
+      return;
+    }
+    const x = Math.round(state.x * 100) / 100;
+    const y = Math.round(state.y * 100) / 100;
+    const z = Math.round(state.z * 100) / 100;
+    const yaw = Math.round(state.yaw * 1000) / 1000;
+    const pitch = Math.round(state.pitch * 1000) / 1000;
+    const hp = Math.round(state.hp);
+    const armor = Math.round(state.armor);
+    // Delta deduplication: skip redundant stationary frames while keeping a 550ms heartbeat sync
+    const stateKey = `${x}|${y}|${z}|${yaw}|${pitch}|${hp}|${armor}|${state.alive ? 1 : 0}|${state.air}|${state.w}|${state.cr}|${state.vehType ?? ''}|${state.silOn ? 1 : 0}|${state.kills}`;
+    if (!state.look && !state.nick && stateKey === this.lastSentStateKey && now - this.lastSentStateAt < 550) {
+      return;
+    }
+    this.lastSentStateKey = stateKey;
+    this.lastSentStateAt = now;
     this.sendJson({
       type: 'match:state',
       roomId: this.activeRoomId,
       ...state,
-      x: Math.round(state.x * 100) / 100,
-      y: Math.round(state.y * 100) / 100,
-      z: Math.round(state.z * 100) / 100,
-      yaw: Math.round(state.yaw * 1000) / 1000,
-      pitch: Math.round(state.pitch * 1000) / 1000,
+      x,
+      y,
+      z,
+      yaw,
+      pitch,
+      hp,
+      armor,
     });
   }
 
@@ -548,7 +667,7 @@ export class MultiplayerClient {
 
   private scheduleReconnect(): void {
     if (this.disposed || this.reconnectTimer !== null) return;
-    const delay = Math.min(5000, 900 * Math.pow(1.5, this.reconnectAttempt));
+    const delay = Math.min(3200, Math.round(350 * Math.pow(1.45, this.reconnectAttempt)));
     this.reconnectAttempt += 1;
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
@@ -568,27 +687,7 @@ export class MultiplayerClient {
     const type = String(msg.type || '');
 
     if (type === 'net:pong') {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      const sentAt = Number(msg.t);
-      if (Number.isFinite(sentAt) && sentAt > 0) {
-        const delta = performance.now() - sentAt;
-        // Reject stalled-tab or GC-frozen outlier pongs (> 1800ms)
-        if (delta > 0 && delta < 1800) {
-          const rawRtt = Math.max(1, Math.min(999, Math.round(delta)));
-          // Dampen single-frame browser GC jitter when steady-state RTT is already established
-          if (this.latencyMs !== null && this.rttSamples.length >= 3 && rawRtt > this.latencyMs * 2.8 + 110) {
-            this.rttSamples.push(Math.round(this.latencyMs + (rawRtt - this.latencyMs) * 0.25));
-          } else {
-            this.rttSamples.push(rawRtt);
-          }
-          if (this.rttSamples.length > 5) this.rttSamples.shift();
-          const sorted = [...this.rttSamples].sort((a, b) => a - b);
-          const filtered = sorted[Math.floor((sorted.length - 1) * 0.35)];
-          this.latencyMs =
-            this.latencyMs === null ? filtered : Math.round(this.latencyMs * 0.42 + filtered * 0.58);
-          this.callbacks.onLatencyChange?.(this.latencyMs);
-        }
-      }
+      this.recordRttSample(Number(msg.t));
       return;
     }
 
@@ -788,6 +887,29 @@ export class MultiplayerClient {
         countdownSec: typeof msg.countdownSec === 'number' ? msg.countdownSec : 3,
         updatedAt: typeof msg.updatedAt === 'string' ? msg.updatedAt : undefined,
       });
+      return;
+    }
+
+    if (type === 'payment:credited') {
+      const rw = (msg.reward && typeof msg.reward === 'object' ? msg.reward : null) as Record<string, unknown> | null;
+      if (rw && typeof rw.orderId === 'string') {
+        const rawMethod = String(rw.method || 'pix');
+        const safeMethod: 'pix' | 'card' | 'bank' | 'boleto' =
+          rawMethod === 'card' || rawMethod === 'bank' || rawMethod === 'boleto' ? rawMethod : 'pix';
+        const rawVip = rw.vipPlan;
+        const safeVip = rawVip === 'weekly' || rawVip === 'monthly' || rawVip === 'pro' ? rawVip : null;
+        this.callbacks.onPaymentCredited?.({
+          diamonds: Math.max(0, Number(rw.diamonds) || 0),
+          coins: Math.max(0, Number(rw.coins) || 0),
+          grantElitePass: Boolean(rw.grantElitePass),
+          vipPlan: safeVip,
+          vipExpiresAt: typeof rw.vipExpiresAt === 'string' ? rw.vipExpiresAt : null,
+          orderId: rw.orderId,
+          productName: String(rw.productName || 'Pacote de Dimas'),
+          amountBrl: Number(rw.amountBrl) || 0,
+          method: safeMethod,
+        });
+      }
       return;
     }
 

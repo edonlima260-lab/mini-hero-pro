@@ -290,16 +290,38 @@ export const GraphicsSettings: React.FC<GraphicsSettingsProps> = ({
           </button>
         </div>
 
-        {/* Unity 6 PBR + AgX HDR + APV Post-Processing Pipeline */}
-        <div className="sm:col-span-2 bg-slate-950/70 border border-cyan-400/25 rounded-lg p-3 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-xs font-semibold text-white flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-              <span>Motor Gráfico Unity 6 (URP 17 / HDRP)</span>
+        {/* Engine 6.0 Unificada — HDRP 17 · AgX Filmic · Lobby + Partida */}
+        <div className="sm:col-span-2 bg-slate-950/80 border border-cyan-400/35 rounded-lg p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-xs font-semibold text-white flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                <span>Engine 6.0 Unificada (HDRP 17 · Lobby + Partida)</span>
+              </div>
+              <div className="text-[10px] font-mono-num text-cyan-300/90 mt-0.5">
+                AgX Filmic · Água Reflexiva · Folhagem SSS · Raios &amp; Clima · Auto-FPS Mobile
+              </div>
             </div>
-            <span className="text-[10px] font-mono-num text-cyan-300">
-              AgX HDR · APV · Lens Flare
-            </span>
+            <button
+              type="button"
+              onClick={() =>
+                applyCustomPatch({
+                  q: 3,
+                  vd: 2,
+                  particleDensity: 3,
+                  sh: true,
+                  targetFps: 120,
+                  grassDensity: 2,
+                  unityPostProcess: true,
+                  unityBloom: true,
+                  unityReflections: true,
+                  dynamicRes: true,
+                })
+              }
+              className="px-2.5 py-1.5 rounded-md bg-gradient-to-r from-cyan-500/25 to-amber-500/25 hover:from-cyan-500/35 hover:to-amber-500/35 border border-cyan-300/50 text-[11px] font-bold text-cyan-100 whitespace-nowrap cursor-pointer transition-colors"
+            >
+              Ativar Engine Máxima
+            </button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <button
@@ -312,12 +334,12 @@ export const GraphicsSettings: React.FC<GraphicsSettingsProps> = ({
               }`}
             >
               <div className="flex items-center justify-between text-xs font-semibold">
-                <span>Volume Stack Unity 6</span>
+                <span>Volume Stack 6.0</span>
                 <span className="text-[10px] font-bold uppercase">
                   {(loadout.unityPostProcess ?? true) ? 'Ativo' : 'Off'}
                 </span>
               </div>
-              <div className="text-[10px] text-slate-400 mt-0.5">STP/RCAS, Lens Flare e Split-Tone</div>
+              <div className="text-[10px] text-slate-400 mt-0.5">Cavity AO, Rain Lens, Clima &amp; Impacto</div>
             </button>
             <button
               type="button"
@@ -329,12 +351,12 @@ export const GraphicsSettings: React.FC<GraphicsSettingsProps> = ({
               }`}
             >
               <div className="flex items-center justify-between text-xs font-semibold">
-                <span>Bloom Unity 6 HDR</span>
+                <span>Bloom HDRP AgX</span>
                 <span className="text-[10px] font-bold uppercase">
                   {(loadout.unityBloom ?? (loadout.q >= 2)) ? 'Ativo' : 'Off'}
                 </span>
               </div>
-              <div className="text-[10px] text-slate-400 mt-0.5">Brilho seletivo em disparos, miras e sol</div>
+              <div className="text-[10px] text-slate-400 mt-0.5">Halation seletivo no Lobby, tiros e sol</div>
             </button>
             <button
               type="button"
@@ -346,12 +368,12 @@ export const GraphicsSettings: React.FC<GraphicsSettingsProps> = ({
               }`}
             >
               <div className="flex items-center justify-between text-xs font-semibold">
-                <span>Reflexos APV Unity 6</span>
+                <span>IBL 4-Painéis &amp; 2K</span>
                 <span className="text-[10px] font-bold uppercase">
                   {(loadout.unityReflections ?? true) ? 'Ativo' : 'Off'}
                 </span>
               </div>
-              <div className="text-[10px] text-slate-400 mt-0.5">IBL físico em armas, skins e heróis</div>
+              <div className="text-[10px] text-slate-400 mt-0.5">Reflexo físico + Sombras 2K sem tremor</div>
             </button>
           </div>
         </div>

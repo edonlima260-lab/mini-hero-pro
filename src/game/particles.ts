@@ -68,6 +68,18 @@ export class ParticleSystem {
   private impactLightDuration = 0.25;
   private impactLightBaseIntensity = 0;
 
+  // Rising 3D Golden Skull Death Animation sprites (zero-GC cached CanvasTexture)
+  private goldenSkullTex: THREE.CanvasTexture | null = null;
+  private activeSkulls: {
+    sprite: THREE.Sprite;
+    mat: THREE.SpriteMaterial;
+    life: number;
+    maxLife: number;
+    startY: number;
+    riseH: number;
+    baseScale: number;
+  }[] = [];
+
   constructor(scene: THREE.Scene) {
     this.scene = scene;
     this.rootGroup = new THREE.Group();
@@ -82,6 +94,117 @@ export class ParticleSystem {
     this.ringGeo.rotateX(-Math.PI / 2);
     this.impactLight = new THREE.PointLight(0xffd54f, 0, 18, 1.6);
     this.scene.add(this.impactLight);
+  }
+
+  private getGoldenSkullTexture(): THREE.CanvasTexture {
+    if (this.goldenSkullTex) return this.goldenSkullTex;
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      // Radiant golden fire halo
+      const aura = ctx.createRadialGradient(128, 128, 18, 128, 128, 122);
+      aura.addColorStop(0, 'rgba(255, 245, 180, 0.98)');
+      aura.addColorStop(0.38, 'rgba(251, 191, 36, 0.72)');
+      aura.addColorStop(0.68, 'rgba(249, 115, 22, 0.34)');
+      aura.addColorStop(1, 'rgba(249, 115, 22, 0)');
+      ctx.fillStyle = aura;
+      ctx.fillRect(0, 0, 256, 256);
+
+      // Flame crown spikes behind skull
+      ctx.save();
+      ctx.fillStyle = '#ff6a00';
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * Math.PI * 2 - Math.PI / 2;
+        ctx.save();
+        ctx.translate(128, 124);
+        ctx.rotate(ang);
+        ctx.beginPath();
+        ctx.moveTo(-14, -46);
+        ctx.quadraticCurveTo(0, -104, 14, -46);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+
+      // Sculpted 24K Gold Skull cranium
+      const skullGrad = ctx.createLinearGradient(76, 56, 180, 198);
+      skullGrad.addColorStop(0, '#fffbeb');
+      skullGrad.addColorStop(0.32, '#fde047');
+      skullGrad.addColorStop(0.68, '#f59e0b');
+      skullGrad.addColorStop(1, '#92400e');
+
+      ctx.save();
+      ctx.shadowColor = '#f59e0b';
+      ctx.shadowBlur = 18;
+      ctx.fillStyle = skullGrad;
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 4;
+
+      // Cranium + cheekbones
+      ctx.beginPath();
+      ctx.arc(128, 110, 56, Math.PI * 0.88, Math.PI * 2.12);
+      ctx.lineTo(176, 148);
+      ctx.quadraticCurveTo(168, 166, 152, 166);
+      ctx.lineTo(150, 196);
+      ctx.quadraticCurveTo(128, 206, 106, 196);
+      ctx.lineTo(104, 166);
+      ctx.quadraticCurveTo(88, 166, 80, 148);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Fiery glowing eyes
+      ctx.fillStyle = '#1c0a00';
+      ctx.beginPath();
+      ctx.ellipse(104, 124, 16, 13, -0.18, 0, Math.PI * 2);
+      ctx.ellipse(152, 124, 16, 13, 0.18, 0, Math.PI * 2);
+      ctx.fill();
+
+      const eyeGlowL = ctx.createRadialGradient(104, 124, 2, 104, 124, 13);
+      eyeGlowL.addColorStop(0, '#ffffff');
+      eyeGlowL.addColorStop(0.45, '#fde047');
+      eyeGlowL.addColorStop(1, '#ff4500');
+      ctx.fillStyle = eyeGlowL;
+      ctx.beginPath();
+      ctx.arc(104, 124, 9.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      const eyeGlowR = ctx.createRadialGradient(152, 124, 2, 152, 124, 13);
+      eyeGlowR.addColorStop(0, '#ffffff');
+      eyeGlowR.addColorStop(0.45, '#fde047');
+      eyeGlowR.addColorStop(1, '#ff4500');
+      ctx.fillStyle = eyeGlowR;
+      ctx.beginPath();
+      ctx.arc(152, 124, 9.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Nose cavity
+      ctx.fillStyle = '#291002';
+      ctx.beginPath();
+      ctx.moveTo(128, 138);
+      ctx.lineTo(137, 157);
+      ctx.lineTo(119, 157);
+      ctx.closePath();
+      ctx.fill();
+
+      // Teeth bars
+      ctx.strokeStyle = '#451a03';
+      ctx.lineWidth = 4;
+      for (const tx of [114, 123, 133, 142]) {
+        ctx.beginPath();
+        ctx.moveTo(tx, 174);
+        ctx.lineTo(tx, 196);
+        ctx.stroke();
+      }
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.goldenSkullTex = tex;
+    return tex;
   }
 
   private getGeometry(kind: ParticleKind): THREE.BufferGeometry {
@@ -118,10 +241,13 @@ export class ParticleSystem {
   }
 
   private enforceBudget(): void {
-    if (this.active.length < this.maxActive) return;
-    // Recycle oldest particle immediately so FPS stays rock solid during heavy firefights
-    const oldest = this.active.shift();
-    if (oldest) this.releaseParticle(oldest);
+    const len = this.active.length;
+    if (len < this.maxActive) return;
+    // O(1) swap-and-pop recycling so heavy firefights on mobile stay rock solid at 60-120 FPS
+    const recycled = this.active[0];
+    this.active[0] = this.active[len - 1];
+    this.active.pop();
+    if (recycled) this.releaseParticle(recycled);
   }
 
   private getOpaqueMaterial(color: number): THREE.MeshBasicMaterial {
@@ -234,6 +360,36 @@ export class ParticleSystem {
     }
   }
 
+  public spawnGlassShatter(pos: THREE.Vector3, density: ParticleDensityLevel = 2): void {
+    const count = Math.max(6, Math.round(14 * QUALITY_MULTIPLIER[density]));
+    const shardPalette = [0xe0f2fe, 0xbae6fd, 0x7dd3fc, 0xffffff, 0x93c5fd];
+    for (let i = 0; i < count; i++) {
+      const col = shardPalette[i % shardPalette.length];
+      const useAdd = i % 3 === 0;
+      const mat = useAdd ? this.acquireAdditiveMaterial(col, 0.92) : this.getOpaqueMaterial(col);
+      const m = this.acquireMesh('crystal', mat);
+      m.position.set(pos.x + rnd(-0.48, 0.48), pos.y + rnd(-0.38, 0.38), pos.z + rnd(-0.24, 0.24));
+      this.pushParticle({
+        m,
+        mat,
+        pooledType: useAdd ? 'additive' : 'opaque',
+        kind: 'crystal',
+        vx: rnd(-3.6, 3.6),
+        vy: rnd(0.8, 4.2),
+        vz: rnd(-3.6, 3.6),
+        gravity: 13.5,
+        drag: 0.45,
+        life: rnd(0.42, 0.78),
+        maxLife: 0.78,
+        startScale: rnd(0.45, 0.95),
+        endScale: 0.08,
+        startOpacity: useAdd ? 0.92 : 1,
+        spinX: rnd(-14, 14),
+        spinZ: rnd(-14, 14),
+      });
+    }
+  }
+
   public spawnSkinEmber(pos: THREE.Vector3, color: number, density: ParticleDensityLevel = 2): void {
     if (density === 0) return;
     const mat = this.acquireAdditiveMaterial(color, 0.85);
@@ -274,30 +430,34 @@ export class ParticleSystem {
     if (density === 0) return;
     const burst = density >= 2 ? 2 : 1;
 
-    if (effectType === 'fire_flame' || effectType === 'dragon_fire') {
-      const palette = [0xff4500, 0xff8c00, 0xfde047, color];
-      for (let i = 0; i < burst; i++) {
+    if (effectType === 'royale_inferno' || effectType === 'fire_flame' || effectType === 'dragon_fire') {
+      const isRoyale = effectType === 'royale_inferno';
+      const palette = isRoyale
+        ? [0xff3d00, 0xff7b00, 0xfbbf24, 0xfff3b0, color]
+        : [0xff4500, 0xff8c00, 0xfde047, color];
+      const count = isRoyale ? Math.min(3, burst + 1) : burst;
+      for (let i = 0; i < count; i++) {
         const col = palette[(Math.random() * palette.length) | 0];
-        const mat = this.acquireAdditiveMaterial(col, 0.92);
+        const mat = this.acquireAdditiveMaterial(col, isRoyale ? 0.98 : 0.92);
         const m = this.acquireMesh(i === 0 ? 'crystal' : 'spark', mat);
-        m.position.set(pos.x + rnd(-0.22, 0.22), pos.y + rnd(-0.06, 0.12), pos.z + rnd(-0.22, 0.22));
+        m.position.set(pos.x + rnd(-0.24, 0.24), pos.y + rnd(-0.06, 0.14), pos.z + rnd(-0.24, 0.24));
         this.pushParticle({
           m,
           mat,
           pooledType: 'additive',
           kind: i === 0 ? 'crystal' : 'spark',
-          vx: rnd(-0.32, 0.32),
-          vy: rnd(0.85, 1.75),
-          vz: rnd(-0.32, 0.32),
-          gravity: -0.65,
-          drag: 1.1,
-          life: rnd(0.32, 0.48),
-          maxLife: 0.48,
-          startScale: i === 0 ? 0.65 : 0.45,
+          vx: rnd(-0.36, 0.36),
+          vy: rnd(isRoyale ? 1.1 : 0.85, isRoyale ? 2.15 : 1.75),
+          vz: rnd(-0.36, 0.36),
+          gravity: -0.78,
+          drag: 1.0,
+          life: rnd(0.32, 0.54),
+          maxLife: 0.54,
+          startScale: i === 0 ? (isRoyale ? 0.82 : 0.65) : isRoyale ? 0.58 : 0.45,
           endScale: 0.04,
-          startOpacity: 0.92,
-          spinX: rnd(4, 10),
-          spinZ: rnd(4, 10),
+          startOpacity: isRoyale ? 0.98 : 0.92,
+          spinX: rnd(4, 11),
+          spinZ: rnd(4, 11),
         });
       }
       return;
@@ -620,6 +780,227 @@ export class ParticleSystem {
     this.triggerLightFlash(pos, isPlayerHeadshot ? 0xffd54f : 0xff6d00, isPlayerHeadshot ? 4.2 : 3.2, 0.24, density);
   }
 
+  /**
+   * Legendary Dimas Royale Real-Fire Shooting VFX:
+   * Roaring fire-tongue muzzle blast + glowing golden embers at the bullet impact point!
+   */
+  public spawnLegendaryShotVfx(
+    muzzlePos: THREE.Vector3,
+    forwardDir: THREE.Vector3,
+    impactPos: THREE.Vector3 | null,
+    themeHex: number,
+    density: ParticleDensityLevel = 2,
+  ): void {
+    const mult = QUALITY_MULTIPLIER[density];
+    const muzzleFlames = Math.max(3, Math.round(6 * mult));
+    const firePalette = [0xfff3b0, 0xfbbf24, 0xff6a00, themeHex];
+
+    for (let i = 0; i < muzzleFlames; i++) {
+      const col = firePalette[i % firePalette.length];
+      const mat = this.acquireAdditiveMaterial(col, 0.98);
+      const isCore = i % 2 === 0;
+      const m = this.acquireMesh(isCore ? 'crystal' : 'spark', mat);
+      m.position.copy(muzzlePos);
+      const spd = rnd(10.5, 22.0);
+      m.scale.setScalar(isCore ? 0.72 : 0.92);
+      this.pushParticle({
+        m,
+        mat,
+        pooledType: 'additive',
+        kind: isCore ? 'crystal' : 'spark',
+        vx: forwardDir.x * spd + rnd(-2.6, 2.6),
+        vy: forwardDir.y * spd + rnd(-1.4, 2.4),
+        vz: forwardDir.z * spd + rnd(-2.6, 2.6),
+        gravity: 3.5,
+        drag: 3.2,
+        life: 0.2,
+        maxLife: 0.2,
+        startScale: isCore ? 0.78 : 0.95,
+        endScale: 0.08,
+        startOpacity: 0.98,
+        spinX: rnd(8, 16),
+        spinZ: rnd(8, 16),
+      });
+    }
+
+    if (impactPos) {
+      const impactCount = Math.max(4, Math.round(8 * mult));
+      for (let i = 0; i < impactCount; i++) {
+        const col = firePalette[i % firePalette.length];
+        const mat = this.acquireAdditiveMaterial(col, 0.96);
+        const m = this.acquireMesh(i < 2 ? 'crystal' : 'spark', mat);
+        m.position.copy(impactPos);
+        const ang = rnd(0, Math.PI * 2);
+        const horiz = rnd(2.8, 8.2);
+        this.pushParticle({
+          m,
+          mat,
+          pooledType: 'additive',
+          kind: i < 2 ? 'crystal' : 'spark',
+          vx: Math.cos(ang) * horiz,
+          vy: rnd(2.0, 6.4),
+          vz: Math.sin(ang) * horiz,
+          gravity: 14,
+          drag: 2.0,
+          life: 0.34,
+          maxLife: 0.34,
+          startScale: i < 2 ? 0.95 : 0.76,
+          endScale: 0.08,
+          startOpacity: 0.96,
+          spinX: rnd(6, 14),
+          spinZ: rnd(6, 14),
+        });
+      }
+      this.triggerLightFlash(impactPos, themeHex, 4.0, 0.16, density);
+    }
+  }
+
+  /**
+   * Legendary Dimas Royale Enemy Death Animation (3D):
+   * - Twin expanding molten-gold & fire shockwave rings on the ground
+   * - Spiraling inferno flame pillar & golden embers shooting skyward
+   * - Rising 3D luminous Golden Skull emblem ascending above the defeated enemy
+   */
+  public spawnLegendaryDeathAnimation(
+    pos: THREE.Vector3,
+    groundY: number,
+    themeHex: number = 0xff6a00,
+    density: ParticleDensityLevel = 2,
+  ): void {
+    const mult = QUALITY_MULTIPLIER[density];
+
+    // 1. Twin expanding molten fire & golden shockwave rings
+    const outerMat = this.acquireAdditiveMaterial(themeHex, 0.96);
+    const outerRing = this.acquireMesh('shockwave', outerMat);
+    outerRing.position.set(pos.x, groundY + 0.14, pos.z);
+    outerRing.scale.setScalar(0.5);
+    this.pushParticle({
+      m: outerRing,
+      mat: outerMat,
+      pooledType: 'additive',
+      kind: 'shockwave',
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      gravity: 0,
+      drag: 0,
+      life: 0.75,
+      maxLife: 0.75,
+      startScale: 0.5,
+      endScale: 6.4,
+      startOpacity: 0.96,
+    });
+
+    const innerMat = this.acquireAdditiveMaterial(0xfde047, 0.94);
+    const innerRing = this.acquireMesh('shockwave', innerMat);
+    innerRing.position.set(pos.x, groundY + 0.22, pos.z);
+    innerRing.scale.setScalar(0.3);
+    this.pushParticle({
+      m: innerRing,
+      mat: innerMat,
+      pooledType: 'additive',
+      kind: 'shockwave',
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      gravity: 0,
+      drag: 0,
+      life: 0.52,
+      maxLife: 0.52,
+      startScale: 0.3,
+      endScale: 4.1,
+      startOpacity: 0.94,
+    });
+
+    // 2. Spiraling upward inferno pillar of fire flames & golden sparks
+    const flameCount = Math.max(12, Math.round(28 * mult));
+    const infernoPalette = [0xff3d00, 0xff6a00, 0xfbbf24, 0xfff3b0, themeHex];
+    for (let i = 0; i < flameCount; i++) {
+      const col = infernoPalette[i % infernoPalette.length];
+      const mat = this.acquireAdditiveMaterial(col, 0.98);
+      const isFlameChunk = i % 3 !== 0;
+      const m = this.acquireMesh(isFlameChunk ? 'crystal' : 'spark', mat);
+      const ang = (i / flameCount) * Math.PI * 4 + rnd(-0.25, 0.25);
+      const rad = rnd(0.18, 0.92);
+      m.position.set(pos.x + Math.cos(ang) * rad, groundY + rnd(0.2, 1.35), pos.z + Math.sin(ang) * rad);
+      const swirlSpd = rnd(2.2, 5.2);
+      const maxLife = rnd(0.65, 1.25);
+      const startSc = isFlameChunk ? rnd(1.05, 1.85) : rnd(0.9, 1.45);
+      m.scale.setScalar(startSc);
+      this.pushParticle({
+        m,
+        mat,
+        pooledType: 'additive',
+        kind: isFlameChunk ? 'crystal' : 'spark',
+        vx: -Math.sin(ang) * swirlSpd + Math.cos(ang) * rnd(0.4, 1.8),
+        vy: rnd(3.6, 8.8),
+        vz: Math.cos(ang) * swirlSpd + Math.sin(ang) * rnd(0.4, 1.8),
+        gravity: -1.4,
+        drag: 1.05,
+        life: maxLife,
+        maxLife,
+        startScale: startSc,
+        endScale: 0.08,
+        startOpacity: 0.98,
+        spinX: rnd(5, 12),
+        spinZ: rnd(5, 12),
+      });
+    }
+
+    // 3. Dark volcanic scorched smoke plume
+    const smokeCount = Math.max(3, Math.round(6 * mult));
+    for (let i = 0; i < smokeCount; i++) {
+      const mat = this.acquireSmokeMaterial(i % 2 === 0 ? 0x1c1917 : 0x451a03, 0.52);
+      const m = this.acquireMesh('smoke', mat);
+      m.position.set(pos.x + rnd(-0.5, 0.5), groundY + rnd(0.3, 1.1), pos.z + rnd(-0.5, 0.5));
+      const startSc = rnd(0.7, 1.15);
+      m.scale.setScalar(startSc);
+      this.pushParticle({
+        m,
+        mat,
+        pooledType: 'smoke',
+        kind: 'smoke',
+        vx: rnd(-1.1, 1.1),
+        vy: rnd(2.2, 4.4),
+        vz: rnd(-1.1, 1.1),
+        gravity: -0.7,
+        drag: 1.4,
+        life: 0.95,
+        maxLife: 0.95,
+        startScale: startSc,
+        endScale: startSc * 2.6,
+        startOpacity: 0.52,
+      });
+    }
+
+    // 4. Rising 3D Glowing Golden Skull Emblem above the eliminated enemy
+    const skullMat = new THREE.SpriteMaterial({
+      map: this.getGoldenSkullTexture(),
+      transparent: true,
+      opacity: 1.0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
+    const sprite = new THREE.Sprite(skullMat);
+    const startY = groundY + 1.25;
+    sprite.position.set(pos.x, startY, pos.z);
+    sprite.scale.setScalar(0.4);
+    sprite.frustumCulled = false;
+    this.rootGroup.add(sprite);
+    this.activeSkulls.push({
+      sprite,
+      mat: skullMat,
+      life: 1.85,
+      maxLife: 1.85,
+      startY,
+      riseH: 2.35,
+      baseScale: 2.15,
+    });
+
+    this.triggerLightFlash(_lookTarget.set(pos.x, groundY + 1.5, pos.z), 0xffb300, 6.2, 0.45, density);
+  }
+
   public spawnAirdropOpen(pos: THREE.Vector3, groundY: number, density: ParticleDensityLevel = 2): void {
     const mult = QUALITY_MULTIPLIER[density];
     const sparkCount = Math.max(10, Math.round(24 * mult));
@@ -790,6 +1171,24 @@ export class ParticleSystem {
         pt.mat.opacity = pt.startOpacity * (1 - progress);
       }
     }
+
+    // Update rising 3D Golden Skull death animation sprites
+    for (let i = this.activeSkulls.length - 1; i >= 0; i--) {
+      const sk = this.activeSkulls[i];
+      sk.life -= dt;
+      if (sk.life <= 0) {
+        this.rootGroup.remove(sk.sprite);
+        sk.mat.dispose();
+        this.activeSkulls.splice(i, 1);
+        continue;
+      }
+      const p = 1 - sk.life / sk.maxLife;
+      const easeOut = 1 - Math.pow(1 - p, 2.4);
+      sk.sprite.position.y = sk.startY + sk.riseH * easeOut;
+      const popIn = p < 0.16 ? 0.35 + (p / 0.16) * 0.78 : 1.13 + Math.sin(p * 14) * 0.06;
+      sk.sprite.scale.setScalar(sk.baseScale * popIn);
+      sk.mat.opacity = p < 0.65 ? 1.0 : Math.max(0, 1 - (p - 0.65) / 0.35);
+    }
   }
 
   public clear(): void {
@@ -797,6 +1196,11 @@ export class ParticleSystem {
       this.releaseParticle(pt);
     }
     this.active = [];
+    for (const sk of this.activeSkulls) {
+      this.rootGroup.remove(sk.sprite);
+      sk.mat.dispose();
+    }
+    this.activeSkulls = [];
     this.impactLightTimer = 0;
     this.impactLight.intensity = 0;
   }
@@ -811,6 +1215,10 @@ export class ParticleSystem {
     this.casingGeo.dispose();
     this.smokeGeo.dispose();
     this.ringGeo.dispose();
+    if (this.goldenSkullTex) {
+      this.goldenSkullTex.dispose();
+      this.goldenSkullTex = null;
+    }
     for (const mat of this.opaqueCache.values()) mat.dispose();
     this.opaqueCache.clear();
     for (const mat of this.additivePool) mat.dispose();

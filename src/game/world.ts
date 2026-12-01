@@ -5,12 +5,18 @@ import { CampfireGroup, buildAnimatedCampfire } from './models';
 import { ClashMapId, MapId, MapPoiDef } from './types';
 import {
   InstancedLayerKind,
+  MobileCullTier,
+  QuadtreeCullParams,
   QuadtreeInstancedLayer,
+  QuadtreeLayerStats,
   buildQuadtreeInstancedLayer,
   cullAndPackQuadtreeLayer,
   extractCameraFrustum,
+  getQuadtreeLayerStats,
+  isBoxInFrustum,
   isSphereInFrustum,
 } from './vegetationQuadtree';
+import { buildUnifiedSplatTerrain } from './terrainSplatting';
 
 export interface OrientedRect {
   cx: number;
@@ -32,6 +38,7 @@ export interface ColliderBox {
   minY?: number;
   disabled?: boolean;
   ice?: boolean;
+  glassWindowId?: number;
   hp?: number;
   m?: THREE.Mesh;
   oriented?: OrientedRect;
@@ -77,6 +84,16 @@ export interface DoorObj {
   z: number;
   open: boolean;
   anim: number;
+  collider: ColliderBox;
+}
+
+export interface GlassWindowObj {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  alongZ: boolean;
+  broken: boolean;
   collider: ColliderBox;
 }
 
@@ -134,7 +151,10 @@ export interface WorldData {
   stairRamps: StairRamp[];
   shelters: ShelterBox[];
   doors: DoorObj[];
+  glassWindows: GlassWindowObj[];
   houses: HouseFootprint[];
+  indoorLootSpots: [number, number, number][];
+  lajeLootSpots: [number, number, number][];
   bushes: BushSpot[];
   ziplines: ZiplineDef[];
   treePositions: [number, number, number][];
@@ -143,8 +163,9 @@ export interface WorldData {
   riverPath?: { x: number; z: number; w: number }[];
   airBase: AirBaseInfo;
   campfires: CampfireGroup[];
-  grassTexture: THREE.CanvasTexture;
-  grassBumpTexture: THREE.CanvasTexture;
+  terrainMesh: THREE.Mesh;
+  setTerrainAnisotropy: (aniso: number) => void;
+  disposeTerrainResources: () => void;
   waterTexture: THREE.CanvasTexture;
   waterUniforms: {
     uWaterTime: { value: number };
@@ -167,7 +188,11 @@ export interface WorldData {
     quality: number,
     force?: boolean,
     camera?: THREE.Camera | null,
+    mobileTier?: MobileCullTier,
   ) => void;
+  getQuadtreeStats: () => QuadtreeLayerStats;
+  setGlassWindowBroken: (winId: number, broken: boolean) => void;
+  resetAllGlassWindows: () => void;
   spawnA?: [number, number, number][];
   spawnB?: [number, number, number][];
   buyBarriers?: ColliderBox[];
@@ -182,19 +207,17 @@ export interface WorldData {
     tm: { value: number };
     cover: { value: number };
     night: { value: number };
+    uLightning: { value: number };
   };
   skyDome: THREE.Mesh;
   weatherUniforms: {
     uTime: { value: number };
     uRainOpacity: { value: number };
-    uSandOpacity: { value: number };
+    uWindX: { value: number };
   };
   rainLines: THREE.LineSegments;
   rainMaterial: THREE.ShaderMaterial;
   rainPositions: Float32Array;
-  sandPoints: THREE.Points;
-  sandMaterial: THREE.ShaderMaterial;
-  sandPositions: Float32Array;
   skyCanvas: HTMLCanvasElement;
   skyTexture: THREE.CanvasTexture;
   zoneMesh: THREE.Mesh;
@@ -258,8 +281,7 @@ export function disposeWorld(scene: THREE.Scene, world: WorldData): void {
       else disposeMat(anyObj.material);
     }
   });
-  world.grassTexture.dispose();
-  world.grassBumpTexture.dispose();
+  world.disposeTerrainResources();
   world.waterTexture.dispose();
   world.skyTexture.dispose();
 }
@@ -267,22 +289,23 @@ export function disposeWorld(scene: THREE.Scene, world: WorldData): void {
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 function createBrickTexture(maxAniso: number, favelaStyle: boolean): THREE.CanvasTexture {
+  const S = 256;
   const c = document.createElement('canvas');
-  c.width = c.height = 128;
+  c.width = c.height = S;
   const g = c.getContext('2d')!;
 
-  // Cement mortar base
-  g.fillStyle = favelaStyle ? '#8f8b84' : '#c6bfb2';
-  g.fillRect(0, 0, 128, 128);
+  // Warm weathered mortar / shadowed tile under-seam
+  g.fillStyle = favelaStyle ? '#7c756c' : '#5e3220';
+  g.fillRect(0, 0, S, S);
 
-  const rows = favelaStyle ? 8 : 8;
-  const cols = favelaStyle ? 4 : 4;
-  const rh = 128 / rows;
-  const cw = 128 / cols;
-  const mortar = favelaStyle ? 2.4 : 2;
+  const rows = 10;
+  const cols = 6;
+  const rh = S / rows;
+  const cw = S / cols;
+  const mortar = favelaStyle ? 3.2 : 2.6;
 
   for (let r = 0; r < rows; r++) {
-    const offset = (r % 2) * (cw * 0.5);
+    const offset = favelaStyle ? (r % 2) * (cw * 0.5) : 0;
     for (let col = -1; col <= cols; col++) {
       const bx = col * cw + offset + mortar * 0.5;
       const by = r * rh + mortar * 0.5;
@@ -291,74 +314,89 @@ function createBrickTexture(maxAniso: number, favelaStyle: boolean): THREE.Canva
       const shade = ((r * 7 + col * 13) & 7) - 3;
 
       if (favelaStyle) {
-        // Authentic Brazilian terracotta 6-hole ceramic brick ("tijolo baiano")
-        const red = Math.min(235, Math.max(120, 184 + shade * 6));
-        const green = Math.min(145, Math.max(68, 92 + shade * 4));
-        const blue = Math.min(100, Math.max(42, 60 + shade * 3));
+        // Weathered Brazilian terracotta clay masonry
+        const red = Math.min(210, Math.max(115, 166 + shade * 6));
+        const green = Math.min(132, Math.max(66, 92 + shade * 4));
+        const blue = Math.min(92, Math.max(44, 62 + shade * 3));
         g.fillStyle = `rgb(${red},${green},${blue})`;
         g.fillRect(bx, by, bw, bh);
-        // Ceramic horizontal grooves
-        g.fillStyle = 'rgba(65, 28, 15, 0.22)';
-        g.fillRect(bx + 1, by + bh * 0.35, bw - 2, 1.2);
-        g.fillRect(bx + 1, by + bh * 0.7, bw - 2, 1.2);
+        g.fillStyle = 'rgba(52, 24, 14, 0.24)';
+        g.fillRect(bx + 1, by + bh * 0.35, bw - 2, 1.5);
+        g.fillRect(bx + 1, by + bh * 0.72, bw - 2, 1.5);
       } else {
-        // Classic architectural clay brick
-        const red = Math.min(220, Math.max(115, 162 + shade * 6));
-        const green = Math.min(125, Math.max(58, 82 + shade * 4));
-        const blue = Math.min(95, Math.max(40, 62 + shade * 3));
-        g.fillStyle = `rgb(${red},${green},${blue})`;
+        // Photorealistic curved Mediterranean terracotta clay tiles with ridge highlight & deep overlap shadow
+        const red = Math.min(205, Math.max(104, 148 + shade * 7));
+        const green = Math.min(118, Math.max(52, 76 + shade * 4));
+        const blue = Math.min(82, Math.max(32, 48 + shade * 3));
+        const tGrad = g.createLinearGradient(bx, by, bx + bw, by);
+        tGrad.addColorStop(0, `rgb(${Math.max(40, red - 26)},${Math.max(20, green - 16)},${Math.max(12, blue - 10)})`);
+        tGrad.addColorStop(0.38, `rgb(${Math.min(220, red + 16)},${Math.min(138, green + 10)},${Math.min(96, blue + 7)})`);
+        tGrad.addColorStop(0.72, `rgb(${red},${green},${blue})`);
+        tGrad.addColorStop(1, `rgb(${Math.max(35, red - 34)},${Math.max(18, green - 20)},${Math.max(10, blue - 14)})`);
+        g.fillStyle = tGrad;
         g.fillRect(bx, by, bw, bh);
-        g.fillStyle = 'rgba(0,0,0,0.12)';
-        g.fillRect(bx, by + bh - 1.5, bw, 1.5);
+        // Deep horizontal overlap shadow beneath each tile course
+        g.fillStyle = 'rgba(26, 10, 5, 0.36)';
+        g.fillRect(bx, by + bh - 3.2, bw, 3.2);
+        // Sunlit curved lip highlight
+        g.fillStyle = 'rgba(255, 224, 192, 0.12)';
+        g.fillRect(bx + 2, by + 1, bw - 4, 2.0);
       }
     }
   }
 
-  // Subtle weathering speckles
-  for (let i = 0; i < 160; i++) {
-    g.fillStyle = i % 2 === 0 ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.05)';
-    g.fillRect((i * 37) % 128, (i * 53) % 128, 2, 2);
+  // Organic sun-weathered moss/mineral speckles
+  for (let i = 0; i < 420; i++) {
+    g.fillStyle = i % 5 === 0 ? 'rgba(62, 68, 42, 0.14)' : i % 2 === 0 ? 'rgba(0,0,0,0.10)' : 'rgba(255,244,228,0.06)';
+    g.fillRect((i * 59) % S, (i * 97) % S, 2 + (i % 2), 2 + (i % 3));
   }
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = Math.min(4, maxAniso);
+  tex.anisotropy = Math.min(8, maxAniso);
   return tex;
 }
 
 function createCementTexture(maxAniso: number): THREE.CanvasTexture {
+  const S = 256;
   const c = document.createElement('canvas');
-  c.width = c.height = 128;
+  c.width = c.height = S;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#a8adb2';
-  g.fillRect(0, 0, 128, 128);
+  // Sun-weathered warm matte Mediterranean stucco plaster base
+  g.fillStyle = '#d4cfc5';
+  g.fillRect(0, 0, S, S);
 
-  // Subtle concrete aggregate noise
-  for (let i = 0; i < 750; i++) {
-    const v = 138 + ((i * 29) % 48);
-    g.fillStyle = `rgba(${v},${v + 2},${v + 4},0.35)`;
-    g.fillRect((i * 41) % 128, (i * 67) % 128, 2 + (i % 3), 2 + (i % 2));
-  }
-
-  // Formwork expansion seams
-  g.strokeStyle = 'rgba(55, 62, 70, 0.24)';
-  g.lineWidth = 1.2;
-  for (const pos of [32, 64, 96]) {
+  // Organic soft plaster patina patches (subtle weathering variation)
+  for (let i = 0; i < 64; i++) {
+    const px = (i * 73) % S;
+    const py = (i * 131) % S;
+    const rad = 16 + (i % 28);
+    g.fillStyle = i % 3 === 0 ? 'rgba(136, 126, 108, 0.08)' : 'rgba(248, 245, 238, 0.09)';
     g.beginPath();
-    g.moveTo(0, pos);
-    g.lineTo(128, pos);
-    g.stroke();
+    g.arc(px, py, rad, 0, Math.PI * 2);
+    g.fill();
   }
+
+  // Fine tactile stucco trowel aggregate micro-grain
+  for (let i = 0; i < 3200; i++) {
+    const v = 178 + ((i * 29) % 48);
+    g.fillStyle = i % 4 === 0 ? `rgba(${v - 34},${v - 36},${v - 40},0.22)` : `rgba(${v},${v - 2},${v - 6},0.26)`;
+    g.fillRect((i * 41) % S, (i * 67) % S, 1 + (i % 3), 1 + (i % 2));
+  }
+
+  // Delicate architectural plaster joints (subtle, realistic, not cartoonish grid)
+  g.strokeStyle = 'rgba(72, 68, 62, 0.11)';
+  g.lineWidth = 1;
   g.beginPath();
-  g.moveTo(64, 0);
-  g.lineTo(64, 128);
+  g.moveTo(0, 128);
+  g.lineTo(S, 128);
   g.stroke();
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = Math.min(4, maxAniso);
+  tex.anisotropy = Math.min(8, maxAniso);
   return tex;
 }
 
@@ -444,21 +482,21 @@ function createLeafClusterTexture(maxAniso: number): THREE.CanvasTexture {
     const ly = 256 + Math.sin(a) * r + Math.cos(i * 2.9) * 11;
     const size = (20 + (i % 8) * 3.1) * (1.08 - frac * 0.16);
 
-    // Outer & upper leaves catch warm sunlight; inner leaves stay deeper emerald
+    // Natural photorealistic Mediterranean olive-forest foliage (no cartoon neon greens)
     const sunBoost = Math.max(0, 1 - (ly / 512) * 0.65) * 0.55 + frac * 0.45;
-    const shade = 48 + Math.floor(sunBoost * 88) + (i % 5) * 8;
-    const gCol = Math.min(242, 92 + shade);
-    const rCol = Math.min(204, 42 + Math.floor(shade * 0.72));
-    const bCol = Math.min(112, 26 + Math.floor(shade * 0.28));
+    const shade = 38 + Math.floor(sunBoost * 74) + (i % 5) * 7;
+    const gCol = Math.min(182, 72 + shade);
+    const rCol = Math.min(156, 48 + Math.floor(shade * 0.78));
+    const bCol = Math.min(92, 26 + Math.floor(shade * 0.34));
 
     g.save();
     g.translate(lx, ly);
     g.rotate(a + Math.sin(i * 1.9) * 0.48);
 
     const lgrad = g.createLinearGradient(-size * 0.9, -size * 0.25, size * 0.95, size * 0.2);
-    lgrad.addColorStop(0, `rgb(${Math.floor(rCol * 0.58)},${Math.floor(gCol * 0.66)},${Math.floor(bCol * 0.62)})`);
+    lgrad.addColorStop(0, `rgb(${Math.floor(rCol * 0.58)},${Math.floor(gCol * 0.64)},${Math.floor(bCol * 0.60)})`);
     lgrad.addColorStop(0.5, `rgb(${rCol},${gCol},${bCol})`);
-    lgrad.addColorStop(1, `rgb(${Math.min(244, rCol + 34)},${Math.min(252, gCol + 30)},${Math.min(148, bCol + 16)})`);
+    lgrad.addColorStop(1, `rgb(${Math.min(198, rCol + 26)},${Math.min(204, gCol + 22)},${Math.min(122, bCol + 14)})`);
 
     // Organic pointed broadleaf silhouette with subtle edge serration
     g.fillStyle = lgrad;
@@ -613,23 +651,29 @@ function createPalmFrondTexture(maxAniso: number): THREE.CanvasTexture {
   const g = c.getContext('2d')!;
   g.clearRect(0, 0, 512, 512);
 
-  g.strokeStyle = '#627d2d';
+  // Natural fibrous olive-brown palm rachis spine
+  g.strokeStyle = '#5a6334';
   g.lineWidth = 8;
   g.beginPath();
   g.moveTo(256, 502);
   g.lineTo(256, 22);
   g.stroke();
 
-  for (let y = 44; y <= 478; y += 11) {
-    const t = (y - 34) / 446;
-    const span = 38 + Math.sin(t * Math.PI) * 190;
-    const shade = 134 + ((y * 3) % 62);
-    g.fillStyle = `rgb(${Math.floor(shade * 0.5)},${shade},${Math.floor(shade * 0.32)})`;
+  // Photorealistic desaturated dark-olive coastal palm leaflets
+  for (let y = 40; y <= 480; y += 9) {
+    const t = (y - 32) / 448;
+    const span = 38 + Math.sin(t * Math.PI) * 194;
+    const shade = 88 + ((y * 3) % 44);
     for (const side of [-1, 1]) {
+      const fGrad = g.createLinearGradient(256, y, 256 + side * span, y + 10);
+      fGrad.addColorStop(0, `rgb(${Math.floor(shade * 0.52)},${Math.floor(shade * 0.78)},${Math.floor(shade * 0.34)})`);
+      fGrad.addColorStop(0.65, `rgb(${Math.floor(shade * 0.66)},${shade},${Math.floor(shade * 0.42)})`);
+      fGrad.addColorStop(1, `rgb(${Math.floor(shade * 0.84)},${Math.min(168, Math.floor(shade * 1.08))},${Math.floor(shade * 0.48)})`);
+      g.fillStyle = fGrad;
       g.beginPath();
       g.moveTo(256, y);
-      g.quadraticCurveTo(256 + side * span * 0.55, y - 16, 256 + side * span, y + 10);
-      g.quadraticCurveTo(256 + side * span * 0.48, y + 4, 256, y + 8);
+      g.quadraticCurveTo(256 + side * span * 0.55, y - 14, 256 + side * span, y + 12);
+      g.quadraticCurveTo(256 + side * span * 0.48, y + 4, 256, y + 7);
       g.fill();
     }
   }
@@ -647,30 +691,31 @@ function createGrassTuftTexture(maxAniso: number): THREE.CanvasTexture {
   const g = c.getContext('2d')!;
   g.clearRect(0, 0, S, S);
 
-  // 38 layered botanical grass blades with shaded crown root & sunlit golden-green tips
-  for (let i = 0; i < 38; i++) {
-    const baseX = 24 + (i / 37) * (S - 48) + Math.sin(i * 2.7) * 9;
-    const curve = Math.sin(i * 1.65 + 0.5) * 62 + (i % 3 === 0 ? -18 : 14);
-    const tipX = Math.max(12, Math.min(S - 12, baseX + curve));
-    const tipY = 18 + ((i * 23) % 116);
-    const halfW = 6.5 + (i % 4) * 2.1;
-    const isDry = i % 7 === 0;
+  // 52 layered photorealistic Mediterranean olive-meadow & dry-straw grass blades with grounded root AO
+  for (let i = 0; i < 52; i++) {
+    const baseX = 18 + (i / 51) * (S - 36) + Math.sin(i * 2.9) * 10;
+    const curve = Math.sin(i * 1.72 + 0.4) * 68 + (i % 3 === 0 ? -20 : 16);
+    const tipX = Math.max(10, Math.min(S - 10, baseX + curve));
+    const tipY = 14 + ((i * 29) % 132);
+    const halfW = 5.2 + (i % 4) * 1.9;
+    const isDry = i % 5 === 0;
+    const isWarmOlive = i % 3 === 0;
     const grad = g.createLinearGradient(baseX, S - 4, tipX, tipY);
-    grad.addColorStop(0, isDry ? '#3b371b' : i % 2 === 0 ? '#233b14' : '#2c4819');
-    grad.addColorStop(0.38, isDry ? '#786e33' : i % 3 === 0 ? '#4e7828' : '#59842e');
-    grad.addColorStop(0.78, isDry ? '#a89649' : '#7ba642');
-    grad.addColorStop(1, isDry ? '#ccb866' : '#a9c75f');
+    grad.addColorStop(0, isDry ? '#2f2b18' : '#1e2612');
+    grad.addColorStop(0.36, isDry ? '#6b6036' : isWarmOlive ? '#475429' : '#3d4c23');
+    grad.addColorStop(0.76, isDry ? '#9c8c55' : isWarmOlive ? '#6c763e' : '#5e6b35');
+    grad.addColorStop(1, isDry ? '#bfb076' : '#8d9655');
     g.fillStyle = grad;
     g.beginPath();
     g.moveTo(baseX - halfW, S - 2);
-    g.quadraticCurveTo((baseX + tipX) * 0.5 - halfW * 0.36, (S + tipY) * 0.52, tipX, tipY);
-    g.quadraticCurveTo((baseX + tipX) * 0.5 + halfW * 0.36, (S + tipY) * 0.52, baseX + halfW, S - 2);
+    g.quadraticCurveTo((baseX + tipX) * 0.5 - halfW * 0.34, (S + tipY) * 0.52, tipX, tipY);
+    g.quadraticCurveTo((baseX + tipX) * 0.5 + halfW * 0.34, (S + tipY) * 0.52, baseX + halfW, S - 2);
     g.closePath();
     g.fill();
 
-    // Fine leaf midrib highlight
-    g.strokeStyle = isDry ? 'rgba(232, 215, 138, 0.25)' : 'rgba(202, 232, 136, 0.28)';
-    g.lineWidth = 1.4;
+    // Fine natural blade midrib specular line
+    g.strokeStyle = isDry ? 'rgba(214, 198, 134, 0.22)' : 'rgba(176, 192, 118, 0.20)';
+    g.lineWidth = 1.2;
     g.beginPath();
     g.moveTo(baseX, S - 8);
     g.quadraticCurveTo((baseX + tipX) * 0.5, (S + tipY) * 0.52, tipX, tipY + 6);
@@ -690,28 +735,26 @@ function createWildWeedTexture(maxAniso: number): THREE.CanvasTexture {
   const g = c.getContext('2d')!;
   g.clearRect(0, 0, S, S);
 
-  // Rich organic botanical shrub ("matos reais"): dark woody branches + serrated overlapping leaflets + sunlit upper shoots
-  for (let i = 0; i < 19; i++) {
-    const t = i / 18;
-    const baseX = 76 + t * (S - 152) + Math.sin(i * 3.1) * 14;
-    const tilt = (t - 0.5) * 0.92 + Math.sin(i * 2.2) * 0.14;
-    const len = 250 + ((i * 43) % 185);
+  // Natural Mediterranean coastal scrub & wild grass shrub (desaturated olive, sage & dry woody stems)
+  for (let i = 0; i < 20; i++) {
+    const t = i / 19;
+    const baseX = 72 + t * (S - 144) + Math.sin(i * 3.1) * 14;
+    const tilt = (t - 0.5) * 0.94 + Math.sin(i * 2.2) * 0.14;
+    const len = 245 + ((i * 43) % 185);
     g.save();
     g.translate(baseX, S - 6);
     g.rotate(tilt);
 
-    // Woody dark stem tapering upward
-    g.strokeStyle = i % 3 === 0 ? '#2f3918' : '#3a461e';
-    g.lineWidth = 5.5;
+    g.strokeStyle = i % 3 === 0 ? '#32341c' : '#3d4023';
+    g.lineWidth = 5.2;
     g.lineCap = 'round';
     g.beginPath();
     g.moveTo(0, 0);
     g.quadraticCurveTo(Math.sin(i) * 14, -len * 0.5, 0, -len);
     g.stroke();
 
-    // Fine grass blades weaving at base
     if (i % 2 === 0) {
-      g.fillStyle = '#334d1d';
+      g.fillStyle = '#333f1e';
       g.beginPath();
       g.moveTo(-8, 0);
       g.quadraticCurveTo(-24, -75, -34, -142);
@@ -719,25 +762,24 @@ function createWildWeedTexture(maxAniso: number): THREE.CanvasTexture {
       g.fill();
     }
 
-    // Compound botanical leaflets along branch
     for (let y = 26; y < len - 12; y += 20) {
       const frac = y / len;
-      const span = (48 * (1 - frac * 0.45) + 12) * (0.85 + ((i + y) % 3) * 0.1);
-      const rootDark = 0.45 + frac * 0.55;
-      const baseTone = 104 + ((i * 29 + y * 7) % 68);
+      const span = (46 * (1 - frac * 0.45) + 12) * (0.85 + ((i + y) % 3) * 0.1);
+      const rootDark = 0.42 + frac * 0.58;
+      const baseTone = 92 + ((i * 29 + y * 7) % 52);
       for (const side of [-1, 1]) {
         const lGrad = g.createLinearGradient(0, -y, side * span, -y - 10);
         lGrad.addColorStop(
           0,
-          `rgb(${Math.floor(baseTone * 0.34 * rootDark)},${Math.floor(baseTone * 0.66 * rootDark)},${Math.floor(baseTone * 0.22 * rootDark)})`,
+          `rgb(${Math.floor(baseTone * 0.46 * rootDark)},${Math.floor(baseTone * 0.60 * rootDark)},${Math.floor(baseTone * 0.28 * rootDark)})`,
         );
         lGrad.addColorStop(
           0.65,
-          `rgb(${Math.floor(baseTone * 0.48 * rootDark)},${Math.floor(baseTone * 0.92 * rootDark)},${Math.floor(baseTone * 0.31 * rootDark)})`,
+          `rgb(${Math.floor(baseTone * 0.64 * rootDark)},${Math.floor(baseTone * 0.80 * rootDark)},${Math.floor(baseTone * 0.36 * rootDark)})`,
         );
         lGrad.addColorStop(
           1,
-          `rgb(${Math.floor(baseTone * 0.68 * rootDark)},${Math.min(230, Math.floor((baseTone + 22) * rootDark))},${Math.floor(baseTone * 0.38 * rootDark)})`,
+          `rgb(${Math.floor(baseTone * 0.82 * rootDark)},${Math.min(182, Math.floor((baseTone + 14) * rootDark))},${Math.floor(baseTone * 0.44 * rootDark)})`,
         );
         g.fillStyle = lGrad;
         g.beginPath();
@@ -746,9 +788,8 @@ function createWildWeedTexture(maxAniso: number): THREE.CanvasTexture {
         g.quadraticCurveTo(side * span * 0.55, -y + 11, 0, -y + 4);
         g.fill();
 
-        // Central vein
-        g.strokeStyle = `rgba(182, 224, 122, ${(0.18 * rootDark).toFixed(2)})`;
-        g.lineWidth = 1.2;
+        g.strokeStyle = `rgba(172, 186, 118, ${(0.14 * rootDark).toFixed(2)})`;
+        g.lineWidth = 1.1;
         g.beginPath();
         g.moveTo(0, -y + 2);
         g.lineTo(side * span * 0.8, -y - 6);
@@ -756,8 +797,7 @@ function createWildWeedTexture(maxAniso: number): THREE.CanvasTexture {
       }
     }
 
-    // Terminal apex leaf cluster
-    g.fillStyle = '#5e8c32';
+    g.fillStyle = '#5c6a34';
     g.beginPath();
     g.moveTo(-7, -len + 10);
     g.quadraticCurveTo(0, -len - 28, 7, -len + 10);
@@ -869,7 +909,12 @@ function mergeSimpleGeoms(geoms: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return out;
 }
 
-export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId = 'bermuda'): WorldData {
+export function buildWorld(
+  scene: THREE.Scene,
+  maxAniso: number,
+  rawMapId: MapId = 'bermuda',
+  isWebGL2 = true,
+): WorldData {
   const mapId = normalizeMapId(rawMapId);
   const isClash = isClashMapId(mapId);
   const H = isClash ? CLASH_MAP_HALF : MAP_HALF;
@@ -884,14 +929,100 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
   const doorsGroup = new THREE.Group();
   worldGroup.add(doorsGroup);
   let doorIdSeq = 1;
-  const doorWoodMat = new THREE.MeshStandardMaterial({ color: 0x5d4037, roughness: 0.62, metalness: 0.12 });
-  const doorTrimMat = new THREE.MeshStandardMaterial({ color: 0x262b31, roughness: 0.45, metalness: 0.55 });
-  const doorBrassMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.25, metalness: 0.85 });
-  const doorGlassMat = new THREE.MeshStandardMaterial({ color: 0x82bde0, roughness: 0.15, metalness: 0.3, transparent: true, opacity: 0.68 });
-  const doorLeafGeo = new THREE.BoxGeometry(1.48, 2.68, 0.12);
-  const doorHandleGeo = new THREE.BoxGeometry(0.08, 0.22, 0.22);
-  const doorPaneGeo = new THREE.BoxGeometry(0.46, 0.62, 0.14);
+  const glassWindows: GlassWindowObj[] = [];
+  const glassWindowsGroup = new THREE.Group();
+  worldGroup.add(glassWindowsGroup);
+  const campfires: CampfireGroup[] = [];
+
+  // Single vertex-colored material + merged geometry per door leaf (cuts 8 draw calls/door -> 2, and eliminates 400+ shadow calls)
+  const doorMergedMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.52,
+    metalness: 0.22,
+  });
+  const buildMergedDoorLeafGeo = (sideSign: 1 | -1): THREE.BufferGeometry => {
+    const parts: THREE.BufferGeometry[] = [];
+    const addColoredPart = (
+      w: number,
+      h: number,
+      d: number,
+      px: number,
+      py: number,
+      pz: number,
+      hex: number,
+    ) => {
+      const g = new THREE.BoxGeometry(w, h, d);
+      g.translate(px, py, pz);
+      const count = g.attributes.position.count;
+      const colArr = new Float32Array(count * 3);
+      const c = new THREE.Color(hex);
+      for (let i = 0; i < count; i++) c.toArray(colArr, i * 3);
+      g.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+      parts.push(g);
+    };
+    // Main wood door panel
+    addColoredPart(1.48, 2.68, 0.12, sideSign * 0.74, 1.35, 0, 0x5d4037);
+    // Inset frosted glass window pane
+    addColoredPart(0.46, 0.62, 0.14, sideSign * 0.74, 1.82, 0, 0x7cb8db);
+    // Brass door handle
+    addColoredPart(0.08, 0.22, 0.22, sideSign * 1.32, 1.15, 0, 0xfacc15);
+    // Iron kick-plate trim
+    addColoredPart(1.50, 0.16, 0.13, sideSign * 0.74, 0.10, 0, 0x262b31);
+
+    let vCount = 0;
+    let iCount = 0;
+    for (const p of parts) {
+      vCount += p.attributes.position.count;
+      iCount += p.index ? p.index.count : p.attributes.position.count;
+    }
+    const pos = new Float32Array(vCount * 3);
+    const norm = new Float32Array(vCount * 3);
+    const col = new Float32Array(vCount * 3);
+    const idx = new Uint32Array(iCount);
+    let vo = 0;
+    let io = 0;
+    for (const p of parts) {
+      const pc = p.attributes.position.count;
+      pos.set(p.attributes.position.array as Float32Array, vo * 3);
+      norm.set(p.attributes.normal.array as Float32Array, vo * 3);
+      col.set(p.attributes.color.array as Float32Array, vo * 3);
+      if (p.index) {
+        const src = p.index.array;
+        for (let k = 0; k < src.length; k++) idx[io + k] = src[k] + vo;
+        io += src.length;
+      } else {
+        for (let k = 0; k < pc; k++) idx[io + k] = vo + k;
+        io += pc;
+      }
+      vo += pc;
+      p.dispose();
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    out.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+    out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    out.setIndex(new THREE.BufferAttribute(idx, 1));
+    out.computeBoundingSphere();
+    return out;
+  };
+  const doorLeftMergedGeo = buildMergedDoorLeafGeo(1);
+  const doorRightMergedGeo = buildMergedDoorLeafGeo(-1);
+
+  // Photorealistic dark reflective architectural window glass (replaces bright cartoon blue glass)
+  const breakableGlassMat = new THREE.MeshStandardMaterial({
+    color: 0x263846,
+    roughness: 0.06,
+    metalness: 0.56,
+    envMapIntensity: 1.45,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const winGlassUnitGeo = new THREE.BoxGeometry(1, 1, 1);
   const houses: HouseFootprint[] = [];
+  const indoorLootSpots: [number, number, number][] = [];
+  const lajeLootSpots: [number, number, number][] = [];
   const bushes: BushSpot[] = [];
   const ziplines: ZiplineDef[] = [];
   const towerMaterials: THREE.MeshStandardMaterial[] = [];
@@ -919,8 +1050,31 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
     return Math.abs(x - tropicalRiverCenterX(z)) < tropicalRiverHalfW(z) + pad;
   };
 
-  // Flat terrain profile (outer mountains rendered as dedicated 3D peaks with colliders for clean sightlines & roads)
-  const hills: [number, number, number, number, number?][] = [];
+  // Playable scenic highland hills (morros) topped with giant landmark towers (clear of roads, lakes, airbase & river)
+  interface GiantHillTowerSpec {
+    x: number;
+    z: number;
+    r: number;
+    h: number;
+    flatR: number;
+    towerH: number;
+    name: string;
+  }
+  const giantHillTowers: GiantHillTowerSpec[] = isClash
+    ? []
+    : isTropical
+      ? [
+          { x: -415, z: -185, r: 58, h: 22, flatR: 18, towerH: 60, name: 'MORRO TORRE OESTE' },
+          { x: 415, z: -175, r: 58, h: 22, flatR: 18, towerH: 58, name: 'MORRO TORRE LESTE' },
+          { x: 405, z: 375, r: 56, h: 20, flatR: 17, towerH: 54, name: 'MORRO FAROL SUL' },
+        ]
+      : [
+          { x: -185, z: -285, r: 58, h: 22, flatR: 18, towerH: 62, name: 'MORRO TORRE NORTE' },
+          { x: 315, z: -245, r: 56, h: 20, flatR: 17, towerH: 56, name: 'MORRO SENTINELA' },
+          { x: -275, z: 295, r: 58, h: 21, flatR: 18, towerH: 58, name: 'MORRO MIRANTE SUL' },
+          { x: 365, z: 315, r: 55, h: 19, flatR: 17, towerH: 54, name: 'MORRO TITAN' },
+        ];
+  const hills: [number, number, number, number, number?][] = giantHillTowers.map((g) => [g.x, g.z, g.r, g.h, g.flatR]);
 
   // Military Air Base ("Base Aérea" / Bermuda Hangar) where all helicopters are stationed
   const airBase: AirBaseInfo = isBermuda
@@ -1577,167 +1731,21 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
       return nx * nx + nz * nz < 1;
     });
 
-  // Ultra-sharp Seamless 1024x1024 Natural Turf Texture (clover patches, fine multi-tone grass blades, loam soil & crisp bump heightmap)
-  const TURF_SZ = 1024;
-  const gc = document.createElement('canvas');
-  gc.width = gc.height = TURF_SZ;
-  const gb = document.createElement('canvas');
-  gb.width = gb.height = TURF_SZ;
-  {
-    const g = gc.getContext('2d')!;
-    const bg = gb.getContext('2d')!;
-    g.fillStyle = isBermuda ? '#3a662b' : '#406d30';
-    g.fillRect(0, 0, TURF_SZ, TURF_SZ);
-    bg.fillStyle = '#6c6c6c';
-    bg.fillRect(0, 0, TURF_SZ, TURF_SZ);
-    // Subtle wrapped loam/moss patches so terrain avoids repetitive tiling without blurry macro blobs
-    for (let i = 0; i < 220; i++) {
-      const px = rnd(0, TURF_SZ);
-      const py = rnd(0, TURF_SZ);
-      const rx = rnd(18, 56);
-      const ry = rnd(14, 44);
-      const rot = rnd(0, Math.PI);
-      const col =
-        i % 5 === 0
-          ? 'rgba(54, 46, 28, 0.14)'
-          : i % 3 === 0
-            ? 'rgba(84, 128, 46, 0.16)'
-            : 'rgba(42, 82, 32, 0.16)';
-      const bCol = i % 5 === 0 ? 'rgba(60, 60, 60, 0.22)' : 'rgba(148, 148, 148, 0.18)';
-      for (const ox of [-TURF_SZ, 0, TURF_SZ]) {
-        for (const oy of [-TURF_SZ, 0, TURF_SZ]) {
-          if (px + ox < -75 || px + ox > TURF_SZ + 75 || py + oy < -75 || py + oy > TURF_SZ + 75) continue;
-          g.fillStyle = col;
-          g.beginPath();
-          g.ellipse(px + ox, py + oy, rx, ry, rot, 0, Math.PI * 2);
-          g.fill();
-          bg.fillStyle = bCol;
-          bg.beginPath();
-          bg.ellipse(px + ox, py + oy, rx, ry, rot, 0, Math.PI * 2);
-          bg.fill();
-        }
-      }
-    }
-    // Crisp high-frequency micro grass blades & clover clusters wrapped seamlessly
-    for (let i = 0; i < 24000; i++) {
-      const bx = rnd(0, TURF_SZ);
-      const by = rnd(0, TURF_SZ);
-      const len = rnd(5, 14);
-      const tilt = rnd(-5, 5);
-      const isDryStraw = i % 19 === 0;
-      const hue = isDryStraw ? rnd(46, 60) | 0 : rnd(84, 126) | 0;
-      const sat = isDryStraw ? rnd(34, 48) | 0 : rnd(36, 56) | 0;
-      const lum = isDryStraw ? rnd(36, 48) | 0 : rnd(20, 44) | 0;
-      g.strokeStyle = `hsla(${hue},${sat}%,${lum}%,0.82)`;
-      g.lineWidth = rnd(0.85, 1.85);
-      g.beginPath();
-      g.moveTo(bx, by);
-      g.lineTo(bx + tilt, by - len);
-      g.stroke();
-
-      const bv = (112 + (lum - 20) * 4.6) | 0;
-      bg.strokeStyle = `rgb(${bv},${bv},${bv})`;
-      bg.lineWidth = 1.3;
-      bg.beginPath();
-      bg.moveTo(bx, by);
-      bg.lineTo(bx + tilt, by - len);
-      bg.stroke();
-    }
-  }
-  const turfRepeat = isClash ? 64 : 460;
-  const grassTexture = new THREE.CanvasTexture(gc);
-  grassTexture.colorSpace = THREE.SRGBColorSpace;
-  grassTexture.wrapS = grassTexture.wrapT = THREE.RepeatWrapping;
-  grassTexture.repeat.set(turfRepeat, turfRepeat);
-  grassTexture.generateMipmaps = true;
-  grassTexture.minFilter = THREE.LinearMipmapLinearFilter;
-  grassTexture.magFilter = THREE.LinearFilter;
-  grassTexture.anisotropy = Math.min(16, maxAniso);
-
-  const grassBumpTexture = new THREE.CanvasTexture(gb);
-  grassBumpTexture.colorSpace = THREE.NoColorSpace;
-  grassBumpTexture.wrapS = grassBumpTexture.wrapT = THREE.RepeatWrapping;
-  grassBumpTexture.repeat.set(turfRepeat, turfRepeat);
-  grassBumpTexture.generateMipmaps = true;
-  grassBumpTexture.minFilter = THREE.LinearMipmapLinearFilter;
-  grassBumpTexture.magFilter = THREE.LinearFilter;
-  grassBumpTexture.anisotropy = Math.min(16, maxAniso);
-
-  const groundSpan = isClash ? 2 * H - 4 : 2 * H - 40;
-  const groundMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(groundSpan, groundSpan, isClash ? 8 : 24, isClash ? 8 : 24),
-    new THREE.MeshStandardMaterial({
-      map: grassTexture,
-      bumpMap: grassBumpTexture,
-      bumpScale: 0.42,
-      roughness: 0.94,
-      metalness: 0.01,
-      envMapIntensity: 0.24,
-    }),
-  );
-  groundMesh.rotation.x = -Math.PI / 2;
-  groundMesh.castShadow = false;
-  groundMesh.receiveShadow = true;
-
-  // Procedural coastal sand ripple texture so shorelines read crisp
-  const scSand = document.createElement('canvas');
-  scSand.width = scSand.height = 256;
-  {
-    const sg = scSand.getContext('2d')!;
-    sg.fillStyle = '#dec48a';
-    sg.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 36; i++) {
-      const y = (i / 36) * 256;
-      sg.strokeStyle = i % 2 === 0 ? 'rgba(182, 148, 86, 0.22)' : 'rgba(246, 230, 190, 0.25)';
-      sg.lineWidth = 2.4;
-      sg.beginPath();
-      sg.moveTo(0, y);
-      sg.bezierCurveTo(64, y + 6, 192, y - 6, 256, y);
-      sg.stroke();
-    }
-    for (let i = 0; i < 2400; i++) {
-      const sx = (i * 73) % 256;
-      const sy = (i * 151) % 256;
-      sg.fillStyle = i % 3 === 0 ? 'rgba(255,248,230,0.22)' : 'rgba(145,115,65,0.2)';
-      sg.fillRect(sx, sy, 1.5, 1.5);
-    }
-  }
-  const sandTexture = new THREE.CanvasTexture(scSand);
-  sandTexture.colorSpace = THREE.SRGBColorSpace;
-  sandTexture.wrapS = sandTexture.wrapT = THREE.RepeatWrapping;
-  sandTexture.repeat.set(isClash ? 36 : 260, isClash ? 36 : 260);
-  sandTexture.anisotropy = Math.min(8, maxAniso);
-
-  // Coastal beach frame built as 4 non-overlapping outer strips around the island turf
-  // (Eliminates 100% of sand-under-grass Z-fighting when viewing Bermuda from plane altitude on iOS/Android)
-  const sandMat = new THREE.MeshStandardMaterial({
-    map: sandTexture,
-    roughness: 0.94,
-    metalness: 0.02,
-    envMapIntensity: 0.28,
+  // Single-Draw-Call Unified Terrain Relief (Flat Island + Sloped Coastal Beaches + All Hills)
+  // Powered by WebGL2 sampler2DArray (THREE.DataArrayTexture) + Baked RGBA Splat Map + Height-Blended Splatting
+  const unifiedTerrain = buildUnifiedSplatTerrain({
+    halfSize: H,
+    isClash,
+    isBermuda,
+    isTropical,
+    maxAniso,
+    isWebGL2,
+    hills,
+    lakes,
+    riverPath,
+    groundHeight,
   });
-  const beachOuter = 2 * H + (isClash ? 32 : 112);
-  const beachStripW = Math.max(12, (beachOuter - groundSpan) * 0.5 + 1.5);
-  const halfGround = groundSpan * 0.5;
-  const beachConfigs: [number, number, number, number][] = [
-    [beachOuter, beachStripW, 0, -(halfGround + beachStripW * 0.5 - 0.6)],
-    [beachOuter, beachStripW, 0, halfGround + beachStripW * 0.5 - 0.6],
-    [beachStripW, groundSpan + 1.2, -(halfGround + beachStripW * 0.5 - 0.6), 0],
-    [beachStripW, groundSpan + 1.2, halfGround + beachStripW * 0.5 - 0.6, 0],
-  ];
-  for (const [bw, bd, bx, bz] of beachConfigs) {
-    const stripGeo = new THREE.PlaneGeometry(bw, bd, 4, 4);
-    const uv = stripGeo.attributes.uv;
-    for (let i = 0; i < uv.count; i++) {
-      uv.setXY(i, (uv.getX(i) * bw) / 14, (uv.getY(i) * bd) / 14);
-    }
-    const strip = new THREE.Mesh(stripGeo, sandMat);
-    strip.rotation.x = -Math.PI / 2;
-    strip.position.set(bx, -0.32, bz);
-    strip.castShadow = false;
-    strip.receiveShadow = true;
-    worldGroup.add(strip);
-  }
+  const groundMesh = unifiedTerrain.mesh;
 
   // Realistic Animated Reflective Water Shader + Lake Basins & Shorelines
   const wc = document.createElement('canvas');
@@ -1808,10 +1816,17 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
         float caustic = smoothstep(0.3, 1.0, (cw1 + cw2) * 0.5 + 0.5);
         float crestFoam = smoothstep(0.76, 0.98, caustic) * 0.34;
         vec3 viewW = normalize(cameraPosition - vWaterWorldPos);
-        float fresnel = pow(1.0 - max(dot(viewW, vec3(0.0, 1.0, 0.0)), 0.0), 3.2);
-        vec3 baseWater = mix(diffuseColor.rgb * 0.78, diffuseColor.rgb * 1.26 + vec3(0.06, 0.17, 0.20), caustic);
-        vec3 skyTint = vec3(0.56, 0.78, 0.96);
-        diffuseColor.rgb = mix(baseWater, skyTint, fresnel * 0.42) + vec3(0.86, 0.95, 1.0) * crestFoam;
+        float dHxW = cos(vWaterWorldPos.x * 0.55 + uWaterTime * 2.1) * 0.09 + cos((vWaterWorldPos.x - vWaterWorldPos.z) * 1.35 + uWaterTime * 3.1) * 0.05;
+        float dHzW = sin(vWaterWorldPos.z * 0.52 - uWaterTime * 1.9) * 0.09 + sin((vWaterWorldPos.x + vWaterWorldPos.z) * 1.25 - uWaterTime * 2.7) * 0.05;
+        vec3 waveN = normalize(vec3(-dHxW, 1.0, -dHzW));
+        float fresnel = pow(1.0 - max(dot(viewW, waveN), 0.0), 3.4);
+        vec3 sunDirW = normalize(uWaterSunDir);
+        vec3 halfVec = normalize(viewW + sunDirW);
+        float sunVis = smoothstep(0.0, 0.22, sunDirW.y);
+        float sunSpec = (pow(max(dot(waveN, halfVec), 0.0), 96.0) * 1.15 + pow(max(dot(waveN, halfVec), 0.0), 22.0) * 0.16) * sunVis;
+        vec3 baseWater = mix(diffuseColor.rgb * 0.76, diffuseColor.rgb * 1.26 + vec3(0.06, 0.17, 0.20), caustic);
+        vec3 skyTint = mix(vec3(0.16, 0.24, 0.38), vec3(0.58, 0.80, 0.98), sunVis);
+        diffuseColor.rgb = mix(baseWater, skyTint, fresnel * 0.46) + vec3(0.86, 0.95, 1.0) * crestFoam + vec3(1.0, 0.94, 0.80) * sunSpec;
         `,
       );
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -2008,6 +2023,10 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
     cz: number;
     centerX: number;
     centerZ: number;
+    minX: number;
+    maxX: number;
+    minZ: number;
+    maxZ: number;
     group: THREE.Group;
     buckets: Record<BucketKey, THREE.BufferGeometry[]>;
   }
@@ -2016,11 +2035,17 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
     for (let cx = 0; cx < CHUNK_GRID; cx++) {
       const grp = new THREE.Group();
       worldGroup.add(grp);
+      const cMinX = -H + cx * CHUNK_CELL_SIZE;
+      const cMinZ = -H + cz * CHUNK_CELL_SIZE;
       spatialChunks.push({
         cx,
         cz,
-        centerX: -H + (cx + 0.5) * CHUNK_CELL_SIZE,
-        centerZ: -H + (cz + 0.5) * CHUNK_CELL_SIZE,
+        centerX: cMinX + 0.5 * CHUNK_CELL_SIZE,
+        centerZ: cMinZ + 0.5 * CHUNK_CELL_SIZE,
+        minX: cMinX - 18,
+        maxX: cMinX + CHUNK_CELL_SIZE + 18,
+        minZ: cMinZ - 18,
+        maxZ: cMinZ + CHUNK_CELL_SIZE + 18,
         group: grp,
         buckets: {
           roads: [],
@@ -2141,6 +2166,23 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
     colliders.push([x1, z1, x2, z2, yBase + h]);
   };
 
+  const wlSeg = (
+    bucket: BucketKey,
+    x1: number,
+    z1: number,
+    x2: number,
+    z2: number,
+    h: number,
+    c: number,
+    yBase = 0,
+  ) => {
+    if (x2 - x1 <= 0.02 || z2 - z1 <= 0.02 || h <= 0.02) return;
+    addBox(bucket, x2 - x1, h, z2 - z1, (x1 + x2) / 2, yBase + h / 2, (z1 + z2) / 2, c);
+    const col: ColliderBox = [x1, z1, x2, z2, yBase + h];
+    if (yBase > 0.01) col.minY = yBase;
+    colliders.push(col);
+  };
+
   const wl = (x1: number, z1: number, x2: number, z2: number, h: number, c: number) =>
     wlBucket('cement', x1, z1, x2, z2, h, c);
 
@@ -2238,10 +2280,17 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
     : [];
   const FV: [number, number][] = isBermuda
     ? [
-        [-525, 215], // Rim Nam Village coastal compound
-        [505, -15], // Keraton brick compound
+        [-525, 215], // Morro Rim Nam (Favela Costeira)
+        [505, -15],  // Morro Keraton (Favela Leste)
+        [-225, -365], // Morro do Norte (Favela Alta)
+        [155, 365],  // Morro do Sul (Favela da Laje)
       ]
-    : [];
+    : isTropical
+      ? [
+          [-265, 225], // Morro da Praia Tropical
+          [260, -195], // Favela do Mirante Tropical
+        ]
+      : [];
 
   const distPointToSeg = (px: number, pz: number, x1: number, z1: number, x2: number, z2: number): number => {
     const dx = x2 - x1;
@@ -2769,25 +2818,57 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
     addDirtRoad(330, 410, 185, 495, 9.0);      // South-East Beach Loop
   }
 
-  // Realistic Houses (Many 2-Story Townhouses with Walkable 2nd-Floor Interiors, Balcony Doorways & Snag-Free Stairs)
-  // Automatically guaranteed road-free & sidewalk-free on Bermuda via findClearLot()!
+  // Photorealistic weathered Mediterranean / coastal stucco wall palette (off-white, warm limestone, dry sand & muted clay)
+  const HOUSE_RANDOM_PALETTE = [
+    0xdedad0, // Estuque Branco Natural
+    0xd6cfc2, // Calcário Areia
+    0xcfc5b4, // Pedra Clara
+    0xdcd5c7, // Marfim Envelhecido
+    0xcbc0ae, // Reboco Arenoso
+    0xd5c9b8, // Creme Mediterrâneo
+    0xe1ddd4, // Cal Branca Fosca
+    0xc7bba8, // Travertino Quente
+    0xd2c3b0, // Argila Suave
+    0xcac6bc, // Concreto Claro
+    0xd8cebe, // Reboco Solar
+    0xc3b4a0, // Terracota Pálida
+  ];
+  const HOUSE_MURO_PALETTE = [
+    0xc5c2ba,
+    0xcfc4b4,
+    0xbebcb5,
+    0xc9bda9,
+    0xc0beb6,
+    0xcbc0b2,
+  ];
+  const HOUSE_FABRIC_PALETTE = [
+    0x2563eb, // Azul Royal
+    0xb91c1c, // Vinho
+    0x0f766e, // Petróleo
+    0x92400e, // Caramelo Escuro
+    0x4c1d95, // Roxo Veludo
+    0x334155, // Grafite
+    0x15803d, // Verde Musgo
+  ];
+
+  // Realistic Houses (Photorealistic Weathered Stucco, Terracotta Roofs, Dark Wood/Iron Frames, Breakable Reflective Glass)
   const buildHouse = (
     rawX: number,
     rawZ: number,
-    plasterTint: number,
+    _plasterTint: number,
     yBase = 0,
     forceOneStory = false,
     forceTwoStory = false,
   ) => {
     const w = 14;
     const d = 12;
-    const lot = isLargeMap ? findClearLot(rawX, rawZ, w * 0.5, d * 0.5, 5.2, 2.6) : [rawX, rawZ] as [number, number];
+    const lot = isLargeMap ? findClearLot(rawX, rawZ, w * 0.5, d * 0.5, 5.2, 2.6) : ([rawX, rawZ] as [number, number]);
     if (!lot) return;
     if (isTropical && inTropicalRiver(lot[0], lot[1], 14)) return;
     const x = lot[0];
     const z = lot[1];
     const two = forceOneStory ? false : (forceTwoStory || Math.random() < 0.78);
-    const brickWalls = Math.random() < 0.72;
+    const brickWalls = Math.random() < 0.08;
     const t = 0.5;
     const h = two ? 7.6 : 4.2;
     const x1 = x - w / 2;
@@ -2795,71 +2876,230 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
     const z1 = z - d / 2;
     const z2 = z + d / 2;
     const wallBucket: BucketKey = brickWalls ? 'brick' : 'cement';
-    const wallColor = brickWalls ? 0xffffff : plasterTint;
-    const cementColor = 0xd2d5da;
-    const ironColor = 0x262b31;
-    const glassColor = 0x82bde0;
+    const randomHouseColor = HOUSE_RANDOM_PALETTE[(Math.random() * HOUSE_RANDOM_PALETTE.length) | 0];
+    const wallColor = brickWalls ? 0xd9c5b2 : randomHouseColor;
+    const muroColor = HOUSE_MURO_PALETTE[(Math.random() * HOUSE_MURO_PALETTE.length) | 0];
+    const fabricColor = HOUSE_FABRIC_PALETTE[(Math.random() * HOUSE_FABRIC_PALETTE.length) | 0];
+    const bedFabricColor = HOUSE_FABRIC_PALETTE[(Math.random() * HOUSE_FABRIC_PALETTE.length) | 0];
+    const rugColor = HOUSE_FABRIC_PALETTE[(Math.random() * HOUSE_FABRIC_PALETTE.length) | 0];
+    const cementColor = 0xc2beb6;
+    const plinthColor = 0x8f8a80; // Grounded dark concrete weathering skirt at house base
+    const ironColor = 0x33261d; // Dark architectural walnut/bronze window & door framing
+    const woodDark = 0x5c3a21;
+    const woodLight = 0x9b6b43;
 
-    // Load-bearing brick/concrete side & rear walls
-    wlBucket(wallBucket, x1, z1, x2, z1 + t, h, wallColor, yBase);
-    wlBucket(wallBucket, x1, z1, x1 + t, z2, h, wallColor, yBase);
-    wlBucket(wallBucket, x2 - t, z1, x2, z2, h, wallColor, yBase);
+    // Helper: Breakable Glass Window (batched into 1 single InstancedMesh draw call for the entire map!)
+    const addBreakableWindow = (wx: number, wy: number, wz: number, alongZ: boolean, sillDir: number) => {
+      const winId = glassWindows.length;
+      const halfSpan = 0.9;
+      const halfThick = 0.24;
+      const winCol: ColliderBox = alongZ
+        ? [wx - halfSpan, wz - halfThick, wx + halfSpan, wz + halfThick, wy + 0.68]
+        : [wx - halfThick, wz - halfSpan, wx + halfThick, wz + halfSpan, wy + 0.68];
+      winCol.minY = wy - 0.68;
+      winCol.disabled = false;
+      winCol.glassWindowId = winId;
+      colliders.push(winCol);
+      glassWindows.push({
+        id: winId,
+        x: wx,
+        y: wy,
+        z: wz,
+        alongZ,
+        broken: false,
+        collider: winCol,
+      });
 
-    // Front wall: 1st-floor doorway + if 2-story, open 2nd-floor balcony doorway!
+      // Dark aluminum/iron window frame & concrete sill around the open cutout
+      if (alongZ) {
+        addBox('iron', 1.88, 0.08, 0.16, wx, wy + 0.70, wz, ironColor);
+        addBox('iron', 1.88, 0.08, 0.16, wx, wy - 0.70, wz, ironColor);
+        addBox('iron', 0.08, 1.40, 0.16, wx - 0.90, wy, wz, ironColor);
+        addBox('iron', 0.08, 1.40, 0.16, wx + 0.90, wy, wz, ironColor);
+        addBox('cement', 2.04, 0.14, 0.36, wx, wy - 0.76, wz + sillDir * 0.08, cementColor);
+      } else {
+        addBox('iron', 0.16, 0.08, 1.88, wx, wy + 0.70, wz, ironColor);
+        addBox('iron', 0.16, 0.08, 1.88, wx, wy - 0.70, wz, ironColor);
+        addBox('iron', 0.16, 1.40, 0.08, wx, wy, wz - 0.90, ironColor);
+        addBox('iron', 0.16, 1.40, 0.08, wx, wy, wz + 0.90, ironColor);
+        addBox('cement', 0.36, 0.14, 2.04, wx + sillDir * 0.08, wy - 0.76, wz, cementColor);
+      }
+    };
+
+    // Helper: Build one floor's 4 exterior walls with REAL window cutouts & doorway opening
+    const buildFloorWalls = (floorY: number, floorH: number, isUpper: boolean) => {
+      const winBot = floorY + (isUpper ? 1.05 : 1.18);
+      const winTop = winBot + 1.42;
+      const winCenterY = (winBot + winTop) * 0.5;
+      const sillH = winBot - floorY;
+      const lintelH = floorY + floorH - winTop;
+
+      // FRONT WALL (z2 - t .. z2): central doorway [x - 1.58 .. x + 1.58], left window [x - 5.35 .. x - 3.55], right window [x + 3.55 .. x + 5.35]
+      wlSeg(wallBucket, x1, z2 - t, x - 5.35, z2, floorH, wallColor, floorY);
+      wlSeg(wallBucket, x - 3.55, z2 - t, x - 1.58, z2, floorH, wallColor, floorY);
+      wlSeg(wallBucket, x + 1.58, z2 - t, x + 3.55, z2, floorH, wallColor, floorY);
+      wlSeg(wallBucket, x + 5.35, z2 - t, x2, z2, floorH, wallColor, floorY);
+      // Front doorway lintel
+      const doorTopY = floorY + 2.8;
+      wlSeg(wallBucket, x - 1.58, z2 - t, x + 1.58, z2, floorY + floorH - doorTopY, wallColor, doorTopY);
+      // Front window sills & lintels + breakable glass panes
+      for (const ox of [-4.45, 4.45]) {
+        wlSeg(wallBucket, x + ox - 0.9, z2 - t, x + ox + 0.9, z2, sillH, wallColor, floorY);
+        wlSeg(wallBucket, x + ox - 0.9, z2 - t, x + ox + 0.9, z2, lintelH, wallColor, winTop);
+        addBreakableWindow(x + ox, winCenterY, z2 - t * 0.5, true, 1);
+      }
+
+      // REAR WALL (z1 .. z1 + t): left window [x - 5.35 .. x - 3.55], right window [x + 3.55 .. x + 5.35]
+      wlSeg(wallBucket, x1, z1, x - 5.35, z1 + t, floorH, wallColor, floorY);
+      wlSeg(wallBucket, x - 3.55, z1, x + 3.55, z1 + t, floorH, wallColor, floorY);
+      wlSeg(wallBucket, x + 5.35, z1, x2, z1 + t, floorH, wallColor, floorY);
+      for (const ox of [-4.45, 4.45]) {
+        wlSeg(wallBucket, x + ox - 0.9, z1, x + ox + 0.9, z1 + t, sillH, wallColor, floorY);
+        wlSeg(wallBucket, x + ox - 0.9, z1, x + ox + 0.9, z1 + t, lintelH, wallColor, winTop);
+        addBreakableWindow(x + ox, winCenterY, z1 + t * 0.5, true, -1);
+      }
+
+      // LEFT & RIGHT SIDE WALLS: centered window [z - 0.9 .. z + 0.9]
+      for (const [sx1, sx2, sDir] of [
+        [x1, x1 + t, -1],
+        [x2 - t, x2, 1],
+      ] as [number, number, number][]) {
+        wlSeg(wallBucket, sx1, z1, sx2, z - 0.9, floorH, wallColor, floorY);
+        wlSeg(wallBucket, sx1, z + 0.9, sx2, z2, floorH, wallColor, floorY);
+        wlSeg(wallBucket, sx1, z - 0.9, sx2, z + 0.9, sillH, wallColor, floorY);
+        wlSeg(wallBucket, sx1, z - 0.9, sx2, z + 0.9, lintelH, wallColor, winTop);
+        addBreakableWindow((sx1 + sx2) * 0.5, winCenterY, z, false, sDir);
+      }
+
+      // Iron doorway frame
+      addBox('iron', 0.1, 2.75, 0.18, x - 1.54, floorY + 1.38, z2 - 0.22, ironColor);
+      addBox('iron', 0.1, 2.75, 0.18, x + 1.54, floorY + 1.38, z2 - 0.22, ironColor);
+      addBox('iron', 3.16, 0.12, 0.2, x, floorY + 2.76, z2 - 0.22, ironColor);
+    };
+
+    // Helper: Hinged Interactive Double Door (2 merged static-matrix leaves instead of 8 meshes, frustum-culled!)
+    const addDoubleDoor = (doorFloorY: number) => {
+      const pivotLeft = new THREE.Group();
+      pivotLeft.position.set(x - 1.5, doorFloorY, z2 - 0.25);
+      const leafLeft = new THREE.Mesh(doorLeftMergedGeo, doorMergedMat);
+      leafLeft.castShadow = false;
+      leafLeft.receiveShadow = true;
+      leafLeft.matrixAutoUpdate = false;
+      leafLeft.updateMatrix();
+      pivotLeft.add(leafLeft);
+      pivotLeft.matrixAutoUpdate = false;
+      pivotLeft.updateMatrix();
+      doorsGroup.add(pivotLeft);
+
+      const pivotRight = new THREE.Group();
+      pivotRight.position.set(x + 1.5, doorFloorY, z2 - 0.25);
+      const leafRight = new THREE.Mesh(doorRightMergedGeo, doorMergedMat);
+      leafRight.castShadow = false;
+      leafRight.receiveShadow = true;
+      leafRight.matrixAutoUpdate = false;
+      leafRight.updateMatrix();
+      pivotRight.add(leafRight);
+      pivotRight.matrixAutoUpdate = false;
+      pivotRight.updateMatrix();
+      doorsGroup.add(pivotRight);
+
+      const doorCol: ColliderBox = [x - 1.58, z2 - t - 0.05, x + 1.58, z2 + 0.05, doorFloorY + 2.8];
+      doorCol.minY = doorFloorY;
+      doorCol.disabled = false;
+      colliders.push(doorCol);
+      doors.push({
+        id: doorIdSeq++,
+        pivot: pivotLeft,
+        pivotRight,
+        x,
+        y: doorFloorY,
+        z: z2 - 0.25,
+        open: false,
+        anim: 0,
+        collider: doorCol,
+      });
+    };
+
+    // Build 1st-floor walls with real breakable windows + front double door
     const groundFrontH = two ? 4.15 : h;
-    wlBucket(wallBucket, x1, z2 - t, x - 1.6, z2, groundFrontH, wallColor, yBase);
-    wlBucket(wallBucket, x + 1.6, z2 - t, x2, z2, groundFrontH, wallColor, yBase);
-    addBox(wallBucket, 3.2, groundFrontH - 2.8, t, x, yBase + 2.8 + (groundFrontH - 2.8) / 2, z2 - t / 2, wallColor);
+    buildFloorWalls(yBase, groundFrontH, false);
+    addDoubleDoor(yBase);
 
-    if (two) {
-      // 2nd-floor front walls leaving central 3.1m balcony entrance open
-      const upperH = h - 4.15;
-      wlBucket(wallBucket, x1, z2 - t, x - 1.55, z2, upperH, wallColor, yBase + 4.15);
-      wlBucket(wallBucket, x + 1.55, z2 - t, x2, z2, upperH, wallColor, yBase + 4.15);
-      // Overhead beam above 2nd-floor balcony doorway
-      addBox(wallBucket, 3.1, Math.max(0.4, h - 6.95), t, x, yBase + 6.95 + Math.max(0.4, h - 6.95) * 0.5, z2 - t / 2, wallColor);
-      // Iron frame for 2nd-floor balcony doorway
-      addBox('iron', 0.1, 2.75, 0.18, x - 1.5, yBase + 5.55, z2 - 0.22, ironColor);
-      addBox('iron', 0.1, 2.75, 0.18, x + 1.5, yBase + 5.55, z2 - 0.22, ironColor);
-      addBox('iron', 3.1, 0.12, 0.2, x, yBase + 6.94, z2 - 0.22, ironColor);
-    }
-
-    // Concrete foundation & structural corner/mid pillars
+    // Grounded weathered concrete foundation plinth & structural corner pillars (grounds every house naturally into grass/dirt)
     for (const cx of [x1, x2]) {
       for (const cz of [z1, z2]) {
         addBox('cement', 0.65, h + 0.25, 0.65, cx, yBase + h / 2, cz, cementColor);
       }
     }
-    addBox('cement', w + 0.25, 0.55, 0.14, x, yBase + 0.28, z1 - 0.06, cementColor);
-    addBox('cement', w + 0.25, 0.55, 0.14, x, yBase + 0.28, z2 + 0.06, cementColor);
-    addBox('cement', 0.14, 0.55, d + 0.25, x1 - 0.06, yBase + 0.28, z, cementColor);
-    addBox('cement', 0.14, 0.55, d + 0.25, x2 + 0.06, yBase + 0.28, z, cementColor);
-    addBox('cement', w, 0.12, d, x, yBase + 0.06, z, 0xbec3c9);
+    addBox('cement', w + 0.34, 0.62, 0.20, x, yBase + 0.31, z1 - 0.08, plinthColor);
+    addBox('cement', w + 0.34, 0.62, 0.20, x, yBase + 0.31, z2 + 0.08, plinthColor);
+    addBox('cement', 0.20, 0.62, d + 0.34, x1 - 0.08, yBase + 0.31, z, plinthColor);
+    addBox('cement', 0.20, 0.62, d + 0.34, x2 + 0.08, yBase + 0.31, z, plinthColor);
+    addBox('cement', w, 0.12, d, x, yBase + 0.06, z, 0xb5b1a8);
 
-    // Iron front door frame
-    addBox('iron', 0.1, 2.75, 0.18, x - 1.55, yBase + 1.38, z2 - 0.22, ironColor);
-    addBox('iron', 0.1, 2.75, 0.18, x + 1.55, yBase + 1.38, z2 - 0.22, ironColor);
-    addBox('iron', 3.2, 0.12, 0.2, x, yBase + 2.76, z2 - 0.22, ironColor);
+    // =========================================================================
+    // 1ST FLOOR COMPLETE INTERIOR FURNITURE (Living Room + Dining + Kitchen)
+    // Leaves central doorway corridor [x - 1.6 .. x + 1.6] 100% open & snag-free
+    // =========================================================================
+    const yF1 = yBase + 0.12;
+    // Living Room Rug (raised +0.03m to prevent Z-fighting)
+    addBox('cement', 3.6, 0.04, 2.8, x - 3.6, yF1 + 0.02, z + 0.9, rugColor);
+    // 3-Seat Sofa along left interior wall
+    addBox('cement', 1.0, 0.42, 2.8, x1 + 1.15, yF1 + 0.21, z + 1.1, fabricColor);
+    addBox('cement', 0.26, 0.62, 2.8, x1 + 0.78, yF1 + 0.68, z + 1.1, fabricColor);
+    addBox('cement', 1.0, 0.34, 0.24, x1 + 1.15, yF1 + 0.56, z - 0.2, fabricColor);
+    addBox('cement', 1.0, 0.34, 0.24, x1 + 1.15, yF1 + 0.56, z + 2.4, fabricColor);
+    addBox('cement', 0.28, 0.28, 0.38, x1 + 1.02, yF1 + 0.54, z + 0.35, 0xf8fafc); // pillow 1
+    addBox('cement', 0.28, 0.28, 0.38, x1 + 1.02, yF1 + 0.54, z + 1.85, 0xfef08a); // pillow 2
+    const sofaCol: ColliderBox = [x1 + 0.62, z - 0.34, x1 + 1.68, z + 2.54, yF1 + 0.98];
+    sofaCol.minY = yBase;
+    colliders.push(sofaCol);
 
-    // Framed Glass Windows with iron mullions & security bars
-    const addWindow = (wy: number) => {
-      for (const ox of [-4.5, 4.5]) {
-        for (const [wz, sillOff] of [
-          [z2 + 0.06, 0.16],
-          [z1 - 0.06, -0.16],
-        ] as [number, number][]) {
-          addBox('glass', 1.7, 1.3, 0.08, x + ox, yBase + wy, wz, glassColor);
-          addBox('iron', 1.82, 0.08, 0.14, x + ox, yBase + wy + 0.65, wz, ironColor);
-          addBox('iron', 1.82, 0.08, 0.14, x + ox, yBase + wy - 0.65, wz, ironColor);
-          addBox('iron', 0.08, 1.3, 0.14, x + ox - 0.86, yBase + wy, wz, ironColor);
-          addBox('iron', 0.08, 1.3, 0.14, x + ox + 0.86, yBase + wy, wz, ironColor);
-          addBox('iron', 0.05, 1.24, 0.11, x + ox, yBase + wy, wz, ironColor);
-          addBox('iron', 1.68, 0.05, 0.11, x + ox, yBase + wy, wz, ironColor);
-          addBox('cement', 2.0, 0.14, 0.34, x + ox, yBase + wy - 0.72, wz + sillOff * 0.5, cementColor);
-        }
+    // Coffee Table in front of sofa
+    addBox('cement', 0.85, 0.08, 1.45, x1 + 2.75, yF1 + 0.48, z + 1.1, woodLight);
+    for (const [lx, lz] of [[-0.34, -0.62], [0.34, -0.62], [-0.34, 0.62], [0.34, 0.62]]) {
+      addBox('iron', 0.07, 0.44, 0.07, x1 + 2.75 + lx, yF1 + 0.22, z + 1.1 + lz, ironColor);
+    }
+
+    // TV Stand & Flatscreen TV on rear-left wall
+    addBox('cement', 2.4, 0.58, 0.62, x - 3.6, yF1 + 0.29, z1 + 0.92, woodDark);
+    addBox('iron', 1.85, 1.02, 0.09, x - 3.6, yF1 + 1.14, z1 + 0.84, 0x111827);
+    addBox('glass', 1.72, 0.90, 0.04, x - 3.6, yF1 + 1.14, z1 + 0.90, 0x38bdf8);
+
+    // Dining Table & 4 Chairs on east side
+    const dtX = x + 3.7;
+    const dtZ = z + 1.3;
+    addBox('cement', 1.35, 0.09, 2.25, dtX, yF1 + 0.78, dtZ, woodLight);
+    for (const [lx, lz] of [[-0.58, -1.0], [0.58, -1.0], [-0.58, 1.0], [0.58, 1.0]]) {
+      addBox('cement', 0.09, 0.75, 0.09, dtX + lx, yF1 + 0.375, dtZ + lz, woodDark);
+    }
+    const tableCol: ColliderBox = [dtX - 0.7, dtZ - 1.15, dtX + 0.7, dtZ + 1.15, yF1 + 0.88];
+    tableCol.minY = yBase;
+    colliders.push(tableCol);
+    // 4 Dining Chairs (2 west, 2 east of table)
+    for (const side of [-1, 1]) {
+      for (const czOff of [-0.58, 0.58]) {
+        const chX = dtX + side * 0.92;
+        const chZ = dtZ + czOff;
+        addBox('cement', 0.46, 0.07, 0.46, chX, yF1 + 0.45, chZ, woodDark);
+        addBox('cement', 0.07, 0.50, 0.46, chX + side * 0.2, yF1 + 0.72, chZ, woodDark);
+        addBox('iron', 0.05, 0.44, 0.05, chX - 0.18, yF1 + 0.22, chZ - 0.18, ironColor);
+        addBox('iron', 0.05, 0.44, 0.05, chX + 0.18, yF1 + 0.22, chZ - 0.18, ironColor);
+        addBox('iron', 0.05, 0.44, 0.05, chX - 0.18, yF1 + 0.22, chZ + 0.18, ironColor);
+        addBox('iron', 0.05, 0.44, 0.05, chX + 0.18, yF1 + 0.22, chZ + 0.18, ironColor);
       }
-    };
-    addWindow(2.2);
+    }
+
+    // Kitchen Counter, Sink & Tall Refrigerator in rear-right corner
+    addBox('cement', 2.8, 0.88, 0.85, x + 3.2, yF1 + 0.44, z1 + 1.0, 0xe2e8f0);
+    addBox('cement', 2.9, 0.08, 0.92, x + 3.2, yF1 + 0.90, z1 + 1.0, 0x475569);
+    addBox('iron', 0.75, 0.06, 0.52, x + 2.8, yF1 + 0.95, z1 + 1.0, 0x94a3b8);
+    // Tall Stainless Refrigerator
+    addBox('cement', 1.05, 2.05, 0.95, x2 - 1.15, yF1 + 1.025, z1 + 1.08, 0xe5e7eb);
+    addBox('iron', 0.06, 0.75, 0.06, x2 - 1.62, yF1 + 1.35, z1 + 1.56, 0x64748b);
+    const fridgeCol: ColliderBox = [x2 - 1.7, z1 + 0.58, x2 - 0.6, z1 + 1.58, yF1 + 2.08];
+    fridgeCol.minY = yBase;
+    colliders.push(fridgeCol);
 
     // Front concrete porch steps + iron porch columns
     addBox('cement', 4.4, 0.28, 2.4, x, yBase + 0.14, z2 + 1.2, 0xc3c8ce);
@@ -2869,65 +3109,10 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
     addBox('cement', 4.9, 0.22, 2.6, x, yBase + 2.88, z2 + 1.3, cementColor);
     roofs.push({ x1: x - 2.3, z1: z2, x2: x + 2.3, z2: z2 + 2.4, topY: yBase + 0.28, minY: yBase });
 
-    // Hinged Double Door inside front doorway (opens/closes via [F])
-    const pivotLeft = new THREE.Group();
-    pivotLeft.position.set(x - 1.5, yBase, z2 - 0.25);
-    const leafLeft = new THREE.Mesh(doorLeafGeo, doorWoodMat);
-    leafLeft.position.set(0.74, 1.35, 0);
-    leafLeft.castShadow = true;
-    leafLeft.receiveShadow = true;
-    pivotLeft.add(leafLeft);
-    const glassL = new THREE.Mesh(doorPaneGeo, doorGlassMat);
-    glassL.position.set(0.74, 1.82, 0);
-    pivotLeft.add(glassL);
-    const handleL = new THREE.Mesh(doorHandleGeo, doorBrassMat);
-    handleL.position.set(1.32, 1.15, 0);
-    pivotLeft.add(handleL);
-    const trimL = new THREE.Mesh(doorLeafGeo, doorTrimMat);
-    trimL.scale.set(1.01, 0.06, 1.06);
-    trimL.position.set(0.74, 0.1, 0);
-    pivotLeft.add(trimL);
-    doorsGroup.add(pivotLeft);
-
-    const pivotRight = new THREE.Group();
-    pivotRight.position.set(x + 1.5, yBase, z2 - 0.25);
-    const leafRight = new THREE.Mesh(doorLeafGeo, doorWoodMat);
-    leafRight.position.set(-0.74, 1.35, 0);
-    leafRight.castShadow = true;
-    leafRight.receiveShadow = true;
-    pivotRight.add(leafRight);
-    const glassR = new THREE.Mesh(doorPaneGeo, doorGlassMat);
-    glassR.position.set(-0.74, 1.82, 0);
-    pivotRight.add(glassR);
-    const handleR = new THREE.Mesh(doorHandleGeo, doorBrassMat);
-    handleR.position.set(-1.32, 1.15, 0);
-    pivotRight.add(handleR);
-    const trimR = new THREE.Mesh(doorLeafGeo, doorTrimMat);
-    trimR.scale.set(1.01, 0.06, 1.06);
-    trimR.position.set(-0.74, 0.1, 0);
-    pivotRight.add(trimR);
-    doorsGroup.add(pivotRight);
-
-    const doorCol: ColliderBox = [x - 1.58, z2 - t - 0.05, x + 1.58, z2 + 0.05, yBase + 2.8];
-    doorCol.minY = yBase;
-    doorCol.disabled = false;
-    colliders.push(doorCol);
-    doors.push({
-      id: doorIdSeq++,
-      pivot: pivotLeft,
-      pivotRight,
-      x,
-      y: yBase,
-      z: z2 - 0.25,
-      open: false,
-      anim: 0,
-      collider: doorCol,
-    });
-
     const roofTop = yBase + h + 0.36;
 
     if (two) {
-      // Walkable 2nd-floor interior floor slab + 2nd-floor windows
+      // Walkable 2nd-floor interior floor slab + 2nd-floor walls w/ breakable windows + balcony double door!
       addBox('cement', w + 0.2, 0.34, d + 0.2, x, yBase + 4.15, z, cementColor);
       roofs.push({
         x1: x1 + 0.25,
@@ -2937,7 +3122,49 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
         topY: yBase + 4.32,
         minY: yBase + 3.1,
       });
-      addWindow(5.85);
+      buildFloorWalls(yBase + 4.15, h - 4.15, true);
+      addDoubleDoor(yBase + 4.15);
+
+      // =========================================================================
+      // 2ND FLOOR COMPLETE INTERIOR FURNITURE (Master Bedroom + Study)
+      // =========================================================================
+      const yF2 = yBase + 4.32;
+      // Double Bed in rear-left corner
+      addBox('cement', 2.3, 0.34, 2.6, x1 + 2.4, yF2 + 0.17, z1 + 2.1, woodDark);
+      addBox('cement', 2.3, 1.12, 0.16, x1 + 2.4, yF2 + 0.58, z1 + 0.84, woodDark); // headboard
+      addBox('cement', 2.15, 0.24, 2.42, x1 + 2.4, yF2 + 0.44, z1 + 2.12, 0xf8fafc); // mattress
+      addBox('cement', 2.18, 0.26, 1.65, x1 + 2.4, yF2 + 0.47, z1 + 2.52, bedFabricColor); // blanket
+      addBox('cement', 0.72, 0.16, 0.44, x1 + 1.88, yF2 + 0.62, z1 + 1.24, 0xffffff); // pillow L
+      addBox('cement', 0.72, 0.16, 0.44, x1 + 2.92, yF2 + 0.62, z1 + 1.24, 0xffffff); // pillow R
+      const bedCol: ColliderBox = [x1 + 1.2, z1 + 0.76, x1 + 3.6, z1 + 3.45, yF2 + 0.76];
+      bedCol.minY = yBase + 4.15;
+      colliders.push(bedCol);
+
+      // Bedside Nightstand + Lamp
+      addBox('cement', 0.62, 0.56, 0.56, x1 + 4.1, yF2 + 0.28, z1 + 1.1, woodLight);
+      addBox('iron', 0.12, 0.26, 0.12, x1 + 4.1, yF2 + 0.69, z1 + 1.1, ironColor);
+      addBox('cement', 0.32, 0.24, 0.32, x1 + 4.1, yF2 + 0.90, z1 + 1.1, 0xfef3c7);
+
+      // Tall Wardrobe (Guarda-Roupa) along left wall
+      addBox('cement', 0.85, 2.25, 2.2, x1 + 1.05, yF2 + 1.125, z + 2.4, woodDark);
+      addBox('iron', 0.05, 0.42, 0.05, x1 + 1.5, yF2 + 1.18, z + 2.24, 0xfacc15);
+      addBox('iron', 0.05, 0.42, 0.05, x1 + 1.5, yF2 + 1.18, z + 2.56, 0xfacc15);
+      const wardCol: ColliderBox = [x1 + 0.6, z + 1.26, x1 + 1.52, z + 3.54, yF2 + 2.3];
+      wardCol.minY = yBase + 4.15;
+      colliders.push(wardCol);
+
+      // Study Desk + Office Chair + Monitor on east side
+      addBox('cement', 0.9, 0.08, 1.9, x2 - 1.15, yF2 + 0.78, z - 0.8, woodLight);
+      addBox('iron', 0.08, 0.76, 0.08, x2 - 1.54, yF2 + 0.38, z - 1.66, ironColor);
+      addBox('iron', 0.08, 0.76, 0.08, x2 - 1.54, yF2 + 0.38, z + 0.06, ironColor);
+      addBox('iron', 0.08, 0.76, 0.08, x2 - 0.76, yF2 + 0.38, z - 1.66, ironColor);
+      addBox('iron', 0.08, 0.76, 0.08, x2 - 0.76, yF2 + 0.38, z + 0.06, ironColor);
+      addBox('iron', 0.1, 0.56, 0.88, x2 - 0.92, yF2 + 1.14, z - 0.8, 0x111827); // monitor
+      addBox('cement', 0.52, 0.08, 0.52, x2 - 2.05, yF2 + 0.46, z - 0.8, fabricColor); // chair seat
+      addBox('cement', 0.08, 0.56, 0.50, x2 - 2.28, yF2 + 0.74, z - 0.8, fabricColor); // chair back
+      // Bedroom Rug
+      addBox('cement', 2.8, 0.04, 2.4, x + 2.6, yF2 + 0.02, z + 2.0, rugColor);
+
       // 2nd floor front balcony connected cleanly to both exterior stairs and 2nd-floor doorway
       addBox('cement', w + 3.8, 0.24, 2.3, x, yBase + 4.15, z2 + 1.15, cementColor);
       addBox('iron', w + 3.8, 0.07, 0.07, x, yBase + 5.1, z2 + 2.25, ironColor);
@@ -2972,47 +3199,146 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
       addBox('iron', 0.06, 0.92, 2.5, x2 + 2.05, roofTop + 0.46, z + 3.9, ironColor);
     }
 
-    // Walkable Reinforced Concrete Laje Slab (replaces hollow ConeGeometry roof)
-    addBox('cement', w + 0.8, 0.36, d + 0.8, x, yBase + h + 0.18, z, 0xc3c8cf, 3.0);
-    roofs.push({
-      x1: x1 - 0.45,
-      z1: z1 - 0.45,
-      x2: x2 + 0.45,
-      z2: z2 + 0.45,
-      topY: roofTop,
-      minY: yBase + h - 0.5,
-    });
-    shelters.push({ x1, z1, x2, z2, roofY: roofTop, baseY: yBase });
-
-    // Low concrete parapet ("mureta da laje") with opening for stair arrival
-    const parH = 0.62;
-    addBox('cement', w + 0.8, parH, 0.28, x, roofTop + parH / 2, z1 - 0.26, cementColor);
-    addBox('cement', w + 0.8, parH, 0.28, x, roofTop + parH / 2, z2 + 0.26, cementColor);
+    // Record guaranteed 1st-floor & 2nd-floor interior loot spots inside this complete house
+    indoorLootSpots.push([x - 2.4, yF1 + 0.08, z + 1.4]);
+    indoorLootSpots.push([x + 2.2, yF1 + 0.08, z - 1.2]);
     if (two) {
-      // Opening on left edge (x1) around z - 2.5
-      addBox('cement', 0.28, parH, 2.5, x1 - 0.26, roofTop + parH / 2, z1 + 0.85, cementColor);
-      addBox('cement', 0.28, parH, 7.6, x1 - 0.26, roofTop + parH / 2, z + 2.6, cementColor);
-      addBox('cement', 0.28, parH, d + 0.8, x2 + 0.26, roofTop + parH / 2, z, cementColor);
+      const yF2Spot = yBase + 4.32;
+      indoorLootSpots.push([x - 1.6, yF2Spot + 0.08, z + 1.8]);
+      indoorLootSpots.push([x + 2.0, yF2Spot + 0.08, z + 0.6]);
+    }
+
+    // Choose architectural roof type: ~68% photorealistic pitched Mediterranean terracotta clay tile roof, ~32% concrete Laje
+    const roofHash = Math.abs(Math.round(x * 13 + z * 7)) % 100;
+    const usePitchedTelhado = roofHash < 68;
+
+    if (usePitchedTelhado) {
+      // Darkened eave overhang slab + Real Pitched Terracotta Clay Tile Roof (Telhado Duas Águas)
+      addBox('cement', w + 0.8, 0.32, d + 0.8, x, yBase + h + 0.16, z, 0x9b968c, 3.0);
+      shelters.push({ x1, z1, x2, z2, roofY: roofTop, baseY: yBase });
+
+      const tileColors = [0x8b4127, 0x7c3821, 0x974b2e, 0x6f311d, 0xa25434];
+      const tileColor = tileColors[Math.abs(Math.round(x + z)) % tileColors.length];
+      const ridgeH = 2.75;
+      const steps = 6;
+      const halfSpan = d * 0.5 + 0.95;
+      for (let s = 0; s < steps; s++) {
+        const t0 = s / steps;
+        const stepH = 0.28;
+        const stepY = roofTop + 0.18 + t0 * ridgeH;
+        const stepDepth = Math.max(1.2, (1 - t0) * halfSpan * 2);
+        // Terracotta stepped pitched roof tiers (front & back eaves overhang)
+        addBox('brick', w + 1.7, stepH, stepDepth, x, stepY, z, tileColor, 2.2);
+        // Gable plaster walls closing left & right triangular eaves
+        if (s < steps - 1) {
+          addBox('cement', 0.34, stepH + 0.12, Math.max(0.8, stepDepth - 1.1), x1 + 0.22, stepY - 0.1, z, wallColor);
+          addBox('cement', 0.34, stepH + 0.12, Math.max(0.8, stepDepth - 1.1), x2 - 0.22, stepY - 0.1, z, wallColor);
+        }
+      }
+      // Ceramic ridge cap beam (cumeeira) + brick chimney
+      addBox('brick', w + 1.85, 0.34, 0.62, x, roofTop + ridgeH + 0.36, z, 0x7f2d1d);
+      addBox('brick', 0.95, 1.85, 0.95, x + w * 0.28, roofTop + ridgeH * 0.72 + 0.7, z - d * 0.18, 0x9a3412);
+      addBox('cement', 1.12, 0.16, 1.12, x + w * 0.28, roofTop + ridgeH * 0.72 + 1.66, z - d * 0.18, cementColor);
+      // Walkable top ridge surface & loot on front balcony/porch
+      roofs.push({
+        x1: x1 - 0.5,
+        z1: z1 - 0.5,
+        x2: x2 + 0.5,
+        z2: z2 + 0.5,
+        topY: roofTop + ridgeH * 0.65,
+        minY: yBase + h - 0.5,
+      });
+      if (two) {
+        lajeLootSpots.push([x, yBase + 4.35, z2 + 1.15]);
+      }
     } else {
-      // Opening on right edge (x2) around z + 3.9
-      addBox('cement', 0.28, parH, d + 0.8, x1 - 0.26, roofTop + parH / 2, z, cementColor);
-      addBox('cement', 0.28, parH, 9.0, x2 + 0.26, roofTop + parH / 2, z - 1.9, cementColor);
-      addBox('cement', 0.28, parH, 1.3, x2 + 0.26, roofTop + parH / 2, z2 - 0.25, cementColor);
+      // Walkable Reinforced Concrete Laje Slab
+      addBox('cement', w + 0.8, 0.36, d + 0.8, x, yBase + h + 0.18, z, 0xc3c8cf, 3.0);
+      roofs.push({
+        x1: x1 - 0.45,
+        z1: z1 - 0.45,
+        x2: x2 + 0.45,
+        z2: z2 + 0.45,
+        topY: roofTop,
+        minY: yBase + h - 0.5,
+      });
+      shelters.push({ x1, z1, x2, z2, roofY: roofTop, baseY: yBase });
+
+      // Low concrete parapet ("mureta da laje") with opening for stair arrival
+      const parH = 0.62;
+      addBox('cement', w + 0.8, parH, 0.28, x, roofTop + parH / 2, z1 - 0.26, cementColor);
+      addBox('cement', w + 0.8, parH, 0.28, x, roofTop + parH / 2, z2 + 0.26, cementColor);
+      if (two) {
+        addBox('cement', 0.28, parH, 2.5, x1 - 0.26, roofTop + parH / 2, z1 + 0.85, cementColor);
+        addBox('cement', 0.28, parH, 7.6, x1 - 0.26, roofTop + parH / 2, z + 2.6, cementColor);
+        addBox('cement', 0.28, parH, d + 0.8, x2 + 0.26, roofTop + parH / 2, z, cementColor);
+      } else {
+        addBox('cement', 0.28, parH, d + 0.8, x1 - 0.26, roofTop + parH / 2, z, cementColor);
+        addBox('cement', 0.28, parH, 9.0, x2 + 0.26, roofTop + parH / 2, z - 1.9, cementColor);
+        addBox('cement', 0.28, parH, 1.3, x2 + 0.26, roofTop + parH / 2, z2 - 0.25, cementColor);
+      }
+
+      // Water Tank ("Caixa d'água") + TV Antenna on Laje
+      addBox('cement', 1.9, 0.55, 1.9, x + 4.4, roofTop + 0.275, z - 3.6, cementColor);
+      const tankCyl = new THREE.CylinderGeometry(0.88, 0.94, 1.35, 12);
+      pushGeom('glass', tankCyl, x + 4.4, roofTop + 1.22, z - 3.6, 0x1d4ed8);
+      const tankCol: ColliderBox = [x + 3.4, z - 4.6, x + 5.4, z - 2.6, roofTop + 1.95];
+      tankCol.minY = roofTop;
+      colliders.push(tankCol);
+      addBox('iron', 0.08, 2.6, 0.08, x - 4.2, roofTop + 1.3, z - 3.4, ironColor);
+      addBox('iron', 1.1, 0.06, 0.06, x - 4.2, roofTop + 2.35, z - 3.4, ironColor);
+
+      // Guaranteed High-Tier Laje Loot Spots
+      lajeLootSpots.push([x - 1.4, roofTop + 0.08, z + 0.8]);
+      lajeLootSpots.push([x + 1.6, roofTop + 0.08, z + 1.8]);
     }
 
-    // Water Tank ("Caixa d'água") on Laje with rooftop-only collider (minY = roofTop)
-    addBox('cement', 1.9, 0.55, 1.9, x + 4.4, roofTop + 0.275, z - 3.6, cementColor);
-    const tankCyl = new THREE.CylinderGeometry(0.88, 0.94, 1.35, 12);
-    pushGeom('glass', tankCyl, x + 4.4, roofTop + 1.22, z - 3.6, 0x1d4ed8);
-    const tankCol: ColliderBox = [x + 3.4, z - 4.6, x + 5.4, z - 2.6, roofTop + 1.95];
-    tankCol.minY = roofTop;
-    colliders.push(tankCol);
+    // =========================================================================
+    // RESIDENTIAL PERIMETER WALL ("MURO") AROUND EACH HOUSE (Road & River Safe!)
+    // Encloses yard with solid cover walls, concrete coping cap & 4.6m front gate
+    // =========================================================================
+    const mx1 = x1 - 3.2;
+    const mx2 = x2 + 3.2;
+    const mz1 = z1 - 2.6;
+    const mz2 = z2 + 4.9;
+    const muroH = 1.92;
+    const muroT = 0.36;
+    const canPlaceMuro = (ax1: number, az1: number, ax2: number, az2: number) => {
+      if (isClash) return false;
+      if (boxOverlapsRoad(ax1, az1, ax2, az2, 1.8)) return false;
+      if (isTropical && inTropicalRiver((ax1 + ax2) * 0.5, (az1 + az2) * 0.5, 4.5)) return false;
+      return true;
+    };
+    const addMuroSegment = (ax1: number, az1: number, ax2: number, az2: number) => {
+      if (!canPlaceMuro(ax1, az1, ax2, az2)) return;
+      wlSeg('cement', ax1, az1, ax2, az2, muroH, muroColor, yBase);
+      // Concrete top coping cap on muro
+      addBox(
+        'cement',
+        ax2 - ax1 + 0.14,
+        0.14,
+        az2 - az1 + 0.14,
+        (ax1 + ax2) * 0.5,
+        yBase + muroH + 0.07,
+        (az1 + az2) * 0.5,
+        0x94a3b8,
+      );
+    };
 
-    for (let f = -6; f <= 6; f += 2) {
-      addBox('iron', 0.12, 1.05, 0.12, x + f, yBase + 0.52, z2 + 4.9, ironColor);
+    // Front Muro (left & right wings leaving wide 4.6m front entrance gate aligned with porch)
+    addMuroSegment(mx1, mz2 - muroT, x - 2.3, mz2);
+    addMuroSegment(x + 2.3, mz2 - muroT, mx2, mz2);
+    // Decorative Entrance Gate Pillars
+    if (canPlaceMuro(x - 2.6, mz2 - 0.6, x + 2.6, mz2 + 0.2)) {
+      for (const gx of [x - 2.35, x + 2.35]) {
+        wlSeg('cement', gx - 0.28, mz2 - 0.48, gx + 0.28, mz2 + 0.08, 2.28, cementColor, yBase);
+        addBox('cement', 0.70, 0.14, 0.70, gx, yBase + 2.34, mz2 - 0.2, 0x64748b);
+      }
     }
-    addBox('iron', 14, 0.08, 0.08, x, yBase + 0.98, z2 + 4.9, ironColor);
-    addBox('iron', 14, 0.06, 0.06, x, yBase + 0.45, z2 + 4.9, ironColor);
+    // Left, Right & Rear Muros
+    addMuroSegment(mx1, mz1, mx1 + muroT, mz2);
+    addMuroSegment(mx2 - muroT, mz1, mx2, mz2);
+    addMuroSegment(mx1, mz1, mx2, mz1 + muroT);
 
     houses.push([x1, z1, x2, z2, two ? 3 : 0]);
   };
@@ -3053,14 +3379,45 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
   interface TowerLodEntry {
     x: number;
     z: number;
+    cy: number;
+    r: number;
     lod0: THREE.Group;
     lod1: THREE.Mesh;
   }
   const towerLods: TowerLodEntry[] = [];
   const towerUnitBox = new THREE.BoxGeometry(1, 1, 1);
 
-  const buildTower = (rawX: number, rawZ: number, w: number, d: number, h: number, yBase = 0) => {
-    const lot = isBermuda ? findClearLot(rawX, rawZ, w * 0.5, d * 0.5, 3.2, 2.4) : [rawX, rawZ] as [number, number];
+  // Shared pooled tower materials (cuts ~35+ redundant MeshStandardMaterial shader instances down to 5!)
+  const towerMatPool = [0xeaf4fc, 0xd8eaf6, 0xf2ede4, 0xd4e2ea].map((tint) => {
+    const mat = new THREE.MeshStandardMaterial({
+      map: wtx,
+      emissiveMap: wex,
+      emissive: 0xffd98e,
+      emissiveIntensity: 0,
+      color: tint,
+      roughness: 0.34,
+      metalness: 0.48,
+      envMapIntensity: 0.5,
+    });
+    towerMaterials.push(mat);
+    return mat;
+  });
+  const sharedTowerLod1Mat = new THREE.MeshStandardMaterial({
+    map: wtx,
+    emissiveMap: wex,
+    color: 0xaab8c4,
+    emissive: 0xd9b878,
+    emissiveIntensity: 0,
+    roughness: 0.68,
+    metalness: 0.25,
+    envMapIntensity: 0.35,
+  });
+  towerLod1Materials.push(sharedTowerLod1Mat);
+  const giantBeaconMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
+  const giantBeaconGeo = new THREE.SphereGeometry(1.15, 8, 6);
+
+  const buildTower = (rawX: number, rawZ: number, w: number, d: number, h: number, yBase = 0, exactPos = false) => {
+    const lot = !exactPos && isBermuda ? findClearLot(rawX, rawZ, w * 0.5, d * 0.5, 3.2, 2.4) : ([rawX, rawZ] as [number, number]);
     if (!lot) return;
     const x = lot[0];
     const z = lot[1];
@@ -3070,28 +3427,19 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
     const z2 = z + d / 2;
     const cementColor = [0xd6d9de, 0xc7ccd2, 0xcfc9be][(Math.random() * 3) | 0];
     const ironColor = 0x22272e;
-    const towerTint = [0xeaf4fc, 0xd8eaf6, 0xf2ede4, 0xd4e2ea][(Math.random() * 4) | 0];
+    const m = towerMatPool[(Math.abs(Math.round(x + z)) + towerLods.length) % towerMatPool.length];
     // Clean paved urban plaza base under each skyscraper (slightly raised with zero Z-fighting)
     addBox('cement', w + 3.2, 0.22, d + 3.2, x, yBase + 0.11, z, 0xb8c0ca, 3.2);
 
     const g = new THREE.BoxGeometry(w - 0.5, h, d - 0.5);
     const u = g.attributes.uv;
     for (let i = 0; i < u.count; i++) u.setXY(i, (u.getX(i) * w) / 10, (u.getY(i) * h) / 10);
-    const m = new THREE.MeshStandardMaterial({
-      map: wtx,
-      emissiveMap: wex,
-      emissive: 0xffd98e,
-      emissiveIntensity: 0,
-      color: towerTint,
-      roughness: 0.34,
-      metalness: 0.48,
-      envMapIntensity: 0.5,
-    });
-    towerMaterials.push(m);
     const towerLod0 = new THREE.Group();
     const me = new THREE.Mesh(g, m);
     me.position.set(x, yBase + h / 2, z);
     me.castShadow = me.receiveShadow = true;
+    me.updateMatrix();
+    me.matrixAutoUpdate = false;
     towerLod0.add(me);
 
     const baseH = Math.min(4.6, h * 0.25);
@@ -3101,7 +3449,8 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
         addBox('brick', 1.32, baseH, 1.32, cx, yBase + baseH / 2, cz, 0xffffff);
       }
     }
-    for (let fy = 4.2; fy < h - 1; fy += 4.5) {
+    const floorStep = h > 42 ? 6.0 : 4.5;
+    for (let fy = 4.2; fy < h - 1; fy += floorStep) {
       addBox('cement', w + 0.25, 0.48, d + 0.25, x, yBase + fy, z, cementColor);
       addBox('iron', w + 0.34, 0.1, d + 0.34, x, yBase + fy + 0.32, z, ironColor);
     }
@@ -3133,41 +3482,54 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
       const m2 = new THREE.Mesh(g2, m);
       m2.position.set(x, yBase + h + h2 / 2, z);
       m2.castShadow = true;
+      m2.updateMatrix();
+      m2.matrixAutoUpdate = false;
       towerLod0.add(m2);
       th = h + h2;
       addBox('cement', w + 0.4, 0.9, d + 0.4, x, yBase + h + 0.45, z, cementColor);
       addBox('brick', 2.8, 2.4, 2.8, x + w2 / 4, yBase + th + 1.2, z + d2 / 4, 0xffffff);
       addBox('cement', 3.0, 0.25, 3.0, x + w2 / 4, yBase + th + 2.5, z + d2 / 4, cementColor);
-      addBox('iron', 0.26, 7.5, 0.26, x, yBase + th + 3.75, z, ironColor);
-      addBox('iron', 1.8, 0.08, 0.08, x, yBase + th + 5.8, z, ironColor);
+      const spireH = h >= 50 ? 20.0 : 7.5;
+      addBox('iron', h >= 50 ? 0.55 : 0.26, spireH, h >= 50 ? 0.55 : 0.26, x, yBase + th + spireH * 0.5, z, ironColor);
+      addBox('iron', h >= 50 ? 5.2 : 1.8, 0.14, 0.14, x, yBase + th + spireH * 0.72, z, ironColor);
+      if (h >= 50) {
+        // Giant hill-tower sky observation ring & glowing red aviation beacon visible from the Bat-Jet
+        addBox('cement', w2 + 3.2, 0.85, d2 + 3.2, x, yBase + th + 0.42, z, 0xcbd5e1);
+        addBox('iron', 0.14, 0.14, 5.2, x, yBase + th + spireH * 0.72, z, ironColor);
+        const beacon = new THREE.Mesh(giantBeaconGeo, giantBeaconMat);
+        beacon.position.set(x, yBase + th + spireH + 0.9, z);
+        beacon.updateMatrix();
+        beacon.matrixAutoUpdate = false;
+        worldGroup.add(beacon);
+      }
     } else {
       addBox('cement', w + 0.4, 0.8, d + 0.4, x, yBase + h + 0.4, z, cementColor);
       addBox('brick', 2.4, 1.6, 2.4, x + w / 4, yBase + h + 0.8, z, 0xffffff);
       addBox('iron', 1.2, 0.9, 1.2, x - w / 4, yBase + h + 0.45, z - d / 4, 0x454e59);
     }
 
+    towerLod0.updateMatrix();
+    towerLod0.matrixAutoUpdate = false;
     worldGroup.add(towerLod0);
-    // Low-poly 12-triangle distant tower silhouette (uses textured window emissiveMap, muted reflection so no blinding white block)
-    const lod1Mat = new THREE.MeshStandardMaterial({
-      map: wtx,
-      emissiveMap: wex,
-      color: 0xaab8c4,
-      emissive: 0xd9b878,
-      emissiveIntensity: 0,
-      roughness: 0.68,
-      metalness: 0.25,
-      envMapIntensity: 0.35,
-    });
-    towerLod1Materials.push(lod1Mat);
-    const towerLod1 = new THREE.Mesh(towerUnitBox, lod1Mat);
+    // Low-poly 12-triangle distant tower silhouette (shared material for minimal draw-call overhead)
+    const towerLod1 = new THREE.Mesh(towerUnitBox, sharedTowerLod1Mat);
     towerLod1.position.set(x, yBase + th / 2, z);
     // Slightly inset inside the outer cement slabs & corner pillars so LOD1 NEVER Z-fights with spatialChunks!
     towerLod1.scale.set(Math.max(4, w - 0.85), Math.max(4, th - 0.3), Math.max(4, d - 0.85));
     towerLod1.castShadow = false;
     towerLod1.receiveShadow = false;
     towerLod1.visible = false;
+    towerLod1.updateMatrix();
+    towerLod1.matrixAutoUpdate = false;
     worldGroup.add(towerLod1);
-    towerLods.push({ x, z, lod0: towerLod0, lod1: towerLod1 });
+    towerLods.push({
+      x,
+      z,
+      cy: yBase + th * 0.5,
+      r: Math.max(36, th * 0.68),
+      lod0: towerLod0,
+      lod1: towerLod1,
+    });
 
     colliders.push([x1 - 0.22, z1 - 0.22, x2 + 0.22, z2 + 0.22, yBase + th + 0.5]);
     roofs.push({ x1: x1 - 0.25, z1: z1 - 0.25, x2: x2 + 0.25, z2: z2 + 0.25, topY: yBase + th + 0.5, minY: yBase + th - 1 });
@@ -3175,90 +3537,180 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
     houses.push([x1, z1, x2, z2, 1]);
   };
 
-  // Realistic Brazilian Favelas (Exposed Ceramic Brick "Tijolo Baiano", Concrete Lajes, Iron Rebar, Glass Windows w/ Grilles & Concrete Alley Stairs)
-  const buildFavela = (cx: number, cz: number, spread = 6) => {
-    const plasterTints = [0xe89b72, 0xf2c97d, 0x9dc79c, 0x8fb8de, 0xe8e0d5, 0xd4a373, 0xffffff, 0xffffff, 0xffffff];
+  // Build all Giant Landmark Towers perched atop the highland hills (morros)
+  const buildGiantHillTowers = () => {
+    for (let i = 0; i < giantHillTowers.length; i++) {
+      const spec = giantHillTowers[i];
+      // Wide reinforced plateau apron + tactical cover crates around the giant tower base
+      addBox('cement', 26, 0.45, 26, spec.x, spec.h + 0.12, spec.z, 0x94a3b8, 4.0);
+      roofs.push({
+        x1: spec.x - 13,
+        z1: spec.z - 13,
+        x2: spec.x + 13,
+        z2: spec.z + 13,
+        topY: spec.h + 0.35,
+        minY: spec.h - 1.2,
+      });
+      for (const [ox, oz] of [[-10.5, -10.5], [10.5, -10.5], [-10.5, 10.5], [10.5, 10.5]] as [number, number][]) {
+        addBox('iron', 2.2, 1.5, 2.2, spec.x + ox, spec.h + 0.95, spec.z + oz, 0x475569);
+        colliders.push([
+          spec.x + ox - 1.15,
+          spec.z + oz - 1.15,
+          spec.x + ox + 1.15,
+          spec.z + oz + 1.15,
+          spec.h + 1.75,
+        ]);
+      }
+      buildTower(spec.x, spec.z, 18, 18, spec.towerH, spec.h, true);
+      pois.push({ name: spec.name, x: spec.x, z: spec.z, major: true });
+    }
+  };
+
+  // Authentic Brazilian Morro & Favelas (Terraced Hillside Plateaus, Climbable Escadarias, Enterable Brick/Plaster Houses, Concrete Lajes & Guaranteed Loot)
+  const buildFavela = (cx: number, cz: number, spread = 4) => {
+    const plasterTints = [0xe89b72, 0xf2c97d, 0x9dc79c, 0x8fb8de, 0xf4a261, 0xe76f51, 0xd4a373, 0xe2e8f0];
+    const cementColor = 0xb9bec4;
+    const ironColor = 0x22272d;
+
+    // 1. Stepped Hillside "Morro" Concrete Terraces with Real Climbable Escadarias
+    const t1Half = Math.max(24, spread * 7.8);
+    const t2Half = Math.max(13, spread * 4.2);
+    const t1H = 2.4;
+    const t2H = 4.8;
+    const canBuildMorro = !boxOverlapsRoad(cx - t1Half, cz - t1Half, cx + t1Half, cz + t1Half, 2.0) && !nearLake(cx, cz, 8);
+    if (canBuildMorro) {
+      addBox('cement', t1Half * 2, t1H, t1Half * 2, cx, t1H * 0.5, cz, 0x9ca3af, 4.0);
+      roofs.push({ x1: cx - t1Half, z1: cz - t1Half, x2: cx + t1Half, z2: cz + t1Half, topY: t1H, minY: 0 });
+      addBox('cement', t2Half * 2, t2H - t1H, t2Half * 2, cx, t1H + (t2H - t1H) * 0.5, cz, 0x8b929c, 4.0);
+      roofs.push({ x1: cx - t2Half, z1: cz - t2Half, x2: cx + t2Half, z2: cz + t2Half, topY: t2H, minY: t1H - 0.4 });
+
+      // Wide Real Concrete Escadarias climbing both levels of the Morro (south & north access)
+      addStaircase(cx, 0, cz + t1Half + 5.8, 'z', -1, 3.6, t1H, 6.2, 10, 'cement', 0xc4c9cf, ironColor);
+      addStaircase(cx, 0, cz - t1Half - 5.8, 'z', 1, 3.6, t1H, 6.2, 10, 'cement', 0xc4c9cf, ironColor);
+      addStaircase(cx + t2Half + 5.2, t1H, cz, 'x', -1, 3.2, t2H - t1H, 5.6, 10, 'cement', 0xc4c9cf, ironColor);
+      addStaircase(cx - t2Half - 5.2, t1H, cz, 'x', 1, 3.2, t2H - t1H, 5.6, 10, 'cement', 0xc4c9cf, ironColor);
+    }
+
+    const stepDist = 11.4;
     for (let i = -spread; i <= spread; i++) {
       for (let j = -spread; j <= spread; j++) {
-        if (Math.random() < 0.26 || Math.hypot(i, j) > spread + 0.3) continue;
-        const x = cx + i * 10 + rnd(-0.7, 0.7);
-        const z = cz + j * 10 + rnd(-0.7, 0.7);
-        const w = rnd(5.2, 7.0);
-        const d = rnd(5.2, 7.0);
-        if (boxOverlapsRoad(x - w * 0.5 - 1.5, z - d * 0.5 - 1.0, x + w * 0.5 + 1.5, z + d * 0.5 + 1.8, 3.6) || nearLake(x, z, 5)) continue;
-        const twoStory = Math.random() < 0.45;
-        const h1 = rnd(3.0, 3.6);
-        const h2 = twoStory ? rnd(2.8, 3.3) : 0;
+        if (Math.random() < 0.24 || Math.hypot(i, j) > spread + 0.25) continue;
+        // Keep central escadaria corridors clear so players sprint smoothly up the morro
+        if (Math.abs(i) === 0 && Math.abs(j) >= spread - 1) continue;
+        if (Math.abs(j) === 0 && Math.abs(i) === 2) continue;
+
+        const x = cx + i * stepDist + rnd(-0.6, 0.6);
+        const z = cz + j * stepDist + rnd(-0.6, 0.6);
+        const w = rnd(6.2, 7.6);
+        const d = rnd(6.0, 7.2);
+        if (
+          boxOverlapsRoad(x - w * 0.5 - 2.0, z - d * 0.5 - 1.5, x + w * 0.5 + 2.0, z + d * 0.5 + 2.2, 3.6) ||
+          nearLake(x, z, 6) ||
+          (isTropical && inTropicalRiver(x, z, 8))
+        ) {
+          continue;
+        }
+
+        // Determine exact base elevation on the terraced Morro
+        let yBase = 0;
+        if (canBuildMorro) {
+          const inT2 = Math.abs(x - cx) < t2Half - w * 0.45 && Math.abs(z - cz) < t2Half - d * 0.45;
+          const inT1 = Math.abs(x - cx) < t1Half - w * 0.45 && Math.abs(z - cz) < t1Half - d * 0.45;
+          yBase = inT2 ? t2H : inT1 ? t1H : 0;
+        }
+
+        const twoStory = Math.random() < 0.48;
+        const h1 = 3.25;
+        const h2 = twoStory ? 3.05 : 0;
         const h = h1 + h2;
-        const rawBrick = Math.random() < 0.68;
+        const rawBrick = Math.random() < 0.52;
         const mainBucket: BucketKey = rawBrick ? 'favelaBrick' : 'cement';
         const mainColor = rawBrick ? 0xffffff : plasterTints[(Math.random() * plasterTints.length) | 0];
-        const ironColor = 0x22272d;
-        const cementColor = 0xb9bec4;
+        const x1 = x - w * 0.5;
+        const x2 = x + w * 0.5;
+        const z1 = z - d * 0.5;
+        const z2 = z + d * 0.5;
+        const wt = 0.34;
 
-        wlBucket(mainBucket, x - w / 2, z - d / 2, x + w / 2, z + d / 2, h1, mainColor);
+        // Enterable Hollow Ground Floor (4 walls + 2.0m open doorway on front + interior concrete floor)
+        addBox('cement', w, 0.16, d, x, yBase + 0.08, z, 0xa8aeb5);
+        wlSeg(mainBucket, x1, z1, x2, z1 + wt, h1, mainColor, yBase); // Rear wall
+        wlSeg(mainBucket, x1, z1, x1 + wt, z2, h1, mainColor, yBase); // Left wall
+        wlSeg(mainBucket, x2 - wt, z1, x2, z2, h1, mainColor, yBase); // Right wall
+        // Front wall split around wide 2.0m enterable doorway
+        const doorW = 2.0;
+        wlSeg(mainBucket, x1, z2 - wt, x - doorW * 0.5, z2, h1, mainColor, yBase);
+        wlSeg(mainBucket, x + doorW * 0.5, z2 - wt, x2, z2, h1, mainColor, yBase);
+        addBox(mainBucket, doorW + 0.12, h1 - 2.35, wt, x, yBase + 2.35 + (h1 - 2.35) * 0.5, z2 - wt * 0.5, mainColor);
+
+        // Reinforced corner concrete columns + exposed iron rebar on top
         for (const sx of [-1, 1]) {
           for (const sz of [-1, 1]) {
-            addBox('cement', 0.36, h + 0.15, 0.36, x + sx * (w / 2 - 0.1), h / 2, z + sz * (d / 2 - 0.1), cementColor);
-            addBox('iron', 0.05, 0.75, 0.05, x + sx * (w / 2 - 0.1), h + 0.45, z + sz * (d / 2 - 0.1), 0x452b1d);
+            addBox('cement', 0.34, h + 0.16, 0.34, x + sx * (w * 0.5 - 0.12), yBase + h * 0.5, z + sz * (d * 0.5 - 0.12), cementColor);
+            addBox('iron', 0.05, 0.72, 0.05, x + sx * (w * 0.5 - 0.12), yBase + h + 0.52, z + sz * (d * 0.5 - 0.12), 0x452b1d);
           }
         }
-        addBox('cement', w + 0.55, 0.24, d + 0.55, x, h1 + 0.12, z, cementColor);
+
+        // Window with iron grille on front-right wall
+        addBox('glass', 1.15, 0.92, 0.08, x + w * 0.28, yBase + 1.9, z2 + 0.04, 0x6ea8cc);
+        addBox('iron', 1.24, 0.06, 0.12, x + w * 0.28, yBase + 2.36, z2 + 0.05, ironColor);
+        addBox('iron', 1.24, 0.06, 0.12, x + w * 0.28, yBase + 1.44, z2 + 0.05, ironColor);
+
+        // First concrete slab
+        addBox('cement', w + 0.55, 0.24, d + 0.55, x, yBase + h1 + 0.12, z, cementColor);
+        let lajeTopY = yBase + h1 + 0.24;
+
+        // Exterior real climbable stairs up to 1st laje (left side)
+        addStaircase(x1 - 0.78, yBase, z - d * 0.36, 'z', 1, 1.15, h1 + 0.24, d * 0.74, 9, 'cement', 0xbec3c8, ironColor);
 
         if (twoStory) {
-          const upperBucket: BucketKey = Math.random() < 0.7 ? 'favelaBrick' : 'cement';
-          const upperColor =
-            upperBucket === 'favelaBrick' ? 0xffffff : plasterTints[(Math.random() * plasterTints.length) | 0];
-          addBox(upperBucket, w * 0.94, h2, d * 0.94, x, h1 + 0.24 + h2 / 2, z, upperColor);
-          addBox('cement', w + 0.5, 0.24, d + 0.5, x, h + 0.24, z, cementColor);
-          addStaircase(x - w / 2 - 0.55, 0, z - d * 0.35, 'z', 1, 0.95, h1 + 0.24, d * 0.72, 8, 'cement', 0xb8bdc2, ironColor);
-          addBox('iron', w * 0.75, 0.08, d * 0.7, x, h + 2.35, z, 0x5c646e);
+          const upperBucket: BucketKey = Math.random() < 0.55 ? 'favelaBrick' : 'cement';
+          const upperColor = upperBucket === 'favelaBrick' ? 0xffffff : plasterTints[(Math.random() * plasterTints.length) | 0];
+          const y2 = yBase + h1 + 0.24;
+          // Walkable 2nd floor + enterable hollow upper room
+          roofs.push({ x1: x1 - 0.3, z1: z1 - 0.3, x2: x2 + 0.3, z2: z2 + 0.3, topY: y2, minY: yBase + h1 - 0.6 });
+          wlSeg(upperBucket, x1 + 0.1, z1 + 0.1, x2 - 0.1, z1 + 0.1 + wt, h2, upperColor, y2);
+          wlSeg(upperBucket, x1 + 0.1, z1 + 0.1, x1 + 0.1 + wt, z2 - 0.1, h2, upperColor, y2);
+          wlSeg(upperBucket, x2 - 0.1 - wt, z1 + 0.1, x2 - 0.1, z2 - 0.1, h2, upperColor, y2);
+          wlSeg(upperBucket, x1 + 0.1, z2 - 0.1 - wt, x - 0.9, z2 - 0.1, h2, upperColor, y2);
+          wlSeg(upperBucket, x + 0.9, z2 - 0.1 - wt, x2 - 0.1, z2 - 0.1, h2, upperColor, y2);
+          // 2nd floor exterior staircase to top laje (right side)
+          addStaircase(x2 + 0.78, y2, z + d * 0.34, 'z', -1, 1.15, h2 + 0.24, d * 0.72, 9, 'cement', 0xbec3c8, ironColor);
+          // Top Laje slab + corrugated metal sun-canopy on posts
+          addBox('cement', w + 0.6, 0.24, d + 0.6, x, y2 + h2 + 0.12, z, cementColor);
+          lajeTopY = y2 + h2 + 0.24;
+          addBox('iron', w * 0.72, 0.08, d * 0.65, x, lajeTopY + 2.25, z, 0x5c646e);
           for (const sx of [-1, 1]) {
-            addBox('iron', 0.07, 2.0, 0.07, x + sx * (w * 0.32), h + 1.35, z + d * 0.3, ironColor);
-            addBox('iron', 0.07, 2.0, 0.07, x + sx * (w * 0.32), h + 1.35, z - d * 0.3, ironColor);
+            addBox('iron', 0.07, 2.2, 0.07, x + sx * (w * 0.32), lajeTopY + 1.1, z + d * 0.28, ironColor);
+            addBox('iron', 0.07, 2.2, 0.07, x + sx * (w * 0.32), lajeTopY + 1.1, z - d * 0.28, ironColor);
           }
-          addBox('iron', w + 0.3, 0.06, 0.06, x, h + 1.05, z + d / 2 + 0.2, ironColor);
-        } else {
-          addBox('iron', w + 0.35, 0.1, d + 0.35, x, h + 0.25, z, 0x5f6873);
+          indoorLootSpots.push([x, y2 + 0.1, z]);
         }
 
-        addBox('iron', 1.15, 2.05, 0.12, x - 0.7, 1.04, z + d / 2 + 0.05, 0x2c333b);
-        addBox('cement', 1.5, 0.2, 0.7, x - 0.7, 0.1, z + d / 2 + 0.35, 0xbec3c8);
-
-        addBox('glass', 1.15, 0.95, 0.08, x + 1.45, 1.95, z + d / 2 + 0.05, 0x6ea8cc);
-        addBox('iron', 1.24, 0.06, 0.12, x + 1.45, 2.43, z + d / 2 + 0.06, ironColor);
-        addBox('iron', 1.24, 0.06, 0.12, x + 1.45, 1.47, z + d / 2 + 0.06, ironColor);
-        for (const gx of [-0.4, 0, 0.4]) {
-          addBox('iron', 0.04, 0.94, 0.1, x + 1.45 + gx, 1.95, z + d / 2 + 0.08, ironColor);
-        }
-        if (twoStory) {
-          addBox('glass', 1.15, 0.95, 0.08, x + 1.2, h1 + 1.75, z + d / 2 - 0.1, 0x6ea8cc);
-          addBox('iron', 1.24, 0.06, 0.12, x + 1.2, h1 + 2.23, z + d / 2 - 0.09, ironColor);
+        // Low concrete mureta around walkable laje + blue caixa d'água
+        addBox('cement', w + 0.5, 0.48, 0.22, x, lajeTopY + 0.24, z1 - 0.18, cementColor);
+        addBox('cement', w + 0.5, 0.48, 0.22, x, lajeTopY + 0.24, z2 + 0.18, cementColor);
+        if (Math.random() < 0.52) {
+          addBox('cement', 1.35, 0.42, 1.35, x + w * 0.22, lajeTopY + 0.21, z - d * 0.2, cementColor);
+          addBox('glass', 1.12, 1.05, 1.12, x + w * 0.22, lajeTopY + 0.94, z - d * 0.2, 0x1976d2);
         }
 
-        if (Math.random() < 0.24) {
-          addBox('iron', 0.22, 7.6, 0.22, x + w / 2 + 0.8, 3.8, z + d / 2 + 0.8, 0x3b424a);
-          addBox('iron', 1.2, 0.08, 0.08, x + w / 2 + 0.8, 7.3, z + d / 2 + 0.8, 0x262b31);
-        }
-        if (Math.random() < 0.38) {
-          addBox('cement', 1.5, 0.5, 1.5, x + 0.8, h + 0.45, z - 0.5, cementColor);
-          addBox('glass', 1.25, 1.15, 1.25, x + 0.8, h + 1.25, z - 0.5, 0x1976d2);
-        }
-
-        const favelaRoofTop = twoStory ? h + 0.36 : h + 0.30;
         roofs.push({
-          x1: x - w / 2 - 0.3,
-          z1: z - d / 2 - 0.3,
-          x2: x + w / 2 + 0.3,
-          z2: z + d / 2 + 0.3,
-          topY: favelaRoofTop,
-          minY: favelaRoofTop - 1.0,
+          x1: x1 - 0.35,
+          z1: z1 - 0.35,
+          x2: x2 + 0.35,
+          z2: z2 + 0.35,
+          topY: lajeTopY,
+          minY: lajeTopY - 1.1,
         });
-        shelters.push({ x1: x - w / 2, z1: z - d / 2, x2: x + w / 2, z2: z + d / 2, roofY: favelaRoofTop, baseY: 0 });
-        houses.push([x - w / 2, z - d / 2, x + w / 2, z + d / 2]);
+        shelters.push({ x1, z1, x2, z2, roofY: lajeTopY, baseY: yBase });
+        houses.push([x1, z1, x2, z2]);
+
+        // Guaranteed Loot Inside EVERY Favela House AND On EVERY Favela Laje!
+        indoorLootSpots.push([x, yBase + 0.22, z]);
+        lajeLootSpots.push([x - 0.7, lajeTopY + 0.08, z + 0.5]);
       }
     }
-    addStaircase(cx - 22, 0, cz - 14, 'z', 1, 2.8, 3.2, 16, 14, 'cement', 0xb5bac0, 0x22272d);
   };
 
   // Build Military Air Base ("Base Aérea do Exército" / Bermuda Hangar) where all helicopters are stationed
@@ -3730,6 +4182,7 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
       buildTower(-175, 290, 14, 14, 20); // Edifício Residencial Pochinok Norte
       buildTower(305, 108, 14, 14, 22);  // Edifício Comercial Kotatua
       buildTower(465, 185, 15, 14, 20);  // Edifício Mirante Cape Town
+      buildGiantHillTowers();            // Morros com Torres Gigantes de Bermuda
 
       // Mais casas residenciais variadas em bairros de Bermuda
       const extraHouses: [number, number, number][] = [
@@ -3812,18 +4265,23 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
       FN,
       worldGroup,
     });
+    // Also build Morro & Favela compounds on Ilha Tropical
+    FV.forEach((f) => buildFavela(f[0], f[1], 3));
   } else {
-    // 18 & 19. Favela compounds (Rim Nam Village coastal + Keraton eastern village)
+    // 18 & 19. 4 Full Morro & Favela compounds across Bermuda (Rim Nam, Keraton, Morro Norte, Morro Sul)
     FV.forEach((f) => buildFavela(f[0], f[1], 4));
 
-    // Additional scattered Bermuda hillside & roadside countryside houses
+    // Additional scattered Bermuda hillside & roadside complete houses (with telhados, lajes, stairs & loot)
     const spotPts: [number, number][] = [
       [-60, -340], [180, -390], [380, -340], [-420, -140], [-420, 30], [-220, -190],
       [60, 110], [215, 225], [-40, 480], [260, 440], [340, -110], [-360, 390],
+      [-120, 260], [110, -255], [415, 155], [-290, 315], [40, -145], [295, -45],
+      [-455, -260], [450, -240], [-155, -460], [95, 285],
     ];
     for (const [sx, sz] of spotPts) {
       if (!onRoad(sx, sz) && !nearLake(sx, sz, 14) && !nearAirBase(sx, sz, 16) && !inHill(sx, sz, 16)) {
-        buildHouse(sx, sz, [0xe0c9a6, 0xb8c4d6, 0xd9a5a0, 0xc5d6b0][(Math.abs(sx + sz) | 0) % 4]);
+        const twoStory = (Math.abs(sx + sz) | 0) % 2 === 0;
+        buildHouse(sx, sz, [0xe0c9a6, 0xb8c4d6, 0xd9a5a0, 0xc5d6b0, 0xf2c97d][(Math.abs(sx + sz) | 0) % 5], 0, false, twoStory);
       }
     }
     buildAirBase();
@@ -4006,7 +4464,7 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
 
   const sharedFlatNatureMat = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.92 });
 
-  // Instanced Realistic Foliage w/ Adaptive Density Quadtree + Frustum Culling + Dual-LOD Mesh Partitioning
+  // Instanced Realistic Foliage w/ Adaptive Density Quadtree + Plane-Masked Frustum Culling + Dual-LOD Mesh Partitioning
   const inst = (
     g: THREE.BufferGeometry,
     l: number[][],
@@ -4016,6 +4474,7 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
     nearDist = 72,
     farDist = 320,
     kind: InstancedLayerKind = 'veg',
+    microScatter = false,
   ): THREE.InstancedMesh | null => {
     if (!l.length) return null;
     const count = l.length;
@@ -4074,6 +4533,7 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
     instLodLayers.push(
       buildQuadtreeInstancedLayer({
         kind,
+        microScatter,
         lod0Mesh: m0,
         lod1Mesh: m1,
         posXYZ,
@@ -4082,14 +4542,17 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
         count,
         nearDist,
         farDist,
-        aabbPad: kind === 'veg' ? 7.5 : kind === 'shrub' ? 3.2 : 2.2,
-        maxLeafInstances: kind === 'grass' ? 56 : kind === 'shrub' ? 44 : 32,
-        maxDepth: 5,
-        minCellSize: kind === 'grass' ? 24 : 30,
+        aabbPad: kind === 'veg' ? 7.0 : kind === 'shrub' ? 3.0 : 2.0,
+        maxLeafInstances: kind === 'grass' ? 44 : kind === 'shrub' ? 32 : 24,
+        maxDepth: 7,
+        minCellSize: kind === 'grass' ? 14 : kind === 'shrub' ? 18 : 20,
       }),
     );
     return m0;
   };
+
+  const bananaTrunkTransforms: number[][] = [];
+  const bananaCrownTransforms: number[][] = [];
 
   if (!isClash) {
     // Global Bermuda forest & woodland trees (expanded count, strictly road/building/lake safe)
@@ -4201,17 +4664,17 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
       const s2 = rnd(0.8, 1.3);
       const ry = rnd(0, 6.28);
       colliders.push([x - 0.4, z - 0.4, x + 0.4, z + 0.4, 4 + groundHeight(x, z)]);
-      PL.t.push([x, 3.2 * s2, z, s2, s2, s2, ry, hc(rnd(28, 38), 0.3, rnd(0.62, 0.8))]);
+      PL.t.push([x, 3.2 * s2, z, s2, s2, s2, ry, hc(rnd(26, 36), 0.24, rnd(0.46, 0.62))]);
       for (let k = 0; k < 8; k++) {
         const a = (k / 8) * 6.28 + ry;
-        PL.f.push([x + Math.cos(a) * 0.28 * s2, 6.35 * s2, z + Math.sin(a) * 0.28 * s2, s2, s2, s2, -a, hc(rnd(95, 125), 0.42, rnd(0.7, 0.9))]);
+        PL.f.push([x + Math.cos(a) * 0.28 * s2, 6.35 * s2, z + Math.sin(a) * 0.28 * s2, s2, s2, s2, -a, hc(rnd(78, 106), 0.30, rnd(0.50, 0.68))]);
       }
     }
 
     // Index all static colliders, roofs, and stair ramps before foliage placement & runtime play
     buildSpatialIndex();
 
-    for (let i = 0, n = 0; i < 16500 && n < 6200; i++) {
+    for (let i = 0, n = 0; i < 18500 && n < 7200; i++) {
       const x = rnd(-H + 20, H - 20);
       const z = rnd(-H + 20, H - 20);
       if (
@@ -4224,14 +4687,24 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
         continue;
       }
       n++;
-      const k = rnd(0.82, 1.62);
-      GR2.push([x, 0, z, k, k * rnd(0.85, 1.38), k, rnd(0, 6.28), hc(rnd(80, 124), rnd(0.46, 0.68), rnd(0.54, 0.84))]);
-      if (SHRUB.length < 2600 && n % 2 === 0) {
+      const k = rnd(0.84, 1.66);
+      const isDryTuft = n % 5 === 0;
+      GR2.push([
+        x,
+        0,
+        z,
+        k,
+        k * rnd(0.86, 1.42),
+        k,
+        rnd(0, 6.28),
+        isDryTuft ? hc(rnd(44, 62), rnd(0.26, 0.40), rnd(0.58, 0.78)) : hc(rnd(68, 100), rnd(0.28, 0.44), rnd(0.46, 0.72)),
+      ]);
+      if (SHRUB.length < 2800 && n % 2 === 0) {
         const sk = rnd(0.92, 1.82);
-        SHRUB.push([x + rnd(-0.65, 0.65), 0, z + rnd(-0.65, 0.65), sk, sk * rnd(0.92, 1.42), sk, rnd(0, 6.28), hc(rnd(84, 130), rnd(0.44, 0.64), rnd(0.5, 0.78))]);
+        SHRUB.push([x + rnd(-0.65, 0.65), 0, z + rnd(-0.65, 0.65), sk, sk * rnd(0.92, 1.42), sk, rnd(0, 6.28), hc(rnd(70, 102), rnd(0.28, 0.44), rnd(0.42, 0.66))]);
       }
-      if (n % 16 === 0) FN.push([x, 0.14, z, rnd(0.82, 1.55), 0.52, rnd(0.82, 1.55), rnd(0, 6), hc(rnd(95, 128), 0.56, rnd(0.24, 0.36))]);
-      if (n % 24 === 0) FW.push([x + 0.3, 0.42 * k, z, k * 0.85, k * 0.85, k * 0.85, 0, [0xfff176, 0xffffff, 0xf48fb1, 0xce93d8][n % 4]]);
+      if (n % 16 === 0) FN.push([x, 0.14, z, rnd(0.82, 1.55), 0.52, rnd(0.82, 1.55), rnd(0, 6), hc(rnd(78, 108), 0.34, rnd(0.22, 0.34))]);
+      if (n % 26 === 0) FW.push([x + 0.3, 0.42 * k, z, k * 0.82, k * 0.82, k * 0.82, 0, [0xe8dc96, 0xf2efe6, 0xd9c0a8, 0xd4c898][n % 4]]);
     }
   } else if (isTropical) {
     // =========================================================================
@@ -4302,13 +4775,14 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
       colliders.push([rx - side * 2.2 - 0.95, dz - 3.05, rx - side * 2.2 + 0.95, dz - 1.15, 2.4]);
     }
 
-    // 4. Riverbank Ziplines for fast tactical rotations across the island
+    // 4. Riverbank Ziplines & Giant Hill Landmark Towers overlooking the island
     ZQ.push(
       [-155, -120, 155, -120],
       [-160, 125, 160, 125],
       [-260, 360, 260, 360],
       [-210, -290, 210, -290],
     );
+    buildGiantHillTowers();
 
     // 5. Dense Lush Broadleaf Forest around the Northern Mountain Foothills & Outer Coasts
     const tropicalForestZones: [number, number, number, number][] = [
@@ -4386,8 +4860,6 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
     }
 
     // Tropical Banana Trees ("bananeiras") scattered next to village houses & along river trails
-    const bananaTrunkTransforms: number[][] = [];
-    const bananaFrondTransforms: number[][] = [];
     for (let i = 0; i < 65; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       bananaCoords.push([side * rnd(74, 345), rnd(-260, 440)]);
@@ -4398,21 +4870,9 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
       const sc = rnd(0.85, 1.28);
       const ry = rnd(0, 6.28);
       colliders.push([bx - 0.35, bz - 0.35, bx + 0.35, bz + 0.35, 3.2]);
-      bananaTrunkTransforms.push([bx, 1.55 * sc, bz, sc, sc, sc, ry, hc(rnd(78, 96), 0.46, rnd(0.42, 0.56))]);
-      const leafCount = 7;
-      for (let k = 0; k < leafCount; k++) {
-        const a = (k / leafCount) * Math.PI * 2 + ry + rnd(-0.18, 0.18);
-        bananaFrondTransforms.push([
-          bx + Math.cos(a) * 0.16 * sc,
-          3.05 * sc,
-          bz + Math.sin(a) * 0.16 * sc,
-          sc * rnd(0.92, 1.14),
-          sc * rnd(0.92, 1.14),
-          sc,
-          -a,
-          hc(rnd(86, 114), 0.54, rnd(0.68, 0.9)),
-        ]);
-      }
+      // Trunk merged into unified bark layer (-2 draw calls in Vila!); crown uses 1 compound 7-frond instance (7x fewer instances!)
+      bananaTrunkTransforms.push([bx, 1.55 * sc, bz, sc * 0.68, sc * 3.1, sc * 0.68, ry, hc(rnd(78, 96), 0.46, rnd(0.52, 0.66))]);
+      bananaCrownTransforms.push([bx, 3.05 * sc, bz, sc, sc, sc, ry, hc(rnd(86, 114), 0.54, rnd(0.68, 0.9))]);
     }
 
     // Coastal & Interior Rocks
@@ -4439,62 +4899,30 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
     // Index colliders before spawning dense tall grass & banana instanced meshes
     buildSpatialIndex();
 
-    // Instanced Banana Trees with Dual-LOD (80% polygon reduction at distance + Quadtree Frustum Culling!)
-    if (bananaTrunkTransforms.length > 0) {
-      const bananaTrunkGeo = new THREE.CylinderGeometry(0.14, 0.24, 3.1, 6);
-      const bananaTrunkLod1Geo = new THREE.CylinderGeometry(0.14, 0.24, 3.1, 4, 1, true);
-      const bananaLeafTex = createBananaLeafTexture(maxAniso);
-      const bananaLeafMat = new THREE.MeshStandardMaterial({
-        map: bananaLeafTex,
-        color: 0xeaf7da,
-        alphaTest: 0.34,
-        side: THREE.DoubleSide,
-        roughness: 0.82,
-        metalness: 0.0,
-        envMapIntensity: 0.32,
-      });
-      const bananaLeafGeo = new THREE.PlaneGeometry(1.15, 2.65, 2, 5);
-      bananaLeafGeo.translate(0, 1.32, 0);
-      const bp = bananaLeafGeo.attributes.position;
-      for (let i = 0; i < bp.count; i++) {
-        const y = bp.getY(i);
-        const t = y / 2.65;
-        const zOut = t * 2.25;
-        const yArc = Math.sin(t * Math.PI * 0.88) * 0.82 - t * t * 1.05;
-        const xEdge = bp.getX(i);
-        bp.setXYZ(i, xEdge, yArc - Math.abs(xEdge) * 0.14, zOut);
-      }
-      bananaLeafGeo.computeVertexNormals();
-
-      const bananaLeafLod1Geo = new THREE.PlaneGeometry(1.1, 2.5, 1, 2);
-      bananaLeafLod1Geo.translate(0, 1.25, 0);
-      const bpl = bananaLeafLod1Geo.attributes.position;
-      for (let i = 0; i < bpl.count; i++) {
-        const y = bpl.getY(i);
-        const t = y / 2.5;
-        bpl.setXYZ(i, bpl.getX(i), Math.sin(t * Math.PI * 0.85) * 0.72 - t * t * 0.95, t * 2.15);
-      }
-      bananaLeafLod1Geo.computeVertexNormals();
-
-      const bananaTrunkMat = new THREE.MeshStandardMaterial({ color: 0x6b7c3c, roughness: 0.92 });
-      inst(bananaTrunkGeo, bananaTrunkTransforms, false, bananaTrunkMat, bananaTrunkLod1Geo, 48, 250, 'veg');
-      inst(bananaLeafGeo, bananaFrondTransforms, false, bananaLeafMat, bananaLeafLod1Geo, 46, 250, 'veg');
-    }
-
-    // Dense Instanced Tall Grass Tufts & Tropical Understory (optimized count for locked 60 FPS)
-    for (let i = 0, n = 0; i < 15500 && n < 5600; i++) {
+    // Dense Instanced Tall Grass Tufts & Mediterranean Understory (Quadtree-culled for high mobile FPS)
+    for (let i = 0, n = 0; i < 17500 && n < 6400; i++) {
       const x = rnd(-H + 20, H - 20);
       const z = rnd(-H + 20, H - 20);
       if (inTropicalRiver(x, z, 5) || onRoad(x, z) || nearLake(x, z, 2) || pointBlocked(x, 0.5, z, 0.5)) continue;
       n++;
       const k = rnd(0.88, 1.72);
-      GR2.push([x, 0, z, k, k * rnd(0.9, 1.48), k, rnd(0, 6.28), hc(rnd(84, 126), rnd(0.48, 0.72), rnd(0.56, 0.86))]);
-      if (SHRUB.length < 2400 && n % 2 === 0) {
+      const isDryTuft = n % 5 === 0;
+      GR2.push([
+        x,
+        0,
+        z,
+        k,
+        k * rnd(0.9, 1.46),
+        k,
+        rnd(0, 6.28),
+        isDryTuft ? hc(rnd(44, 62), rnd(0.26, 0.40), rnd(0.58, 0.78)) : hc(rnd(68, 102), rnd(0.28, 0.44), rnd(0.46, 0.72)),
+      ]);
+      if (SHRUB.length < 2600 && n % 2 === 0) {
         const sk = rnd(0.95, 1.85);
-        SHRUB.push([x + rnd(-0.65, 0.65), 0, z + rnd(-0.65, 0.65), sk, sk * rnd(0.92, 1.44), sk, rnd(0, 6.28), hc(rnd(86, 132), rnd(0.48, 0.68), rnd(0.52, 0.8))]);
+        SHRUB.push([x + rnd(-0.65, 0.65), 0, z + rnd(-0.65, 0.65), sk, sk * rnd(0.92, 1.44), sk, rnd(0, 6.28), hc(rnd(70, 104), rnd(0.28, 0.44), rnd(0.42, 0.66))]);
       }
-      if (n % 15 === 0) FN.push([x, 0.14, z, rnd(0.85, 1.6), 0.54, rnd(0.85, 1.6), rnd(0, 6), hc(rnd(96, 130), 0.58, rnd(0.26, 0.38))]);
-      if (n % 22 === 0) FW.push([x + 0.3, 0.42 * k, z, k * 0.88, k * 0.88, k * 0.88, 0, [0xfff176, 0xf97316, 0xf472b6, 0xffffff][n % 4]]);
+      if (n % 15 === 0) FN.push([x, 0.14, z, rnd(0.85, 1.6), 0.54, rnd(0.85, 1.6), rnd(0, 6), hc(rnd(78, 108), 0.36, rnd(0.22, 0.34))]);
+      if (n % 24 === 0) FW.push([x + 0.3, 0.42 * k, z, k * 0.82, k * 0.82, k * 0.82, 0, [0xe8dc96, 0xd9a87a, 0xe8e2d5, 0xd4c898][n % 4]]);
     }
   } else {
     buildSpatialIndex();
@@ -4511,11 +4939,14 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
 
   const barkMat = new THREE.MeshStandardMaterial({ map: barkTex, roughness: 0.94, metalness: 0.0, envMapIntensity: 0.28 });
   const applyCanopyWindShader = (mat: THREE.MeshStandardMaterial, key: string, amp: number) => {
-    mat.customProgramCacheKey = () => key;
+    mat.customProgramCacheKey = () => `${key}-sss6`;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uFoliageTime = foliageUniforms.uFoliageTime;
       shader.uniforms.uWindStrength = foliageUniforms.uWindStrength;
-      shader.vertexShader = `uniform float uFoliageTime;\nuniform float uWindStrength;\n` + shader.vertexShader;
+      shader.uniforms.uSunDir = waterUniforms.uWaterSunDir;
+      shader.vertexShader =
+        `uniform float uFoliageTime;\nuniform float uWindStrength;\nvarying vec3 vCanopyWorldPos;\nvarying float vCanopyCrownH;\n` +
+        shader.vertexShader;
       shader.vertexShader = shader.vertexShader.replace(
         '#include <begin_vertex>',
         `
@@ -4524,11 +4955,27 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
           vec3 cWorld = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
           float cPhase = cWorld.x * 0.19 + cWorld.z * 0.23;
         #else
+          vec3 cWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
           float cPhase = position.x * 0.35 + position.z * 0.35;
         #endif
         float leafFlutter = (sin(uFoliageTime * 1.85 + cPhase + position.y * 0.6) * ${amp.toFixed(3)} + cos(uFoliageTime * 3.1 + cPhase * 1.4) * ${(amp * 0.42).toFixed(3)}) * uWindStrength;
         transformed.x += leafFlutter;
         transformed.z += leafFlutter * 0.72;
+        vCanopyWorldPos = cWorld + transformed;
+        vCanopyCrownH = clamp(position.y * 0.35 + 0.55, 0.15, 1.0);
+        `,
+      );
+      shader.fragmentShader =
+        `uniform vec3 uSunDir;\nvarying vec3 vCanopyWorldPos;\nvarying float vCanopyCrownH;\n` +
+        shader.fragmentShader;
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `
+        #include <color_fragment>
+        vec3 cViewDir = normalize(vCanopyWorldPos - cameraPosition);
+        float cBacklit = pow(max(dot(cViewDir, normalize(uSunDir)), 0.0), 3.0) * smoothstep(0.02, 0.35, uSunDir.y);
+        diffuseColor.rgb *= (0.86 + 0.22 * vCanopyCrownH);
+        diffuseColor.rgb += vec3(0.20, 0.28, 0.06) * cBacklit * vCanopyCrownH;
         `,
       );
     };
@@ -4538,12 +4985,12 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
   const leafCanopyMat = applyCanopyWindShader(
     new THREE.MeshStandardMaterial({
       map: leafTex,
-      color: 0xecf8e0,
+      color: 0xdce2cc,
       alphaTest: 0.34,
       side: THREE.DoubleSide,
-      roughness: 0.82,
+      roughness: 0.86,
       metalness: 0.0,
-      envMapIntensity: 0.36,
+      envMapIntensity: 0.28,
     }),
     'leaf-canopy-wind-v4',
     0.115,
@@ -4551,12 +4998,12 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
   const pineCanopyMat = applyCanopyWindShader(
     new THREE.MeshStandardMaterial({
       map: pineTex,
-      color: 0xd4e6cc,
+      color: 0xc8d2be,
       alphaTest: 0.34,
       side: THREE.DoubleSide,
-      roughness: 0.86,
+      roughness: 0.88,
       metalness: 0.0,
-      envMapIntensity: 0.32,
+      envMapIntensity: 0.26,
     }),
     'pine-canopy-wind-v3',
     0.085,
@@ -4564,12 +5011,12 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
   const palmFrondMat = applyCanopyWindShader(
     new THREE.MeshStandardMaterial({
       map: palmTex,
-      color: 0xd8ecc8,
+      color: 0xcfd6be,
       alphaTest: 0.34,
       side: THREE.DoubleSide,
-      roughness: 0.84,
+      roughness: 0.86,
       metalness: 0.0,
-      envMapIntensity: 0.32,
+      envMapIntensity: 0.26,
     }),
     'palm-canopy-wind-v3',
     0.13,
@@ -4631,39 +5078,75 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
     return mergeSimpleGeoms(parts);
   };
 
-  // Arched feathery palm frond curved downward from crown
-  const buildPalmFrondGeo = () => {
-    const g = new THREE.PlaneGeometry(1.55, 3.9, 2, 5);
-    g.translate(0, 1.95, 0);
-    const pos = g.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const y = pos.getY(i);
-      const t = y / 3.9;
-      // Bend outward along +Z and droop down along -Y like a real arched palm leaf
-      const zOut = t * 3.1;
-      const yArc = Math.sin(t * Math.PI * 0.85) * 0.9 - t * t * 1.35;
-      const xEdge = pos.getX(i);
-      pos.setXYZ(i, xEdge, yArc - Math.abs(xEdge) * 0.18, zOut);
+  // Compound 8-frond arched palm crown (replaces 8 separate frond instances per palm -> 8x fewer matrix transforms!)
+  const buildPalmCrownGeo = () => {
+    const parts: THREE.BufferGeometry[] = [];
+    for (let k = 0; k < 8; k++) {
+      const g = new THREE.PlaneGeometry(1.55, 3.9, 2, 5);
+      g.translate(0, 1.95, 0);
+      const pos = g.attributes.position;
+      const archLift = k % 2 === 0 ? 0.95 : 0.78;
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i);
+        const t = y / 3.9;
+        const zOut = t * 3.1;
+        const yArc = Math.sin(t * Math.PI * 0.85) * archLift - t * t * 1.35;
+        const xEdge = pos.getX(i);
+        pos.setXYZ(i, xEdge, yArc - Math.abs(xEdge) * 0.18, zOut);
+      }
+      const a = (k / 8) * Math.PI * 2;
+      g.rotateY(-a);
+      g.translate(Math.cos(a) * 0.28, 0, Math.sin(a) * 0.28);
+      g.computeVertexNormals();
+      parts.push(g);
     }
-    g.computeVertexNormals();
-    return g;
+    return mergeSimpleGeoms(parts);
+  };
+
+  // Compound 7-frond tropical banana crown (replaces 7 separate frond instances per banana tree -> 7x fewer instances in Vila!)
+  const buildBananaCrownGeo = () => {
+    const parts: THREE.BufferGeometry[] = [];
+    for (let k = 0; k < 7; k++) {
+      const g = new THREE.PlaneGeometry(1.15, 2.65, 2, 5);
+      g.translate(0, 1.32, 0);
+      const bp = g.attributes.position;
+      const lift = k % 2 === 0 ? 0.88 : 0.72;
+      const sc = 0.94 + (k % 3) * 0.08;
+      for (let i = 0; i < bp.count; i++) {
+        const y = bp.getY(i);
+        const t = y / 2.65;
+        const zOut = t * 2.25 * sc;
+        const yArc = (Math.sin(t * Math.PI * 0.88) * lift - t * t * 1.05) * sc;
+        const xEdge = bp.getX(i) * sc;
+        bp.setXYZ(i, xEdge, yArc - Math.abs(xEdge) * 0.14, zOut);
+      }
+      const a = (k / 7) * Math.PI * 2 + (k % 2 === 0 ? 0.09 : -0.07);
+      g.rotateY(-a);
+      g.translate(Math.cos(a) * 0.16, 0, Math.sin(a) * 0.16);
+      g.computeVertexNormals();
+      parts.push(g);
+    }
+    return mergeSimpleGeoms(parts);
   };
 
   const buildWindGroundFoliageMat = (map: THREE.CanvasTexture, key: string, swayScale: number) => {
     const mat = new THREE.MeshStandardMaterial({
       map,
-      color: 0xe6f2dc,
+      color: 0xdfe2d2,
       alphaTest: 0.34,
       side: THREE.DoubleSide,
       roughness: 0.88,
       metalness: 0.0,
-      envMapIntensity: 0.36,
+      envMapIntensity: 0.28,
     });
-    mat.customProgramCacheKey = () => key;
+    mat.customProgramCacheKey = () => `${key}-sss7`;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uFoliageTime = foliageUniforms.uFoliageTime;
       shader.uniforms.uWindStrength = foliageUniforms.uWindStrength;
-      shader.vertexShader = `uniform float uFoliageTime;\nuniform float uWindStrength;\n` + shader.vertexShader;
+      shader.uniforms.uSunDir = waterUniforms.uWaterSunDir;
+      shader.vertexShader =
+        `uniform float uFoliageTime;\nuniform float uWindStrength;\nvarying vec3 vGrassWorldPos;\nvarying float vGrassTip;\n` +
+        shader.vertexShader;
       shader.vertexShader = shader.vertexShader.replace(
         '#include <begin_vertex>',
         `
@@ -4672,12 +5155,32 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
           vec3 iWorld = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
           float fPhase = iWorld.x * 0.37 + iWorld.z * 0.43;
         #else
+          vec3 iWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
           float fPhase = position.x * 0.5 + position.z * 0.5;
         #endif
         float tipMask = clamp(position.y * 1.12, 0.0, 1.0);
         float gust = (sin(uFoliageTime * 2.15 + fPhase) * 0.095 + cos(uFoliageTime * 3.5 + fPhase * 1.7) * 0.038) * ${swayScale.toFixed(2)} * uWindStrength;
         transformed.x += gust * tipMask * tipMask;
         transformed.z += gust * 0.65 * tipMask * tipMask;
+        vGrassWorldPos = iWorld + transformed;
+        vGrassTip = tipMask;
+        `,
+      );
+      shader.fragmentShader =
+        `uniform vec3 uSunDir;\nvarying vec3 vGrassWorldPos;\nvarying float vGrassTip;\n` +
+        shader.fragmentShader;
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `
+        #include <color_fragment>
+        // Strong grounded root AO + warm sun-drenched olive tips + smooth far distance fade
+        float gDist = length(vGrassWorldPos - cameraPosition);
+        float distFade = 1.0 - smoothstep(105.0, 155.0, gDist);
+        diffuseColor.a *= distFade;
+        vec3 gView = normalize(vGrassWorldPos - cameraPosition);
+        float gTrans = pow(max(dot(gView, normalize(uSunDir)), 0.0), 3.2) * smoothstep(0.02, 0.32, uSunDir.y);
+        diffuseColor.rgb *= mix(0.64, 1.12, vGrassTip);
+        diffuseColor.rgb += vec3(0.16, 0.18, 0.06) * gTrans * vGrassTip;
         `,
       );
     };
@@ -4769,12 +5272,39 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
     return mergeSimpleGeoms(parts); // 4 tris vs 12 tris = 66.7% polygon reduction
   };
 
-  const buildPalmFrondLod1Geo = () => {
-    const g = new THREE.PlaneGeometry(1.45, 3.6, 1, 1);
-    g.translate(0, 1.8, 0);
-    g.rotateX(Math.PI * 0.44);
-    g.computeVertexNormals();
-    return g; // 2 tris vs 20 tris = 90% polygon reduction
+  const buildPalmCrownLod1Geo = () => {
+    const parts: THREE.BufferGeometry[] = [];
+    for (let k = 0; k < 5; k++) {
+      const g = new THREE.PlaneGeometry(1.45, 3.5, 1, 1);
+      g.translate(0, 1.75, 0);
+      g.rotateX(Math.PI * 0.44);
+      const a = (k / 5) * Math.PI * 2;
+      g.rotateY(-a);
+      g.translate(Math.cos(a) * 0.24, 0, Math.sin(a) * 0.24);
+      g.computeVertexNormals();
+      parts.push(g);
+    }
+    return mergeSimpleGeoms(parts); // 10 tris vs 160 tris = 93.8% polygon reduction per palm crown!
+  };
+
+  const buildBananaCrownLod1Geo = () => {
+    const parts: THREE.BufferGeometry[] = [];
+    for (let k = 0; k < 5; k++) {
+      const g = new THREE.PlaneGeometry(1.12, 2.45, 1, 2);
+      g.translate(0, 1.22, 0);
+      const bpl = g.attributes.position;
+      for (let i = 0; i < bpl.count; i++) {
+        const y = bpl.getY(i);
+        const t = y / 2.45;
+        bpl.setXYZ(i, bpl.getX(i), Math.sin(t * Math.PI * 0.85) * 0.72 - t * t * 0.95, t * 2.15);
+      }
+      const a = (k / 5) * Math.PI * 2;
+      g.rotateY(-a);
+      g.translate(Math.cos(a) * 0.15, 0, Math.sin(a) * 0.15);
+      g.computeVertexNormals();
+      parts.push(g);
+    }
+    return mergeSimpleGeoms(parts); // 20 tris vs 140 tris = 85.7% polygon reduction per banana crown!
   };
 
   const buildGrassTuftLod1Geo = () => {
@@ -4801,18 +5331,24 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
     return mergeSimpleGeoms(parts); // 6 tris
   };
 
-  // Material-Batched Normalized Geometries: collapses 10+ redundant vegetation draw calls into unified Quadtree layers!
-  // 1. Unified Bark Trunks (merges Palm Trunks + Broadleaf/Pine Trunks into 1 single draw call pair)
+  // Material-Batched Normalized Geometries: collapses 12+ redundant vegetation draw calls into unified Quadtree layers!
+  // 1. Unified Bark Trunks (merges Palm Trunks + Broadleaf/Pine Trunks + Vila Banana Trunks into 1 single draw call pair)
   const unifiedTrunkGeo = new THREE.CylinderGeometry(0.18, 0.38, 1.0, 7);
   const unifiedTrunkLod1Geo = new THREE.CylinderGeometry(0.18, 0.38, 1.0, 4, 1, true);
   const unifiedTrunks: number[][] = [];
+  const palmCrowns: number[][] = [];
   for (let i = 0; i < PL.t.length; i++) {
     const a = PL.t[i];
     unifiedTrunks.push([a[0], a[1], a[2], a[3] * 0.86, a[4] * 6.4, a[5] * 0.86, a[6], a[7]]);
+    // 1 compound 8-frond crown per palm instead of 8 separate frond instances!
+    palmCrowns.push([a[0], 6.35 * a[4], a[2], a[3], a[4], a[5], a[6], hc(rnd(96, 126), 0.46, rnd(0.72, 0.9))]);
   }
   for (let i = 0; i < TL.t.length; i++) {
     const a = TL.t[i];
     unifiedTrunks.push([a[0], a[1], a[2], a[3] * 1.12, a[4] * 3.4, a[5] * 1.12, a[6], a[7]]);
+  }
+  for (let i = 0; i < bananaTrunkTransforms.length; i++) {
+    unifiedTrunks.push(bananaTrunkTransforms[i]);
   }
 
   // 2. Unified Pine Canopy (merges all 4 pine tiers p1/p2/p3/p4 into 1 single draw call pair -> -6 draw calls!)
@@ -4831,24 +5367,46 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
     }
   }
 
-  // 3. Unified Broadleaf Tree Canopy (merges b1 + b2 into 1 single draw call pair -> -2 draw calls!)
+  // 3. Unified Broadleaf Canopy (merges b1 + b2 + broadleaf bushes TL.bu into 1 single draw call pair -> -4 draw calls!)
   const unifiedBroadleafCanopy: number[][] = [];
   for (let i = 0; i < TL.b1.length; i++) unifiedBroadleafCanopy.push(TL.b1[i]);
   for (let i = 0; i < TL.b2.length; i++) {
     const a = TL.b2[i];
     unifiedBroadleafCanopy.push([a[0], a[1], a[2], a[3] * 0.78, a[4] * 0.78, a[5] * 0.78, a[6], a[7]]);
   }
+  for (let i = 0; i < TL.bu.length; i++) {
+    const a = TL.bu[i];
+    unifiedBroadleafCanopy.push([a[0], a[1], a[2], a[3] * 0.46, a[4] * 0.46, a[5] * 0.46, a[6], a[7]]);
+  }
 
   inst(unifiedTrunkGeo, unifiedTrunks, false, barkMat, unifiedTrunkLod1Geo, 52, 290, 'veg');
-  inst(buildPalmFrondGeo(), PL.f, false, palmFrondMat, buildPalmFrondLod1Geo(), 48, 290, 'veg');
+  inst(buildPalmCrownGeo(), palmCrowns, false, palmFrondMat, buildPalmCrownLod1Geo(), 48, 290, 'veg');
   inst(buildPineTierGeo(1.0), unifiedPineCanopy, false, pineCanopyMat, buildPineTierLod1Geo(1.0), 50, 290, 'veg');
-  inst(buildBroadleafClusterGeo(1.0), unifiedBroadleafCanopy, false, leafCanopyMat, buildBroadleafLod1Geo(1.0), 50, 290, 'veg');
+  inst(buildBroadleafClusterGeo(1.0), unifiedBroadleafCanopy, false, leafCanopyMat, buildBroadleafLod1Geo(1.0), 48, 280, 'veg');
+
+  if (bananaCrownTransforms.length > 0) {
+    const bananaLeafTex = createBananaLeafTexture(maxAniso);
+    const bananaLeafMat = applyCanopyWindShader(
+      new THREE.MeshStandardMaterial({
+        map: bananaLeafTex,
+        color: 0xeaf7da,
+        alphaTest: 0.34,
+        side: THREE.DoubleSide,
+        roughness: 0.82,
+        metalness: 0.0,
+        envMapIntensity: 0.32,
+      }),
+      'banana-canopy-wind-v1',
+      0.115,
+    );
+    inst(buildBananaCrownGeo(), bananaCrownTransforms, false, bananaLeafMat, buildBananaCrownLod1Geo(), 44, 240, 'veg');
+  }
 
   const grassInstanced = inst(buildGrassTuftGeo(), GR2, false, grassTuftMat, buildGrassTuftLod1Geo(), 24, 52, 'grass');
   const shrubInstanced = inst(buildWildMatosGeo(), SHRUB, false, wildWeedMat, buildWildMatosLod1Geo(), 32, 84, 'shrub');
-  inst(buildBroadleafClusterGeo(0.46), TL.bu, false, leafCanopyMat, buildBroadleafLod1Geo(0.46), 42, 125, 'shrub');
-  inst(new THREE.SphereGeometry(0.13, 5, 4), FW, false, sharedFlatNatureMat, null, 38, 38, 'shrub');
-  inst(new THREE.ConeGeometry(0.7, 0.5, 6), FN, false, sharedFlatNatureMat, null, 46, 46, 'shrub');
+  // Micro-scatter flowers & ground ferns are automatically skipped on mid-range/entry Android & iOS (-2 draw calls in Vila!)
+  inst(new THREE.SphereGeometry(0.13, 5, 4), FW, false, sharedFlatNatureMat, null, 34, 34, 'shrub', true);
+  inst(new THREE.ConeGeometry(0.7, 0.5, 6), FN, false, sharedFlatNatureMat, null, 42, 42, 'shrub', true);
   inst(new THREE.DodecahedronGeometry(1), TL.ro, false, sharedFlatNatureMat, new THREE.OctahedronGeometry(1, 0), 48, 190, 'veg');
 
   // Register river & lake reeds into the Quadtree + Frustum Culling manager
@@ -4876,28 +5434,31 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
     inst(reedGeo, reedList, false, reedMat, reedLod1Geo, 46, 135, 'shrub');
   }
 
-  // Ziplines (adapted to elevated hill bases too)
-  for (const q of ZQ) {
-    const ya = groundHeight(q[0], q[1]) + 9.5;
-    const yb = groundHeight(q[2], q[3]) + 4.5;
-    const a: [number, number, number] = [q[0], ya, q[1]];
-    const b: [number, number, number] = [q[2], yb, q[3]];
-    ziplines.push({ a, b });
-    for (const p of [a, b]) {
-      const m = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.35, 0.35, p[1]),
-        new THREE.MeshStandardMaterial({ color: 0x90a4ae, roughness: 0.4, metalness: 0.6 }),
+  // Ziplines (shared unit cylinder & materials to minimize shader binds and GPU geometry allocations)
+  if (ZQ.length > 0) {
+    const zipPoleGeo = new THREE.CylinderGeometry(0.35, 0.35, 1.0, 8);
+    const zipPoleMat = new THREE.MeshStandardMaterial({ color: 0x90a4ae, roughness: 0.4, metalness: 0.6 });
+    const zipCableMat = new THREE.LineBasicMaterial({ color: 0x222222 });
+    for (const q of ZQ) {
+      const ya = groundHeight(q[0], q[1]) + 9.5;
+      const yb = groundHeight(q[2], q[3]) + 4.5;
+      const a: [number, number, number] = [q[0], ya, q[1]];
+      const b: [number, number, number] = [q[2], yb, q[3]];
+      ziplines.push({ a, b });
+      for (const p of [a, b]) {
+        const m = new THREE.Mesh(zipPoleGeo, zipPoleMat);
+        m.position.set(p[0], p[1] * 0.5, p[2]);
+        m.scale.set(1, p[1], 1);
+        m.castShadow = false;
+        worldGroup.add(m);
+      }
+      worldGroup.add(
+        new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...a), new THREE.Vector3(...b)]),
+          zipCableMat,
+        ),
       );
-      m.position.set(p[0], p[1] / 2, p[2]);
-      m.castShadow = true;
-      worldGroup.add(m);
     }
-    worldGroup.add(
-      new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...a), new THREE.Vector3(...b)]),
-        new THREE.LineBasicMaterial({ color: 0x222222 }),
-      ),
-    );
   }
 
   // Open ocean horizon (outer mountain ring removed)
@@ -4917,6 +5478,7 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
     tm: { value: 0 },
     cover: { value: 0.45 },
     night: { value: 0 },
+    uLightning: { value: 0 },
   };
   const skyDome = new THREE.Mesh(
     new THREE.SphereGeometry(120, 32, 16),
@@ -4928,56 +5490,63 @@ export function buildWorld(scene: THREE.Scene, maxAniso: number, rawMapId: MapId
       fog: false,
       vertexShader: 'varying vec3 v;void main(){v=normalize(position);vec4 pos=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position=pos;}',
       fragmentShader: `precision mediump float;
-varying vec3 v;uniform vec3 top,mid,bot,sd;uniform float tm,cover,night;
+varying vec3 v;uniform vec3 top,mid,bot,sd;uniform float tm,cover,night,uLightning;
 float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1.,0.)),f.x),mix(hs(i+vec2(0.,1.)),hs(i+vec2(1.,1.)),f.x),f.y);}
-float fb(vec2 p){float a=.55,s=0.;for(int i=0;i<3;i++){s+=a*ns(p);p*=2.04;a*=.5;}return s;}
+float fb(vec2 p){float a=.52,s=0.;for(int i=0;i<4;i++){s+=a*ns(p);p=p*2.03+vec2(13.7,7.3);a*=.5;}return s;}
 void main(){
   vec3 d=normalize(v);
   float h=d.y;
   float sunEl=clamp(sd.y,-0.2,1.0);
-  float sunsetBand=smoothstep(0.42,-0.02,sunEl)*(1.-night);
+  float sunsetBand=smoothstep(0.45,-0.02,sunEl)*(1.-night);
 
-  // Rayleigh vertical gradient + warm horizon haze
+  // Rayleigh vertical atmospheric scattering + crisp horizon aerial haze
   vec3 c=mix(bot,mid,smoothstep(-.06,.24,h));
   c=mix(c,top,smoothstep(.20,.92,h));
 
-  // Mie forward scattering & warm golden-amber horizon glow
+  // Mie forward scattering, crisp solar disc corona & warm golden-hour rim
   float s=max(dot(d,sd),0.);
-  float horizonGlow=exp(-abs(h)*7.5)*pow(max(dot(normalize(vec3(d.x,0.,d.z)),normalize(vec3(sd.x,0.,sd.z))),0.),3.);
-  c+=vec3(1.0,.56,.26)*(horizonGlow*0.42*sunsetBand);
-  c+=vec3(1.0,.88,.68)*(pow(s,10.)*.22+pow(s,96.)*.36)*(1.-night);
+  float horizonGlow=exp(-abs(h)*7.2)*pow(max(dot(normalize(vec3(d.x,0.,d.z)),normalize(vec3(sd.x,0.,sd.z))),0.),2.8);
+  c+=vec3(1.0,.54,.24)*(horizonGlow*0.48*sunsetBand);
+  float sunDisc=smoothstep(0.9982,0.9994,s)*(1.-cover*0.65);
+  c+=vec3(1.0,.90,.72)*(pow(s,8.)*.20+pow(s,64.)*.34+sunDisc*1.35)*(1.-night);
 
-  // Subtle lunar halo at night
+  // Lunar disc & cool night atmospheric halo
   float m=max(dot(d,-sd),0.);
-  c+=vec3(.55,.70,.98)*(pow(m,16.)*.14+pow(m,90.)*.18)*night;
+  float moonDisc=smoothstep(0.9985,0.9993,m);
+  c+=vec3(.62,.76,1.0)*(pow(m,14.)*.14+pow(m,85.)*.20+moonDisc*0.85)*night;
 
   if(h>0.){
-    // High thin cirrus wisps
+    // High wispy cirrus cloud layer
     vec2 uvHi=d.xz/(h+.26)*0.85+vec2(tm*.007,-tm*.004);
-    float cirrus=smoothstep(0.56,0.88,fb(uvHi*1.7))*smoothstep(0.05,0.35,h)*(0.35+0.4*cover);
-    vec3 cirrusCol=mix(vec3(0.86,0.92,1.0),vec3(1.0,0.80,0.58),sunsetBand)*mix(1.,.26,night);
-    c=mix(c,cirrusCol,cirrus*0.45);
+    float cirrus=smoothstep(0.54,0.88,fb(uvHi*1.65))*smoothstep(0.05,0.35,h)*(0.35+0.4*cover);
+    vec3 cirrusCol=mix(vec3(0.88,0.93,1.0),vec3(1.0,0.80,0.56),sunsetBand)*mix(1.,.26,night);
+    c=mix(c,cirrusCol,cirrus*0.46);
 
-    // Volumetric-style cumulus deck with sunlit silver lining & shaded underside
-    vec2 uv=d.xz/(h+.16)*1.35+vec2(tm*.013,tm*.0065);
+    // Photorealistic sculpted cumulus cloud deck with crisp cream-white tops & cool-slate undersides
+    vec2 uv=d.xz/(h+.17)*1.24+vec2(tm*.011,tm*.0055);
     float f=fb(uv);
-    float fShadow=fb(uv-sd.xz*0.14);
-    float cl=smoothstep(1.-cover,1.-cover+.30,f)*smoothstep(0.015,.22,h);
-    float selfShade=clamp((f-fShadow)*2.4+0.62,0.22,1.0);
-    float silver=pow(s,6.)*0.48*(1.-night);
-    vec3 cloudShadow=mix(vec3(0.46,0.52,0.62),vec3(0.52,0.36,0.40),sunsetBand);
-    vec3 cloudLit=mix(vec3(1.0,0.99,0.97),vec3(1.0,0.78,0.54),sunsetBand);
-    vec3 cc=(mix(cloudShadow,cloudLit,selfShade)+vec3(1.,.92,.78)*silver)*mix(1.,.28,night);
-    c=mix(c,cc,cl*.92);
+    float fShadow=fb(uv-sd.xz*0.16);
+    float cl=smoothstep(1.-cover,1.-cover+.27,f)*smoothstep(0.015,.20,h);
+    float selfShade=clamp((f-fShadow)*2.8+0.58,0.22,1.0);
+    float silver=pow(s,5.5)*0.48*(1.-night);
+    vec3 cloudShadow=mix(vec3(0.54,0.59,0.66),vec3(0.50,0.36,0.38),sunsetBand);
+    vec3 cloudLit=mix(vec3(0.99,0.985,0.965),vec3(0.98,0.78,0.56),sunsetBand);
+    vec3 cc=(mix(cloudShadow,cloudLit,selfShade)+vec3(1.,.94,.82)*silver)*mix(1.,.28,night);
+    // Thunderstorm sheet lightning illuminating cloud underside
+    cc+=vec3(0.74,0.86,1.0)*uLightning*(0.45+0.65*(1.-selfShade));
+    c=mix(c,cc,cl*.94);
+
+    // Subtle atmospheric lightning sky scatter
+    c+=vec3(0.42,0.56,0.78)*uLightning*0.26*smoothstep(0.0,0.5,h);
 
     // Twinkling starfield at night through cloud breaks
     float az=atan(d.z,d.x);float el=asin(clamp(h,-1.,1.));
     vec2 su=vec2(az*78.,el*78.);vec2 sc=floor(su);vec2 sf=fract(su)-.5;
     float sr=hs(sc);
     float twinkle=0.72+0.28*sin(tm*2.8+sr*62.8);
-    float starDot=smoothstep(.15,.02,length(sf))*step(.985,sr)*night*(1.-cl)*smoothstep(.12,.42,h)*twinkle;
-    c+=vec3(.88,.94,1.)*starDot;
+    float starDot=smoothstep(.15,.02,length(sf))*step(.984,sr)*night*(1.-cl)*smoothstep(.12,.42,h)*twinkle;
+    c+=vec3(.90,.95,1.)*starDot;
   }
   gl_FragColor=vec4(c,1.);
 }`,
@@ -4991,10 +5560,10 @@ void main(){
   const weatherUniforms = {
     uTime: { value: 0 },
     uRainOpacity: { value: 0 },
-    uSandOpacity: { value: 0 },
+    uWindX: { value: 0.24 },
   };
 
-  // GPU-animated Rain lines (each segment stores its top Y in position.y and bottom offset in aDropEnd)
+  // GPU-animated Wind-Slanted Rain streaks with smooth camera-distance fade
   const rainCount = 640;
   const rainPositions = new Float32Array(rainCount * 6);
   const rainEndFlag = new Float32Array(rainCount * 2);
@@ -5018,22 +5587,30 @@ void main(){
     uniforms: {
       uTime: weatherUniforms.uTime,
       uOpacity: weatherUniforms.uRainOpacity,
-      uColor: { value: new THREE.Color(0xb8cde0) },
+      uWindX: weatherUniforms.uWindX,
+      uColor: { value: new THREE.Color(0xc8ddf2) },
     },
     vertexShader: `
       uniform float uTime;
+      uniform float uWindX;
       attribute float aEnd;
+      varying float vFade;
       void main() {
         vec3 p = position;
-        p.y = mod(p.y - uTime * 28.0, 30.0) - aEnd * 0.85;
+        float dropY = mod(p.y - uTime * 31.0, 30.0);
+        p.y = dropY - aEnd * 0.95;
+        p.x = mod(p.x + uTime * uWindX * 8.0 + 28.0, 56.0) - 28.0 + aEnd * uWindX * 0.65;
+        float distFade = 1.0 - smoothstep(14.0, 28.0, length(p.xz));
+        vFade = distFade * mix(0.35, 1.0, aEnd) * smoothstep(0.0, 2.5, dropY);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
       }
     `,
     fragmentShader: `
       uniform vec3 uColor;
       uniform float uOpacity;
+      varying float vFade;
       void main() {
-        gl_FragColor = vec4(uColor, uOpacity);
+        gl_FragColor = vec4(uColor, uOpacity * vFade);
       }
     `,
     transparent: true,
@@ -5044,71 +5621,6 @@ void main(){
   rainLines.visible = false;
   worldGroup.add(rainLines);
 
-  // GPU-animated Sandstorm dust & wind-swept grain particles
-  const sandC = document.createElement('canvas');
-  sandC.width = 32;
-  sandC.height = 32;
-  {
-    const g = sandC.getContext('2d')!;
-    const gr = g.createRadialGradient(16, 16, 1, 16, 16, 16);
-    gr.addColorStop(0, 'rgba(246, 211, 156, 0.95)');
-    gr.addColorStop(0.5, 'rgba(218, 166, 102, 0.55)');
-    gr.addColorStop(1, 'rgba(218, 166, 102, 0)');
-    g.fillStyle = gr;
-    g.fillRect(0, 0, 32, 32);
-  }
-  const sandTex = new THREE.CanvasTexture(sandC);
-  sandTex.colorSpace = THREE.SRGBColorSpace;
-  const sandCount = 540;
-  const sandPositions = new Float32Array(sandCount * 3);
-  const sandSeeds = new Float32Array(sandCount);
-  for (let i = 0; i < sandCount; i++) {
-    sandPositions[i * 3] = rnd(-34, 34);
-    sandPositions[i * 3 + 1] = rnd(0, 22);
-    sandPositions[i * 3 + 2] = rnd(-34, 34);
-    sandSeeds[i] = i * 0.73;
-  }
-  const sandGeo = new THREE.BufferGeometry();
-  sandGeo.setAttribute('position', new THREE.BufferAttribute(sandPositions, 3));
-  sandGeo.setAttribute('aSeed', new THREE.BufferAttribute(sandSeeds, 1));
-  const sandMaterial = new THREE.ShaderMaterial({
-    uniforms: {
-      uTime: weatherUniforms.uTime,
-      uOpacity: weatherUniforms.uSandOpacity,
-      uMap: { value: sandTex },
-      uColor: { value: new THREE.Color(0xe6b87d) },
-    },
-    vertexShader: `
-      uniform float uTime;
-      attribute float aSeed;
-      void main() {
-        vec3 p = position;
-        p.x = mod(p.x - uTime * 25.0 + 34.0, 68.0) - 34.0;
-        p.y = mod(p.y + sin(uTime * 3.5 + aSeed) * 1.4 + 22.0, 22.0);
-        p.z = mod(p.z + uTime * 11.0 + 34.0, 68.0) - 34.0;
-        vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
-        gl_PointSize = clamp(240.0 / max(1.5, -mvPosition.z), 2.0, 18.0);
-        gl_Position = projectionMatrix * mvPosition;
-      }
-    `,
-    fragmentShader: `
-      uniform sampler2D uMap;
-      uniform vec3 uColor;
-      uniform float uOpacity;
-      void main() {
-        vec4 tex = texture2D(uMap, gl_PointCoord);
-        if (tex.a < 0.04) discard;
-        gl_FragColor = vec4(tex.rgb * uColor, tex.a * uOpacity);
-      }
-    `,
-    transparent: true,
-    depthWrite: false,
-  });
-  const sandPoints = new THREE.Points(sandGeo, sandMaterial);
-  sandPoints.frustumCulled = false;
-  sandPoints.visible = false;
-  worldGroup.add(sandPoints);
-
   // Safe zone cylinder (hidden until scaled & positioned during an active match)
   const zoneMesh = new THREE.Mesh(
     new THREE.CylinderGeometry(1, 1, 90, 64, 1, true),
@@ -5117,9 +5629,72 @@ void main(){
   zoneMesh.visible = false;
   worldGroup.add(zoneMesh);
 
+  // Build ONE single InstancedMesh for ALL breakable glass windows (~1,200 draw calls -> 1 draw call!)
+  let glassInstancedMesh: THREE.InstancedMesh | null = null;
+  const _glassMat4 = new THREE.Matrix4();
+  const writeGlassMatrix = (win: GlassWindowObj, intact: boolean) => {
+    if (!glassInstancedMesh) return;
+    if (intact) {
+      const sx = win.alongZ ? 1.76 : 0.07;
+      const sy = 1.36;
+      const sz = win.alongZ ? 0.07 : 1.76;
+      _glassMat4.makeScale(sx, sy, sz);
+      _glassMat4.setPosition(win.x, win.y, win.z);
+    } else {
+      _glassMat4.makeScale(0, 0, 0);
+      _glassMat4.setPosition(win.x, -999, win.z);
+    }
+    glassInstancedMesh.setMatrixAt(win.id, _glassMat4);
+  };
+  if (glassWindows.length > 0) {
+    glassInstancedMesh = new THREE.InstancedMesh(winGlassUnitGeo, breakableGlassMat, glassWindows.length);
+    glassInstancedMesh.renderOrder = 2;
+    glassInstancedMesh.castShadow = false;
+    glassInstancedMesh.receiveShadow = false;
+    glassInstancedMesh.frustumCulled = false;
+    glassInstancedMesh.matrixAutoUpdate = false;
+    glassInstancedMesh.updateMatrix();
+    for (let i = 0; i < glassWindows.length; i++) {
+      writeGlassMatrix(glassWindows[i], true);
+    }
+    glassInstancedMesh.instanceMatrix.needsUpdate = true;
+    glassWindowsGroup.add(glassInstancedMesh);
+  }
+
+  const setGlassWindowBroken = (winId: number, broken: boolean) => {
+    const win = glassWindows[winId];
+    if (!win) return;
+    win.broken = broken;
+    win.collider.disabled = broken;
+    if (glassInstancedMesh) {
+      writeGlassMatrix(win, !broken);
+      glassInstancedMesh.instanceMatrix.clearUpdateRanges();
+      glassInstancedMesh.instanceMatrix.addUpdateRange(winId * 16, 16);
+      glassInstancedMesh.instanceMatrix.needsUpdate = true;
+    }
+  };
+
+  const resetAllGlassWindows = () => {
+    if (!glassWindows.length) return;
+    let changed = false;
+    for (let i = 0; i < glassWindows.length; i++) {
+      const win = glassWindows[i];
+      if (win.broken || win.collider.disabled) {
+        win.broken = false;
+        win.collider.disabled = false;
+        writeGlassMatrix(win, true);
+        changed = true;
+      }
+    }
+    if (changed && glassInstancedMesh) {
+      glassInstancedMesh.instanceMatrix.clearUpdateRanges();
+      glassInstancedMesh.instanceMatrix.needsUpdate = true;
+    }
+  };
+
   // Freeze static world object matrices to avoid unnecessary per-frame transform recalculation
   for (const obj of worldGroup.children) {
-    if (obj === doorsGroup || obj === skyDome || obj === rainLines || obj === sandPoints || obj === zoneMesh) continue;
+    if (obj === skyDome || obj === rainLines || obj === zoneMesh) continue;
     obj.traverse((child) => {
       child.matrixAutoUpdate = false;
       child.updateMatrix();
@@ -5128,20 +5703,43 @@ void main(){
 
   let lastLodX = 1e9;
   let lastLodZ = 1e9;
+  let lastLodAtMs = -1e9;
   let lastFwdX = 0;
+  let lastFwdY = 0;
   let lastFwdZ = -1;
   let lastHasFrustum = false;
   let lastLodMult = -1;
   let lastLodDist = -1;
   let lastLodGrass = -1;
   let lastLodQual = -1;
+  let lastMobileTier: MobileCullTier = 0;
   let lastStructLodX = 1e9;
   let lastStructLodZ = 1e9;
   let lastStructFwdX = 0;
+  let lastStructFwdY = 0;
   let lastStructFwdZ = -1;
   let lastStructLodMult = -1;
   let lastStructLodDist = -1;
   let lastStructLodQual = -1;
+  let lastStructMobileTier: MobileCullTier = 0;
+
+  // Reusable zero-GC cull parameter object shared across every updateLod pass
+  const sharedCullParams: QuadtreeCullParams = {
+    camX: 0,
+    camZ: 0,
+    lodMult: 1,
+    effectiveVis: 260,
+    grassDensity: 2,
+    quality: 2,
+    mobileTier: 0,
+    updateStructLayers: true,
+    frustum: null,
+    frustumOriginX: 0,
+    frustumOriginZ: 0,
+    fwdX: 0,
+    fwdZ: -1,
+    minCosAngle: -1,
+  };
 
   const updateLod = (
     camX: number,
@@ -5152,89 +5750,108 @@ void main(){
     quality: number,
     force = false,
     camera: THREE.Camera | null = null,
+    mobileTier: MobileCullTier = 0,
   ) => {
     const camFrustum = extractCameraFrustum(camera);
     const hasFrustum = Boolean(camFrustum);
     const fwdX = camFrustum ? camFrustum.fwdX : 0;
+    const fwdY = camFrustum ? camFrustum.fwdY : 0;
     const fwdZ = camFrustum ? camFrustum.fwdZ : -1;
 
     const movedSq = (camX - lastLodX) * (camX - lastLodX) + (camZ - lastLodZ) * (camZ - lastLodZ);
-    const fwdDot = fwdX * lastFwdX + fwdZ * lastFwdZ;
-    // Re-cull smoothly on >= 7m translation OR >= ~9.5deg camera turn (Quadtree pruning runs in ~0.15ms!)
-    const needsTrigger =
-      force ||
-      movedSq >= 49 ||
-      (hasFrustum && (!lastHasFrustum || fwdDot < 0.986)) ||
+    const fwdDot = fwdX * lastFwdX + fwdY * lastFwdY + fwdZ * lastFwdZ;
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
+    const minCadenceMs = mobileTier >= 1 ? 95 : 65;
+    const settingsChanged =
       Math.abs(lodMult - lastLodMult) >= 0.08 ||
       Math.abs(maxVisDist - lastLodDist) >= 22 ||
       grassDensity !== lastLodGrass ||
-      quality !== lastLodQual;
+      quality !== lastLodQual ||
+      mobileTier !== lastMobileTier;
+
+    // Throttle non-urgent GPU bufferSubData re-packs during fast camera panning to prevent WebGL pipeline stalls!
+    if (!force && !settingsChanged && movedSq < 144 && nowMs - lastLodAtMs < minCadenceMs) {
+      return;
+    }
+
+    // Re-cull smoothly on >= 7m translation OR >= ~19deg 3D camera yaw/pitch turn (24deg cone safety margin prevents pop-in)
+    const needsTrigger =
+      force ||
+      settingsChanged ||
+      movedSq >= 49 ||
+      (hasFrustum && (!lastHasFrustum || fwdDot < 0.945));
 
     if (!needsTrigger) return;
 
+    lastLodAtMs = nowMs;
     lastLodX = camX;
     lastLodZ = camZ;
     lastFwdX = fwdX;
+    lastFwdY = fwdY;
     lastFwdZ = fwdZ;
     lastHasFrustum = hasFrustum;
     lastLodMult = lodMult;
     lastLodDist = maxVisDist;
     lastLodGrass = grassDensity;
     lastLodQual = quality;
+    lastMobileTier = mobileTier;
 
     const structMovedSq = (camX - lastStructLodX) * (camX - lastStructLodX) + (camZ - lastStructLodZ) * (camZ - lastStructLodZ);
-    const structFwdDot = fwdX * lastStructFwdX + fwdZ * lastStructFwdZ;
+    const structFwdDot = fwdX * lastStructFwdX + fwdY * lastStructFwdY + fwdZ * lastStructFwdZ;
     const updateStructLayers =
       force ||
-      structMovedSq >= 324 ||
-      (hasFrustum && structFwdDot < 0.96) ||
+      structMovedSq >= 256 ||
+      (hasFrustum && structFwdDot < 0.965) ||
       Math.abs(lodMult - lastStructLodMult) >= 0.12 ||
       Math.abs(maxVisDist - lastStructLodDist) >= 28 ||
-      quality !== lastStructLodQual;
+      quality !== lastStructLodQual ||
+      mobileTier !== lastStructMobileTier;
     if (updateStructLayers) {
       lastStructLodX = camX;
       lastStructLodZ = camZ;
       lastStructFwdX = fwdX;
+      lastStructFwdY = fwdY;
       lastStructFwdZ = fwdZ;
       lastStructLodMult = lodMult;
       lastStructLodDist = maxVisDist;
       lastStructLodQual = quality;
+      lastStructMobileTier = mobileTier;
     }
 
     const effectiveVis = isClash ? Math.max(maxVisDist, 220) : maxVisDist;
     const isAirborneView = !isClash && effectiveVis >= 520;
-    const chunkCutoff = isAirborneView ? 2200 : effectiveVis + CHUNK_RADIUS + 80;
+    const chunkCutoff = isAirborneView ? 2200 : effectiveVis + CHUNK_RADIUS + 48;
     const chunkCutoffSq = chunkCutoff * chunkCutoff;
-    const chunkSafeNearSq = (CHUNK_RADIUS + 55) * (CHUNK_RADIUS + 55);
     const frustum = camFrustum && !isAirborneView ? camFrustum.frustum : null;
 
+    // Exact 6-plane 3D AABB Frustum Culling on world SpatialChunks (eliminates off-screen Vila building blocks!)
     for (let i = 0; i < CHUNK_COUNT; i++) {
       const ch = spatialChunks[i];
       if (isClash || isAirborneView) {
         ch.group.visible = true;
         continue;
       }
-      const dx = ch.centerX - camX;
-      const dz = ch.centerZ - camZ;
+      const dx = camX < ch.minX ? ch.minX - camX : camX > ch.maxX ? camX - ch.maxX : 0;
+      const dz = camZ < ch.minZ ? ch.minZ - camZ : camZ > ch.maxZ ? camZ - ch.maxZ : 0;
       const dSq = dx * dx + dz * dz;
       if (dSq > chunkCutoffSq) {
         ch.group.visible = false;
-      } else if (frustum && dSq > chunkSafeNearSq) {
-        ch.group.visible = isSphereInFrustum(frustum, ch.centerX, 18, ch.centerZ, CHUNK_RADIUS + 34);
+      } else if (frustum && dSq > 225) {
+        ch.group.visible = isBoxInFrustum(frustum, ch.minX, -12, ch.minZ, ch.maxX, 132, ch.maxZ);
       } else {
         ch.group.visible = true;
       }
     }
 
-    const towerLod1Dist = (isClash ? 180 : isAirborneView ? 480 : 210) * lodMult;
+    const towerLod1Dist = (isClash ? 180 : isAirborneView ? 480 : mobileTier >= 1 ? 165 : 210) * lodMult;
     const towerLod1Sq = towerLod1Dist * towerLod1Dist;
-    const towerVisSq = (isAirborneView ? 2200 : effectiveVis + 95) * (isAirborneView ? 2200 : effectiveVis + 95);
+    const towerVisSq = (isAirborneView ? 2400 : effectiveVis + 115) * (isAirborneView ? 2400 : effectiveVis + 115);
     for (let i = 0; i < towerLods.length; i++) {
       const t = towerLods[i];
       const dx = t.x - camX;
       const dz = t.z - camZ;
       const dSq = dx * dx + dz * dz;
-      if (dSq > towerVisSq || (frustum && dSq > 45 * 45 && !isSphereInFrustum(frustum, t.x, 22, t.z, 36))) {
+      if (dSq > towerVisSq || (frustum && dSq > 45 * 45 && !isSphereInFrustum(frustum, t.x, t.cy, t.z, t.r))) {
         t.lod0.visible = false;
         t.lod1.visible = false;
       } else if (dSq > towerLod1Sq) {
@@ -5246,29 +5863,56 @@ void main(){
       }
     }
 
-    const cullParams = {
-      camX,
-      camZ,
-      lodMult,
-      effectiveVis,
-      grassDensity,
-      quality,
-      updateStructLayers: force || updateStructLayers,
-      frustum,
-      frustumOriginX: camFrustum ? camFrustum.originX : camX,
-      frustumOriginZ: camFrustum ? camFrustum.originZ : camZ,
-      fwdX,
-      fwdZ,
-      minCosAngle: camFrustum ? camFrustum.minCosAngle : -1,
-    };
+    sharedCullParams.camX = camX;
+    sharedCullParams.camZ = camZ;
+    sharedCullParams.lodMult = lodMult;
+    sharedCullParams.effectiveVis = effectiveVis;
+    sharedCullParams.grassDensity = grassDensity;
+    sharedCullParams.quality = quality;
+    sharedCullParams.mobileTier = mobileTier;
+    sharedCullParams.updateStructLayers = force || updateStructLayers;
+    sharedCullParams.frustum = frustum;
+    sharedCullParams.frustumOriginX = camFrustum ? camFrustum.originX : camX;
+    sharedCullParams.frustumOriginZ = camFrustum ? camFrustum.originZ : camZ;
+    sharedCullParams.fwdX = camFrustum ? camFrustum.lookX : 0;
+    sharedCullParams.fwdZ = camFrustum ? camFrustum.lookZ : -1;
+    sharedCullParams.minCosAngle = camFrustum ? camFrustum.minCosAngle : -1;
+
+    // Distance + Frustum cull all hinged house doors (cuts ~400+ door draw calls down to ~8-16 nearby doors!)
+    const doorVisDist = isAirborneView ? 140 : mobileTier >= 2 ? 58 : mobileTier === 1 ? 74 : 108;
+    const doorVisSq = doorVisDist * doorVisDist;
+    for (let i = 0; i < doors.length; i++) {
+      const dr = doors[i];
+      const dx = dr.x - camX;
+      const dz = dr.z - camZ;
+      const dSq = dx * dx + dz * dz;
+      const vis =
+        dSq <= doorVisSq &&
+        (!frustum || dSq <= 196 || isSphereInFrustum(frustum, dr.x, dr.y + 1.4, dr.z, 2.4));
+      dr.pivot.visible = vis;
+      if (dr.pivotRight) dr.pivotRight.visible = vis;
+    }
+
+    // Distance + Frustum cull multi-mesh animated campfires (~25 draw calls each!)
+    const fireVisSq = (mobileTier >= 1 ? 68 : 96) * (mobileTier >= 1 ? 68 : 96);
+    for (let i = 0; i < campfires.length; i++) {
+      const cf = campfires[i];
+      const dx = cf.position.x - camX;
+      const dz = cf.position.z - camZ;
+      const dSq = dx * dx + dz * dz;
+      cf.visible =
+        dSq <= fireVisSq &&
+        (!frustum || dSq <= 144 || isSphereInFrustum(frustum, cf.position.x, cf.position.y + 1.0, cf.position.z, 2.5));
+    }
 
     for (let li = 0; li < instLodLayers.length; li++) {
-      cullAndPackQuadtreeLayer(instLodLayers[li], cullParams);
+      cullAndPackQuadtreeLayer(instLodLayers[li], sharedCullParams);
     }
   };
 
+  const getQuadtreeStats = (): QuadtreeLayerStats => getQuadtreeLayerStats(instLodLayers);
+
   // Spawn animated 3D campfires (fogueiras) across strategic camps in Bermuda and Clash arenas
-  const campfires: CampfireGroup[] = [];
   const candidateFires: [number, number][] = isClash
     ? [
         [-22, -16],
@@ -5514,23 +6158,26 @@ void main(){
             { x: 218, z: 526, radius: 40, height: 47, seed: 8.9 },
           ];
 
+    // Merge all mountain peaks, granite crests, mossy foothills, wet chutes & shoreline boulders into 4 static draw calls (~75 -> 4 draw calls!)
+    const mountainRockGeoms: THREE.BufferGeometry[] = [];
+    const mountainMossGeoms: THREE.BufferGeometry[] = [];
+    const mountainCrestGeoms: THREE.BufferGeometry[] = [];
+    const waterfallChuteGeoms: THREE.BufferGeometry[] = [];
+    const waterfallChuteMat = new THREE.MeshStandardMaterial({ color: 0x333c44, roughness: 0.55, metalness: 0.08 });
+    const boulderProto = new THREE.DodecahedronGeometry(1.0, 0);
+
     for (const mt of mountains) {
       const baseY = groundHeight(mt.x, mt.z) - 2.2;
-      const mGroup = new THREE.Group();
-      mGroup.position.set(mt.x, baseY, mt.z);
 
       // Main jagged granite spire
-      const mainPeak = new THREE.Mesh(buildJaggedPeakGeo(mt.radius, mt.height, mt.seed), mountainRockMat);
-      mainPeak.receiveShadow = true;
-      mGroup.add(mainPeak);
+      const mainGeo = buildJaggedPeakGeo(mt.radius, mt.height, mt.seed);
+      mainGeo.translate(mt.x, baseY, mt.z);
+      mountainRockGeoms.push(mainGeo);
 
       // Upper mineral/alpine granite crest cap
-      const crest = new THREE.Mesh(
-        buildJaggedPeakGeo(mt.radius * 0.42, mt.height * 0.42, mt.seed + 0.6),
-        mountainCrestMat,
-      );
-      crest.position.y = mt.height * 0.58;
-      mGroup.add(crest);
+      const crestGeo = buildJaggedPeakGeo(mt.radius * 0.42, mt.height * 0.42, mt.seed + 0.6);
+      crestGeo.translate(mt.x, baseY + mt.height * 0.58, mt.z);
+      mountainCrestGeoms.push(crestGeo);
 
       // Layered mossy foothills & rocky buttresses surrounding the mountain
       for (let b = 0; b < 5; b++) {
@@ -5538,13 +6185,10 @@ void main(){
         const dist = mt.radius * (0.46 + (b % 2) * 0.14);
         const subR = mt.radius * (0.48 + (b % 3) * 0.08);
         const subH = mt.height * (0.42 + (b % 2) * 0.16);
-        const buttress = new THREE.Mesh(
-          buildJaggedPeakGeo(subR, subH, mt.seed + b * 1.9),
-          b % 2 === 0 ? mountainMossMat : mountainRockMat,
-        );
-        buttress.position.set(Math.cos(ang) * dist, -0.5, Math.sin(ang) * dist);
-        buttress.receiveShadow = true;
-        mGroup.add(buttress);
+        const bGeo = buildJaggedPeakGeo(subR, subH, mt.seed + b * 1.9);
+        bGeo.translate(mt.x + Math.cos(ang) * dist, baseY - 0.5, mt.z + Math.sin(ang) * dist);
+        if (b % 2 === 0) mountainMossGeoms.push(bGeo);
+        else mountainRockGeoms.push(bGeo);
       }
 
       // Collision block at mountain core (for playable Bermuda mountains inside map bounds)
@@ -5561,15 +6205,12 @@ void main(){
         const dz = wf.dirZ / normLen;
         const yaw = Math.atan2(dx, dz);
 
-        // Dark wet cliff chute behind the falling water
+        // Dark wet cliff chute behind the falling water (merged into shared waterfallChuteGeoms)
         const cliffOffset = mt.radius * 0.52;
-        const chute = new THREE.Mesh(
-          new THREE.BoxGeometry(wf.width * 1.24, wf.fallH + 4, 6.5),
-          new THREE.MeshStandardMaterial({ color: 0x333c44, roughness: 0.55, metalness: 0.08 }),
-        );
-        chute.position.set(dx * cliffOffset, wf.fallH * 0.5 + 1.5, dz * cliffOffset);
-        chute.rotation.y = yaw;
-        mGroup.add(chute);
+        const chuteGeo = new THREE.BoxGeometry(wf.width * 1.24, wf.fallH + 4, 6.5);
+        chuteGeo.rotateY(yaw);
+        chuteGeo.translate(mt.x + dx * cliffOffset, baseY + wf.fallH * 0.5 + 1.5, mt.z + dz * cliffOffset);
+        waterfallChuteGeoms.push(chuteGeo);
 
         // Primary curved waterfall ribbon (tilts smoothly outward toward the lagoon)
         const fallOffset = cliffOffset + 3.6;
@@ -5583,45 +6224,64 @@ void main(){
         }
         fallGeo.computeVertexNormals();
         const fallMesh = new THREE.Mesh(fallGeo, waterfallMat);
-        fallMesh.position.set(dx * fallOffset, wf.fallH * 0.5 + 2.0, dz * fallOffset);
+        fallMesh.position.set(mt.x + dx * fallOffset, baseY + wf.fallH * 0.5 + 2.0, mt.z + dz * fallOffset);
         fallMesh.rotation.y = yaw;
-        mGroup.add(fallMesh);
+        fallMesh.updateMatrix();
+        fallMesh.matrixAutoUpdate = false;
+        worldGroup.add(fallMesh);
 
         // Secondary outer veil spray ribbon for rich 3D depth
         const veilMesh = new THREE.Mesh(fallGeo, waterfallMat);
-        veilMesh.position.set(dx * (fallOffset + 0.65), wf.fallH * 0.5 + 1.6, dz * (fallOffset + 0.65));
+        veilMesh.position.set(mt.x + dx * (fallOffset + 0.65), baseY + wf.fallH * 0.5 + 1.6, mt.z + dz * (fallOffset + 0.65));
         veilMesh.rotation.y = yaw;
         veilMesh.scale.set(0.82, 0.96, 1.05);
-        mGroup.add(veilMesh);
+        veilMesh.updateMatrix();
+        veilMesh.matrixAutoUpdate = false;
+        worldGroup.add(veilMesh);
 
         // Turquoise splash lagoon at the waterfall base
         const poolDist = fallOffset + 9.2;
         const px = mt.x + dx * poolDist;
         const pz = mt.z + dz * poolDist;
         const poolY = groundHeight(px, pz) + 0.16;
-        const lagoon = new THREE.Mesh(new THREE.CircleGeometry(wf.poolRadius, 28), lagoonMat);
+        const lagoon = new THREE.Mesh(new THREE.CircleGeometry(wf.poolRadius, 24), lagoonMat);
         lagoon.rotation.x = -Math.PI / 2;
         lagoon.position.set(px, poolY, pz);
+        lagoon.updateMatrix();
+        lagoon.matrixAutoUpdate = false;
         worldGroup.add(lagoon);
 
-        // River boulders & foam mist rocks ringing the lagoon shoreline
-        const boulderGeo = new THREE.DodecahedronGeometry(1.0, 0);
+        // River boulders & foam mist rocks ringing the lagoon shoreline (merged into mountainRock/MossGeoms!)
         for (let r = 0; r < 10; r++) {
           const rAng = yaw + Math.PI * 0.25 + (r / 9) * Math.PI * 1.5;
           const bDist = wf.poolRadius * (0.86 + (r % 3) * 0.1);
           const bx = px + Math.cos(rAng) * bDist;
           const bz = pz + Math.sin(rAng) * bDist;
-          const bMesh = new THREE.Mesh(boulderGeo, r % 3 === 0 ? mountainMossMat : mountainRockMat);
           const bs = 1.6 + (r % 4) * 0.75;
-          bMesh.position.set(bx, groundHeight(bx, bz) + bs * 0.35, bz);
-          bMesh.scale.set(bs * 1.25, bs * 0.78, bs);
-          bMesh.rotation.y = r * 1.1;
-          worldGroup.add(bMesh);
+          const bGeo = boulderProto.clone();
+          bGeo.scale(bs * 1.25, bs * 0.78, bs);
+          bGeo.rotateY(r * 1.1);
+          bGeo.translate(bx, groundHeight(bx, bz) + bs * 0.35, bz);
+          if (r % 3 === 0) mountainMossGeoms.push(bGeo);
+          else mountainRockGeoms.push(bGeo);
         }
       }
-
-      worldGroup.add(mGroup);
     }
+    boulderProto.dispose();
+
+    const emitMergedMountain = (geoms: THREE.BufferGeometry[], mat: THREE.Material, receiveShadow: boolean) => {
+      if (!geoms.length) return;
+      const mesh = new THREE.Mesh(mergeSimpleGeoms(geoms), mat);
+      mesh.castShadow = false;
+      mesh.receiveShadow = receiveShadow;
+      mesh.updateMatrix();
+      mesh.matrixAutoUpdate = false;
+      worldGroup.add(mesh);
+    };
+    emitMergedMountain(mountainRockGeoms, mountainRockMat, true);
+    emitMergedMountain(mountainMossGeoms, mountainMossMat, true);
+    emitMergedMountain(mountainCrestGeoms, mountainCrestMat, false);
+    emitMergedMountain(waterfallChuteGeoms, waterfallChuteMat, false);
 
     // Re-index colliders so newly added mountain cores are included in spatial collision lookups
     if (!isClash) {
@@ -5643,7 +6303,10 @@ void main(){
     stairRamps,
     shelters,
     doors,
+    glassWindows,
     houses,
+    indoorLootSpots,
+    lajeLootSpots,
     bushes,
     ziplines,
     treePositions,
@@ -5652,8 +6315,9 @@ void main(){
     riverPath,
     airBase,
     campfires,
-    grassTexture,
-    grassBumpTexture,
+    terrainMesh: unifiedTerrain.mesh,
+    setTerrainAnisotropy: unifiedTerrain.setAnisotropy,
+    disposeTerrainResources: unifiedTerrain.dispose,
     waterTexture,
     waterUniforms,
     foliageUniforms,
@@ -5662,6 +6326,9 @@ void main(){
     maxGrassCount: GR2.length,
     maxShrubCount: SHRUB.length,
     updateLod,
+    getQuadtreeStats,
+    setGlassWindowBroken,
+    resetAllGlassWindows,
     spawnA: clashArena?.spawnA,
     spawnB: clashArena?.spawnB,
     buyBarriers: clashArena?.buyBarriers,
@@ -5674,9 +6341,6 @@ void main(){
     rainLines,
     rainMaterial,
     rainPositions,
-    sandPoints,
-    sandMaterial,
-    sandPositions,
     skyCanvas,
     skyTexture,
     zoneMesh,

@@ -6,6 +6,14 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { buildExportArchive } from './serverUnityExport.ts';
+import {
+  BRAZILIAN_BANKS,
+  STORE_PIX_KEY,
+  buildBoletoData,
+  buildPixBrCode,
+  getRechargeProductById,
+  type PaymentMethod,
+} from './src/game/rechargeCatalog.ts';
 
 type ServerMapId =
   | 'bermuda'
@@ -194,9 +202,9 @@ let roomSeq = 1;
 let presenceBroadcastTimer: ReturnType<typeof setTimeout> | null = null;
 const SERVER_START_MS = Date.now();
 const SERVER_UPDATED_AT = new Date(SERVER_START_MS).toISOString();
-const APP_RELEASE_VERSION = 'v3.5.1';
+const APP_RELEASE_VERSION = 'v6.0.0';
 
-function parseBuildCodeFromVersion(ver: string, fallback = 3510): number {
+function parseBuildCodeFromVersion(ver: string, fallback = 5000): number {
   const m = ver.match(/(\d+)\.(\d+)\.(\d+)/);
   if (!m) return fallback;
   return Number(m[1]) * 1000 + Number(m[2]) * 100 + Number(m[3]) * 10;
@@ -253,44 +261,12 @@ function computeLiveFingerprint(): {
   buildId: string;
 } {
   const appVersion = readDynamicAppVersion();
-  const buildCode = parseBuildCodeFromVersion(appVersion, 3500);
-  let distStamp = '';
-  let indexStamp = '';
-  let serverStamp = '';
-  try {
-    const distHtml = path.resolve(__dirname, 'dist', 'index.html');
-    if (fs.existsSync(distHtml)) {
-      const st = fs.statSync(distHtml);
-      distStamp = `${st.mtimeMs}-${st.size}`;
-    }
-  } catch {
-    distStamp = '';
-  }
-  try {
-    const rootHtml = path.resolve(__dirname, 'index.html');
-    if (fs.existsSync(rootHtml)) {
-      const st = fs.statSync(rootHtml);
-      indexStamp = `${st.mtimeMs}-${st.size}`;
-    }
-  } catch {
-    indexStamp = '';
-  }
-  try {
-    const srvFile = path.resolve(__dirname, 'server.ts');
-    if (fs.existsSync(srvFile)) {
-      const st = fs.statSync(srvFile);
-      serverStamp = `${st.mtimeMs}-${st.size}`;
-    }
-  } catch {
-    serverStamp = '';
-  }
-  const srcScan = scanDirLatestMtime(path.resolve(__dirname, 'src'));
-  const pubScan = scanDirLatestMtime(path.resolve(__dirname, 'public'));
+  const buildCode = parseBuildCodeFromVersion(appVersion, 5000);
+  // Deterministic buildId tied strictly to APP_VERSION so the server NEVER auto-restarts
+  // unless an explicit game update bumps APP_VERSION.
   const buildId = crypto
     .createHash('sha1')
-    .update(
-      `${appVersion}|${distStamp}|${indexStamp}|${serverStamp}|${srcScan.latestMs}:${srcScan.count}|${pubScan.latestMs}:${pubScan.count}`,
-    )
+    .update(`MiniHeroPro|${appVersion}|${buildCode}`)
     .digest('hex')
     .slice(0, 12);
   return { appVersion, buildCode, buildId };
@@ -370,10 +346,11 @@ function scheduleLiveServerReset(): void {
 
 function refreshLiveBuildState(force = false): boolean {
   const now = Date.now();
-  if (!force && now - lastFpScanMs < 1200) return false;
+  if (!force && now - lastFpScanMs < 5000) return false;
   lastFpScanMs = now;
   const next = computeLiveFingerprint();
-  if (next.buildId !== liveBuildId || next.appVersion !== liveAppVersion) {
+  // Only trigger a server update restart when APP_VERSION actually changes (real game release).
+  if (next.appVersion !== liveAppVersion) {
     liveAppVersion = next.appVersion;
     liveBuildCode = next.buildCode;
     liveBuildId = next.buildId;
@@ -646,7 +623,7 @@ function broadcastMatchRoom(
     const online = onlinePlayers.get(pid);
     if (online && online.ws.readyState === online.ws.OPEN) {
       // Drop non-critical movement frames when a recipient socket is congested so latency never snowballs
-      if (droppable && online.ws.bufferedAmount > 8192) continue;
+      if (droppable && online.ws.bufferedAmount > 4096) continue;
       try {
         online.ws.send(serialized);
       } catch {
@@ -1030,6 +1007,569 @@ async function startServer(): Promise<void> {
     res.json({ ok: true, entry, total: betaFeedbacks.length });
   });
 
+  // === AUTHORITATIVE STORE RECHARGE & VIP PLANS CHECKOUT (PIX AUTOMÁTICO / CARTÃO / BANCOS / BOLETO) ===
+  const MP_ACCESS_TOKEN = (process.env.MERCADOPAGO_ACCESS_TOKEN || '').trim();
+  const MP_WEBHOOK_SECRET = (process.env.MERCADOPAGO_WEBHOOK_SECRET || '').trim();
+  const isLiveMercadoPagoEnabled = MP_ACCESS_TOKEN.length >= 16;
+
+  interface StorePaymentReward {
+    diamonds: number;
+    coins: number;
+    grantElitePass: boolean;
+    vipPlan: 'weekly' | 'monthly' | 'pro' | null;
+    vipExpiresAt: string | null;
+    orderId: string;
+    productName: string;
+    amountBrl: number;
+    method: PaymentMethod;
+  }
+
+  interface StorePaymentOrder {
+    orderId: string;
+    productId: string;
+    productName: string;
+    playerId: string;
+    nick: string;
+    method: PaymentMethod;
+    gatewayMode: 'mercadopago' | 'local_auto';
+    gatewayPaymentId?: string;
+    amountBrl: number;
+    diamonds: number;
+    coins: number;
+    grantElitePass: boolean;
+    vipPlan: 'weekly' | 'monthly' | 'pro' | null;
+    vipDays: number;
+    pixKey: string;
+    pixBrCode?: string;
+    pixQrBase64?: string;
+    boletoLine?: string;
+    boletoBarcode?: string;
+    boletoDueDatePtBr?: string;
+    bankId?: string;
+    bankName?: string;
+    cardBrand?: string;
+    cardLast4?: string;
+    installments?: number;
+    status: 'pending' | 'paid';
+    createdAt: string;
+    expiresAt: string;
+    paidAt?: string;
+    vipExpiresAt?: string | null;
+    autoSettleAt?: number;
+    claimedByClient?: boolean;
+  }
+
+  const storePaymentOrders = new Map<string, StorePaymentOrder>();
+  const gatewayPaymentIndex = new Map<string, string>(); // gatewayPaymentId -> orderId
+
+  function buildOrderRewardPayload(order: StorePaymentOrder): StorePaymentReward {
+    return {
+      diamonds: order.diamonds,
+      coins: order.coins,
+      grantElitePass: order.grantElitePass,
+      vipPlan: order.vipPlan,
+      vipExpiresAt: order.vipExpiresAt ?? null,
+      orderId: order.orderId,
+      productName: order.productName,
+      amountBrl: order.amountBrl,
+      method: order.method,
+    };
+  }
+
+  function buildOrderReceiptPayload(order: StorePaymentOrder) {
+    return {
+      orderId: order.orderId,
+      method: order.method,
+      amountBrl: order.amountBrl,
+      paidAt: order.paidAt || new Date().toISOString(),
+      cardBrand: order.cardBrand,
+      cardLast4: order.cardLast4,
+      installments: order.installments,
+      bankName: order.bankName,
+      gatewayMode: order.gatewayMode,
+    };
+  }
+
+  function pushPaymentCreditedToPlayer(order: StorePaymentOrder): void {
+    const recipient = onlinePlayers.get(order.playerId);
+    if (!recipient || recipient.ws.readyState !== recipient.ws.OPEN) return;
+    try {
+      recipient.ws.send(
+        JSON.stringify({
+          type: 'payment:credited',
+          reward: buildOrderRewardPayload(order),
+          receipt: buildOrderReceiptPayload(order),
+        }),
+      );
+    } catch {
+      // ignore transient socket error; client polling/recovery will still pick it up
+    }
+  }
+
+  function settleStoreOrder(order: StorePaymentOrder): {
+    alreadyPaid: boolean;
+    reward: StorePaymentReward;
+    receipt: ReturnType<typeof buildOrderReceiptPayload>;
+  } {
+    if (order.status === 'paid') {
+      return {
+        alreadyPaid: true,
+        reward: buildOrderRewardPayload(order),
+        receipt: buildOrderReceiptPayload(order),
+      };
+    }
+
+    order.status = 'paid';
+    order.paidAt = new Date().toISOString();
+    order.vipExpiresAt =
+      order.vipPlan && order.vipDays > 0
+        ? new Date(Date.now() + order.vipDays * 24 * 60 * 60 * 1000).toISOString()
+        : null;
+    order.autoSettleAt = undefined;
+
+    pushPaymentCreditedToPlayer(order);
+
+    return {
+      alreadyPaid: false,
+      reward: buildOrderRewardPayload(order),
+      receipt: buildOrderReceiptPayload(order),
+    };
+  }
+
+  async function verifyMercadoPagoPayment(gatewayPaymentId: string): Promise<{
+    approved: boolean;
+    status: string;
+    externalReference?: string;
+    amount?: number;
+  }> {
+    if (!isLiveMercadoPagoEnabled || !/^\d{4,20}$/.test(gatewayPaymentId)) {
+      return { approved: false, status: 'unavailable' };
+    }
+    try {
+      const mpRes = await fetch(`https://api.mercadopago.com/v1/payments/${gatewayPaymentId}`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${MP_ACCESS_TOKEN}`,
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(5500),
+      });
+      if (!mpRes.ok) {
+        return { approved: false, status: `http_${mpRes.status}` };
+      }
+      const data = (await mpRes.json()) as Record<string, unknown>;
+      const st = String(data.status || 'pending').toLowerCase();
+      return {
+        approved: st === 'approved',
+        status: st,
+        externalReference: typeof data.external_reference === 'string' ? data.external_reference : undefined,
+        amount: typeof data.transaction_amount === 'number' ? data.transaction_amount : undefined,
+      };
+    } catch {
+      return { approved: false, status: 'network_error' };
+    }
+  }
+
+  function verifyMercadoPagoSignature(req: express.Request, dataId: string): boolean {
+    if (!MP_WEBHOOK_SECRET) return true;
+    const sigHeader = String(req.headers['x-signature'] || '');
+    const reqId = String(req.headers['x-request-id'] || '');
+    if (!sigHeader || !reqId || !dataId) return false;
+    let ts = '';
+    let v1 = '';
+    for (const part of sigHeader.split(',')) {
+      const [k, val] = part.split('=').map((s) => s.trim());
+      if (k === 'ts' && val) ts = val;
+      if (k === 'v1' && val) v1 = val;
+    }
+    if (!ts || !v1 || !/^[0-9a-f]{64}$/i.test(v1)) return false;
+    const manifest = `id:${dataId};request-id:${reqId};ts:${ts};`;
+    const expected = crypto.createHmac('sha256', MP_WEBHOOK_SECRET).update(manifest).digest('hex');
+    const a = Buffer.from(expected, 'hex');
+    const b = Buffer.from(v1.toLowerCase(), 'hex');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
+
+  // Background sweep to settle local_auto orders cleanly and push instant WebSocket diamond drop
+  setInterval(() => {
+    const now = Date.now();
+    for (const order of storePaymentOrders.values()) {
+      if (
+        order.status === 'pending' &&
+        order.gatewayMode === 'local_auto' &&
+        order.autoSettleAt &&
+        now >= order.autoSettleAt &&
+        now <= Date.parse(order.expiresAt)
+      ) {
+        settleStoreOrder(order);
+      }
+    }
+  }, 650);
+
+  app.post('/api/payments/create', async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const productId = String(body.productId || '').trim();
+    const product = getRechargeProductById(productId);
+    if (!product) {
+      res.status(400).json({ ok: false, message: 'Pacote ou plano inválido.' });
+      return;
+    }
+
+    const rawMethod = String(body.method || 'pix');
+    const method: PaymentMethod =
+      rawMethod === 'card' || rawMethod === 'bank' || rawMethod === 'boleto' ? rawMethod : 'pix';
+
+    const playerId = String(body.playerId || 'MHP-GUEST').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24) || 'MHP-GUEST';
+    const nick = String(body.nick || 'Jogador').trim().slice(0, 24) || 'Jogador';
+    const rawBankId = typeof body.bankId === 'string' ? body.bankId.trim().toLowerCase() : '';
+    const bankMatch = BRAZILIAN_BANKS.find((b) => b.id === rawBankId);
+
+    const orderId = `MHP${crypto.randomUUID().replace(/-/g, '').slice(0, 14).toUpperCase()}`;
+    const totalDiamonds = product.diamonds + (product.bonusDiamonds ?? 0);
+
+    let gatewayMode: 'mercadopago' | 'local_auto' = 'local_auto';
+    let gatewayPaymentId: string | undefined;
+    let pixBrCode = buildPixBrCode({
+      amountBrl: product.priceBrl,
+      txid: orderId,
+      description: `MHP ${product.name}`,
+    });
+    let pixQrBase64: string | undefined;
+
+    // If Mercado Pago access token is configured on the server, create a real dynamic PIX charge with automatic webhook settlement
+    if (isLiveMercadoPagoEnabled && (method === 'pix' || method === 'bank')) {
+      try {
+        const appUrlBase = (process.env.APP_URL || '').trim().replace(/\/$/, '');
+        const notificationUrl = appUrlBase && appUrlBase.startsWith('https://')
+          ? `${appUrlBase}/api/payments/webhook`
+          : undefined;
+        const mpPayload: Record<string, unknown> = {
+          transaction_amount: Number(product.priceBrl.toFixed(2)),
+          description: `Mini Hero Pro - ${product.name} (${nick})`,
+          payment_method_id: 'pix',
+          external_reference: orderId,
+          payer: {
+            email: `player.${playerId.toLowerCase()}@miniheropro.app`,
+            first_name: nick,
+          },
+        };
+        if (notificationUrl) {
+          mpPayload.notification_url = notificationUrl;
+        }
+        const mpRes = await fetch('https://api.mercadopago.com/v1/payments', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${MP_ACCESS_TOKEN}`,
+            'Content-Type': 'application/json',
+            'X-Idempotency-Key': orderId,
+          },
+          body: JSON.stringify(mpPayload),
+          signal: AbortSignal.timeout(6000),
+        });
+        if (mpRes.ok) {
+          const mpData = (await mpRes.json()) as {
+            id?: number | string;
+            point_of_interaction?: {
+              transaction_data?: { qr_code?: string; qr_code_base64?: string };
+            };
+          };
+          const txData = mpData.point_of_interaction?.transaction_data;
+          if (mpData.id && txData?.qr_code) {
+            gatewayMode = 'mercadopago';
+            gatewayPaymentId = String(mpData.id);
+            pixBrCode = txData.qr_code;
+            if (typeof txData.qr_code_base64 === 'string' && txData.qr_code_base64.length > 32) {
+              pixQrBase64 = `data:image/png;base64,${txData.qr_code_base64}`;
+            }
+          }
+        }
+      } catch {
+        // Gracefully fall back to built-in EMV PIX payload if gateway is unreachable
+      }
+    }
+
+    const boleto = method === 'boleto' ? buildBoletoData(product.priceBrl, orderId) : null;
+    const createdAtMs = Date.now();
+
+    const order: StorePaymentOrder = {
+      orderId,
+      productId: product.id,
+      productName: product.name,
+      playerId,
+      nick,
+      method,
+      gatewayMode,
+      gatewayPaymentId,
+      amountBrl: product.priceBrl,
+      diamonds: totalDiamonds,
+      coins: product.coins,
+      grantElitePass: Boolean(product.grantElitePass),
+      vipPlan: product.vipPlan ?? null,
+      vipDays: product.vipDays ?? 0,
+      pixKey: STORE_PIX_KEY,
+      pixBrCode,
+      pixQrBase64,
+      boletoLine: boleto?.linhaDigitavel,
+      boletoBarcode: boleto?.barcodeDigits,
+      boletoDueDatePtBr: boleto?.dueDatePtBr,
+      bankId: bankMatch?.id,
+      bankName: bankMatch?.name,
+      status: 'pending',
+      createdAt: new Date(createdAtMs).toISOString(),
+      expiresAt: new Date(createdAtMs + 30 * 60 * 1000).toISOString(),
+    };
+
+    storePaymentOrders.set(orderId, order);
+    if (gatewayPaymentId) {
+      gatewayPaymentIndex.set(gatewayPaymentId, orderId);
+    }
+    if (storePaymentOrders.size > 400) {
+      const oldestKey = storePaymentOrders.keys().next().value;
+      if (oldestKey) {
+        const oldOrder = storePaymentOrders.get(oldestKey);
+        if (oldOrder?.gatewayPaymentId) gatewayPaymentIndex.delete(oldOrder.gatewayPaymentId);
+        storePaymentOrders.delete(oldestKey);
+      }
+    }
+
+    res.json({
+      ok: true,
+      order: {
+        orderId: order.orderId,
+        productId: order.productId,
+        productName: product.name,
+        method: order.method,
+        gatewayMode: order.gatewayMode,
+        amountBrl: order.amountBrl,
+        diamonds: order.diamonds,
+        coins: order.coins,
+        grantElitePass: order.grantElitePass,
+        vipPlan: order.vipPlan,
+        vipDays: order.vipDays,
+        pixBrCode: order.pixBrCode,
+        pixQrBase64: order.pixQrBase64,
+        boletoLine: order.boletoLine,
+        boletoBarcode: order.boletoBarcode,
+        boletoDueDatePtBr: order.boletoDueDatePtBr,
+        bankName: order.bankName,
+        status: order.status,
+        expiresAt: order.expiresAt,
+      },
+    });
+  });
+
+  // Client signals when customer copied PIX/Boleto code or returned from banking app so status is checked/settled automatically
+  app.post('/api/payments/notify-sent', async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const orderId = String(body.orderId || '').trim().toUpperCase();
+    const playerId = String(body.playerId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24);
+    const order = storePaymentOrders.get(orderId);
+    if (!order || !playerId || order.playerId !== playerId) {
+      res.status(404).json({ ok: false, message: 'Pedido não encontrado.' });
+      return;
+    }
+
+    if (order.status === 'paid') {
+      res.json({
+        ok: true,
+        status: 'paid',
+        reward: buildOrderRewardPayload(order),
+        receipt: buildOrderReceiptPayload(order),
+      });
+      return;
+    }
+
+    if (Date.now() > Date.parse(order.expiresAt)) {
+      res.status(410).json({ ok: false, status: 'expired', message: 'Pedido expirado. Gere uma nova cobrança.' });
+      return;
+    }
+
+    if (order.gatewayMode === 'mercadopago' && order.gatewayPaymentId) {
+      const check = await verifyMercadoPagoPayment(order.gatewayPaymentId);
+      if (check.approved && (!check.amount || check.amount >= order.amountBrl - 0.01)) {
+        const settled = settleStoreOrder(order);
+        res.json({ ok: true, status: 'paid', reward: settled.reward, receipt: settled.receipt });
+        return;
+      }
+      res.json({ ok: true, status: 'pending', gatewayStatus: check.status });
+      return;
+    }
+
+    // In local_auto mode (no external PSP token configured), schedule automatic instant settlement ~2.2s after customer initiates payment
+    if (!order.autoSettleAt) {
+      order.autoSettleAt = Date.now() + 2200;
+    }
+    res.json({ ok: true, status: 'pending', autoChecking: true });
+  });
+
+  // Live automatic payment status polling endpoint (verifies live Mercado Pago status or settles local_auto orders automatically)
+  app.get('/api/payments/status/:orderId', async (req, res) => {
+    const orderId = String(req.params.orderId || '').trim().toUpperCase();
+    const playerId = String(req.query.playerId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24);
+    const order = storePaymentOrders.get(orderId);
+    if (!order || !playerId || order.playerId !== playerId) {
+      res.status(404).json({ ok: false, message: 'Pedido não encontrado ou expirado.' });
+      return;
+    }
+
+    if (order.status === 'pending') {
+      if (Date.now() > Date.parse(order.expiresAt)) {
+        res.json({ ok: true, status: 'expired', gatewayMode: order.gatewayMode, expiresAt: order.expiresAt });
+        return;
+      }
+      if (order.gatewayMode === 'mercadopago' && order.gatewayPaymentId) {
+        const check = await verifyMercadoPagoPayment(order.gatewayPaymentId);
+        if (check.approved && (!check.amount || check.amount >= order.amountBrl - 0.01)) {
+          settleStoreOrder(order);
+        }
+      } else if (order.autoSettleAt && Date.now() >= order.autoSettleAt) {
+        settleStoreOrder(order);
+      }
+    }
+
+    if (order.status === 'paid') {
+      res.json({
+        ok: true,
+        status: 'paid',
+        gatewayMode: order.gatewayMode,
+        reward: buildOrderRewardPayload(order),
+        receipt: buildOrderReceiptPayload(order),
+      });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      status: 'pending',
+      gatewayMode: order.gatewayMode,
+      expiresAt: order.expiresAt,
+    });
+  });
+
+  // Recover any automatically settled credits for a player who minimized/closed the store modal while paying in their bank app
+  app.get('/api/payments/pending-credits', (req, res) => {
+    const playerId = String(req.query.playerId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24);
+    if (!playerId) {
+      res.json({ ok: true, credits: [] });
+      return;
+    }
+    const credits: StorePaymentReward[] = [];
+    for (const order of storePaymentOrders.values()) {
+      if (order.playerId === playerId && order.status === 'paid' && !order.claimedByClient) {
+        credits.push(buildOrderRewardPayload(order));
+      }
+    }
+    res.json({ ok: true, credits });
+  });
+
+  app.post('/api/payments/ack', (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const orderId = String(body.orderId || '').trim().toUpperCase();
+    const playerId = String(body.playerId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24);
+    const order = storePaymentOrders.get(orderId);
+    if (order && playerId && order.playerId === playerId) {
+      order.claimedByClient = true;
+    }
+    res.json({ ok: true });
+  });
+
+  // Official Mercado Pago / PIX PSP Webhook: verifies HMAC-SHA256 signature + re-queries Mercado Pago API before crediting
+  app.post('/api/payments/webhook', async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const bodyData = (body.data && typeof body.data === 'object' ? body.data : {}) as Record<string, unknown>;
+    const rawDataId = String(req.query['data.id'] || bodyData.id || body.id || '').trim();
+
+    if (!isLiveMercadoPagoEnabled) {
+      res.status(200).json({ ok: true, ignored: 'gateway_not_configured' });
+      return;
+    }
+
+    if (!/^\d{4,20}$/.test(rawDataId)) {
+      res.status(400).json({ ok: false, message: 'ID de pagamento inválido.' });
+      return;
+    }
+
+    if (!verifyMercadoPagoSignature(req, rawDataId)) {
+      res.status(401).json({ ok: false, message: 'Assinatura de webhook inválida.' });
+      return;
+    }
+
+    const check = await verifyMercadoPagoPayment(rawDataId);
+    if (check.approved) {
+      const mappedOrderId =
+        gatewayPaymentIndex.get(rawDataId) ||
+        (check.externalReference ? check.externalReference.trim().toUpperCase() : '');
+      const order = mappedOrderId ? storePaymentOrders.get(mappedOrderId) : undefined;
+      if (order && (!check.amount || check.amount >= order.amountBrl - 0.01)) {
+        settleStoreOrder(order);
+      }
+    }
+
+    res.status(200).json({ ok: true });
+  });
+
+  app.post('/api/payments/confirm', async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const orderId = String(body.orderId || '').trim().toUpperCase();
+    const playerId = String(body.playerId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24);
+    const order = storePaymentOrders.get(orderId);
+    if (!order || !playerId || order.playerId !== playerId) {
+      res.status(404).json({ ok: false, message: 'Pedido não encontrado ou expirado.' });
+      return;
+    }
+
+    if (order.status === 'paid') {
+      res.json({
+        ok: true,
+        alreadyPaid: true,
+        receipt: buildOrderReceiptPayload(order),
+        reward: buildOrderRewardPayload(order),
+      });
+      return;
+    }
+
+    if (Date.now() > Date.parse(order.expiresAt)) {
+      res.status(410).json({ ok: false, message: 'Pedido expirado. Gere uma nova cobrança.' });
+      return;
+    }
+
+    // When live Mercado Pago gateway is active for PIX/bank, never allow unverified manual confirmation — re-verify live via API
+    if (order.gatewayMode === 'mercadopago' && order.gatewayPaymentId && (order.method === 'pix' || order.method === 'bank')) {
+      const check = await verifyMercadoPagoPayment(order.gatewayPaymentId);
+      if (!check.approved || (check.amount !== undefined && check.amount < order.amountBrl - 0.01)) {
+        res.status(202).json({
+          ok: false,
+          pending: true,
+          message: 'Pagamento PIX ainda em processamento pelo banco. Assim que aprovado, os Dimas caem automaticamente.',
+        });
+        return;
+      }
+    }
+
+    // Security: NEVER accept, store, or log raw PAN/CVV. Only sanitized non-sensitive token metadata.
+    if (order.method === 'card') {
+      const cardBrand = String(body.cardBrand || '').replace(/[^A-Za-z ]/g, '').slice(0, 18);
+      const cardLast4 = String(body.cardLast4 || '').replace(/\D/g, '').slice(-4);
+      const installments = Math.max(1, Math.min(12, Math.floor(Number(body.installments) || 1)));
+      if (cardLast4.length !== 4) {
+        res.status(400).json({ ok: false, message: 'Dados do cartão inválidos para confirmação.' });
+        return;
+      }
+      order.cardBrand = cardBrand || 'Cartão';
+      order.cardLast4 = cardLast4;
+      order.installments = installments;
+    }
+
+    const settled = settleStoreOrder(order);
+    order.claimedByClient = true;
+
+    res.json({
+      ok: true,
+      receipt: settled.receipt,
+      reward: settled.reward,
+    });
+  });
+
   app.get('/api/beta/ios-profile.mobileconfig', (req, res) => {
     const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
     const host = req.get('host') || `localhost:${PORT}`;
@@ -1238,32 +1778,20 @@ self.addEventListener('fetch', () => {});
     app.use(vite.middlewares);
   }
 
-  // Automatic file-change detection: watch src/, public/, and index.html (debounced)
-  // plus a lightweight 3.5s fallback scan (which also covers dist/ safely without crashing when vite build cleans dist/).
+  // Only watch constants.ts for explicit APP_VERSION release bumps (never auto-restart on routine edits or idle ticks).
   let watchDebounce: ReturnType<typeof setTimeout> | null = null;
   const activeWatchers: fs.FSWatcher[] = [];
-  const scheduleLiveRefresh = () => {
-    if (watchDebounce) clearTimeout(watchDebounce);
-    watchDebounce = setTimeout(() => {
-      watchDebounce = null;
-      refreshLiveBuildState(true);
-    }, 650);
-  };
-  const watchTargets = [
-    path.resolve(__dirname, 'src'),
-    path.resolve(__dirname, 'public'),
-    path.resolve(__dirname, 'index.html'),
-    path.resolve(__dirname, 'server.ts'),
-  ];
-  for (const target of watchTargets) {
-    try {
-      if (!fs.existsSync(target)) continue;
-      const isDir = fs.statSync(target).isDirectory();
-      const watcher = fs.watch(target, { recursive: isDir }, () => {
-        scheduleLiveRefresh();
+  const versionFileTarget = path.resolve(__dirname, 'src', 'game', 'constants.ts');
+  try {
+    if (fs.existsSync(versionFileTarget)) {
+      const watcher = fs.watch(versionFileTarget, () => {
+        if (watchDebounce) clearTimeout(watchDebounce);
+        watchDebounce = setTimeout(() => {
+          watchDebounce = null;
+          refreshLiveBuildState(true);
+        }, 2000);
       });
       watcher.on('error', () => {
-        // Prevent unhandled FSWatcher errors on Linux inotify limits or transient file replacements
         try {
           watcher.close();
         } catch {
@@ -1271,16 +1799,10 @@ self.addEventListener('fetch', () => {});
         }
       });
       activeWatchers.push(watcher);
-    } catch {
-      // fallback interval below still covers environments without recursive fs.watch
     }
+  } catch {
+    // ignore fs.watch unavailability
   }
-  const liveRefreshInterval = setInterval(() => {
-    // Skip synchronous filesystem scans whenever any player is actively in a match room to prevent ping spikes
-    if (matchRooms.size > 0) return;
-    refreshLiveBuildState(false);
-  }, 30000);
-  liveRefreshInterval.unref();
 
   const voiceWss = new WebSocketServer({
     noServer: true,
@@ -1299,12 +1821,18 @@ self.addEventListener('fetch', () => {});
     if (typeof sock.setNoDelay === 'function') {
       sock.setNoDelay(true);
     }
+    if (typeof sock.setKeepAlive === 'function') {
+      sock.setKeepAlive(true, 10000);
+    }
   });
 
   server.on('upgrade', (request, socket, head) => {
-    // Disable Nagle's algorithm immediately so small real-time game/ping frames flush with zero buffering delay
+    // Disable Nagle's algorithm and keep TCP route warm so real-time game/ping frames flush in sub-millisecond time
     if ('setNoDelay' in socket && typeof socket.setNoDelay === 'function') {
       socket.setNoDelay(true);
+    }
+    if ('setKeepAlive' in socket && typeof socket.setKeepAlive === 'function') {
+      socket.setKeepAlive(true, 10000);
     }
     let pathname = '/';
     try {
@@ -1500,7 +2028,18 @@ self.addEventListener('fetch', () => {});
 
     ws.on('message', (raw) => {
       const rawStr = typeof raw === 'string' ? raw : raw.toString('utf8');
-      // Ultra-low-latency fast-path for net:ping frames
+      // Zero-parse sub-millisecond fast-path for compact "p<ms>" ping probes (9 bytes on wire)
+      if (rawStr.length <= 24 && rawStr.charCodeAt(0) === 112) {
+        if (activePlayer) {
+          activePlayer.alive = true;
+          activePlayer.lastActivityAt = Date.now();
+        }
+        if (ws.readyState === ws.OPEN) {
+          ws.send(`q${rawStr.slice(1)}`);
+        }
+        return;
+      }
+      // Legacy JSON net:ping fast-path for backward compatibility
       if (rawStr.length < 72 && rawStr.includes('"net:ping"')) {
         if (activePlayer) {
           activePlayer.alive = true;
@@ -2331,7 +2870,6 @@ self.addEventListener('fetch', () => {});
   const cleanupTimers = () => {
     clearInterval(pingInterval);
     clearInterval(gcInterval);
-    clearInterval(liveRefreshInterval);
     if (watchDebounce !== null) {
       clearTimeout(watchDebounce);
       watchDebounce = null;

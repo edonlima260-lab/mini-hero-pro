@@ -1024,6 +1024,9 @@
 
       function createVegetation(housePlots) {
         const vegGroup = new THREE.Group();
+        const mainGroup = new THREE.Group();
+        vegGroup.add(mainGroup);
+
         const rng = seededRandom(19273);
         const dummy = new THREE.Object3D();
         const color = new THREE.Color();
@@ -1033,6 +1036,273 @@
             if (Math.hypot(housePlots[i].x - x, housePlots[i].z - z) < pad) return true;
           }
           return false;
+        }
+
+        function mergeBasicGeometries(geoms) {
+          let totalVerts = 0;
+          let totalIdx = 0;
+          for (let g = 0; g < geoms.length; g++) {
+            const geo = geoms[g];
+            totalVerts += geo.attributes.position.count;
+            totalIdx += geo.index ? geo.index.count : geo.attributes.position.count;
+          }
+          const pos = new Float32Array(totalVerts * 3);
+          const norm = new Float32Array(totalVerts * 3);
+          const idx = new Uint32Array(totalIdx);
+          let vOff = 0;
+          let iOff = 0;
+          for (let g = 0; g < geoms.length; g++) {
+            const geo = geoms[g];
+            const p = geo.attributes.position;
+            const n = geo.attributes.normal;
+            pos.set(p.array, vOff * 3);
+            if (n) norm.set(n.array, vOff * 3);
+            if (geo.index) {
+              const gi = geo.index.array;
+              for (let k = 0; k < gi.length; k++) idx[iOff++] = gi[k] + vOff;
+            } else {
+              for (let k = 0; k < p.count; k++) idx[iOff++] = vOff + k;
+            }
+            vOff += p.count;
+            geo.dispose();
+          }
+          const out = new THREE.BufferGeometry();
+          out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+          out.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+          out.setIndex(new THREE.BufferAttribute(idx, 1));
+          return out;
+        }
+
+        // -----------------------------------------------------------------------
+        // Adaptive Density Spatial Quadtree + 3-State Frustum Culling + Dual-LOD
+        // -----------------------------------------------------------------------
+        const FRUSTUM_OUTSIDE = 0;
+        const FRUSTUM_INTERSECT = 1;
+        const FRUSTUM_INSIDE = 2;
+        const _projScreen = new THREE.Matrix4();
+        const _frustum = new THREE.Frustum();
+        const _camFwd = new THREE.Vector3();
+        const _sortNodes = Array.from({ length: 8 }, () => [null, null, null, null]);
+        const _sortDists = Array.from({ length: 8 }, () => new Float64Array(4));
+
+        function mixHash(h, v) {
+          return Math.imul((h ^ v) | 0, 16777619) | 0;
+        }
+
+        function classifyBoxFrustum(frustum, minX, minY, minZ, maxX, maxY, maxZ) {
+          const planes = frustum.planes;
+          let allInside = true;
+          for (let i = 0; i < 6; i++) {
+            const pl = planes[i];
+            const nx = pl.normal.x;
+            const ny = pl.normal.y;
+            const nz = pl.normal.z;
+            const c = pl.constant;
+            const px = nx >= 0 ? maxX : minX;
+            const py = ny >= 0 ? maxY : minY;
+            const pz = nz >= 0 ? maxZ : minZ;
+            if (nx * px + ny * py + nz * pz + c < 0) return FRUSTUM_OUTSIDE;
+            if (allInside) {
+              const qx = nx >= 0 ? minX : maxX;
+              const qy = ny >= 0 ? minY : maxY;
+              const qz = nz >= 0 ? minZ : maxZ;
+              if (nx * qx + ny * qy + nz * qz + c < 0) allInside = false;
+            }
+          }
+          return allInside ? FRUSTUM_INSIDE : FRUSTUM_INTERSECT;
+        }
+
+        function boxMinDistSqXZ(x, z, minX, minZ, maxX, maxZ) {
+          const dx = x < minX ? minX - x : x > maxX ? x - maxX : 0;
+          const dz = z < minZ ? minZ - z : z > maxZ ? z - maxZ : 0;
+          return dx * dx + dz * dz;
+        }
+
+        function boxMaxDistSqXZ(x, z, minX, minZ, maxX, maxZ) {
+          const dx = Math.max(Math.abs(x - minX), Math.abs(x - maxX));
+          const dz = Math.max(Math.abs(z - minZ), Math.abs(z - maxZ));
+          return dx * dx + dz * dz;
+        }
+
+        const quadtreeLayers = [];
+
+        function createQuadtreeLayer({
+          kind,
+          lod0Geo,
+          lod1Geo,
+          material,
+          items,
+          castShadow,
+          receiveShadow,
+          nearDist,
+          farDist,
+          aabbPad,
+          maxLeaf,
+          minCell,
+        }) {
+          const count = items.length;
+          if (!count) return null;
+
+          const posXYZ = new Float32Array(count * 3);
+          const matrices = new Float32Array(count * 16);
+          const colors = new Float32Array(count * 3);
+
+          let gMinX = Infinity, gMaxX = -Infinity, gMinZ = Infinity, gMaxZ = -Infinity;
+          for (let i = 0; i < count; i++) {
+            const it = items[i];
+            posXYZ[i * 3] = it.x;
+            posXYZ[i * 3 + 1] = it.y;
+            posXYZ[i * 3 + 2] = it.z;
+            if (it.x < gMinX) gMinX = it.x;
+            if (it.x > gMaxX) gMaxX = it.x;
+            if (it.z < gMinZ) gMinZ = it.z;
+            if (it.z > gMaxZ) gMaxZ = it.z;
+
+            dummy.position.set(it.x, it.y, it.z);
+            dummy.rotation.set(it.rx || 0, it.ry || 0, it.rz || 0);
+            dummy.scale.set(it.sx, it.sy, it.sz);
+            dummy.updateMatrix();
+            matrices.set(dummy.matrix.elements, i * 16);
+            colors[i * 3] = it.r;
+            colors[i * 3 + 1] = it.g;
+            colors[i * 3 + 2] = it.b;
+          }
+
+          const order = new Uint32Array(count);
+          for (let i = 0; i < count; i++) order[i] = i;
+          const scratch = new Uint32Array(count);
+          let nextId = 1;
+
+          function buildNode(start, end, cMinX, cMinZ, cMaxX, cMaxZ, depth) {
+            const id = nextId++;
+            const n = end - start;
+            let minX = Infinity, minY = Infinity, minZ = Infinity;
+            let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+            for (let k = start; k < end; k++) {
+              const i3 = order[k] * 3;
+              const x = posXYZ[i3], y = posXYZ[i3 + 1], z = posXYZ[i3 + 2];
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+              if (z < minZ) minZ = z;
+              if (z > maxZ) maxZ = z;
+            }
+            const area = Math.max(48, Math.max(4, maxX - minX) * Math.max(4, maxZ - minZ));
+            const density = n / area;
+            const highThresh = kind === 'grass' ? 0.022 : 0.011;
+            const medThresh = kind === 'grass' ? 0.01 : 0.005;
+            const densityTier = density >= highThresh ? 2 : density >= medThresh ? 1 : 0;
+
+            minX -= aabbPad;
+            minY -= aabbPad * 0.5;
+            minZ -= aabbPad;
+            maxX += aabbPad;
+            maxY += aabbPad * 1.6;
+            maxZ += aabbPad;
+            const cx = (minX + maxX) * 0.5;
+            const cz = (minZ + maxZ) * 0.5;
+
+            const effMaxLeaf = densityTier === 2 ? Math.max(14, Math.floor(maxLeaf * 0.72)) : maxLeaf;
+            if (n <= effMaxLeaf || depth >= 5 || (cMaxX - cMinX <= minCell && cMaxZ - cMinZ <= minCell)) {
+              return { id, minX, minY, minZ, maxX, maxY, maxZ, cx, cz, start, end, densityTier, children: null };
+            }
+
+            const midX = (cMinX + cMaxX) * 0.5;
+            const midZ = (cMinZ + cMaxZ) * 0.5;
+            let c0 = 0, c1 = 0, c2 = 0, c3 = 0;
+            for (let k = start; k < end; k++) {
+              const i3 = order[k] * 3;
+              const q = (posXYZ[i3] >= midX ? 1 : 0) | (posXYZ[i3 + 2] >= midZ ? 2 : 0);
+              if (q === 0) c0++;
+              else if (q === 1) c1++;
+              else if (q === 2) c2++;
+              else c3++;
+            }
+            if (c0 === n || c1 === n || c2 === n || c3 === n) {
+              return { id, minX, minY, minZ, maxX, maxY, maxZ, cx, cz, start, end, densityTier, children: null };
+            }
+
+            const o0 = start, o1 = o0 + c0, o2 = o1 + c1, o3 = o2 + c2;
+            let w0 = o0, w1 = o1, w2 = o2, w3 = o3;
+            for (let k = start; k < end; k++) {
+              const orig = order[k];
+              const i3 = orig * 3;
+              const q = (posXYZ[i3] >= midX ? 1 : 0) | (posXYZ[i3 + 2] >= midZ ? 2 : 0);
+              if (q === 0) scratch[w0++] = orig;
+              else if (q === 1) scratch[w1++] = orig;
+              else if (q === 2) scratch[w2++] = orig;
+              else scratch[w3++] = orig;
+            }
+            for (let k = start; k < end; k++) order[k] = scratch[k];
+
+            return {
+              id,
+              minX, minY, minZ, maxX, maxY, maxZ, cx, cz, start, end, densityTier,
+              children: [
+                c0 > 0 ? buildNode(o0, o1, cMinX, cMinZ, midX, midZ, depth + 1) : null,
+                c1 > 0 ? buildNode(o1, o2, midX, cMinZ, cMaxX, midZ, depth + 1) : null,
+                c2 > 0 ? buildNode(o2, o3, cMinX, midZ, midX, cMaxZ, depth + 1) : null,
+                c3 > 0 ? buildNode(o3, end, midX, midZ, cMaxX, cMaxZ, depth + 1) : null,
+              ],
+            };
+          }
+
+          const root = buildNode(0, count, gMinX - 1, gMinZ - 1, gMaxX + 1, gMaxZ + 1, 0);
+
+          // Reorder flat buffers into contiguous Quadtree leaf layout for bulk Float32Array.set()
+          const sPos = new Float32Array(count * 3);
+          const sMat = new Float32Array(count * 16);
+          const sCol = new Float32Array(count * 3);
+          for (let dst = 0; dst < count; dst++) {
+            const src = order[dst];
+            const s3 = src * 3, d3 = dst * 3;
+            sPos[d3] = posXYZ[s3]; sPos[d3 + 1] = posXYZ[s3 + 1]; sPos[d3 + 2] = posXYZ[s3 + 2];
+            sCol[d3] = colors[s3]; sCol[d3 + 1] = colors[s3 + 1]; sCol[d3 + 2] = colors[s3 + 2];
+            sMat.set(matrices.subarray(src * 16, src * 16 + 16), dst * 16);
+          }
+
+          const m0 = new THREE.InstancedMesh(lod0Geo, material, count);
+          m0.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+          m0.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
+          m0.instanceColor.setUsage(THREE.DynamicDrawUsage);
+          m0.castShadow = castShadow;
+          m0.receiveShadow = receiveShadow;
+          m0.frustumCulled = false;
+          mainGroup.add(m0);
+
+          let m1 = null;
+          if (lod1Geo) {
+            m1 = new THREE.InstancedMesh(lod1Geo, material, count);
+            m1.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            m1.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
+            m1.instanceColor.setUsage(THREE.DynamicDrawUsage);
+            m1.castShadow = false;
+            m1.receiveShadow = receiveShadow;
+            m1.frustumCulled = false;
+            m1.count = 0;
+            m1.visible = false;
+            mainGroup.add(m1);
+          }
+
+          const layer = {
+            kind,
+            count,
+            posXYZ: sPos,
+            matrices: sMat,
+            colors: sCol,
+            m0,
+            m1,
+            nearDist,
+            farDist,
+            root,
+            lastC0: -1,
+            lastC1: -1,
+            lastSig0: 0,
+            lastSig1: 0,
+          };
+          quadtreeLayers.push(layer);
+          return layer;
         }
 
         function buildGrassTuftGeometry() {
@@ -1068,6 +1338,19 @@
           return g;
         }
 
+        function buildGrassTuftLod1Geo() {
+          const parts = [];
+          for (let k = 0; k < 2; k++) {
+            const p = new THREE.PlaneGeometry(0.68, 0.72, 1, 1);
+            p.translate(0, 0.36, 0);
+            p.rotateY((k * Math.PI) / 2 + 0.3);
+            p.computeVertexNormals();
+            parts.push(p);
+          }
+          return mergeBasicGeometries(parts);
+        }
+
+        // 1. Tall Grass Tufts (1,450 instances grouped in Adaptive Density Quadtree + Dual-LOD)
         const grassUniforms = { uTime: { value: 0 } };
         const grassMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, side: THREE.DoubleSide });
         grassMat.onBeforeCompile = (shader) => {
@@ -1083,30 +1366,37 @@
             );
         };
 
-        const grassInst = new THREE.InstancedMesh(buildGrassTuftGeometry(), grassMat, 1450);
-        grassInst.receiveShadow = true;
-        let gCount = 0;
-        for (let attempt = 0; attempt < 6500 && gCount < 1450; attempt++) {
+        const grassItems = [];
+        for (let attempt = 0; attempt < 6500 && grassItems.length < 1450; attempt++) {
           const x = (rng() - 0.5) * 320;
           const z = (rng() - 0.5) * 320;
           const y = getTerrainHeight(x, z);
           if (y < 2.2 || y > 24 || getRoadFactor(x, z) > 0.22 || isNearHouse(x, z, 5.4)) continue;
-          dummy.position.set(x, y - 0.04, z);
-          dummy.rotation.set(0, rng() * Math.PI * 2, 0);
           const sc = 0.78 + rng() * 0.75;
-          dummy.scale.set(sc, sc * (0.85 + rng() * 0.5), sc);
-          dummy.updateMatrix();
-          grassInst.setMatrixAt(gCount, dummy.matrix);
           color.setHSL(0.26 + (rng() - 0.5) * 0.06, 0.52 + rng() * 0.16, 0.31 + rng() * 0.14);
-          grassInst.setColorAt(gCount, color);
-          gCount++;
+          grassItems.push({
+            x, y: y - 0.04, z,
+            ry: rng() * Math.PI * 2,
+            sx: sc, sy: sc * (0.85 + rng() * 0.5), sz: sc,
+            r: color.r, g: color.g, b: color.b,
+          });
         }
-        grassInst.count = gCount;
-        grassInst.instanceMatrix.needsUpdate = true;
-        if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
-        grassInst.computeBoundingSphere();
-        vegGroup.add(grassInst);
+        createQuadtreeLayer({
+          kind: 'grass',
+          lod0Geo: buildGrassTuftGeometry(),
+          lod1Geo: buildGrassTuftLod1Geo(),
+          material: grassMat,
+          items: grassItems,
+          castShadow: false,
+          receiveShadow: true,
+          nearDist: 62,
+          farDist: 145,
+          aabbPad: 2.0,
+          maxLeaf: 48,
+          minCell: 20,
+        });
 
+        // 2. Trees & Bananas — merged into Unified Trunks (-2 draw calls) + Compound 3-Lobe Crowns (3x fewer instances) + Compound 7-Frond Banana Canopies (7x fewer instances!)
         const treeCoords = [];
         for (let attempt = 0; attempt < 2600 && treeCoords.length < 280; attempt++) {
           const x = (rng() - 0.5) * 320;
@@ -1117,46 +1407,6 @@
           if (z > -45 && rng() < 0.42) continue;
           treeCoords.push({ x, y, z, s: 0.78 + rng() * 0.72, rot: rng() * Math.PI * 2 });
         }
-
-        const trunkGeo = new THREE.CylinderGeometry(0.24, 0.44, 4.4, 7);
-        trunkGeo.translate(0, 2.0, 0);
-        const trunkInst = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: '#6b492f', roughness: 0.94 }), treeCoords.length);
-        trunkInst.castShadow = true;
-        const crownInst = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.15, 1), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.84 }), treeCoords.length * 3);
-        crownInst.castShadow = true;
-        crownInst.receiveShadow = true;
-
-        const lobes = [
-          [0, 5.1, 0, 1.15, 0.88, 1.15],
-          [1.25, 4.35, 0.75, 0.86, 0.72, 0.86],
-          [-1.15, 4.45, -0.82, 0.82, 0.7, 0.82],
-        ];
-        treeCoords.forEach((t, i) => {
-          dummy.position.set(t.x, t.y - 0.35, t.z);
-          dummy.rotation.set(0, t.rot, 0);
-          dummy.scale.set(t.s, t.s, t.s);
-          dummy.updateMatrix();
-          trunkInst.setMatrixAt(i, dummy.matrix);
-          const baseHue = 0.28 + (rng() - 0.5) * 0.055;
-          const baseLight = 0.23 + rng() * 0.12;
-          const cosR = Math.cos(t.rot);
-          const sinR = Math.sin(t.rot);
-          lobes.forEach((lobe, li) => {
-            dummy.position.set(t.x + (lobe[0] * cosR - lobe[2] * sinR) * t.s, t.y + lobe[1] * t.s - 0.35, t.z + (lobe[0] * sinR + lobe[2] * cosR) * t.s);
-            dummy.rotation.set(rng() * 0.4, t.rot + li * 1.1, rng() * 0.4);
-            dummy.scale.set(lobe[3] * t.s, lobe[4] * t.s, lobe[5] * t.s);
-            dummy.updateMatrix();
-            crownInst.setMatrixAt(i * 3 + li, dummy.matrix);
-            color.setHSL(baseHue, 0.52 + rng() * 0.12, baseLight + (li === 0 ? 0.04 : -0.02));
-            crownInst.setColorAt(i * 3 + li, color);
-          });
-        });
-        trunkInst.instanceMatrix.needsUpdate = true;
-        crownInst.instanceMatrix.needsUpdate = true;
-        if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
-        trunkInst.computeBoundingSphere();
-        crownInst.computeBoundingSphere();
-        vegGroup.add(trunkInst, crownInst);
 
         const bananaCoords = [];
         for (let i = 0; i < housePlots.length; i++) {
@@ -1181,58 +1431,154 @@
           bananaCoords.push({ x: bx, y: by, z, s: 0.85 + rng() * 0.45, rot: rng() * Math.PI * 2 });
         }
 
-        const bStemGeo = new THREE.CylinderGeometry(0.14, 0.22, 2.75, 7);
-        bStemGeo.translate(0, 1.35, 0);
-        const bStemInst = new THREE.InstancedMesh(bStemGeo, new THREE.MeshStandardMaterial({ color: '#6b7f37', roughness: 0.82 }), bananaCoords.length);
-        bStemInst.castShadow = true;
+        // Unified Trunk + Banana Stem layer (1 normalized cylinder geometry + 1 material!)
+        const unifiedTrunkGeo = new THREE.CylinderGeometry(0.24, 0.44, 1.0, 7);
+        unifiedTrunkGeo.translate(0, 0.5, 0);
+        const unifiedTrunkLod1Geo = new THREE.CylinderGeometry(0.24, 0.44, 1.0, 4, 1, true);
+        unifiedTrunkLod1Geo.translate(0, 0.5, 0);
+        const trunkItems = [];
+        const crownItems = [];
+        const bananaCrownItems = [];
 
+        const treeBarkColor = new THREE.Color('#6b492f');
+        const bananaStemColor = new THREE.Color('#6b7f37');
+
+        treeCoords.forEach((t) => {
+          trunkItems.push({
+            x: t.x, y: t.y - 0.35, z: t.z,
+            ry: t.rot,
+            sx: t.s, sy: t.s * 4.4, sz: t.s,
+            r: treeBarkColor.r, g: treeBarkColor.g, b: treeBarkColor.b,
+          });
+          color.setHSL(0.28 + (rng() - 0.5) * 0.055, 0.52 + rng() * 0.12, 0.25 + rng() * 0.11);
+          crownItems.push({
+            x: t.x, y: t.y - 0.35, z: t.z,
+            ry: t.rot,
+            sx: t.s, sy: t.s, sz: t.s,
+            r: color.r, g: color.g, b: color.b,
+          });
+        });
+
+        bananaCoords.forEach((b) => {
+          trunkItems.push({
+            x: b.x, y: b.y - 0.15, z: b.z,
+            ry: b.rot,
+            sx: b.s * 0.56, sy: b.s * 2.75, sz: b.s * 0.56,
+            r: bananaStemColor.r, g: bananaStemColor.g, b: bananaStemColor.b,
+          });
+          color.setHSL(0.24 + (rng() - 0.5) * 0.04, 0.65, 0.35 + rng() * 0.09);
+          bananaCrownItems.push({
+            x: b.x, y: b.y + 2.55 * b.s, z: b.z,
+            ry: b.rot,
+            sx: b.s, sy: b.s, sz: b.s,
+            r: color.r, g: color.g, b: color.b,
+          });
+        });
+
+        createQuadtreeLayer({
+          kind: 'veg',
+          lod0Geo: unifiedTrunkGeo,
+          lod1Geo: unifiedTrunkLod1Geo,
+          material: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.92 }),
+          items: trunkItems,
+          castShadow: true,
+          receiveShadow: false,
+          nearDist: 105,
+          farDist: 420,
+          aabbPad: 4.5,
+          maxLeaf: 30,
+          minCell: 26,
+        });
+
+        // Compound 3-Lobe Tree Crown geometry (3x fewer instances & matrix uploads)
+        const lobes = [
+          [0, 5.1, 0, 1.15, 0.88, 1.15, 0],
+          [1.25, 4.35, 0.75, 0.86, 0.72, 0.86, 1.1],
+          [-1.15, 4.45, -0.82, 0.82, 0.7, 0.82, 2.2],
+        ];
+        const crownLod0Geo = mergeBasicGeometries(
+          lobes.map(([lx, ly, lz, sx, sy, sz, ry]) => {
+            const g = new THREE.IcosahedronGeometry(2.15, 1);
+            g.scale(sx, sy, sz);
+            g.rotateY(ry);
+            g.translate(lx, ly, lz);
+            return g;
+          }),
+        );
+        const crownLod1Geo = new THREE.IcosahedronGeometry(2.85, 0);
+        crownLod1Geo.scale(1.05, 0.82, 1.05);
+        crownLod1Geo.translate(0, 4.8, 0);
+
+        createQuadtreeLayer({
+          kind: 'veg',
+          lod0Geo: crownLod0Geo,
+          lod1Geo: crownLod1Geo,
+          material: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.84 }),
+          items: crownItems,
+          castShadow: true,
+          receiveShadow: true,
+          nearDist: 115,
+          farDist: 440,
+          aabbPad: 6.5,
+          maxLeaf: 28,
+          minCell: 26,
+        });
+
+        // Compound 7-Frond Banana Canopy geometry (7x fewer instances in Vila!)
         const leafShape = new THREE.Shape();
         leafShape.moveTo(0, 0);
         leafShape.quadraticCurveTo(0.42, 0.55, 0.46, 1.45);
         leafShape.quadraticCurveTo(0.36, 2.25, 0, 2.65);
         leafShape.quadraticCurveTo(-0.36, 2.25, -0.46, 1.45);
         leafShape.quadraticCurveTo(-0.42, 0.55, 0, 0);
-        const leafGeo = new THREE.ShapeGeometry(leafShape, 5);
-        const lPos = leafGeo.attributes.position;
-        for (let i = 0; i < lPos.count; i++) {
-          const ly = lPos.getY(i);
-          const lx = lPos.getX(i);
-          lPos.setXYZ(i, lx, Math.sin((ly / 2.65) * Math.PI * 0.82) * 0.85 - Math.pow(ly / 2.65, 2.2) * 1.15 - Math.abs(lx) * 0.18, ly * 0.92);
-        }
-        leafGeo.computeVertexNormals();
 
-        const bLeafInst = new THREE.InstancedMesh(leafGeo, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.62, side: THREE.DoubleSide }), bananaCoords.length * 7);
-        bLeafInst.castShadow = true;
-        bananaCoords.forEach((b, i) => {
-          dummy.position.set(b.x, b.y - 0.15, b.z);
-          dummy.rotation.set(0, b.rot, 0);
-          dummy.scale.set(b.s, b.s, b.s);
-          dummy.updateMatrix();
-          bStemInst.setMatrixAt(i, dummy.matrix);
-          for (let f = 0; f < 7; f++) {
-            const ang = b.rot + (f / 7) * Math.PI * 2 + (rng() - 0.5) * 0.25;
-            dummy.position.set(b.x, b.y + 2.55 * b.s, b.z);
-            dummy.rotation.set(-0.14 + (f % 2) * 0.16, ang, 0);
-            const lfScale = b.s * (0.85 + rng() * 0.3);
-            dummy.scale.set(lfScale, lfScale, lfScale);
-            dummy.updateMatrix();
-            bLeafInst.setMatrixAt(i * 7 + f, dummy.matrix);
-            color.setHSL(0.24 + (rng() - 0.5) * 0.04, 0.65, 0.34 + rng() * 0.1);
-            bLeafInst.setColorAt(i * 7 + f, color);
+        const buildBananaLeaf = (segs) => {
+          const g = new THREE.ShapeGeometry(leafShape, segs);
+          const lPos = g.attributes.position;
+          for (let i = 0; i < lPos.count; i++) {
+            const ly = lPos.getY(i);
+            const lx = lPos.getX(i);
+            lPos.setXYZ(i, lx, Math.sin((ly / 2.65) * Math.PI * 0.82) * 0.85 - Math.pow(ly / 2.65, 2.2) * 1.15 - Math.abs(lx) * 0.18, ly * 0.92);
           }
-        });
-        bStemInst.instanceMatrix.needsUpdate = true;
-        bLeafInst.instanceMatrix.needsUpdate = true;
-        if (bLeafInst.instanceColor) bLeafInst.instanceColor.needsUpdate = true;
-        bStemInst.computeBoundingSphere();
-        bLeafInst.computeBoundingSphere();
-        vegGroup.add(bStemInst, bLeafInst);
+          g.computeVertexNormals();
+          return g;
+        };
 
-        const rockInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.15, 1), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.92 }), 140);
-        rockInst.castShadow = true;
-        rockInst.receiveShadow = true;
-        let rCount = 0;
-        for (let attempt = 0; attempt < 1100 && rCount < 140; attempt++) {
+        const bananaLod0Parts = [];
+        for (let f = 0; f < 7; f++) {
+          const g = buildBananaLeaf(5);
+          const sc = 0.9 + (f % 3) * 0.1;
+          g.scale(sc, sc, sc);
+          g.rotateX(-0.14 + (f % 2) * 0.16);
+          g.rotateY((f / 7) * Math.PI * 2 + (f % 2 === 0 ? 0.08 : -0.08));
+          bananaLod0Parts.push(g);
+        }
+        const bananaLod1Parts = [];
+        for (let f = 0; f < 5; f++) {
+          const g = buildBananaLeaf(2);
+          g.rotateX(-0.1);
+          g.rotateY((f / 5) * Math.PI * 2);
+          bananaLod1Parts.push(g);
+        }
+
+        createQuadtreeLayer({
+          kind: 'veg',
+          lod0Geo: mergeBasicGeometries(bananaLod0Parts),
+          lod1Geo: mergeBasicGeometries(bananaLod1Parts),
+          material: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.62, side: THREE.DoubleSide }),
+          items: bananaCrownItems,
+          castShadow: true,
+          receiveShadow: false,
+          nearDist: 92,
+          farDist: 380,
+          aabbPad: 4.5,
+          maxLeaf: 24,
+          minCell: 22,
+        });
+
+        // 3. Rocks in Quadtree + Octahedron LOD1
+        const rockItems = [];
+        for (let attempt = 0; attempt < 1100 && rockItems.length < 140; attempt++) {
           const x = (rng() - 0.5) * 330;
           const z = (rng() - 0.5) * 330;
           const y = getTerrainHeight(x, z);
@@ -1240,22 +1586,248 @@
           const nearRiver = riverDist < getRiverHalfWidth(z) + 5.5 && riverDist > getRiverHalfWidth(z) - 2.0;
           if (!nearRiver && !(y > -0.3 && y < 2.2) && !(y > 13)) continue;
           if (getRoadFactor(x, z) > 0.15) continue;
-          dummy.position.set(x, y - 0.15, z);
-          dummy.rotation.set(rng() * 3, rng() * 3, rng() * 3);
-          dummy.scale.set(0.7 + rng() * 1.9, 0.45 + rng() * 0.95, 0.7 + rng() * 1.8);
-          dummy.updateMatrix();
-          rockInst.setMatrixAt(rCount, dummy.matrix);
           color.setHSL(0.08, 0.08, 0.42 + rng() * 0.14);
-          rockInst.setColorAt(rCount, color);
-          rCount++;
+          rockItems.push({
+            x, y: y - 0.15, z,
+            rx: rng() * 3, ry: rng() * 3, rz: rng() * 3,
+            sx: 0.7 + rng() * 1.9, sy: 0.45 + rng() * 0.95, sz: 0.7 + rng() * 1.8,
+            r: color.r, g: color.g, b: color.b,
+          });
         }
-        rockInst.count = rCount;
-        rockInst.instanceMatrix.needsUpdate = true;
-        if (rockInst.instanceColor) rockInst.instanceColor.needsUpdate = true;
-        rockInst.computeBoundingSphere();
-        vegGroup.add(rockInst);
+        createQuadtreeLayer({
+          kind: 'veg',
+          lod0Geo: new THREE.DodecahedronGeometry(1.15, 1),
+          lod1Geo: new THREE.OctahedronGeometry(1.15, 0),
+          material: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.92 }),
+          items: rockItems,
+          castShadow: true,
+          receiveShadow: true,
+          nearDist: 95,
+          farDist: 360,
+          aabbPad: 3.5,
+          maxLeaf: 28,
+          minCell: 28,
+        });
 
-        return { group: vegGroup, update(elapsed) { grassUniforms.uTime.value = elapsed; } };
+        // 4. Dedicated 1-Draw-Call Static Low-Poly Minimap Canopy Layer (always shows 100% island foliage on minimap)
+        const mmTotal = crownItems.length + bananaCrownItems.length;
+        const minimapFoliageMesh = new THREE.InstancedMesh(
+          new THREE.CircleGeometry(2.8, 7).rotateX(-Math.PI / 2),
+          new THREE.MeshBasicMaterial({ color: '#ffffff' }),
+          Math.max(1, mmTotal),
+        );
+        let mmIdx = 0;
+        for (let i = 0; i < crownItems.length; i++) {
+          const it = crownItems[i];
+          dummy.position.set(it.x, it.y + 6.2 * it.sx, it.z);
+          dummy.rotation.set(0, it.ry, 0);
+          dummy.scale.set(it.sx * 1.2, 1, it.sz * 1.2);
+          dummy.updateMatrix();
+          minimapFoliageMesh.setMatrixAt(mmIdx, dummy.matrix);
+          color.setRGB(it.r, it.g, it.b);
+          minimapFoliageMesh.setColorAt(mmIdx, color);
+          mmIdx++;
+        }
+        for (let i = 0; i < bananaCrownItems.length; i++) {
+          const it = bananaCrownItems[i];
+          dummy.position.set(it.x, it.y + 1.2, it.z);
+          dummy.rotation.set(0, it.ry, 0);
+          dummy.scale.set(it.sx * 0.85, 1, it.sz * 0.85);
+          dummy.updateMatrix();
+          minimapFoliageMesh.setMatrixAt(mmIdx, dummy.matrix);
+          color.setRGB(it.r, it.g, it.b);
+          minimapFoliageMesh.setColorAt(mmIdx, color);
+          mmIdx++;
+        }
+        minimapFoliageMesh.count = mmIdx;
+        minimapFoliageMesh.instanceMatrix.needsUpdate = true;
+        if (minimapFoliageMesh.instanceColor) minimapFoliageMesh.instanceColor.needsUpdate = true;
+        minimapFoliageMesh.visible = false;
+        vegGroup.add(minimapFoliageMesh);
+
+        // Runtime Frustum + Quadtree Packing Pass
+        let lastCamX = 1e9, lastCamY = 1e9, lastCamZ = 1e9;
+        let lastFwdX = 0, lastFwdY = 0, lastFwdZ = -1;
+
+        function cullLayer(layer, camX, camZ, fwdX, fwdZ, minCos) {
+          const nearSq = layer.nearDist * layer.nearDist;
+          const farSq = layer.farDist * layer.farDist;
+          const safetySq = layer.kind === 'grass' ? 14 * 14 : 26 * 26;
+          const m0 = layer.m0;
+          const m1 = layer.m1;
+          const matArr0 = m0.instanceMatrix.array;
+          const colArr0 = m0.instanceColor.array;
+          const matArr1 = m1 ? m1.instanceMatrix.array : null;
+          const colArr1 = m1 ? m1.instanceColor.array : null;
+          const srcMat = layer.matrices;
+          const srcCol = layer.colors;
+          const posXYZ = layer.posXYZ;
+
+          let c0 = 0, c1 = 0;
+          let sig0 = 2166136261 | 0;
+          let sig1 = 2166136261 | 0;
+
+          function visit(node, parentState, depth) {
+            const minDistSq = boxMinDistSqXZ(camX, camZ, node.minX, node.minZ, node.maxX, node.maxZ);
+            if (minDistSq > farSq) return;
+
+            let fState = parentState;
+            if (fState === FRUSTUM_INTERSECT && minDistSq > safetySq) {
+              fState = classifyBoxFrustum(_frustum, node.minX, node.minY, node.minZ, node.maxX, node.maxY, node.maxZ);
+              if (fState === FRUSTUM_OUTSIDE) return;
+            }
+
+            if (node.children) {
+              const ch = node.children;
+              const nodes = _sortNodes[depth];
+              const dists = _sortDists[depth];
+              let cnt = 0;
+              for (let k = 0; k < 4; k++) {
+                const child = ch[k];
+                if (!child) continue;
+                const dSq = (child.cx - camX) * (child.cx - camX) + (child.cz - camZ) * (child.cz - camZ);
+                let j = cnt;
+                while (j > 0 && dists[j - 1] > dSq) {
+                  dists[j] = dists[j - 1];
+                  nodes[j] = nodes[j - 1];
+                  j--;
+                }
+                dists[j] = dSq;
+                nodes[j] = child;
+                cnt++;
+              }
+              for (let k = 0; k < cnt; k++) visit(nodes[k], fState, depth + 1);
+              return;
+            }
+
+            const start = node.start;
+            const end = node.end;
+            const leafNearSq = node.densityTier === 2 && m1 ? nearSq * 0.72 : nearSq;
+            const leafStep = layer.kind === 'grass' && node.densityTier === 2 && minDistSq > leafNearSq * 0.65 ? 2 : 1;
+            const maxDistSq = boxMaxDistSqXZ(camX, camZ, node.minX, node.minZ, node.maxX, node.maxZ);
+
+            if (leafStep === 1 && fState === FRUSTUM_INSIDE && maxDistSq <= leafNearSq) {
+              matArr0.set(srcMat.subarray(start * 16, end * 16), c0 * 16);
+              colArr0.set(srcCol.subarray(start * 3, end * 3), c0 * 3);
+              c0 += end - start;
+              sig0 = mixHash(sig0, (node.id << 4) | 1);
+              return;
+            }
+            if (leafStep === 1 && fState === FRUSTUM_INSIDE && matArr1 && minDistSq > leafNearSq && maxDistSq <= farSq) {
+              matArr1.set(srcMat.subarray(start * 16, end * 16), c1 * 16);
+              colArr1.set(srcCol.subarray(start * 3, end * 3), c1 * 3);
+              c1 += end - start;
+              sig1 = mixHash(sig1, (node.id << 4) | 2);
+              return;
+            }
+
+            const checkCone = fState === FRUSTUM_INTERSECT;
+            let lh0 = 0, lh1 = 0;
+            const prev0 = c0, prev1 = c1;
+            for (let i = start; i < end; i += leafStep) {
+              const i3 = i * 3;
+              const dx = posXYZ[i3] - camX;
+              const dz = posXYZ[i3 + 2] - camZ;
+              const dSq = dx * dx + dz * dz;
+              if (dSq > farSq) continue;
+              if (checkCone && dSq > safetySq) {
+                const dot = dx * fwdX + dz * fwdZ;
+                if (minCos >= 0) {
+                  if (dot <= 0 || dot * dot < minCos * minCos * dSq) continue;
+                } else if (dot < 0 && dot * dot > minCos * minCos * dSq) {
+                  continue;
+                }
+              }
+              if (dSq <= leafNearSq) {
+                matArr0.set(srcMat.subarray(i * 16, i * 16 + 16), c0 * 16);
+                const d3 = c0 * 3;
+                colArr0[d3] = srcCol[i3]; colArr0[d3 + 1] = srcCol[i3 + 1]; colArr0[d3 + 2] = srcCol[i3 + 2];
+                lh0 = mixHash(lh0, i);
+                c0++;
+              } else if (matArr1) {
+                matArr1.set(srcMat.subarray(i * 16, i * 16 + 16), c1 * 16);
+                const d3 = c1 * 3;
+                colArr1[d3] = srcCol[i3]; colArr1[d3 + 1] = srcCol[i3 + 1]; colArr1[d3 + 2] = srcCol[i3 + 2];
+                lh1 = mixHash(lh1, i);
+                c1++;
+              }
+            }
+            if (c0 > prev0) sig0 = mixHash(sig0, (node.id << 4) ^ lh0 ^ (c0 - prev0));
+            if (c1 > prev1) sig1 = mixHash(sig1, (node.id << 4) ^ lh1 ^ (c1 - prev1));
+          }
+
+          visit(layer.root, FRUSTUM_INTERSECT, 0);
+
+          const finalSig0 = c0 === 0 ? 0 : mixHash(sig0, c0);
+          m0.count = c0;
+          m0.visible = c0 > 0;
+          if (c0 > 0 && (finalSig0 !== layer.lastSig0 || c0 !== layer.lastC0)) {
+            m0.instanceMatrix.clearUpdateRanges();
+            m0.instanceMatrix.addUpdateRange(0, c0 * 16);
+            m0.instanceMatrix.needsUpdate = true;
+            m0.instanceColor.clearUpdateRanges();
+            m0.instanceColor.addUpdateRange(0, c0 * 3);
+            m0.instanceColor.needsUpdate = true;
+          }
+          layer.lastC0 = c0;
+          layer.lastSig0 = finalSig0;
+
+          if (m1) {
+            const finalSig1 = c1 === 0 ? 0 : mixHash(sig1, c1);
+            m1.count = c1;
+            m1.visible = c1 > 0;
+            if (c1 > 0 && (finalSig1 !== layer.lastSig1 || c1 !== layer.lastC1)) {
+              m1.instanceMatrix.clearUpdateRanges();
+              m1.instanceMatrix.addUpdateRange(0, c1 * 16);
+              m1.instanceMatrix.needsUpdate = true;
+              m1.instanceColor.clearUpdateRanges();
+              m1.instanceColor.addUpdateRange(0, c1 * 3);
+              m1.instanceColor.needsUpdate = true;
+            }
+            layer.lastC1 = c1;
+            layer.lastSig1 = finalSig1;
+          }
+        }
+
+        return {
+          group: vegGroup,
+          update(elapsed, activeCamera) {
+            grassUniforms.uTime.value = elapsed;
+            if (!activeCamera) return;
+            activeCamera.updateMatrixWorld();
+            activeCamera.getWorldDirection(_camFwd);
+            const dx = activeCamera.position.x - lastCamX;
+            const dy = activeCamera.position.y - lastCamY;
+            const dz = activeCamera.position.z - lastCamZ;
+            const movedSq = dx * dx + dy * dy + dz * dz;
+            const fwdDot = _camFwd.x * lastFwdX + _camFwd.y * lastFwdY + _camFwd.z * lastFwdZ;
+            if (movedSq < 16 && fwdDot > 0.992) return;
+
+            lastCamX = activeCamera.position.x;
+            lastCamY = activeCamera.position.y;
+            lastCamZ = activeCamera.position.z;
+            lastFwdX = _camFwd.x;
+            lastFwdY = _camFwd.y;
+            lastFwdZ = _camFwd.z;
+
+            _projScreen.multiplyMatrices(activeCamera.projectionMatrix, activeCamera.matrixWorldInverse);
+            _frustum.setFromProjectionMatrix(_projScreen);
+            const hLen = Math.hypot(_camFwd.x, _camFwd.z);
+            const fx = hLen > 1e-4 ? _camFwd.x / hLen : 0;
+            const fz = hLen > 1e-4 ? _camFwd.z / hLen : -1;
+            const vRad = THREE.MathUtils.degToRad(activeCamera.fov || 58);
+            const hHalf = Math.atan(Math.tan(vRad * 0.5) * (activeCamera.aspect || 1.78));
+            const minCos = Math.cos(Math.min(Math.PI * 0.85, hHalf + 0.34));
+
+            for (let i = 0; i < quadtreeLayers.length; i++) {
+              cullLayer(quadtreeLayers[i], activeCamera.position.x, activeCamera.position.z, fx, fz, minCos);
+            }
+          },
+          setMinimapPass(active) {
+            mainGroup.visible = !active;
+            minimapFoliageMesh.visible = active;
+          },
+        };
       }
 
       function createSkyAndLighting(scene, renderer, isSoftwareGl) {
@@ -1497,7 +2069,7 @@
         controls.update();
 
         waterSystem.update(elapsed);
-        vegetationSystem.update(elapsed);
+        vegetationSystem.update(elapsed, camera);
 
         let trackX = camera.position.x;
         let trackZ = camera.position.z;
@@ -1542,12 +2114,14 @@
           const prevSky = skyDome.visible;
           scene.fog = null;
           skyDome.visible = false;
+          vegetationSystem.setMinimapPass(true);
           renderer.setScissorTest(true);
           renderer.setViewport(Math.round(rect.left), Math.round(window.innerHeight - rect.bottom), Math.round(rect.width), Math.round(rect.height));
           renderer.setScissor(Math.round(rect.left), Math.round(window.innerHeight - rect.bottom), Math.round(rect.width), Math.round(rect.height));
           renderer.clearDepth();
           renderer.render(scene, minimapCamera);
           renderer.setScissorTest(false);
+          vegetationSystem.setMinimapPass(false);
           scene.fog = prevFog;
           skyDome.visible = prevSky;
         }
@@ -1556,6 +2130,7 @@
         else requestAnimationFrame(tick);
       }
 
+      vegetationSystem.update(0, camera);
       if (!isSoftwareGl) renderer.compile(scene, camera);
       tick();
     </script>

@@ -161,7 +161,7 @@ export function getWeaponPBRMaps(finish: WeaponSkinFinish | undefined, baseHex: 
     return cached;
   }
 
-  const S = 256;
+  const S = 128;
   const total = S * S;
   const albedo = new Uint8Array(total * 4);
   const height = new Float32Array(total);
@@ -188,14 +188,16 @@ export function getWeaponPBRMaps(finish: WeaponSkinFinish | undefined, baseHex: 
         [74, 56, 34],
       ];
 
-  for (let y = 0; y < S; y++) {
+  for (let py = 0; py < S; py++) {
+    const y = py * 2;
     // Horizontal brushed streaks & CNC milling lines
-    const brushStreak = Math.sin(y * 1.45) * 0.45 + (hash2i(17, y, S, 91) - 0.5);
-    for (let x = 0; x < S; x++) {
-      const idx = y * S + x;
+    const brushStreak = Math.sin(y * 1.45) * 0.45 + (hash2i(17, y, 256, 91) - 0.5);
+    for (let px = 0; px < S; px++) {
+      const x = px * 2;
+      const idx = py * S + px;
       const p4 = idx * 4;
 
-      const microGrain = hash2i(x, y, S, 401);
+      const microGrain = hash2i(x, y, 256, 401);
       const nLow = valueNoiseTile(x * 0.03125, y * 0.03125, 8, 701);
       const nMid = valueNoiseTile(x * 0.0625, y * 0.0625, 16, 809);
       const nFine = valueNoiseTile(x * 0.125, y * 0.125, 32, 991);

@@ -247,12 +247,19 @@ export const WeaponSvg: React.FC<{ weaponIndex: number; skinIndex?: number; clas
           <circle cx="92" cy="10" r="3" fill="#f0abfc" />
         </g>
       )}
-      {effectType === 'fire_flame' && (
-        <g className="ff-weapon-vfx" opacity="0.94">
-          <path d="M22 36 Q38 8, 56 26 Q72 2, 92 22 Q112 4, 134 20 Q156 6, 178 26" fill="none" stroke="#f97316" strokeWidth="2.6" />
-          <polygon points="48,22 56,4 64,22" fill="#f97316" opacity="0.85" />
-          <polygon points="94,20 104,2 112,20" fill="#fde047" opacity="0.9" />
-          <polygon points="144,22 152,6 160,22" fill="#fb923c" opacity="0.85" />
+      {(effectType === 'fire_flame' || effectType === 'royale_inferno') && (
+        <g className="ff-weapon-vfx" opacity="0.96">
+          <path d="M16 38 Q34 6, 54 24 Q72 0, 94 20 Q114 2, 136 18 Q158 4, 184 26" fill="none" stroke="#ff5500" strokeWidth={effectType === 'royale_inferno' ? '3.1' : '2.6'} />
+          <polygon points="44,24 54,2 64,24" fill="#ff5500" opacity="0.88" />
+          <polygon points="92,22 104,0 116,22" fill="#fde047" opacity="0.94" />
+          <polygon points="142,24 152,4 162,24" fill="#fb923c" opacity="0.88" />
+          {effectType === 'royale_inferno' && (
+            <>
+              <circle cx="32" cy="14" r="2.6" fill="#fef08a" />
+              <circle cx="128" cy="10" r="2.8" fill="#fde047" />
+              <circle cx="174" cy="16" r="2.4" fill="#ff7b00" />
+            </>
+          )}
         </g>
       )}
       {effectType === 'diamond_sparkle' && (

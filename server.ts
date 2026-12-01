@@ -2035,7 +2035,7 @@ self.addEventListener('fetch', () => {});
           activePlayer.lastActivityAt = Date.now();
         }
         if (ws.readyState === ws.OPEN) {
-          ws.send(`q${rawStr.slice(1)}`);
+          ws.send(`q${rawStr.slice(1)}`, { compress: false });
         }
         return;
       }
@@ -2634,6 +2634,15 @@ self.addEventListener('fetch', () => {});
         if (typeof msg.kills === 'number' && Number.isFinite(msg.kills)) rec.kills = Math.max(0, Math.round(msg.kills));
         if (msg.look) rec.look = sanitizeLookSummary(msg.look);
         if (msg.nick) rec.nick = String(msg.nick).slice(0, 16);
+        const validEmote =
+          msg.emote === 'booyah' ||
+          msg.emote === 'samba' ||
+          msg.emote === 'moonwalk' ||
+          msg.emote === 'pushup' ||
+          msg.emote === 'salute' ||
+          msg.emote === 'dab'
+            ? msg.emote
+            : null;
 
         // Broadcast lean delta frame (~60% smaller than full rec) and allow dropping on congested sockets
         const compactState: Record<string, unknown> = {
@@ -2653,6 +2662,7 @@ self.addEventListener('fetch', () => {});
           vehType: rec.vehType,
           silOn: rec.silOn,
           kills: rec.kills,
+          emote: validEmote,
         };
         if (msg.look) compactState.look = rec.look;
         if (msg.nick) compactState.nick = rec.nick;

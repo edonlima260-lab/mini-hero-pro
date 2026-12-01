@@ -345,6 +345,90 @@ export function getParachuteMaterial(skinIndex: number): THREE.MeshStandardMater
   return mat;
 }
 
+let _parachuteLinesGeoCache: THREE.BufferGeometry | null = null;
+let _parachuteLinesMatCache: THREE.LineBasicMaterial | null = null;
+let _parachuteHandleGeoCache: THREE.CylinderGeometry | null = null;
+let _parachuteHandleMatCache: THREE.MeshStandardMaterial | null = null;
+
+/**
+ * Builds a complete Free Fire-style tactical ram-air parachute rig pivoted at the character's shoulder/backpack (y = 1.45).
+ * Scaling this group from 0.1 -> 1.0 makes the canopy + shroud lines bloom smoothly straight out of the backpack!
+ */
+export function buildParachuteRig(canopyMaterial: THREE.Material): THREE.Group {
+  const rig = new THREE.Group();
+  rig.name = 'ParachuteRig';
+  rig.position.set(0, 1.45, 0);
+
+  const canopyMesh = new THREE.Mesh(buildRealisticCanopyGeometry(), canopyMaterial);
+  canopyMesh.position.set(0, 1.82, -0.04);
+  canopyMesh.castShadow = false;
+  rig.add(canopyMesh);
+
+  if (!_parachuteLinesGeoCache) {
+    // 8 left + 8 right suspension lines from canopy ribs to hand riser toggles + 2 shoulder harness risers
+    const pts: number[] = [];
+    const addSeg = (x1: number, y1: number, z1: number, x2: number, y2: number, z2: number) => {
+      pts.push(x1, y1, z1, x2, y2, z2);
+    };
+    const canopyAnchorY = (x: number, z: number): number => {
+      const nx = x / 2.8;
+      const nz = z / 1.375;
+      const archY = (1 - nx * nx * 0.78) * 1.12;
+      const camberY = Math.cos(nz * Math.PI * 0.5) * 0.34;
+      const tipDrop = Math.abs(nx) > 0.86 ? (Math.abs(nx) - 0.86) * 2.2 : 0;
+      return 1.82 + archY + camberY - tipDrop - 0.02;
+    };
+
+    const leftGrip: [number, number, number] = [-0.34, 0.56, 0.04];
+    const rightGrip: [number, number, number] = [0.34, 0.56, 0.04];
+    const ribXs = [0.42, 1.15, 1.88, 2.52];
+    const chordZs = [-0.78, 0.68];
+
+    for (const rx of ribXs) {
+      for (const cz of chordZs) {
+        const ly = canopyAnchorY(-rx, cz);
+        addSeg(leftGrip[0], leftGrip[1], leftGrip[2], -rx, ly, cz - 0.04);
+        const ry = canopyAnchorY(rx, cz);
+        addSeg(rightGrip[0], rightGrip[1], rightGrip[2], rx, ry, cz - 0.04);
+      }
+    }
+    // Shoulder harness risers from hands down to shoulder straps
+    addSeg(leftGrip[0], leftGrip[1], leftGrip[2], -0.17, 0.02, -0.05);
+    addSeg(rightGrip[0], rightGrip[1], rightGrip[2], 0.17, 0.02, -0.05);
+
+    _parachuteLinesGeoCache = new THREE.BufferGeometry();
+    _parachuteLinesGeoCache.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  }
+  if (!_parachuteLinesMatCache) {
+    _parachuteLinesMatCache = new THREE.LineBasicMaterial({
+      color: 0xe2e8f0,
+      transparent: true,
+      opacity: 0.78,
+    });
+  }
+  const shroudLines = new THREE.LineSegments(_parachuteLinesGeoCache, _parachuteLinesMatCache);
+  rig.add(shroudLines);
+
+  if (!_parachuteHandleGeoCache) {
+    _parachuteHandleGeoCache = new THREE.CylinderGeometry(0.022, 0.022, 0.14, 6);
+    _parachuteHandleGeoCache.rotateZ(Math.PI * 0.5);
+  }
+  if (!_parachuteHandleMatCache) {
+    _parachuteHandleMatCache = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      roughness: 0.45,
+      metalness: 0.25,
+    });
+  }
+  const leftToggle = new THREE.Mesh(_parachuteHandleGeoCache, _parachuteHandleMatCache);
+  leftToggle.position.set(-0.34, 0.56, 0.04);
+  const rightToggle = new THREE.Mesh(_parachuteHandleGeoCache, _parachuteHandleMatCache);
+  rightToggle.position.set(0.34, 0.56, 0.04);
+  rig.add(leftToggle, rightToggle);
+
+  return rig;
+}
+
 // Shared Sculpted Weapon Geometries & Unity PBR Materials
 interface SharedGunAssets {
   body: THREE.BufferGeometry;

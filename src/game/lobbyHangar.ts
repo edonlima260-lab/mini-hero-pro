@@ -35,8 +35,8 @@ export interface LobbyHangarOptions {
  */
 export class LobbyHangarStage {
   public readonly group: THREE.Group;
-  public readonly backgroundColor = new THREE.Color(0x131b2e);
-  public readonly fog = new THREE.FogExp2(0x182238, 0.011);
+  public readonly backgroundColor = new THREE.Color(0x162030);
+  public readonly fog = new THREE.FogExp2(0x1c2838, 0.0078);
   public isActive = false;
   private cameraLayoutMode: LobbyCameraMode = 'lobby';
 
@@ -86,7 +86,7 @@ export class LobbyHangarStage {
   }
 
   private createTarmacTextures(): { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture } {
-    const sz = 256;
+    const sz = 512;
     const c = document.createElement('canvas');
     c.width = c.height = sz;
     const g = c.getContext('2d')!;
@@ -94,16 +94,16 @@ export class LobbyHangarStage {
     bc.width = bc.height = sz;
     const bg = bc.getContext('2d')!;
 
-    g.fillStyle = '#202836';
+    g.fillStyle = '#252d39';
     g.fillRect(0, 0, sz, sz);
-    bg.fillStyle = '#787878';
+    bg.fillStyle = '#7c7c7c';
     bg.fillRect(0, 0, sz, sz);
 
-    // Concrete slab joints
-    g.strokeStyle = 'rgba(8, 12, 19, 0.58)';
-    g.lineWidth = 2;
-    bg.strokeStyle = '#323232';
-    bg.lineWidth = 3;
+    // Realistic poured concrete slab joints with tar sealant
+    g.strokeStyle = 'rgba(9, 13, 20, 0.62)';
+    g.lineWidth = 3;
+    bg.strokeStyle = '#2c2c2c';
+    bg.lineWidth = 4;
     for (let i = 0; i <= 4; i++) {
       const p = (i / 4) * sz;
       g.beginPath();
@@ -120,36 +120,52 @@ export class LobbyHangarStage {
       bg.stroke();
     }
 
-    // Fine aggregate mineral grit & subtle tarmac wear (lightweight loop for instant startup)
-    for (let i = 0; i < 1600; i++) {
-      const x = (i * 197 + ((i * 31) % 53)) % sz;
-      const y = (i * 353 + ((i * 17) % 41)) % sz;
+    // Subtle weathered concrete tonal variation & oil tire marks
+    for (let i = 0; i < 2800; i++) {
+      const x = (i * 293 + ((i * 47) % 89)) % sz;
+      const y = (i * 467 + ((i * 29) % 73)) % sz;
       const bright = i % 3 === 0;
-      g.fillStyle = bright ? 'rgba(148, 163, 184, 0.11)' : 'rgba(6, 10, 18, 0.16)';
+      g.fillStyle = bright ? 'rgba(186, 198, 214, 0.09)' : 'rgba(8, 12, 18, 0.14)';
       g.fillRect(x, y, 2, 2);
-      bg.fillStyle = bright ? 'rgba(195,195,195,0.22)' : 'rgba(55,55,55,0.24)';
+      bg.fillStyle = bright ? 'rgba(205,205,205,0.20)' : 'rgba(52,52,52,0.22)';
       bg.fillRect(x, y, 2, 2);
     }
 
-    // Tactical amber runway dashed stripe along slab seam
-    g.fillStyle = 'rgba(245, 158, 11, 0.42)';
-    for (let y = 16; y < sz; y += 64) {
-      g.fillRect(sz * 0.5 - 5, y, 10, 34);
+    // Weathered golden-amber airfield centerline stripes
+    g.fillStyle = 'rgba(234, 179, 8, 0.48)';
+    for (let y = 24; y < sz; y += 128) {
+      g.fillRect(sz * 0.5 - 7, y, 14, 68);
     }
 
     const map = this.trackTex(new THREE.CanvasTexture(c));
     map.colorSpace = THREE.SRGBColorSpace;
     map.wrapS = map.wrapT = THREE.RepeatWrapping;
     map.repeat.set(9, 9);
-    map.anisotropy = 4;
+    map.anisotropy = 8;
 
     const bumpMap = this.trackTex(new THREE.CanvasTexture(bc));
     bumpMap.colorSpace = THREE.NoColorSpace;
     bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
     bumpMap.repeat.set(9, 9);
-    bumpMap.anisotropy = 4;
+    bumpMap.anisotropy = 8;
 
     return { map, bumpMap };
+  }
+
+  private createSoftEmberTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d')!;
+    const grad = g.createRadialGradient(32, 32, 2, 32, 32, 30);
+    grad.addColorStop(0, 'rgba(255, 248, 220, 1)');
+    grad.addColorStop(0.28, 'rgba(251, 191, 36, 0.85)');
+    grad.addColorStop(0.65, 'rgba(245, 158, 11, 0.22)');
+    grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    const tex = this.trackTex(new THREE.CanvasTexture(c));
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
   private createHangarWallTexture(): THREE.CanvasTexture {
@@ -294,26 +310,30 @@ export class LobbyHangarStage {
     pGeo.setAttribute('position', new THREE.BufferAttribute(this.particlePositions, 3));
     this.disposableGeometries.push(pGeo);
 
+    const emberTex = this.createSoftEmberTexture();
     const pMat = new THREE.PointsMaterial({
-      color: 0xfbbf24,
-      size: 0.14,
+      color: 0xfde68a,
+      map: emberTex,
+      size: 0.24,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
+      sizeAttenuation: true,
     });
     this.disposableMaterials.push(pMat);
 
     this.particles = new THREE.Points(pGeo, pMat);
     this.group.add(this.particles);
 
-    // 3. Hangar lighting: reuse GameEngine's authoritative hemiLight/sunLight/rimLight (avoids 9-light shader overload!)
-    this.spotCyan = new THREE.SpotLight(0x38bdf8, 4.2, 28, Math.PI / 4, 0.6);
-    this.spotCyan.position.set(-4, 6.5, 3);
-    this.spotCyan.target.position.set(0.8, 1.3, 0);
+    // 3. Balanced Realistic Studio Hangar Spotlights (warm golden key + soft cool rim without neon washout)
+    this.spotCyan = new THREE.SpotLight(0x93c5fd, 1.85, 26, Math.PI / 4, 0.72);
+    this.spotCyan.position.set(-4.2, 6.2, 3.2);
+    this.spotCyan.target.position.set(0.8, 1.25, 0);
 
-    this.spotAmber = new THREE.SpotLight(0xf59e0b, 3.6, 28, Math.PI / 4, 0.6);
-    this.spotAmber.position.set(5, 5.5, 4);
-    this.spotAmber.target.position.set(0.8, 1.1, 0);
+    this.spotAmber = new THREE.SpotLight(0xffd28a, 2.55, 26, Math.PI / 4, 0.68);
+    this.spotAmber.position.set(4.8, 5.8, 4.0);
+    this.spotAmber.target.position.set(0.8, 1.15, 0);
 
     if (!isMobileHangar) {
       this.group.add(this.spotCyan);
@@ -328,11 +348,11 @@ export class LobbyHangarStage {
     const floorMat = new THREE.MeshStandardMaterial({
       map: tarmacTex.map,
       bumpMap: tarmacTex.bumpMap,
-      bumpScale: 0.08,
-      color: 0xdbe5f4,
-      roughness: 0.72,
-      metalness: 0.22,
-      envMapIntensity: 0.85,
+      bumpScale: 0.06,
+      color: 0xd0d9e6,
+      roughness: 0.78,
+      metalness: 0.14,
+      envMapIntensity: 0.65,
     });
     this.disposableGeometries.push(floorGeo);
     this.disposableMaterials.push(floorMat);
@@ -342,12 +362,26 @@ export class LobbyHangarStage {
     floor.receiveShadow = true;
     this.group.add(floor);
 
-    // Illuminated floor marker flush on tarmac under hero at (0.8, 0.004, 0)
-    const accentRingGeo = new THREE.RingGeometry(1.12, 1.24, 48);
+    // Grounded soft contact shadow under center hero + subtle refined floor pad ring at (0.8, 0.004, 0)
+    const heroPadShadowGeo = this.trackGeo(new THREE.PlaneGeometry(1.75, 1.75));
+    const heroPadShadowMat = this.trackMat(
+      new THREE.MeshBasicMaterial({
+        map: this.createContactShadowTexture(),
+        transparent: true,
+        opacity: 0.68,
+        depthWrite: false,
+      }),
+    );
+    const heroPadShadow = new THREE.Mesh(heroPadShadowGeo, heroPadShadowMat);
+    heroPadShadow.rotation.x = -Math.PI / 2;
+    heroPadShadow.position.set(0.8, 0.003, 0);
+    this.group.add(heroPadShadow);
+
+    const accentRingGeo = new THREE.RingGeometry(1.08, 1.16, 48);
     this.accentRingMat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
-      opacity: 0.65,
+      opacity: 0.42,
       side: THREE.DoubleSide,
       depthWrite: false,
       polygonOffset: true,
@@ -359,14 +393,14 @@ export class LobbyHangarStage {
 
     const accentRing = new THREE.Mesh(accentRingGeo, this.accentRingMat);
     accentRing.rotation.x = -Math.PI / 2;
-    accentRing.position.set(0.8, 0.004, 0);
+    accentRing.position.set(0.8, 0.005, 0);
     this.group.add(accentRing);
 
-    const accentGlowGeo = new THREE.CircleGeometry(1.12, 36);
+    const accentGlowGeo = new THREE.CircleGeometry(1.08, 36);
     this.accentGlowMat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
-      opacity: 0.12,
+      opacity: 0.06,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -377,7 +411,7 @@ export class LobbyHangarStage {
 
     const accentGlow = new THREE.Mesh(accentGlowGeo, this.accentGlowMat);
     accentGlow.rotation.x = -Math.PI / 2;
-    accentGlow.position.set(0.8, 0.003, 0);
+    accentGlow.position.set(0.8, 0.004, 0);
     this.group.add(accentGlow);
 
     const wallMat = new THREE.MeshStandardMaterial({
@@ -853,40 +887,99 @@ export class LobbyHangarStage {
     c.height = 720;
     const ctx = c.getContext('2d');
     if (ctx) {
-      const sky = ctx.createLinearGradient(0, 0, 0, c.height);
-      sky.addColorStop(0, '#0b1222');
-      sky.addColorStop(0.52, '#1e3a5f');
-      sky.addColorStop(0.78, '#c2592b');
-      sky.addColorStop(1, '#f59e0b');
+      // Photorealistic Golden-Hour Tactical Airfield Sky Gradient
+      const sky = ctx.createLinearGradient(0, 0, 0, 500);
+      sky.addColorStop(0, '#0d192b');
+      sky.addColorStop(0.32, '#1d3554');
+      sky.addColorStop(0.58, '#4a5a75');
+      sky.addColorStop(0.76, '#b86843');
+      sky.addColorStop(0.90, '#e89852');
+      sky.addColorStop(1, '#fbd38d');
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, c.width, c.height);
 
-      const sunGrad = ctx.createRadialGradient(860, 440, 12, 860, 440, 180);
-      sunGrad.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
-      sunGrad.addColorStop(0.35, 'rgba(251, 146, 60, 0.45)');
-      sunGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
-      ctx.fillStyle = sunGrad;
-      ctx.fillRect(0, 0, c.width, c.height);
+      // Soft atmospheric solar corona & horizon scattering
+      const sunX = 760;
+      const sunY = 430;
+      const sunGlow = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 340);
+      sunGlow.addColorStop(0, 'rgba(255, 250, 224, 0.92)');
+      sunGlow.addColorStop(0.18, 'rgba(253, 214, 138, 0.56)');
+      sunGlow.addColorStop(0.48, 'rgba(234, 128, 64, 0.22)');
+      sunGlow.addColorStop(1, 'rgba(234, 128, 64, 0)');
+      ctx.fillStyle = sunGlow;
+      ctx.fillRect(0, 0, c.width, 560);
 
-      ctx.fillStyle = '#111827';
+      // Layered sunlit volumetric twilight clouds
+      const drawCloudBand = (cx: number, cy: number, rx: number, ry: number, topColor: string, rimColor: string) => {
+        const g1 = ctx.createRadialGradient(cx, cy + ry * 0.35, rx * 0.1, cx, cy, rx);
+        g1.addColorStop(0, rimColor);
+        g1.addColorStop(0.55, topColor);
+        g1.addColorStop(1, 'rgba(25, 36, 54, 0)');
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(1, ry / rx);
+        ctx.beginPath();
+        ctx.arc(0, 0, rx, 0, Math.PI * 2);
+        ctx.fillStyle = g1;
+        ctx.fill();
+        ctx.restore();
+      };
+      drawCloudBand(220, 210, 220, 56, 'rgba(56, 73, 102, 0.42)', 'rgba(232, 165, 114, 0.34)');
+      drawCloudBand(520, 175, 260, 62, 'rgba(42, 60, 88, 0.38)', 'rgba(246, 185, 122, 0.38)');
+      drawCloudBand(980, 230, 250, 58, 'rgba(48, 64, 92, 0.40)', 'rgba(251, 191, 120, 0.42)');
+      drawCloudBand(680, 290, 310, 50, 'rgba(92, 86, 104, 0.32)', 'rgba(254, 215, 152, 0.45)');
+      drawCloudBand(140, 330, 240, 44, 'rgba(64, 72, 94, 0.36)', 'rgba(220, 146, 98, 0.30)');
+
+      // Distant misty mountain range (atmospheric perspective)
+      ctx.fillStyle = '#2c3a4f';
       ctx.beginPath();
-      ctx.moveTo(0, 480);
-      ctx.lineTo(220, 390);
-      ctx.lineTo(480, 455);
-      ctx.lineTo(790, 380);
-      ctx.lineTo(1060, 440);
-      ctx.lineTo(1280, 400);
+      ctx.moveTo(0, 475);
+      ctx.lineTo(160, 405);
+      ctx.lineTo(350, 438);
+      ctx.lineTo(540, 378);
+      ctx.lineTo(740, 424);
+      ctx.lineTo(940, 368);
+      ctx.lineTo(1140, 412);
+      ctx.lineTo(1280, 386);
+      ctx.lineTo(1280, 560);
+      ctx.lineTo(0, 560);
+      ctx.closePath();
+      ctx.fill();
+
+      // Closer darker ridge silhouette
+      ctx.fillStyle = '#182232';
+      ctx.beginPath();
+      ctx.moveTo(0, 490);
+      ctx.lineTo(240, 428);
+      ctx.lineTo(470, 466);
+      ctx.lineTo(790, 418);
+      ctx.lineTo(1060, 456);
+      ctx.lineTo(1280, 424);
       ctx.lineTo(1280, 720);
       ctx.lineTo(0, 720);
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(0, 475, c.width, 245);
+      // Warm golden valley mist separating mountains and airfield tarmac
+      const haze = ctx.createLinearGradient(0, 420, 0, 515);
+      haze.addColorStop(0, 'rgba(245, 168, 96, 0)');
+      haze.addColorStop(0.55, 'rgba(245, 174, 108, 0.22)');
+      haze.addColorStop(1, 'rgba(20, 29, 44, 0.85)');
+      ctx.fillStyle = haze;
+      ctx.fillRect(0, 420, c.width, 100);
 
-      ctx.fillStyle = '#fbbf24';
-      for (let x = 80; x < c.width; x += 110) {
-        ctx.fillRect(x, 488, 12, 5);
+      // Distant airfield runway horizon & control tower lights
+      ctx.fillStyle = '#111927';
+      ctx.fillRect(0, 488, c.width, 232);
+
+      // Soft warm runway approach beacons
+      for (let x = 70; x < c.width; x += 96) {
+        const lg = ctx.createRadialGradient(x, 496, 1, x, 496, 14);
+        lg.addColorStop(0, 'rgba(254, 243, 199, 0.95)');
+        lg.addColorStop(0.4, 'rgba(245, 158, 11, 0.45)');
+        lg.addColorStop(1, 'rgba(245, 158, 11, 0)');
+        ctx.fillStyle = lg;
+        ctx.fillRect(x - 14, 482, 28, 28);
       }
     }
 

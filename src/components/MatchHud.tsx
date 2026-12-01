@@ -34,6 +34,7 @@ import {
   ShoppingBag,
   Skull,
   Sliders,
+  Smile,
   Snowflake,
   Sparkles,
   ThumbsUp,
@@ -72,9 +73,11 @@ import {
   HUD_SHIELD_EMBLEM_URL,
   getRankEmblemImage,
 } from '../game/rankAssets';
+import { EMOTES, isEmoteOwned } from '../game/emotes';
 import {
   DamageNumberItem,
   DropLootItemHud,
+  EmoteId,
   GameNotificationItem,
   HoloScopeType,
   HudModuleId,
@@ -209,6 +212,8 @@ interface MatchHudProps {
     amount?: number,
   ) => void;
   onPickupNearbyLoot?: (uid: string) => void;
+  ownedItems?: string[];
+  onPlayEmote?: (id: EmoteId) => void;
 }
 
 export const MatchHud: React.FC<MatchHudProps> = React.memo(({
@@ -278,12 +283,16 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
   onDropAttachment,
   onDropSupply,
   onPickupNearbyLoot,
+  ownedItems = [],
+  onPlayEmote,
 }) => {
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const teammateOverlayRef = useRef<HTMLDivElement | null>(null);
   const [mapExpanded, setMapExpanded] = useState(false);
   const [inventoryOpen, setInventoryOpen] = useState(false);
   const [customizerOpen, setCustomizerOpen] = useState(false);
+  const [emoteWheelOpen, setEmoteWheelOpen] = useState(false);
+  const [brokenEmoteImgs, setBrokenEmoteImgs] = useState<Record<string, boolean>>({});
   const [clashFeedback, setClashFeedback] = useState<string | null>(null);
   const [clashCategory, setClashCategory] = useState<'all' | 'weapon' | 'armor' | 'gear'>('all');
   const [localFullscreen, setLocalFullscreen] = useState(() => isFullscreenActive());
@@ -311,6 +320,41 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
     setDamageTrailHp(hud.hp);
     return undefined;
   }, [hud.hp]);
+
+  const ownedEmotes = EMOTES.filter((em) => isEmoteOwned(em, ownedItems));
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (hud.paused || hud.hp <= 0 || hud.airState > 0 || hud.inVehicle || hud.spectator?.active) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      const k = e.key.toLowerCase();
+      if (k === 'b' && !e.repeat) {
+        e.preventDefault();
+        setEmoteWheelOpen((prev) => {
+          const next = !prev;
+          if (next && document.pointerLockElement) {
+            document.exitPointerLock();
+          }
+          return next;
+        });
+        return;
+      }
+      if (emoteWheelOpen && k >= '1' && k <= '6') {
+        const idx = Number(k) - 1;
+        const chosen = ownedEmotes[idx];
+        if (chosen) {
+          e.preventDefault();
+          onPlayEmote?.(chosen.id);
+          setEmoteWheelOpen(false);
+        }
+      } else if (emoteWheelOpen && k === 'escape') {
+        setEmoteWheelOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [emoteWheelOpen, hud.airState, hud.hp, hud.inVehicle, hud.paused, hud.spectator?.active, onPlayEmote, ownedEmotes]);
 
   const joyState = useRef<{ id: number | null; ox: number; oy: number; dx: number; dy: number }>({
     id: null,
@@ -1178,6 +1222,91 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                   >
                     {fullscreenOn ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
                   </button>
+                  {!isSpectating && hud.airState === 0 && !hud.inVehicle && (
+                    <div className="relative">
+                      <button
+                        data-hud-interactive="true"
+                        onClick={() => {
+                          onUiClick?.();
+                          setEmoteWheelOpen((prev) => !prev);
+                        }}
+                        className={`pointer-events-auto h-7 sm:h-8 px-1.5 sm:px-2 rounded border flex items-center gap-1 transition-colors cursor-pointer text-[10px] font-bold ${
+                          emoteWheelOpen || hud.activeEmoteId
+                            ? 'bg-amber-400 border-amber-200 text-slate-950'
+                            : 'bg-slate-900/92 border-fuchsia-400/50 text-fuchsia-200 hover:border-amber-400'
+                        }`}
+                        title="Emotes & Danças 3D [B]"
+                      >
+                        <Smile className="w-3.5 h-3.5" />
+                        <span className="font-mono-num hidden sm:inline">[B]</span>
+                      </button>
+
+                      {emoteWheelOpen && (
+                        <div
+                          data-hud-interactive="true"
+                          className="absolute top-10 left-0 z-50 w-[260px] sm:w-[290px] rounded-xl bg-[#090f1d]/96 border border-fuchsia-400/55 p-2 shadow-2xl pointer-events-auto"
+                        >
+                          <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-white/10">
+                            <span className="font-display text-[11px] font-extrabold uppercase tracking-wider text-fuchsia-200">
+                              Emotes 3D · Teclas 1-{ownedEmotes.length}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setEmoteWheelOpen(false)}
+                              className="p-0.5 text-slate-400 hover:text-white cursor-pointer"
+                              aria-label="Fechar emotes"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {ownedEmotes.map((em, idx) => (
+                              <button
+                                key={em.id}
+                                type="button"
+                                onClick={() => {
+                                  onUiClick?.();
+                                  onPlayEmote?.(em.id);
+                                  setEmoteWheelOpen(false);
+                                }}
+                                className={`relative rounded-lg overflow-hidden border text-left transition-all cursor-pointer group ${
+                                  hud.activeEmoteId === em.id
+                                    ? 'border-amber-400 bg-amber-500/20'
+                                    : 'border-white/15 hover:border-amber-400 bg-slate-900'
+                                }`}
+                              >
+                                <div className="aspect-[4/3] w-full bg-slate-950 relative overflow-hidden">
+                                  {!brokenEmoteImgs[em.id] ? (
+                                    <img
+                                      src={em.image}
+                                      alt={em.name}
+                                      referrerPolicy="no-referrer"
+                                      onError={() =>
+                                        setBrokenEmoteImgs((prev) => ({ ...prev, [em.id]: true }))
+                                      }
+                                      className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                                    />
+                                  ) : (
+                                    <div className="w-full h-full flex items-center justify-center">
+                                      <Smile className="w-4 h-4 text-amber-300" />
+                                    </div>
+                                  )}
+                                  <span className="absolute top-1 left-1 px-1 rounded bg-black/75 text-[9px] font-mono-num font-bold text-amber-300">
+                                    {idx + 1}
+                                  </span>
+                                </div>
+                                <div className="px-1 py-0.5 bg-[#0b1220]">
+                                  <div className="text-[9px] font-extrabold text-white truncate">
+                                    {em.shortName}
+                                  </div>
+                                </div>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                   {(loadout.fp || typeof hud.pingMs === 'number') && (
                     <div
                       title={`Meta: ${loadout.targetFps ?? 120} FPS · Res ${hud.renderResLabel}${
@@ -2027,6 +2156,71 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
             })()}
           </div>
         </div>
+
+        {/* FREE FIRE VERTICAL ALTITUDE & SPEED DROP GAUGE */}
+        {!isSpectating && !hud.paused && (hud.airState === 2 || hud.airState === 3) && (() => {
+          const groundAlt = Math.max(0, hud.groundAltitude ?? hud.altitude);
+          const speedKmh = Math.max(0, hud.dropSpeedKmh ?? 0);
+          const isParachute = hud.airState === 3;
+          const isFastDive = !isParachute && speedKmh >= 155;
+          const altPct = Math.max(0, Math.min(100, (groundAlt / 320) * 100));
+          const autoOpenPct = Math.min(100, (52 / 320) * 100);
+          return (
+            <div className="fixed right-3 sm:right-5 top-1/2 -translate-y-1/2 z-20 pointer-events-none flex flex-col items-end gap-2">
+              <div className="flex items-stretch gap-2.5 px-2.5 py-2.5 rounded-lg bg-[#090f1d]/92 border border-white/15 shadow-xl">
+                <div className="flex flex-col justify-between items-end text-right min-w-[66px]">
+                  <div>
+                    <div className="text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                      {isParachute ? 'Paraquedas' : isFastDive ? 'Mergulho' : 'Queda Livre'}
+                    </div>
+                    <div className={`font-mono text-lg font-extrabold leading-none mt-0.5 tabular-nums ${
+                      isFastDive ? 'text-sky-300' : isParachute ? 'text-amber-300' : 'text-white'
+                    }`}>
+                      {speedKmh}
+                    </div>
+                    <div className="text-[9px] font-bold text-slate-400">KM/H</div>
+                  </div>
+                  <div className="pt-2 border-t border-white/10 w-full">
+                    <div className="font-mono text-sm font-extrabold text-white leading-none tabular-nums">
+                      {groundAlt}m
+                    </div>
+                    <div className="text-[8px] font-bold uppercase tracking-wider text-slate-400 mt-0.5">
+                      Altitude
+                    </div>
+                  </div>
+                </div>
+                <div className="relative w-3 h-36 rounded-full bg-slate-900 border border-white/15 overflow-hidden">
+                  <div
+                    className="absolute inset-x-0 bottom-0 bg-amber-500/35 border-t border-amber-400"
+                    style={{ height: `${autoOpenPct}%` }}
+                  />
+                  <div
+                    className={`absolute inset-x-0 bottom-0 transition-all duration-75 ${
+                      isParachute ? 'bg-amber-400/75' : isFastDive ? 'bg-sky-400/80' : 'bg-white/60'
+                    }`}
+                    style={{ height: `${altPct}%` }}
+                  />
+                  <div
+                    className="absolute left-0 right-0 h-1.5 -mb-0.5 bg-white shadow-[0_0_8px_#fff] transition-all duration-75"
+                    style={{ bottom: `${altPct}%` }}
+                  />
+                </div>
+              </div>
+              {!isParachute && (
+                <button
+                  data-hud-interactive="true"
+                  onClick={onInteract}
+                  className="pointer-events-auto px-3 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-extrabold text-[11px] uppercase tracking-wider shadow-lg border border-amber-200/70 cursor-pointer transition"
+                >
+                  Abrir Paraquedas [Espaço]
+                </button>
+              )}
+              <div className="px-2 py-1 rounded bg-[#090f1d]/90 border border-white/10 text-[10px] font-semibold text-slate-300 whitespace-nowrap">
+                {isParachute ? 'W/S: Planar · A/D: Curva' : 'W: Mergulhar · A/D: Virar'}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* GRID AREA: MID-RIGHT — MODULE 22 Tactical Utilities (Drone, Ping, Mic, Silencer) */}
         <div className="match-hud-area-mid-right">

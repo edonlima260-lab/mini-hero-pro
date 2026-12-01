@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Cloud,
   Coins,
   Compass,
   Copy,
@@ -16,17 +17,20 @@ import {
   Download,
   Flame,
   Gem,
+  Loader2,
   Lock,
   Mail,
   Maximize2,
   Minimize2,
   Newspaper,
+  Play,
   Plus,
   Settings,
   Shield,
   ShoppingBag,
   SlidersHorizontal,
   Smartphone,
+  Smile,
   Sparkles,
   Swords,
   Trophy,
@@ -64,7 +68,9 @@ import {
   resolveRankTier,
 } from '../game/constants';
 import { getRankEmblemImage } from '../game/rankAssets';
+import { EMOTES, isEmoteOwned } from '../game/emotes';
 import {
+  EmoteId,
   FriendItem,
   GameFormat,
   LoadoutConfig,
@@ -94,6 +100,8 @@ import { HudCustomizer } from './HudCustomizer';
 import { PlayerProfile } from './PlayerProfile';
 import { SplitScreenArmory } from './SplitScreenArmory';
 import { UpdateBanner } from './UpdateBanner';
+import { useFirebase } from '../contexts/FirebaseContext';
+import { CloudAccountModal, GoogleLogoSvg } from './CloudAccountModal';
 import { VerifiedVBadge } from './VerifiedVBadge';
 import { CharacterAvatarSvg, ParachuteSvg, WeaponSvg } from './WeaponIcons';
 import { GameOfficialLogo, WeaponBrandLogo } from './WeaponLogos';
@@ -139,8 +147,12 @@ interface LobbyOverlayProps {
   onClearPreview?: () => void;
   onLobbyCameraModeChange?: (mode: LobbyCameraMode) => void;
   onOpenWebsite?: () => void;
+  onPlayEmote?: (id: EmoteId) => void;
+  onStopEmote?: () => void;
+  onLobbyNameplateMount?: (el: HTMLDivElement | null) => void;
   serverAppVersion?: string | null;
   onForceUpdate?: () => void;
+  onManualCloudSync?: () => Promise<void>;
   onUiClick: () => void;
 }
 
@@ -197,15 +209,30 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   onClearPreview,
   onLobbyCameraModeChange,
   onOpenWebsite,
+  onPlayEmote,
+  onStopEmote,
+  onLobbyNameplateMount,
   serverAppVersion,
   onForceUpdate,
+  onManualCloudSync,
   onUiClick,
 }) => {
+  const {
+    user: fbUser,
+    signingIn: fbSigningIn,
+    syncStatus: fbSyncStatus,
+    leaderboard: cloudLeaderboard,
+    cloudMatches,
+    signInWithGoogle,
+  } = useFirebase();
+  const [cloudModalOpen, setCloudModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<LobbyTab>('lobby');
   const [passSubTab, setPassSubTab] = useState<'elite' | 'partnership'>('elite');
   const [shopSection, setShopSection] = useState<
-    'heroes' | 'evo_weapons' | 'realistic_weapons' | 'parachutes' | 'avatars' | 'banners'
+    'heroes' | 'emotes' | 'evo_weapons' | 'realistic_weapons' | 'parachutes' | 'avatars' | 'banners'
   >('heroes');
+  const [emoteWheelOpen, setEmoteWheelOpen] = useState(false);
+  const [brokenEmoteImgs, setBrokenEmoteImgs] = useState<Record<string, boolean>>({});
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [evoPreviewLevel, setEvoPreviewLevel] = useState<number>(7);
   const [settingsSubTab, setSettingsSubTab] = useState<'general' | 'controls' | 'hud'>('general');
@@ -440,8 +467,63 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
     return null;
   };
 
+  const activeHeroName = loadout.hr ? HEROES[loadout.hr - 1]?.n || 'Operador' : 'Operador Tático';
+
   return (
     <div className="fixed inset-0 z-20 w-full max-w-full overflow-hidden pointer-events-none flex flex-col justify-between pt-[var(--sat)] pb-[var(--sab)] pl-[var(--sal)] pr-[var(--sar)]">
+      {/* Crisp 60FPS Projected Native HTML Lobby Nameplates (Zero WebGL Blur) */}
+      {activeTab === 'lobby' && (
+        <div
+          ref={onLobbyNameplateMount}
+          className="fixed inset-0 z-10 pointer-events-none overflow-hidden"
+          style={{ opacity: 0 }}
+        >
+          <div
+            data-lobby-slot="self"
+            className="fixed top-0 left-0 will-change-transform select-none"
+            style={{ opacity: 0 }}
+          >
+            <div
+              className={`flex flex-col items-center px-3 py-1 rounded-lg border shadow-[0_6px_20px_rgba(0,0,0,0.65)] ${
+                loadout.vf
+                  ? 'bg-[#0b0f1a]/95 border-amber-400/75'
+                  : 'bg-[#0a1322]/94 border-sky-400/55'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 leading-none">
+                {loadout.vf && <VerifiedVBadge size="xs" />}
+                {hasRoyaleLegendaryEquipped && <GoldenSkullBadgeSvg className="w-3.5 h-3.5 shrink-0" />}
+                <span className="font-display text-[13px] font-extrabold tracking-wide text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] whitespace-nowrap">
+                  {loadout.nick || 'Operador'}
+                </span>
+              </div>
+              <span className="text-[9px] font-bold uppercase tracking-[1.2px] text-amber-300/90 mt-0.5 leading-none whitespace-nowrap">
+                {activeHeroName}
+              </span>
+            </div>
+          </div>
+
+          {squadFriends.slice(0, 3).map((ally, idx) => (
+            <div
+              key={ally.id}
+              data-lobby-slot={`squad_${idx}`}
+              className="fixed top-0 left-0 will-change-transform select-none"
+              style={{ opacity: 0 }}
+            >
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#081524]/94 border border-sky-400/60 shadow-[0_4px_14px_rgba(0,0,0,0.6)]">
+                {ally.verified && <VerifiedVBadge size="xs" />}
+                <span className="font-display text-xs font-extrabold tracking-wide text-sky-100 whitespace-nowrap">
+                  {ally.nick}
+                </span>
+                <span className="text-[9px] font-bold uppercase tracking-wider text-sky-400">
+                  SQ{idx + 2}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Top Bar: Clean Hangar HUD on 'lobby', Navigation Strip on sub-tabs */}
       {activeTab === 'lobby' ? (
         <header className="relative z-20 flex items-start justify-between gap-2 sm:gap-3 px-2.5 sm:px-5 pt-2.5 sm:pt-4 hud-contain">
@@ -537,7 +619,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
 
           {/* Top Center (Desktop): Sleek Mode Carousel & Cinematic Map Selector Trigger */}
           <div className="hidden lg:flex pointer-events-auto relative flex-col items-center gap-1.5">
-            <div className="flex items-center gap-2 bg-[#0c1322]/88 backdrop-blur-md border border-white/14 rounded-xl px-2.5 py-1.5 shadow-xl">
+            <div className="flex items-center gap-2 bg-[#0c1322]/94 border border-white/14 rounded-xl px-2.5 py-1.5 shadow-xl">
               <button
                 type="button"
                 aria-label="Modo anterior"
@@ -575,7 +657,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
 
             {/* Clean Segmented Classic / Ranked + Quick BR Island Switch */}
             <div className="flex items-center gap-1.5">
-              <div className="flex items-center gap-0.5 bg-[#0b111e]/86 backdrop-blur-md border border-white/12 rounded-lg p-0.5 text-[10px] font-bold">
+              <div className="flex items-center gap-0.5 bg-[#0b111e]/94 border border-white/12 rounded-lg p-0.5 text-[10px] font-bold">
                 <button
                   type="button"
                   onClick={() => update({ matchMode: 'classic' })}
@@ -601,7 +683,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
               </div>
 
               {!isClashMode && (
-                <div className="inline-flex items-center gap-0.5 bg-[#0b111e]/86 backdrop-blur-md border border-white/10 rounded-lg p-0.5 text-[10px] font-bold">
+                <div className="inline-flex items-center gap-0.5 bg-[#0b111e]/94 border border-white/10 rounded-lg p-0.5 text-[10px] font-bold">
                   {MAP_LIST.map((mp) => {
                     const isActiveMap = loadout.mapId === mp.id;
                     return (
@@ -682,6 +764,62 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                 </span>
               )}
             </div>
+
+            {/* Google Auth & Cloud Sync Account Control */}
+            <button
+              type="button"
+              onClick={() => {
+                onUiClick();
+                setCloudModalOpen(true);
+              }}
+              title={
+                fbUser
+                  ? `Conta Google: ${fbUser.displayName || fbUser.email || 'Conectada'} · Progresso salvo na nuvem`
+                  : 'Entrar com Google para salvar seu progresso na nuvem'
+              }
+              className={`h-9 rounded-lg border flex items-center gap-1.5 px-2.5 text-[11px] font-bold transition-colors cursor-pointer shrink-0 ${
+                fbUser
+                  ? 'bg-[#0b1628]/92 hover:bg-[#13233d] border-sky-400/50 text-sky-100'
+                  : 'bg-white/95 hover:bg-white border-white text-slate-900 shadow-md'
+              }`}
+            >
+              {fbUser ? (
+                <>
+                  {fbUser.photoURL ? (
+                    <img
+                      src={fbUser.photoURL}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      className="w-5 h-5 rounded-full object-cover border border-sky-300/70 shrink-0"
+                    />
+                  ) : (
+                    <Cloud className="w-4 h-4 text-sky-300 shrink-0" />
+                  )}
+                  <span className="hidden md:inline max-w-[92px] truncate">
+                    {fbUser.displayName?.split(' ')[0] || 'Nuvem'}
+                  </span>
+                  {fbSyncStatus === 'syncing' ? (
+                    <Loader2 className="w-3 h-3 text-sky-300 animate-spin shrink-0" />
+                  ) : (
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        fbSyncStatus === 'error' ? 'bg-rose-400' : 'bg-emerald-400'
+                      }`}
+                    />
+                  )}
+                </>
+              ) : (
+                <>
+                  {fbSigningIn ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-700 shrink-0" />
+                  ) : (
+                    <GoogleLogoSvg className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span className="whitespace-nowrap">Entrar</span>
+                </>
+              )}
+            </button>
+
             {onOpenNotifications && (
               <button
                 type="button"
@@ -1754,28 +1892,32 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                         <h3 className="font-display text-lg font-bold text-white pt-1">
                           {shopSection === 'heroes'
                             ? `${HEROES.length} Heróis Reais em 3D (GLB) com Roupas & Texturas HDRP`
-                            : shopSection === 'evo_weapons'
-                              ? 'Arsenal Evolutivo HDR · Skins Evo (Nv.1 → Nv.7)'
-                              : shopSection === 'realistic_weapons'
-                                ? 'Arsenal Militar Realista · Logos Reais de Fabricantes'
-                                : shopSection === 'avatars'
-                                  ? `${PROFILE_AVATARS.length} Avatares Animados · Molduras de Energia em Movimento`
-                                  : shopSection === 'banners'
-                                    ? `${BANNERS.length} Banners Animados · Efeitos Cinemáticos de Guerra`
-                                    : 'Paraquedas Táticos Reais · 7 Células Ram-Air'}
+                            : shopSection === 'emotes'
+                              ? `Emotes, Danças & Animações 3D (${EMOTES.length})`
+                              : shopSection === 'evo_weapons'
+                                ? 'Arsenal Evolutivo HDR · Skins Evo (Nv.1 → Nv.7)'
+                                : shopSection === 'realistic_weapons'
+                                  ? 'Arsenal Militar Realista · Logos Reais de Fabricantes'
+                                  : shopSection === 'avatars'
+                                    ? `${PROFILE_AVATARS.length} Avatares Animados · Molduras de Energia em Movimento`
+                                    : shopSection === 'banners'
+                                      ? `${BANNERS.length} Banners Animados · Efeitos Cinemáticos de Guerra`
+                                      : 'Paraquedas Táticos Reais · 7 Células Ram-Air'}
                         </h3>
                         <p className="text-xs text-slate-300">
                           {shopSection === 'heroes'
-                            ? 'Todos os heróis em modelo 3D GLB com nick verificado 3D, roupas modeladas e retrato realista.'
-                            : shopSection === 'evo_weapons'
-                              ? 'Armas evolutivas com cristais 3D, anéis de plasma, logos oficiais e Bloom HDR que evoluem na partida.'
-                              : shopSection === 'realistic_weapons'
-                                ? 'Pinturas militares reais com insígnias de fabricantes (Colt, HK, Kalashnikov, FN, Barrett, AI).'
-                                : shopSection === 'avatars'
-                                  ? '30 avatares colecionáveis com aura giratória, brilho diagonal e animação viva para o seu perfil e lobby.'
-                                  : shopSection === 'banners'
-                                    ? '30 banners animados exclusivos com fogo, relâmpagos, plasma e temas de guerra para destacar seu perfil.'
-                                    : '13 paraquedas táticos reais com velame curvo de 7 células em nylon ripstop e insígnias militares.'}
+                            ? 'Todos os heróis em modelo 3D GLB com roupas modeladas e retrato realista.'
+                            : shopSection === 'emotes'
+                              ? 'Danças e animações 3D completas para usar no Lobby e nas Partidas Online com seus amigos. Clique para testar ao vivo no Hangar!'
+                              : shopSection === 'evo_weapons'
+                                ? 'Armas evolutivas com cristais 3D, anéis de plasma, logos oficiais e Bloom HDR que evoluem na partida.'
+                                : shopSection === 'realistic_weapons'
+                                  ? 'Pinturas militares reais com insígnias de fabricantes (Colt, HK, Kalashnikov, FN, Barrett, AI).'
+                                  : shopSection === 'avatars'
+                                    ? '30 avatares colecionáveis com aura giratória, brilho diagonal e animação viva para o seu perfil e lobby.'
+                                    : shopSection === 'banners'
+                                      ? '30 banners animados exclusivos com fogo, relâmpagos, plasma e temas de guerra para destacar seu perfil.'
+                                      : '13 paraquedas táticos reais com velame curvo de 7 células em nylon ripstop e insígnias militares.'}
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -1834,6 +1976,21 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                           }`}
                         >
                           Heróis 3D ({HEROES.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUiClick();
+                            setShopSection('emotes');
+                          }}
+                          className={`px-3 py-1.5 rounded-md text-xs font-bold whitespace-nowrap cursor-pointer transition-colors flex items-center gap-1 ${
+                            shopSection === 'emotes'
+                              ? 'bg-amber-400 text-slate-950'
+                              : 'bg-slate-950/85 border border-fuchsia-400/45 text-fuchsia-200 hover:text-white'
+                          }`}
+                        >
+                          <Smile className="w-3.5 h-3.5" />
+                          <span>Emotes & Danças ({EMOTES.length})</span>
                         </button>
                         <button
                           type="button"
@@ -2467,6 +2624,129 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                         })}
                       </div>
                     )}
+                    {/* Section 7: Emotes, Danças & Animações 3D com Imagens */}
+                    {shopSection === 'emotes' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                        {EMOTES.map((em) => {
+                          const owned = isEmoteOwned(em, inventory.own);
+                          const price = SHOP_CATALOG[em.shopKey];
+                          const rarityStyle =
+                            em.rarity === 'Lendário'
+                              ? 'bg-amber-400/20 border-amber-400/65 text-amber-200'
+                              : em.rarity === 'Épico'
+                                ? 'bg-fuchsia-500/20 border-fuchsia-400/60 text-fuchsia-200'
+                                : 'bg-sky-500/20 border-sky-400/55 text-sky-200';
+                          return (
+                            <div
+                              key={em.id}
+                              className="group relative rounded-xl border border-white/15 hover:border-amber-400/70 bg-slate-950/92 overflow-hidden flex flex-col transition-all shadow-lg"
+                            >
+                              <div className="relative aspect-[4/3] w-full bg-[#090f1d] overflow-hidden">
+                                {!brokenEmoteImgs[em.id] ? (
+                                  <img
+                                    src={em.image}
+                                    alt={em.name}
+                                    referrerPolicy="no-referrer"
+                                    onError={() =>
+                                      setBrokenEmoteImgs((prev) => ({ ...prev, [em.id]: true }))
+                                    }
+                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                  />
+                                ) : (
+                                  <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-slate-900 to-slate-950 gap-1.5">
+                                    <Smile className="w-9 h-9 text-amber-300" />
+                                    <span className="font-display text-xs font-bold text-white">{em.name}</span>
+                                  </div>
+                                )}
+                                <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-slate-950 via-slate-950/60 to-transparent" />
+                                <div className="absolute top-2 left-2 flex items-center gap-1.5">
+                                  <span
+                                    className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider border ${rarityStyle}`}
+                                  >
+                                    {em.rarity}
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-slate-950/85 border border-white/15 text-slate-200">
+                                    {em.category}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onUiClick();
+                                    setActiveTab('lobby');
+                                    onPlayEmote?.(em.id);
+                                    showToast(`Prévia 3D: ${em.name}`);
+                                  }}
+                                  className="absolute bottom-2 right-2 px-2.5 py-1 rounded-md bg-slate-950/90 hover:bg-amber-400 text-amber-200 hover:text-slate-950 border border-amber-400/50 text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors"
+                                  title="Testar animação 3D no Hangar"
+                                >
+                                  <Play className="w-3 h-3 fill-current" />
+                                  <span>Ver 3D</span>
+                                </button>
+                              </div>
+
+                              <div className="p-3 flex-1 flex flex-col justify-between gap-2.5">
+                                <div>
+                                  <div className="flex items-center justify-between gap-2">
+                                    <h4 className="font-display text-sm font-extrabold text-white truncate">
+                                      {em.name}
+                                    </h4>
+                                    <span className="text-[10px] font-mono-num text-slate-400 shrink-0">
+                                      {em.durationSec.toFixed(1)}s
+                                    </span>
+                                  </div>
+                                  <p className="text-[11px] text-slate-300 mt-1 leading-snug">
+                                    {em.description}
+                                  </p>
+                                </div>
+
+                                <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
+                                  {owned ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        onUiClick();
+                                        setActiveTab('lobby');
+                                        onPlayEmote?.(em.id);
+                                        showToast(`Executando ${em.name}!`);
+                                      }}
+                                      className="w-full py-1.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/60 text-emerald-200 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                                    >
+                                      <Check className="w-3.5 h-3.5" />
+                                      <span>Adquirido · Dançar no Lobby</span>
+                                    </button>
+                                  ) : price ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        onUiClick();
+                                        const res = onBuyItem(em.shopKey);
+                                        if (res.ok) {
+                                          onPlayEmote?.(em.id);
+                                        }
+                                        showToast(res.message);
+                                      }}
+                                      className={`w-full py-1.5 rounded-md text-slate-950 text-xs font-black font-mono-num flex items-center justify-center gap-1.5 cursor-pointer transition-transform active:scale-95 ${
+                                        price[1] === 'd'
+                                          ? 'bg-sky-400 hover:bg-sky-300'
+                                          : 'bg-amber-400 hover:bg-amber-300'
+                                      }`}
+                                    >
+                                      {price[1] === 'd' ? (
+                                        <Diamond className="w-3.5 h-3.5" />
+                                      ) : (
+                                        <Coins className="w-3.5 h-3.5" />
+                                      )}
+                                      <span>Comprar · {price[0].toLocaleString('pt-BR')}</span>
+                                    </button>
+                                  ) : null}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -2532,6 +2812,148 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                         <div className="font-mono-num text-2xl font-bold text-white">{stat.value}</div>
                       </div>
                     ))}
+                  </div>
+
+                  {/* Cloud Global Ranking & Match History (Firestore) */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <div className="bg-slate-950/85 border border-sky-400/25 rounded-xl p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Trophy className="w-4 h-4 text-amber-400" />
+                          <h3 className="font-display text-sm font-extrabold text-white">
+                            Ranking Global (Nuvem)
+                          </h3>
+                        </div>
+                        {!fbUser && (
+                          <button
+                            type="button"
+                            onClick={() => void signInWithGoogle()}
+                            className="px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-900 font-bold text-[11px] flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <GoogleLogoSvg className="w-3.5 h-3.5" />
+                            Entrar com Google
+                          </button>
+                        )}
+                      </div>
+                      {!fbUser ? (
+                        <p className="text-xs text-slate-400 leading-relaxed">
+                          Entre com sua conta Google para ver o ranking global sincronizado em tempo real e salvar sua patente na nuvem.
+                        </p>
+                      ) : cloudLeaderboard.length === 0 ? (
+                        <p className="text-xs text-slate-400">
+                          Nenhum jogador registrado ainda. Jogue ou clique em sincronizar para aparecer no ranking!
+                        </p>
+                      ) : (
+                        <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                          {cloudLeaderboard.slice(0, 15).map((entry, idx) => {
+                            const isMe = fbUser.uid === entry.uid;
+                            const tier = resolveRankTier(entry.rankedPoints);
+                            return (
+                              <div
+                                key={entry.uid}
+                                className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs ${
+                                  isMe
+                                    ? 'bg-amber-500/15 border-amber-400/50 text-white'
+                                    : 'bg-slate-900/75 border-white/8 text-slate-200'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <span
+                                    className={`w-5 text-center font-mono-num font-black ${
+                                      idx === 0
+                                        ? 'text-amber-300'
+                                        : idx === 1
+                                          ? 'text-slate-200'
+                                          : idx === 2
+                                            ? 'text-orange-300'
+                                            : 'text-slate-500'
+                                    }`}
+                                  >
+                                    #{idx + 1}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <div className="font-bold truncate">
+                                      {entry.nick} {isMe && <span className="text-amber-300">(Você)</span>}
+                                    </div>
+                                    <div className="text-[10px] text-slate-400">
+                                      NV.{entry.level} · {entry.wins} Booyahs · {entry.kills} Abates
+                                    </div>
+                                  </div>
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <div className="font-mono-num font-extrabold" style={{ color: tier.color }}>
+                                    {entry.rankedPoints} RP
+                                  </div>
+                                  <div className="text-[10px] text-slate-400">{tier.fullLabel}</div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="bg-slate-950/85 border border-white/12 rounded-xl p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Cloud className="w-4 h-4 text-sky-400" />
+                          <h3 className="font-display text-sm font-extrabold text-white">
+                            Histórico Salvo na Nuvem
+                          </h3>
+                        </div>
+                        {fbUser && (
+                          <span className="text-[10px] font-mono-num text-emerald-300 font-bold">
+                            {cloudMatches.length} partidas
+                          </span>
+                        )}
+                      </div>
+                      {!fbUser ? (
+                        <p className="text-xs text-slate-400 leading-relaxed">
+                          Conecte sua conta Google para registrar permanentemente cada partida finalizada no Firestore.
+                        </p>
+                      ) : cloudMatches.length === 0 ? (
+                        <p className="text-xs text-slate-400">
+                          Finalize uma partida conectado com Google para registrar seu histórico aqui.
+                        </p>
+                      ) : (
+                        <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                          {cloudMatches.slice(0, 12).map((m) => (
+                            <div
+                              key={m.id}
+                              className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-900/75 border border-white/8 text-xs"
+                            >
+                              <div>
+                                <div className="flex items-center gap-2 font-bold text-white">
+                                  <span className={m.victory ? 'text-amber-300' : 'text-slate-200'}>
+                                    {m.victory ? 'BOOYAH! #1' : `#${m.placement}/${m.totalPlayers}`}
+                                  </span>
+                                  <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-white/8 text-slate-300">
+                                    {m.mode} · {m.matchMode === 'ranked' ? 'Rank' : 'Clássica'}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-slate-400 mt-0.5">
+                                  {m.kills} abates · {m.headshots} HS · {m.damageDealt} dano
+                                </div>
+                              </div>
+                              <div className="text-right font-mono-num shrink-0">
+                                {m.matchMode === 'ranked' && (
+                                  <div
+                                    className={`text-xs font-extrabold ${
+                                      m.rankedDelta >= 0 ? 'text-emerald-300' : 'text-rose-300'
+                                    }`}
+                                  >
+                                    {m.rankedDelta >= 0 ? `+${m.rankedDelta}` : m.rankedDelta} RP
+                                  </div>
+                                )}
+                                <div className="text-[10px] text-slate-500">
+                                  {Math.floor(m.survivalSeconds / 60)}m{String(m.survivalSeconds % 60).padStart(2, '0')}s
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               )}
@@ -2728,21 +3150,131 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
       {/* Bottom Hangar Action Bar (Lobby Tab Only) */}
       {activeTab === 'lobby' && (
         <footer className="relative z-10 flex items-end justify-between gap-2.5 sm:gap-3 px-2.5 sm:px-5 pb-2.5 sm:pb-4 hud-contain">
-          {/* Bottom Left: Hangar Status Hint + Squad Quick Strip */}
-          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 sm:gap-2 max-w-[60%] min-w-0">
+          {/* Bottom Left: Hangar Status Hint + Quick Emotes Wheel + Squad Quick Strip */}
+          <div className="pointer-events-auto relative flex flex-wrap items-center gap-1.5 sm:gap-2 max-w-[64%] min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                onUiClick();
+                setEmoteWheelOpen((prev) => !prev);
+              }}
+              className={`px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-lg border text-[11px] sm:text-xs font-extrabold transition-colors cursor-pointer flex items-center gap-1.5 shadow-lg ${
+                emoteWheelOpen
+                  ? 'bg-amber-400 border-amber-200 text-slate-950'
+                  : 'bg-[#0f141e]/94 hover:bg-[#192336] border-fuchsia-400/50 text-fuchsia-200 hover:text-white'
+              }`}
+              title="Executar emotes, danças e animações 3D no Lobby"
+            >
+              <Smile className="w-3.5 h-3.5 shrink-0" />
+              <span>Emotes</span>
+            </button>
+
+            {emoteWheelOpen && (
+              <div className="absolute bottom-12 left-0 z-30 w-[290px] sm:w-[330px] rounded-xl bg-[#090f1c]/96 border border-fuchsia-400/45 p-2.5 shadow-2xl">
+                <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-white/10">
+                  <span className="font-display text-xs font-extrabold uppercase tracking-wider text-fuchsia-200">
+                    Emotes & Danças 3D
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUiClick();
+                        setEmoteWheelOpen(false);
+                        setActiveTab('shop');
+                        setShopSection('emotes');
+                      }}
+                      className="px-2 py-0.5 rounded bg-amber-400/20 hover:bg-amber-400/35 border border-amber-400/50 text-[10px] font-bold text-amber-200 cursor-pointer"
+                    >
+                      Loja
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUiClick();
+                        onStopEmote?.();
+                        setEmoteWheelOpen(false);
+                      }}
+                      className="p-0.5 text-slate-400 hover:text-white cursor-pointer"
+                      aria-label="Fechar emotes"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {EMOTES.map((em) => {
+                    const owned = isEmoteOwned(em, inventory.own);
+                    return (
+                      <button
+                        key={em.id}
+                        type="button"
+                        onClick={() => {
+                          onUiClick();
+                          if (owned) {
+                            onPlayEmote?.(em.id);
+                            setEmoteWheelOpen(false);
+                            showToast(`Emote: ${em.name}`);
+                          } else {
+                            setEmoteWheelOpen(false);
+                            setActiveTab('shop');
+                            setShopSection('emotes');
+                            showToast(`Desbloqueie ${em.name} na Loja de Emotes!`);
+                          }
+                        }}
+                        className={`relative rounded-lg overflow-hidden border text-left transition-all cursor-pointer group ${
+                          owned
+                            ? 'border-white/15 hover:border-amber-400 bg-slate-900'
+                            : 'border-white/10 opacity-70 hover:opacity-100 bg-slate-950'
+                        }`}
+                      >
+                        <div className="aspect-[4/3] w-full bg-slate-900 relative overflow-hidden">
+                          {!brokenEmoteImgs[em.id] ? (
+                            <img
+                              src={em.image}
+                              alt={em.name}
+                              referrerPolicy="no-referrer"
+                              onError={() =>
+                                setBrokenEmoteImgs((prev) => ({ ...prev, [em.id]: true }))
+                              }
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center">
+                              <Smile className="w-5 h-5 text-amber-300" />
+                            </div>
+                          )}
+                          {!owned && (
+                            <div className="absolute inset-0 bg-black/55 flex items-center justify-center">
+                              <Lock className="w-4 h-4 text-amber-300" />
+                            </div>
+                          )}
+                        </div>
+                        <div className="px-1.5 py-1 bg-[#0b1220]">
+                          <div className="text-[10px] font-extrabold text-white truncate leading-tight">
+                            {em.shortName}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() => {
                 onUiClick();
                 onTriggerHeroPose?.();
               }}
-              className="px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/14 text-slate-300 hover:text-amber-200 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer truncate"
+              className="px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-lg bg-[#0f141e]/94 hover:bg-[#192336] border border-white/14 text-slate-300 hover:text-amber-200 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer truncate"
             >
               Hangar 3D · Arraste para girar
             </button>
 
             {squadFriends.length > 0 && (
-              <div className="flex items-center gap-1.5 bg-[#0f141e]/86 border border-sky-400/35 rounded-lg px-2.5 py-1.5">
+              <div className="flex items-center gap-1.5 bg-[#0f141e]/94 border border-sky-400/35 rounded-lg px-2.5 py-1.5">
                 <Users className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                 <span className="text-[11px] font-bold text-sky-200">
                   Squad ({1 + squadFriends.length}/4)
@@ -2776,7 +3308,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                 onUiClick();
                 onOpenFriends();
               }}
-              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-[#0f141e]/86 hover:bg-[#192336] border border-white/14 hover:border-sky-400/50 text-sky-300 text-xs font-bold transition-colors cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-[#0f141e]/94 hover:bg-[#192336] border border-white/14 hover:border-sky-400/50 text-sky-300 text-xs font-bold transition-colors cursor-pointer"
               title="Convidar amigos para o esquadrão"
             >
               <UserPlus className="w-3.5 h-3.5" />
@@ -2792,7 +3324,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   setCopiedLink(true);
                   window.setTimeout(() => setCopiedLink(false), 1800);
                 }}
-                className="hidden md:inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-[#0f141e]/86 hover:bg-[#192336] border border-white/14 hover:border-emerald-400/50 text-emerald-300 text-xs font-bold transition-colors cursor-pointer"
+                className="hidden md:inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-[#0f141e]/94 hover:bg-[#192336] border border-white/14 hover:border-emerald-400/50 text-emerald-300 text-xs font-bold transition-colors cursor-pointer"
                 title="Copiar link público para jogar online na mesma partida"
               >
                 {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
@@ -2809,7 +3341,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                 onUiClick();
                 setModeDrawerOpen(true);
               }}
-              className="lg:hidden flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0b1220]/92 backdrop-blur-md border border-white/16 hover:border-amber-400/60 text-left shadow-lg cursor-pointer transition-colors"
+              className="lg:hidden flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0b1220]/95 border border-white/16 hover:border-amber-400/60 text-left shadow-lg cursor-pointer transition-colors"
             >
               <Compass className="w-4 h-4 text-amber-400 shrink-0" />
               <div className="min-w-0 leading-tight">
@@ -3126,6 +3658,15 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
           onUiClick={onUiClick}
         />
       </div>
+
+      <CloudAccountModal
+        open={cloudModalOpen}
+        localPlayerId={_localPlayerId || 'MHP-PLAYER'}
+        onClose={() => setCloudModalOpen(false)}
+        onManualSync={async () => {
+          if (onManualCloudSync) await onManualCloudSync();
+        }}
+      />
     </div>
   );
 });

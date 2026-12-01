@@ -1,0 +1,302 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private authenticated player account metadata (isolated PII; strictly owner-only).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Google account email address.",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name from Google profile.",
+          "maxLength": 80
+        },
+        "photoURL": {
+          "type": "string",
+          "format": "uri",
+          "description": "Profile avatar URL from Google Auth.",
+          "maxLength": 512
+        },
+        "playerId": {
+          "type": "string",
+          "description": "In-game Mini Hero Pro tactical ID.",
+          "minLength": 8,
+          "maxLength": 16,
+          "pattern": "^MHP-[A-Z0-9]{4,8}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the account was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last account update."
+        }
+      },
+      "required": ["uid", "email", "displayName", "photoURL", "playerId", "createdAt", "updatedAt"]
+    },
+    "CloudSave": {
+      "title": "CloudSave",
+      "description": "Persistent player cloud save containing loadout, HUD presets, inventory, diamonds, skins, emotes, partnership pass, and friends.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the save owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "playerId": {
+          "type": "string",
+          "description": "In-game player ID.",
+          "minLength": 8,
+          "maxLength": 16,
+          "pattern": "^MHP-[A-Z0-9]{4,8}$"
+        },
+        "nick": {
+          "type": "string",
+          "description": "Player combat nickname.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Schema version of the cloud save document."
+        },
+        "loadout": {
+          "type": "object",
+          "description": "Native map storing LoadoutConfig including hero, weapon skins, HUD layout, saved HUD slots, sensitivity, keybinds, and equipped emotes."
+        },
+        "inventory": {
+          "type": "object",
+          "description": "Native map storing PlayerInventory including coins, diamonds, owned items, XP, elite pass, ranked points, missions, and career stats."
+        },
+        "partnershipPass": {
+          "type": "object",
+          "description": "Native map storing PartnershipPassState progress."
+        },
+        "friends": {
+          "type": "array",
+          "description": "Bounded list (max 50) of saved friend entries."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the cloud save was initialized."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the cloud save was last synchronized."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "playerId",
+        "nick",
+        "schemaVersion",
+        "loadout",
+        "inventory",
+        "partnershipPass",
+        "friends",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MatchRecord": {
+      "title": "MatchRecord",
+      "description": "Immutable completed match history record stored under a player's account.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mapId": {
+          "type": "string",
+          "description": "Map identifier.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["br", "clash1v1", "clash2v2", "clash4v4"],
+          "description": "Match format."
+        },
+        "matchMode": {
+          "type": "string",
+          "enum": ["classic", "ranked"],
+          "description": "Match queue type."
+        },
+        "placement": {
+          "type": "integer",
+          "description": "Final placement in the match."
+        },
+        "totalPlayers": {
+          "type": "integer",
+          "description": "Total players in the match."
+        },
+        "kills": {
+          "type": "integer",
+          "description": "Eliminations scored."
+        },
+        "headshots": {
+          "type": "integer",
+          "description": "Headshots scored."
+        },
+        "damageDealt": {
+          "type": "integer",
+          "description": "Total damage dealt."
+        },
+        "survivalSeconds": {
+          "type": "integer",
+          "description": "Survival duration in seconds."
+        },
+        "victory": {
+          "type": "boolean",
+          "description": "Whether the player won (Booyah)."
+        },
+        "rankedDelta": {
+          "type": "integer",
+          "description": "Ranked points delta earned or lost."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the match record was created."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "mapId",
+        "mode",
+        "matchMode",
+        "placement",
+        "totalPlayers",
+        "kills",
+        "headshots",
+        "damageDealt",
+        "survivalSeconds",
+        "victory",
+        "rankedDelta",
+        "createdAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public non-PII tactical ranking summary for a player (contains no email or private info).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "playerId": {
+          "type": "string",
+          "description": "In-game player ID.",
+          "minLength": 8,
+          "maxLength": 16,
+          "pattern": "^MHP-[A-Z0-9]{4,8}$"
+        },
+        "nick": {
+          "type": "string",
+          "description": "Public in-game nickname.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "level": {
+          "type": "integer",
+          "description": "Current Battle Pass / Account level."
+        },
+        "rankedPoints": {
+          "type": "integer",
+          "description": "Current ranked rating points."
+        },
+        "kills": {
+          "type": "integer",
+          "description": "Career eliminations."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Career Booyah victories."
+        },
+        "heroIndex": {
+          "type": "integer",
+          "description": "Equipped hero index."
+        },
+        "bannerIndex": {
+          "type": "integer",
+          "description": "Equipped banner index."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Marks document as public non-PII leaderboard entry."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when leaderboard entry was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last rank sync."
+        }
+      },
+      "required": [
+        "uid",
+        "playerId",
+        "nick",
+        "level",
+        "rankedPoints",
+        "kills",
+        "wins",
+        "heroIndex",
+        "bannerIndex",
+        "isPublic",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Owner-only private user account document isolating Google email and profile PII."
+    },
+    "/users/{userId}/cloudSave/{slotId}": {
+      "schema": { "$ref": "#/entities/CloudSave" },
+      "description": "Owner-only persistent game save storing loadout, HUD presets, inventory, skins, emotes, and friends."
+    },
+    "/users/{userId}/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchRecord" },
+      "description": "Owner-only immutable history of completed matches."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public non-PII ranked player summary for global ranking visibility."
+    }
+  }
+}

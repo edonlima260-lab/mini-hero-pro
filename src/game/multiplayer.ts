@@ -326,31 +326,31 @@ export class MultiplayerClient {
     if (typeof document !== 'undefined' && document.hidden) return;
     if (!Number.isFinite(sentAt) || sentAt <= 0) return;
     const delta = performance.now() - sentAt;
-    // Reject stalled-tab or GC-frozen outlier pongs (> 900ms)
-    if (delta <= 0 || delta >= 900) return;
+    // Reject stalled-tab or GC-frozen outlier pongs (> 750ms)
+    if (delta <= 0 || delta >= 750) return;
     const rawRtt = Math.max(1, Math.min(999, Math.round(delta)));
 
-    // Strongly dampen transient main-thread frame-stall / GC spikes once wire baseline is known
-    if (this.latencyMs !== null && this.rttSamples.length >= 3 && rawRtt > this.latencyMs + 42) {
-      this.rttSamples.push(Math.round(this.latencyMs + (rawRtt - this.latencyMs) * 0.14));
+    // Strongly dampen transient main-thread WebGL frame-stall / GC spikes once wire baseline is known
+    if (this.latencyMs !== null && this.rttSamples.length >= 3 && rawRtt > this.latencyMs + 28) {
+      this.rttSamples.push(Math.round(this.latencyMs + (rawRtt - this.latencyMs) * 0.08));
     } else {
       this.rttSamples.push(rawRtt);
     }
-    if (this.rttSamples.length > 16) this.rttSamples.shift();
+    if (this.rttSamples.length > 22) this.rttSamples.shift();
 
     const sorted = [...this.rttSamples].sort((a, b) => a - b);
-    // p10 propagation floor isolates true physical wire RTT from main-thread rAF scheduling noise
-    const p10 = sorted[Math.floor((sorted.length - 1) * 0.1)];
+    // p05 propagation floor isolates true physical network wire RTT from main-thread rAF scheduling jitter
+    const p05 = sorted[Math.floor((sorted.length - 1) * 0.05)];
     const p75 = sorted[Math.min(sorted.length - 1, Math.ceil((sorted.length - 1) * 0.75))];
-    this.jitterMs = Math.max(0, Math.round((p75 - p10) * 0.4));
+    this.jitterMs = Math.max(0, Math.round((p75 - p05) * 0.35));
 
-    // Asymmetric EMA: descend rapidly when true lower RTT arrives, rise slowly on noise
+    // Asymmetric EMA: lock onto lower true wire RTT immediately, rise slowly on noise
     if (this.latencyMs === null) {
-      this.latencyMs = p10;
-    } else if (p10 < this.latencyMs) {
-      this.latencyMs = Math.round(this.latencyMs * 0.35 + p10 * 0.65);
+      this.latencyMs = p05;
+    } else if (p05 < this.latencyMs) {
+      this.latencyMs = Math.round(this.latencyMs * 0.25 + p05 * 0.75);
     } else {
-      this.latencyMs = Math.round(this.latencyMs * 0.78 + p10 * 0.22);
+      this.latencyMs = Math.round(this.latencyMs * 0.84 + p05 * 0.16);
     }
 
     this.netQuality =
@@ -368,9 +368,9 @@ export class MultiplayerClient {
     if (!this.isConnected() || !this.ws) return;
     if (typeof document !== 'undefined' && document.hidden) return;
     // Never enqueue ping probes behind a congested write queue or overlap in-flight pings
-    if (this.ws.bufferedAmount > 512) return;
+    if (this.ws.bufferedAmount > 384) return;
     const now = performance.now();
-    if (this.pingInFlightAt > 0 && now - this.pingInFlightAt < 650) return;
+    if (this.pingInFlightAt > 0 && now - this.pingInFlightAt < 580) return;
     this.pingInFlightAt = now;
     this.ws.send(`p${now.toFixed(1)}`);
   }
@@ -564,22 +564,23 @@ export class MultiplayerClient {
   public sendState(state: SendStatePayload): void {
     if (!this.activeRoomId || !this.isConnected()) return;
     // Drop stale movement snapshots if WebSocket send buffer is congested (prevents bufferbloat ping spikes)
-    if (this.ws && this.ws.bufferedAmount > 896) return;
+    if (this.ws && this.ws.bufferedAmount > 640) return;
     const now = performance.now();
-    const minPaceMs = this.isMobileNet ? 62 : 48;
+    const minPaceMs = this.isMobileNet ? 68 : 52;
     if (!state.look && !state.nick && now - this.lastSentStateAt < minPaceMs) {
       return;
     }
     const x = Math.round(state.x * 100) / 100;
     const y = Math.round(state.y * 100) / 100;
     const z = Math.round(state.z * 100) / 100;
-    const yaw = Math.round(state.yaw * 1000) / 1000;
-    const pitch = Math.round(state.pitch * 1000) / 1000;
+    const yaw = Math.round(state.yaw * 100) / 100;
+    const pitch = Math.round(state.pitch * 100) / 100;
     const hp = Math.round(state.hp);
     const armor = Math.round(state.armor);
-    // Delta deduplication: skip redundant stationary frames while keeping a 550ms heartbeat sync
-    const stateKey = `${x}|${y}|${z}|${yaw}|${pitch}|${hp}|${armor}|${state.alive ? 1 : 0}|${state.air}|${state.w}|${state.cr}|${state.vehType ?? ''}|${state.silOn ? 1 : 0}|${state.kills}`;
-    if (!state.look && !state.nick && stateKey === this.lastSentStateKey && now - this.lastSentStateAt < 550) {
+    const emote = state.emote ?? null;
+    // Delta deduplication: skip redundant stationary frames while keeping a 720ms heartbeat sync
+    const stateKey = `${x}|${y}|${z}|${yaw}|${pitch}|${hp}|${armor}|${state.alive ? 1 : 0}|${state.air}|${state.w}|${state.cr}|${state.vehType ?? ''}|${state.silOn ? 1 : 0}|${state.kills}|${emote ?? ''}`;
+    if (!state.look && !state.nick && stateKey === this.lastSentStateKey && now - this.lastSentStateAt < 720) {
       return;
     }
     this.lastSentStateKey = stateKey;
@@ -595,6 +596,7 @@ export class MultiplayerClient {
       pitch,
       hp,
       armor,
+      emote,
     });
   }
 

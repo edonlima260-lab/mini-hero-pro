@@ -13,7 +13,7 @@ import {
   type HeroMaterialArchetype,
 } from './unityCharacterBaker';
 import { attachModularOutfitGear } from './modularGear';
-import type { ModularOutfitConfig } from './types';
+import type { EmoteId, ModularOutfitConfig } from './types';
 
 export const HERO_GLB_URLS = [
   '/models/heroes/coelha_cyber.glb?v=real2026',
@@ -497,6 +497,12 @@ export interface GlbAnimUpdateState {
   landSquash?: number;
   air: boolean;
   freefall?: boolean;
+  parachuting?: boolean;
+  divingFast?: boolean;
+  parachuteSteerX?: number;
+  parachuteSteerZ?: number;
+  parachuteOpenT?: number;
+  landingRoll?: number;
   vy?: number;
   firing: boolean;
   ads?: boolean;
@@ -510,6 +516,8 @@ export interface GlbAnimUpdateState {
   lobbyTime?: number;
   lobbyState?: 'entering' | 'idle' | 'hero_pose' | 'inspect' | 'squad_ready';
   lobbyStateTime?: number;
+  emoteId?: EmoteId | null;
+  emoteTime?: number;
 }
 
 export type CustomHeroStyleId = 'nova_striker' | 'marcus_cyber' | 'wrench_shadow';
@@ -1550,18 +1558,8 @@ export function attachGlbHeroController(
     }
   });
 
-  // 3D GLB floating tactical nameplate (shows Player Nick + Animated Free Fire Verified "V" Shield)
-  const textPlate = options?.labelText
-    ? createGlbTextPlate(
-        options.labelText,
-        options.labelSub,
-        options.accentHex || '#38bdf8',
-        Boolean(options.verified),
-      )
-    : null;
-  if (textPlate) {
-    cloned.add(textPlate.sprite);
-  }
+  // Lobby nicks are now rendered via razor-sharp 60 FPS native DOM projections (eliminates WebGL bloom blur & GPU redraw stalls)
+  const textPlate: ReturnType<typeof createGlbTextPlate> | null = null;
 
   // Mount gunSocket directly onto Chest bone so two-handed 2-Bone Arm IK locks both RightHand (pistol grip)
   // and LeftHand (barrel handguard) onto the rifle in authentic US Army combat stances!
@@ -1845,7 +1843,6 @@ export function attachGlbHeroController(
   let turnSmooth = 0;
   let pivotSmooth = 0;
   let speedSmooth = 0;
-  let lastPlateShimmerBucket = -1;
   let disposed = false;
 
   // Zero-allocation damped biomechanical bone channels for silky Idle <-> Walk <-> Jog <-> Sprint <-> Aim transitions
@@ -1936,22 +1933,6 @@ export function attachGlbHeroController(
       turnStepPhase += dt * Math.min(9.0, Math.abs(turnSmooth) * 3.4);
     }
 
-    if (textPlate) {
-      textPlate.sprite.visible = Boolean(state.inLobby && !state.inVehicle);
-      if (textPlate.sprite.visible) {
-        const clk = state.lobbyTime ?? walkCycleTime;
-        textPlate.sprite.position.y = 2.04 + Math.sin(clk * 1.8) * 0.011;
-        // Skip per-frame 2D canvas redraw + GPU texImage2D upload on mobile to keep Lobby locked at 60/120 FPS
-        if (textPlate.verified && !isMobileGlbDevice) {
-          const phaseBucket = Math.floor(clk * 4);
-          if (phaseBucket !== lastPlateShimmerBucket) {
-            lastPlateShimmerBucket = phaseBucket;
-            textPlate.redraw((clk * 0.38) % 1);
-          }
-        }
-      }
-    }
-
     if (state.inVehicle) {
       switchBase('Idle', 0.12);
       cloned.position.y = groundOffsetY - 0.34;
@@ -2020,10 +2001,202 @@ export function attachGlbHeroController(
       recoilKick = Math.max(0, recoilKick - dt * 12);
     }
 
-    const showWeapon = state.hasWeapon && lootHoldTimer <= 0.08;
+    const activeEmote = !state.inVehicle && !state.air && !state.healing ? state.emoteId ?? null : null;
+    const emT = state.emoteTime ?? 0;
+    const showWeapon = state.hasWeapon && lootHoldTimer <= 0.08 && !activeEmote;
     gunSocket.visible = showWeapon;
     if (showWeapon && gunGroup.parent === gunSocket) {
       gunGroup.visible = true;
+    }
+
+    // Universal 3D Emote / Dance Choreography for ALL GLB rigs (Native MHP + External/Custom GLBs!)
+    if (activeEmote) {
+      if (baseActions.Idle) {
+        switchBase('Idle', 0.14);
+        baseActions.Idle.setEffectiveTimeScale(0.25);
+      }
+      if (!isNativeMhpRig && !hasExternalEmbeddedAnim) {
+        if (rightUpperArmBone && restRightUpperQ) rightUpperArmBone.quaternion.copy(restRightUpperQ);
+        if (rightForearmBone && restRightForeQ) rightForearmBone.quaternion.copy(restRightForeQ);
+        if (leftUpperArmBone && restLeftUpperQ) leftUpperArmBone.quaternion.copy(restLeftUpperQ);
+        if (leftForearmBone && restLeftForeQ) leftForearmBone.quaternion.copy(restLeftForeQ);
+      }
+      mixer.update(dt);
+
+      let eRootY = 0;
+      let eRootYaw = 0;
+      let eRootTiltX = 0;
+      let eRootTiltZ = 0;
+      let eHipDrop = 0;
+      let eSpineX = 0;
+      let eSpineY = 0;
+      let eSpineZ = 0;
+      let eHeadX = 0;
+      let eHeadY = 0;
+      let eHeadZ = 0;
+      let eLThighX = 0;
+      let eRThighX = 0;
+      let eLShinX = 0;
+      let eRShinX = 0;
+      let eLArmX = 0;
+      let eLArmZ = 0;
+      let eLForeX = 0;
+      let eRArmX = 0;
+      let eRArmZ = 0;
+      let eRForeX = 0;
+
+      if (activeEmote === 'booyah') {
+        const beat = emT * 7.8;
+        const hop = Math.abs(Math.sin(beat));
+        const spinP = emT > 1.8 && emT < 2.55 ? (emT - 1.8) / 0.75 : 0;
+        eRootY = hop * 0.16;
+        eRootYaw = spinP > 0 ? spinP * Math.PI * 2 : Math.sin(beat * 0.5) * 0.22;
+        eSpineZ = Math.sin(beat) * 0.14;
+        eHeadZ = -Math.sin(beat) * 0.12;
+        eHeadX = -0.1 + hop * 0.12;
+        eLArmX = -2.45 + Math.sin(beat) * 0.45;
+        eRArmX = -2.45 - Math.sin(beat) * 0.45;
+        eLArmZ = -0.35;
+        eRArmZ = 0.35;
+        eLForeX = -0.55;
+        eRForeX = -0.55;
+        eLThighX = hop * 0.34;
+        eRThighX = (1 - hop) * 0.24;
+        eLShinX = -hop * 0.55;
+        eRShinX = -(1 - hop) * 0.36;
+      } else if (activeEmote === 'samba') {
+        const beat = emT * 11.5;
+        const s = Math.sin(beat);
+        const c = Math.cos(beat);
+        eRootY = Math.abs(c) * 0.08;
+        eRootYaw = Math.sin(beat * 0.5) * 0.32;
+        eSpineY = s * 0.28;
+        eSpineZ = c * 0.12;
+        eHeadY = -s * 0.18;
+        eHeadZ = -c * 0.1;
+        eLArmX = -1.25 + s * 0.65;
+        eRArmX = -1.25 - s * 0.65;
+        eLArmZ = -0.45 + c * 0.2;
+        eRArmZ = 0.45 - c * 0.2;
+        eLForeX = -0.85;
+        eRForeX = -0.85;
+        eLThighX = Math.max(0, s) * 0.68;
+        eRThighX = Math.max(0, -s) * 0.68;
+        eLShinX = -Math.max(0, s) * 0.95;
+        eRShinX = -Math.max(0, -s) * 0.95;
+      } else if (activeEmote === 'moonwalk') {
+        const beat = emT * 5.8;
+        const spinPhase = emT % 3.2 > 2.25 ? ((emT % 3.2) - 2.25) / 0.95 : 0;
+        const glide = Math.sin(beat);
+        eRootYaw = spinPhase > 0 ? spinPhase * Math.PI * 2 : 0.42;
+        eRootTiltZ = Math.sin(beat * 0.5) * 0.06;
+        eSpineX = -0.12;
+        eHeadX = 0.16;
+        eHeadZ = 0.14;
+        eRArmX = -2.05;
+        eRArmZ = 0.18;
+        eRForeX = -1.25;
+        eLArmX = 0.25 + glide * 0.4;
+        eLArmZ = -0.25;
+        eLThighX = glide * 0.48;
+        eRThighX = -glide * 0.48;
+        eLShinX = -Math.max(0, glide) * 0.62;
+        eRShinX = -Math.max(0, -glide) * 0.62;
+      } else if (activeEmote === 'pushup') {
+        const cyc = (emT % 3.0) / 3.0;
+        const squat = cyc < 0.68 ? Math.sin((cyc / 0.68) * Math.PI * 2) * 0.5 + 0.5 : 0;
+        const flex = cyc >= 0.68 ? Math.sin(((cyc - 0.68) / 0.32) * Math.PI) : 0;
+        eHipDrop = squat * 0.34;
+        eSpineX = squat * -0.45 + flex * 0.14;
+        eHeadX = squat * 0.35 - flex * 0.1;
+        eLThighX = squat * 1.08;
+        eRThighX = squat * 1.08;
+        eLShinX = -squat * 1.48;
+        eRShinX = -squat * 1.48;
+        eLArmX = squat * -1.45 - flex * 1.55;
+        eRArmX = squat * -1.45 - flex * 1.55;
+        eLArmZ = -0.25 - flex * 0.85;
+        eRArmZ = 0.25 + flex * 0.85;
+        eLForeX = -0.4 - flex * 1.15;
+        eRForeX = -0.4 - flex * 1.15;
+      } else if (activeEmote === 'salute') {
+        const beat = Math.min(1, emT * 3.5);
+        const pound = emT < 1.15 ? Math.abs(Math.sin(emT * 11)) : 0;
+        eSpineX = 0.08 * beat;
+        eHeadX = -0.05 * beat;
+        eRArmX = emT < 1.15 ? -1.35 - pound * 0.25 : -2.18 * beat;
+        eRArmZ = emT < 1.15 ? -0.35 : 0.45 * beat;
+        eRForeX = emT < 1.15 ? -1.4 : -1.55 * beat;
+        eLArmX = 0.06;
+        eLArmZ = -0.08;
+      } else if (activeEmote === 'dab') {
+        const phaseD = emT % 2.2;
+        const strike = phaseD < 0.65 ? phaseD / 0.65 : phaseD < 1.55 ? 1 : Math.max(0, 1 - (phaseD - 1.55) / 0.65);
+        const wave = Math.sin(emT * 8.5) * (1 - strike);
+        eRootY = strike > 0.85 && phaseD < 0.95 ? 0.12 : 0;
+        eSpineY = -0.32 * strike;
+        eSpineZ = 0.18 * strike;
+        eHeadX = 0.42 * strike;
+        eHeadY = 0.45 * strike;
+        eRArmX = -1.65 * strike + wave * 0.5;
+        eRArmZ = -0.82 * strike;
+        eRForeX = -1.42 * strike;
+        eLArmX = -1.92 * strike - wave * 0.5;
+        eLArmZ = -0.95 * strike;
+        eLForeX = -0.1 * strike;
+        eLThighX = 0.22 * strike;
+        eRThighX = -0.18 * strike;
+        eLShinX = -0.34 * strike;
+      }
+
+      cloned.position.y = groundOffsetY + eRootY - (isNativeMhpRig ? 0 : eHipDrop);
+      cloned.rotation.set(eRootTiltX, eRootYaw, eRootTiltZ);
+      if (isNativeMhpRig) {
+        const dEm = 15;
+        if (hipsBone) {
+          hipsBone.position.y = THREE.MathUtils.damp(hipsBone.position.y, hipsBaseY - eHipDrop, dEm, dt);
+          hipsBone.rotation.set(0, 0, 0);
+        }
+        if (spineBone) {
+          spineBone.rotation.x = THREE.MathUtils.damp(spineBone.rotation.x, eSpineX, dEm, dt);
+          spineBone.rotation.y = THREE.MathUtils.damp(spineBone.rotation.y, eSpineY, dEm, dt);
+          spineBone.rotation.z = THREE.MathUtils.damp(spineBone.rotation.z, eSpineZ, dEm, dt);
+        }
+        if (headBone) {
+          headBone.rotation.x = THREE.MathUtils.damp(headBone.rotation.x, eHeadX, dEm, dt);
+          headBone.rotation.y = THREE.MathUtils.damp(headBone.rotation.y, eHeadY, dEm, dt);
+          headBone.rotation.z = THREE.MathUtils.damp(headBone.rotation.z, eHeadZ, dEm, dt);
+        }
+        if (leftUpperArmBone) {
+          leftUpperArmBone.rotation.x = THREE.MathUtils.damp(leftUpperArmBone.rotation.x, eLArmX, dEm, dt);
+          leftUpperArmBone.rotation.z = THREE.MathUtils.damp(leftUpperArmBone.rotation.z, eLArmZ * -rightSideSign, dEm, dt);
+        }
+        if (rightUpperArmBone) {
+          rightUpperArmBone.rotation.x = THREE.MathUtils.damp(rightUpperArmBone.rotation.x, eRArmX, dEm, dt);
+          rightUpperArmBone.rotation.z = THREE.MathUtils.damp(rightUpperArmBone.rotation.z, eRArmZ * -rightSideSign, dEm, dt);
+        }
+        if (leftForearmBone) leftForearmBone.rotation.x = THREE.MathUtils.damp(leftForearmBone.rotation.x, eLForeX, dEm, dt);
+        if (rightForearmBone) rightForearmBone.rotation.x = THREE.MathUtils.damp(rightForearmBone.rotation.x, eRForeX, dEm, dt);
+        if (leftThighBone) leftThighBone.rotation.x = THREE.MathUtils.damp(leftThighBone.rotation.x, eLThighX, dEm, dt);
+        if (rightThighBone) rightThighBone.rotation.x = THREE.MathUtils.damp(rightThighBone.rotation.x, eRThighX, dEm, dt);
+        if (leftShinBone) leftShinBone.rotation.x = THREE.MathUtils.damp(leftShinBone.rotation.x, eLShinX, dEm, dt);
+        if (rightShinBone) rightShinBone.rotation.x = THREE.MathUtils.damp(rightShinBone.rotation.x, eRShinX, dEm, dt);
+      } else {
+        // Also drive external/custom GLB arms smoothly with world-space IK targets during emotes!
+        if (rightUpperArmBone && rightForearmBone && rightHand) {
+          _extTargetHost.set(0.32 + eRArmZ * 0.4, 1.35 + Math.max(0, -eRArmX * 0.22) - eHipDrop, -0.22);
+          _extPoleHost.set(0.7, -0.4, 0.35);
+          solveExternalArmWorldIK(hostGroup, rightUpperArmBone, rightForearmBone, rightHand, _extTargetHost, _extPoleHost, 0.85);
+        }
+        if (leftUpperArmBone && leftForearmBone && leftHand) {
+          _extTargetHost.set(-0.32 + eLArmZ * 0.4, 1.35 + Math.max(0, -eLArmX * 0.22) - eHipDrop, -0.22);
+          _extPoleHost.set(-0.7, -0.4, 0.35);
+          solveExternalArmWorldIK(hostGroup, leftUpperArmBone, leftForearmBone, leftHand, _extTargetHost, _extPoleHost, 0.85);
+        }
+      }
+      return;
+    } else if (cloned.rotation.x !== 0 || cloned.rotation.y !== 0 || cloned.rotation.z !== 0) {
+      cloned.rotation.set(0, 0, 0);
     }
 
     // External/Custom GLBs (Mixamo, Sketchfab, Blender, RPM, static):
@@ -2053,8 +2226,42 @@ export function attachGlbHeroController(
       // Gentle grounded breathing / crouch / walk bounce on root for static or un-animated custom GLBs
       const tExt = state.lobbyTime ?? walkCycleTime;
       const crouchDrop = crouchBlend * 0.18;
+      const rollExt = state.landingRoll && state.landingRoll > 0 ? Math.sin(Math.min(1, state.landingRoll / 0.55) * Math.PI) : 0;
       const moveBounce = !state.inLobby && state.moving && !state.air ? Math.abs(Math.sin(walkCycleTime)) * 0.045 : 0;
-      cloned.position.y = groundOffsetY - crouchDrop + moveBounce;
+      cloned.position.y = groundOffsetY - crouchDrop - rollExt * 0.28 + moveBounce;
+
+      if (state.parachuting) {
+        const steerX = state.parachuteSteerX ?? 0;
+        const pullL = Math.max(0, -steerX) * 0.16;
+        const pullR = Math.max(0, steerX) * 0.16;
+        if (rightUpperArmBone && rightForearmBone && rightHand) {
+          _extTargetHost.set(0.34, 2.01 - pullR, 0.04);
+          _extPoleHost.set(0.65, 1.55, -0.35);
+          solveExternalArmWorldIK(hostGroup, rightUpperArmBone, rightForearmBone, rightHand, _extTargetHost, _extPoleHost, 0.94);
+        }
+        if (leftUpperArmBone && leftForearmBone && leftHand) {
+          _extTargetHost.set(-0.34, 2.01 - pullL, 0.04);
+          _extPoleHost.set(-0.65, 1.55, -0.35);
+          solveExternalArmWorldIK(hostGroup, leftUpperArmBone, leftForearmBone, leftHand, _extTargetHost, _extPoleHost, 0.94);
+        }
+        return;
+      }
+
+      if (state.freefall) {
+        const fast = Boolean(state.divingFast);
+        const flutter = Math.sin(walkCycleTime * (fast ? 3.2 : 1.9)) * 0.06;
+        if (rightUpperArmBone && rightForearmBone && rightHand) {
+          _extTargetHost.set(fast ? 0.34 : 0.78, fast ? 0.86 : 1.46 + flutter, fast ? 0.16 : 0.08);
+          _extPoleHost.set(0.8, 1.1, 0.45);
+          solveExternalArmWorldIK(hostGroup, rightUpperArmBone, rightForearmBone, rightHand, _extTargetHost, _extPoleHost, 0.9);
+        }
+        if (leftUpperArmBone && leftForearmBone && leftHand) {
+          _extTargetHost.set(fast ? -0.34 : -0.78, fast ? 0.86 : 1.46 - flutter, fast ? 0.16 : 0.08);
+          _extPoleHost.set(-0.8, 1.1, 0.45);
+          solveExternalArmWorldIK(hostGroup, leftUpperArmBone, leftForearmBone, leftHand, _extTargetHost, _extPoleHost, 0.9);
+        }
+        return;
+      }
 
       if (!showWeapon) {
         return;
@@ -2256,23 +2463,88 @@ export function attachGlbHeroController(
     let tRForeX = 0.24;
 
     if (state.freefall) {
-      // Spread-eagle skydive aerodynamics
-      const flutter = Math.sin(walkCycleTime * 1.45) * 0.11;
-      tHipRx = 0.18;
-      tHipRz = flutter * 0.35;
-      tLThighX = -0.32 + flutter;
-      tRThighX = -0.26 - flutter;
-      tLShinX = -0.5;
-      tRShinX = -0.46;
-      tLFootX = -0.2;
-      tRFootX = -0.2;
-      tLArmX = -0.36 + flutter;
-      tLArmZ = -0.96 * rightSideSign;
-      tRArmX = -0.36 - flutter;
-      tRArmZ = 0.96 * rightSideSign;
-      tLForeX = 0.34;
-      tRForeX = 0.34;
-      tHeadX = 0.32;
+      // Authentic Free Fire Skydive: Wide Aerodynamic Arch Glide vs Bullet Fast-Dive (Acelerar)
+      const fast = Boolean(state.divingFast);
+      const steerX = THREE.MathUtils.clamp(state.parachuteSteerX ?? 0, -1, 1);
+      const flutter = Math.sin(walkCycleTime * (fast ? 3.4 : 1.85)) * (fast ? 0.05 : 0.10);
+      const kick = Math.sin(walkCycleTime * (fast ? 4.2 : 2.3)) * (fast ? 0.06 : 0.14);
+      if (fast) {
+        // Head-first bullet dive: arms tucked tight back along ribs, legs straight together
+        tHipRx = 0.08;
+        tHipRz = -steerX * 0.16 + flutter * 0.25;
+        tLThighX = -0.10 + kick * 0.5;
+        tRThighX = -0.10 - kick * 0.5;
+        tLShinX = -0.14;
+        tRShinX = -0.14;
+        tLFootX = -0.32;
+        tRFootX = -0.32;
+        tLArmX = -0.22 + flutter;
+        tLArmZ = -0.26 * rightSideSign;
+        tRArmX = -0.22 - flutter;
+        tRArmZ = 0.26 * rightSideSign;
+        tLForeX = 0.16;
+        tRForeX = 0.16;
+        tSpineX = 0.16;
+        tHeadX = 0.42;
+        tHeadY = -steerX * 0.22;
+      } else {
+        // Spread-eagle Free Fire skydive glide with banking wind flutter
+        tHipRx = 0.22;
+        tHipRz = -steerX * 0.22 + flutter * 0.35;
+        tLThighX = -0.28 + kick;
+        tRThighX = -0.24 - kick;
+        tLThighZ = 0.16 * rightSideSign;
+        tRThighZ = -0.16 * rightSideSign;
+        tLShinX = -0.62 + kick * 0.4;
+        tRShinX = -0.58 - kick * 0.4;
+        tLFootX = -0.26;
+        tRFootX = -0.26;
+        tLArmX = 0.24 + flutter - steerX * 0.18;
+        tLArmZ = -1.12 * rightSideSign;
+        tRArmX = 0.24 - flutter + steerX * 0.18;
+        tRArmZ = 1.12 * rightSideSign;
+        tLForeX = 0.48;
+        tRForeX = 0.48;
+        tSpineX = 0.18;
+        tHeadX = 0.48;
+        tHeadY = -steerX * 0.28;
+      }
+    } else if (state.parachuting) {
+      // Authentic Free Fire Parachute Hang: BOTH hands raised high gripping the steering risers,
+      // smooth deploy jerk settle, banking legs & alternating toggle pull when turning!
+      const steerX = THREE.MathUtils.clamp(state.parachuteSteerX ?? 0, -1, 1);
+      const steerZ = THREE.MathUtils.clamp(state.parachuteSteerZ ?? 0, -1, 1);
+      const openT = state.parachuteOpenT ?? 1;
+      const openSnap = openT < 0.75 ? Math.sin((openT / 0.75) * Math.PI) : 0;
+      const sway = Math.sin(walkCycleTime * 1.15);
+      const pullL = Math.max(0, -steerX);
+      const pullR = Math.max(0, steerX);
+
+      tHipY = hipsBaseY + openSnap * 0.06;
+      tHipRx = 0.10 - steerZ * 0.12 - openSnap * 0.18;
+      tHipRz = -steerX * 0.14 + sway * 0.03;
+      tSpineX = -0.06 + steerZ * 0.08;
+      tSpineZ = -steerX * 0.09;
+      tHeadX = 0.14;
+      tHeadY = -steerX * 0.26;
+
+      // Suspended legs hanging naturally under the harness with gentle air swing
+      tLThighX = 0.34 - steerZ * 0.16 + sway * 0.06 + openSnap * 0.22;
+      tRThighX = 0.20 - steerZ * 0.14 - sway * 0.06 + openSnap * 0.14;
+      tLThighZ = 0.06 * rightSideSign;
+      tRThighZ = -0.06 * rightSideSign;
+      tLShinX = -0.46 - sway * 0.05;
+      tRShinX = -0.34 + sway * 0.05;
+      tLFootX = -0.18;
+      tRFootX = -0.16;
+
+      // Both hands raised high overhead holding the left & right parachute steering toggles!
+      tLArmX = 2.66 - pullL * 0.34 + openSnap * 0.12;
+      tLArmZ = (-0.20 - pullL * 0.12) * rightSideSign;
+      tRArmX = 2.66 - pullR * 0.34 + openSnap * 0.12;
+      tRArmZ = (0.20 + pullR * 0.12) * rightSideSign;
+      tLForeX = 0.28 + pullL * 0.36;
+      tRForeX = 0.28 + pullR * 0.36;
     } else if (state.air) {
       // Dynamic athletic jump arc driven by vertical velocity (takeoff drive -> mid-air tuck -> landing prep)
       const vy = state.vy ?? 0;
@@ -2295,6 +2567,27 @@ export function attachGlbHeroController(
       tRArmZ = 0.42 * rightSideSign;
       tLForeX = 0.48;
       tRForeX = 0.46;
+    } else if (state.landingRoll && state.landingRoll > 0.01) {
+      // Authentic Free Fire Touchdown Tactical Crouch-Roll Absorb -> Instant Ready Recovery!
+      const pRoll = Math.sin(Math.min(1, state.landingRoll / 0.55) * Math.PI);
+      tHipY = hipsBaseY - pRoll * 0.34;
+      tHipRx = -0.48 * pRoll;
+      tHipRz = 0.16 * pRoll;
+      tSpineX = -0.46 * pRoll;
+      tSpineY = 0.22 * pRoll;
+      tHeadX = 0.36 * pRoll;
+      tLThighX = 0.98 * pRoll + 0.1;
+      tRThighX = 0.72 * pRoll - 0.08;
+      tLShinX = -1.42 * pRoll - 0.12;
+      tRShinX = -1.16 * pRoll - 0.1;
+      tLFootX = 0.34 * pRoll;
+      tRFootX = 0.28 * pRoll;
+      tLArmX = 1.12 * pRoll;
+      tLArmZ = -0.32 * rightSideSign;
+      tRArmX = 0.85 * pRoll;
+      tRArmZ = 0.42 * rightSideSign;
+      tLForeX = 0.78 * pRoll;
+      tRForeX = 0.72 * pRoll;
     } else {
       // Grounded state: smooth continuous blend between Planted Athletic Idle <-> 3-Gear Walk/Jog/Sprint!
       const spdScale = Math.max(0.35, Math.min(1.22, speedSmooth > 0.05 ? speedSmooth : sprintBlend > 0.45 ? 1.05 : 0.68));
@@ -2688,11 +2981,6 @@ export function attachGlbHeroController(
     // Detach gunGroup cleanly before removing cloned mesh
     if (gunGroup.parent === gunSocket) {
       hostGroup.add(gunGroup);
-    }
-    if (textPlate) {
-      textPlate.sprite.removeFromParent();
-      textPlate.material.dispose();
-      textPlate.texture.dispose();
     }
     for (const m of clonedTintMaterials) {
       m.dispose();

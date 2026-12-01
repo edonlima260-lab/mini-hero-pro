@@ -11,6 +11,7 @@ export type ClashMapId =
 export type MapId = 'bermuda' | 'ilha_tropical' | ClashMapId;
 export type GameFormat = 'br' | 'clash1v1' | 'clash2v2' | 'clash4v4';
 export type ClashRoundPhase = 'buy' | 'combat' | 'round_end';
+export type EmoteId = 'booyah' | 'samba' | 'moonwalk' | 'pushup' | 'salute' | 'dab';
 
 export interface MapPoiDef {
   name: string;
@@ -345,6 +346,7 @@ export interface LoadoutConfig {
   modularOutfit?: ModularOutfitConfig;
   customGlbId?: string | null;
   customGlbName?: string;
+  equippedEmotes?: EmoteId[];
 }
 
 export interface ChallengeProgress {
@@ -582,6 +584,7 @@ export interface RemotePlayerState {
   vehType: 'car' | 'moto' | 'heli' | null;
   silOn: boolean;
   kills: number;
+  emote?: EmoteId | null;
 }
 
 export interface OnlineMatchRoomInfo {
@@ -797,6 +800,8 @@ export interface HudSnapshot {
   onZipline: boolean;
   airState: 0 | 1 | 2 | 3; // 0 ground, 1 plane, 2 skydive, 3 parachute
   altitude: number;
+  groundAltitude?: number;
+  dropSpeedKmh?: number;
   hiddenInBush: boolean;
   bearingDeg: number;
   compassDir: string;
@@ -867,6 +872,7 @@ export interface HudSnapshot {
   spectator: SpectatorHudState | null;
   clash?: ClashHudState;
   nearbyLoot?: NearbyGroundLootHud[];
+  activeEmoteId?: EmoteId | null;
 }
 
 export type LobbyCameraMode = 'lobby' | 'armory_hero' | 'armory_weapon';

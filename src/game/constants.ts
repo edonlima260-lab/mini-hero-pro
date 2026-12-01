@@ -1604,6 +1604,12 @@ export const SHOP_CATALOG: Record<string, [number, 'g' | 'd']> = {
   bn27: [175, 'd'],
   bn28: [170, 'd'],
   bn29: [220, 'd'],
+  // Emotes, Danças & Animações na Loja (em1 Dança do Booyah é grátis inicial)
+  em2: [1800, 'g'],
+  em3: [220, 'd'],
+  em4: [2400, 'g'],
+  em5: [180, 'd'],
+  em6: [340, 'd'],
 };
 
 // Passe Elite Tático Completo (Níveis 1 a 30 — Trilha Grátis + Trilha Elite)
@@ -1752,6 +1758,17 @@ export function itemDisplayName(key: string): string {
   if (prefix === 'ps') return PARACHUTE_SKINS[idx]?.n || key;
   if (prefix === 'bn') return BANNERS[idx]?.n || key;
   if (prefix === 'av') return PROFILE_AVATARS[idx]?.name || key;
+  if (prefix === 'em') {
+    const emoteNames: Record<number, string> = {
+      1: 'Dança do Booyah',
+      2: 'Samba do Vitória',
+      3: 'Moonwalk Lendário',
+      4: 'Flexão Tática',
+      5: 'Continência Elite',
+      6: 'Dab Supremo',
+    };
+    return emoteNames[idx] || key;
+  }
   return key;
 }
 

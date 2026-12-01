@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import { APP_VERSION } from './game/constants';
+import { FirebaseProvider } from './contexts/FirebaseContext';
 import './index.css';
 
 class AppErrorBoundary extends Component<
@@ -127,6 +128,8 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
 
 createRoot(document.getElementById('root')!).render(
   <AppErrorBoundary>
-    <App />
+    <FirebaseProvider>
+      <App />
+    </FirebaseProvider>
   </AppErrorBoundary>,
 );

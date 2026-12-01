@@ -1,0 +1,326 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // =========================================================================
+    // GLOBAL SAFETY NET: Default-deny catch-all (Pillar 4.1)
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // HARDENED GLOBAL PRIMITIVES
+    // =========================================================================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPlayerId(pid) {
+      return pid is string && pid.size() >= 8 && pid.size() <= 16 && pid.matches('^MHP-[A-Z0-9]{4,8}$');
+    }
+
+    function hasParentUser(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // =========================================================================
+    // VALIDATION BLUEPRINTS (Anti-Update-Gap)
+    // =========================================================================
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'photoURL', 'playerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'playerId', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.email == request.auth.token.email
+        && data.displayName is string
+        && data.displayName.size() <= 80
+        && data.photoURL is string
+        && data.photoURL.size() <= 512
+        && isValidPlayerId(data.playerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCloudSave(data, userId) {
+      return data.keys().hasAll([
+          'ownerUid', 'playerId', 'nick', 'schemaVersion',
+          'loadout', 'inventory', 'partnershipPass', 'friends',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'playerId', 'nick', 'schemaVersion',
+          'loadout', 'inventory', 'partnershipPass', 'friends',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == userId
+        && data.ownerUid == request.auth.uid
+        && isValidPlayerId(data.playerId)
+        && data.nick is string
+        && data.nick.size() >= 1
+        && data.nick.size() <= 32
+        && data.schemaVersion is int
+        && data.schemaVersion >= 1
+        && data.schemaVersion <= 10
+        && data.loadout is map
+        && data.loadout.keys().size() <= 80
+        && data.inventory is map
+        && data.inventory.keys().size() <= 40
+        && data.partnershipPass is map
+        && data.partnershipPass.keys().size() <= 20
+        && data.friends is list
+        && data.friends.size() <= 50
+        && (data.friends.size() == 0 || data.friends[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMatchRecord(data, userId) {
+      return data.keys().hasAll([
+          'ownerUid', 'mapId', 'mode', 'matchMode',
+          'placement', 'totalPlayers', 'kills', 'headshots',
+          'damageDealt', 'survivalSeconds', 'victory', 'rankedDelta',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'mapId', 'mode', 'matchMode',
+          'placement', 'totalPlayers', 'kills', 'headshots',
+          'damageDealt', 'survivalSeconds', 'victory', 'rankedDelta',
+          'createdAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == userId
+        && data.ownerUid == request.auth.uid
+        && data.mapId is string
+        && data.mapId.size() >= 1
+        && data.mapId.size() <= 32
+        && data.mode is string
+        && data.mode.size() >= 2
+        && data.mode.size() <= 16
+        && data.mode in ['br', 'clash1v1', 'clash2v2', 'clash4v4']
+        && data.matchMode is string
+        && data.matchMode.size() >= 6
+        && data.matchMode.size() <= 16
+        && data.matchMode in ['classic', 'ranked']
+        && data.placement is int
+        && data.placement >= 1
+        && data.placement <= 100
+        && data.totalPlayers is int
+        && data.totalPlayers >= 2
+        && data.totalPlayers <= 100
+        && data.kills is int
+        && data.kills >= 0
+        && data.kills <= 100
+        && data.headshots is int
+        && data.headshots >= 0
+        && data.headshots <= 100
+        && data.damageDealt is int
+        && data.damageDealt >= 0
+        && data.damageDealt <= 100000
+        && data.survivalSeconds is int
+        && data.survivalSeconds >= 0
+        && data.survivalSeconds <= 7200
+        && data.victory is bool
+        && data.rankedDelta is int
+        && data.rankedDelta >= -200
+        && data.rankedDelta <= 200
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'playerId', 'nick', 'level', 'rankedPoints',
+          'kills', 'wins', 'heroIndex', 'bannerIndex', 'isPublic',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'playerId', 'nick', 'level', 'rankedPoints',
+          'kills', 'wins', 'heroIndex', 'bannerIndex', 'isPublic',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidPlayerId(data.playerId)
+        && data.nick is string
+        && data.nick.size() >= 1
+        && data.nick.size() <= 32
+        && data.level is int
+        && data.level >= 1
+        && data.level <= 500
+        && data.rankedPoints is int
+        && data.rankedPoints >= 0
+        && data.rankedPoints <= 50000
+        && data.kills is int
+        && data.kills >= 0
+        && data.kills <= 500000
+        && data.wins is int
+        && data.wins >= 0
+        && data.wins <= 100000
+        && data.heroIndex is int
+        && data.heroIndex >= 0
+        && data.heroIndex <= 50
+        && data.bannerIndex is int
+        && data.bannerIndex >= 0
+        && data.bannerIndex <= 50
+        && data.isPublic is bool
+        && data.isPublic == true
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // COLLECTION 1: /users/{userId} (PII Isolated — Strictly Owner-Only)
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'playerId', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt'])
+        );
+
+      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+
+      // =======================================================================
+      // SUBCOLLECTION 1A: /users/{userId}/cloudSave/{slotId} (Master Gate)
+      // =======================================================================
+      match /cloudSave/{slotId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(slotId)
+          && slotId == 'primary'
+          && hasParentUser(userId);
+
+        allow list: if false;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(slotId)
+          && slotId == 'primary'
+          && isValidCloudSave(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(slotId)
+          && slotId == 'primary'
+          && isValidCloudSave(incoming(), userId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'playerId', 'nick', 'schemaVersion', 'loadout', 'inventory', 'partnershipPass', 'friends', 'updatedAt'
+          ])
+          && hasParentUser(userId);
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(slotId)
+          && slotId == 'primary'
+          && hasParentUser(userId);
+      }
+
+      // =======================================================================
+      // SUBCOLLECTION 1B: /users/{userId}/matches/{matchId} (Immutable History)
+      // =======================================================================
+      match /matches/{matchId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(matchId)
+          && hasParentUser(userId);
+
+        allow list: if isOwner(userId)
+          && existing().ownerUid == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(matchId)
+          && isValidMatchRecord(incoming(), userId)
+          && incoming().createdAt == request.time
+          && hasParentUser(userId);
+
+        allow update: if false;
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(matchId)
+          && hasParentUser(userId);
+      }
+    }
+
+    // =========================================================================
+    // COLLECTION 2: /leaderboard/{userId} (Public Non-PII Ranking Summary)
+    // =========================================================================
+    match /leaderboard/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (resource == null || existing().isPublic == true);
+      allow list: if isSignedIn() && existing().isPublic == true;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidLeaderboardEntry(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && hasParentUser(userId);
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidLeaderboardEntry(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'playerId', 'nick', 'level', 'rankedPoints', 'kills', 'wins', 'heroIndex', 'bannerIndex', 'updatedAt'
+        ])
+        && hasParentUser(userId);
+
+      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+    }
+  }
+}

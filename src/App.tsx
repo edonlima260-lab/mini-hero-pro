@@ -11,6 +11,7 @@ import { MatchSummaryModal } from './components/MatchSummaryModal';
 import { NotificationCenter } from './components/NotificationCenter';
 import { ReturnLoadScreen } from './components/ReturnLoadScreen';
 import { isClientVersionOutdated } from './components/UpdateBanner';
+import { useFirebase } from './contexts/FirebaseContext';
 import {
   APP_VERSION,
   BASE_CHARACTERS,
@@ -71,6 +72,7 @@ import {
 import {
   AppNotificationItem,
   DamageNumberItem,
+  EmoteId,
   FriendItem,
   GameFormat,
   GameNotificationItem,
@@ -279,9 +281,175 @@ export default function App() {
   const initialServerEpochRef = useRef<number | null>(null);
   const pendingUpdateReloadRef = useRef(false);
   const restartTriggerRef = useRef<((payload: { buildId?: string; appVersion?: string; serverEpoch?: number; serverRestart?: boolean; countdownSec?: number }) => void) | null>(null);
+  const inventoryRef = useRef<PlayerInventory>(inventory);
+  inventoryRef.current = inventory;
+  const partnershipPassRef = useRef<PartnershipPassState>(partnershipPass);
+  partnershipPassRef.current = partnershipPass;
+  const cloudHydratedUidRef = useRef<string | null>(null);
+  const cloudSyncTimerRef = useRef<number | null>(null);
+  const {
+    user: fbUser,
+    authReady: fbAuthReady,
+    ensureAccountAndLoadSave,
+    persistCloudState,
+    logCompletedMatch,
+  } = useFirebase();
+  const logCompletedMatchRef = useRef(logCompletedMatch);
+  logCompletedMatchRef.current = logCompletedMatch;
   const phaseRef = useRef<GamePhase>(phase);
   phaseRef.current = phase;
   const lobbyEnteredAtRef = useRef<number>(0);
+
+  const handleManualCloudSync = useCallback(async () => {
+    if (!fbUser) return;
+    const ok = await persistCloudState({
+      playerId: localPlayerId,
+      loadout: loadoutRef.current,
+      inventory: inventoryRef.current,
+      partnershipPass: partnershipPassRef.current,
+      friends: friendsRef.current,
+      level: getPassLevel(inventoryRef.current.xp),
+    });
+    if (ok && phaseRef.current === 'lobby') {
+      setServerToast('Progresso salvo na nuvem com sucesso!');
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = window.setTimeout(() => {
+        toastTimerRef.current = null;
+        setServerToast(null);
+      }, 3000);
+    }
+  }, [fbUser, localPlayerId, persistCloudState]);
+
+  // Hydrate cloud save when user signs in with Google (or upload local save on first login)
+  useEffect(() => {
+    if (!fbAuthReady) return;
+    if (!fbUser) {
+      cloudHydratedUidRef.current = null;
+      return;
+    }
+    if (cloudHydratedUidRef.current === fbUser.uid) return;
+
+    let cancelled = false;
+    void (async () => {
+      const cloudSave = await ensureAccountAndLoadSave(localPlayerId);
+      if (cancelled) return;
+      if (cloudSave) {
+        const currentLoadout = loadoutRef.current;
+        const cloudLoadout = cloudSave.loadout || {};
+        const mergedLoadout: LoadoutConfig = {
+          ...currentLoadout,
+          ...cloudLoadout,
+          hudLayout: mergeHudLayout(cloudLoadout.hudLayout ?? currentLoadout.hudLayout),
+          savedHudSlots: cloudLoadout.savedHudSlots ?? currentLoadout.savedHudSlots,
+          keybinds: { ...currentLoadout.keybinds, ...(cloudLoadout.keybinds || {}) },
+          nick:
+            (typeof cloudLoadout.nick === 'string' && cloudLoadout.nick.trim()) ||
+            currentLoadout.nick ||
+            fbUser.displayName?.slice(0, 20) ||
+            'Operador',
+        };
+        saveLoadout(mergedLoadout);
+        setLoadout(mergedLoadout);
+        engineRef.current?.updateLoadout(mergedLoadout);
+
+        const currentInv = inventoryRef.current;
+        const cloudInv = cloudSave.inventory || {};
+        const mergedOwn = Array.from(
+          new Set([
+            ...(Array.isArray(currentInv.own) ? currentInv.own : []),
+            ...(Array.isArray(cloudInv.own) ? cloudInv.own : []),
+          ]),
+        );
+        const mergedInv: PlayerInventory = {
+          ...currentInv,
+          ...cloudInv,
+          own: mergedOwn,
+          st: {
+            ...currentInv.st,
+            ...(cloudInv.st || {}),
+          },
+          ch: {
+            ...currentInv.ch,
+            ...(cloudInv.ch || {}),
+          },
+          weekly: {
+            ...currentInv.weekly,
+            ...(cloudInv.weekly || {}),
+          },
+          history: Array.isArray(cloudInv.history) && cloudInv.history.length > 0 ? cloudInv.history : currentInv.history,
+        };
+        saveInventory(mergedInv);
+        setInventory(mergedInv);
+        engineRef.current?.setRankedPoints(mergedInv.rankedPoints ?? 300);
+        engineRef.current?.setHasElitePass(Boolean(mergedInv.prem));
+
+        if (cloudSave.partnershipPass && typeof cloudSave.partnershipPass === 'object') {
+          const mergedPass: PartnershipPassState = {
+            ...partnershipPassRef.current,
+            ...cloudSave.partnershipPass,
+          };
+          savePartnershipPassState(mergedPass);
+          setPartnershipPass(mergedPass);
+        }
+
+        if (Array.isArray(cloudSave.friends) && cloudSave.friends.length > 0) {
+          saveFriends(cloudSave.friends);
+          setFriends(cloudSave.friends);
+        }
+
+        cloudHydratedUidRef.current = fbUser.uid;
+      } else {
+        // First time connecting this Google account: preserve local progress directly to Firestore
+        const initialLoadout =
+          !loadoutRef.current.nick.trim() && fbUser.displayName
+            ? { ...loadoutRef.current, nick: fbUser.displayName.slice(0, 20) }
+            : loadoutRef.current;
+        if (initialLoadout !== loadoutRef.current) {
+          saveLoadout(initialLoadout);
+          setLoadout(initialLoadout);
+          engineRef.current?.updateLoadout(initialLoadout);
+        }
+        cloudHydratedUidRef.current = fbUser.uid;
+        await persistCloudState({
+          playerId: localPlayerId,
+          loadout: initialLoadout,
+          inventory: inventoryRef.current,
+          partnershipPass: partnershipPassRef.current,
+          friends: friendsRef.current,
+          level: getPassLevel(inventoryRef.current.xp),
+        });
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [fbAuthReady, fbUser, localPlayerId, ensureAccountAndLoadSave, persistCloudState]);
+
+  // Debounced auto-save to Firestore whenever persistent player state changes while signed in
+  useEffect(() => {
+    if (!fbAuthReady || !fbUser || cloudHydratedUidRef.current !== fbUser.uid) return;
+    if (cloudSyncTimerRef.current !== null) {
+      window.clearTimeout(cloudSyncTimerRef.current);
+    }
+    cloudSyncTimerRef.current = window.setTimeout(() => {
+      cloudSyncTimerRef.current = null;
+      void persistCloudState({
+        playerId: localPlayerId,
+        loadout,
+        inventory,
+        partnershipPass,
+        friends,
+        level: getPassLevel(inventory.xp),
+      });
+    }, 1600);
+    return () => {
+      if (cloudSyncTimerRef.current !== null) {
+        window.clearTimeout(cloudSyncTimerRef.current);
+        cloudSyncTimerRef.current = null;
+      }
+    };
+  }, [fbAuthReady, fbUser, localPlayerId, loadout, inventory, partnershipPass, friends, persistCloudState]);
 
   useEffect(() => {
     if (phase === 'lobby') {
@@ -1215,6 +1383,20 @@ export default function App() {
         },
         onMatchEnd: (matchSummary) => {
           applyMatchRewards(matchSummary);
+          void logCompletedMatchRef.current({
+            matchId: `m_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            mapId: loadoutRef.current.mapId || 'bermuda',
+            mode: loadoutRef.current.gameFormat || 'br',
+            matchMode: matchSummary.matchMode === 'ranked' ? 'ranked' : 'classic',
+            placement: matchSummary.placement,
+            totalPlayers: matchSummary.totalPlayers,
+            kills: matchSummary.kills,
+            headshots: matchSummary.headshots,
+            damageDealt: matchSummary.damageDealt,
+            survivalSeconds: Math.round(matchSummary.survivalSeconds),
+            victory: matchSummary.victory,
+            rankedDelta: matchSummary.rpDelta ?? 0,
+          });
           setSummary(matchSummary);
           setPhase('match_ending');
         },
@@ -2178,6 +2360,10 @@ export default function App() {
     engineRef.current?.setTeammateOverlay(el);
   }, []);
 
+  const bindLobbyNameplateOverlay = useCallback((el: HTMLDivElement | null) => {
+    engineRef.current?.setLobbyNameplateOverlayElement(el);
+  }, []);
+
   const toggleExpandMap = useCallback((expanded: boolean) => {
     engineRef.current?.setExpandedMap(expanded);
   }, []);
@@ -2187,6 +2373,8 @@ export default function App() {
     () => ({
       uiClick: () => engineRef.current?.sound.uiClick(),
       triggerHeroPose: () => engineRef.current?.setLobbyState('hero_pose'),
+      playEmote: (id: EmoteId) => engineRef.current?.playEmote(id),
+      stopEmote: () => engineRef.current?.stopEmote(),
       previewEvoWeapon: (skinIdx: number | null, evoLevel: number) => engineRef.current?.setLobbyEvoPreview(skinIdx, evoLevel),
       previewHero: (heroIdx: number | null) => engineRef.current?.previewLobbyHero(heroIdx),
       clearPreview: () => engineRef.current?.clearLobbyPreviewOverrides(),
@@ -2438,8 +2626,12 @@ export default function App() {
             onClearPreview={engineActions.clearPreview}
             onLobbyCameraModeChange={engineActions.setLobbyCameraMode}
             onOpenWebsite={handleOpenWebsite}
+            onPlayEmote={engineActions.playEmote}
+            onStopEmote={engineActions.stopEmote}
+            onLobbyNameplateMount={bindLobbyNameplateOverlay}
             serverAppVersion={serverAppVersion}
             onForceUpdate={handleForceUpdateClick}
+            onManualCloudSync={handleManualCloudSync}
             onUiClick={engineActions.uiClick}
           />
           {friendsOpen && (
@@ -2564,6 +2756,8 @@ export default function App() {
             onDropAttachment={engineActions.dropAttachment}
             onDropSupply={engineActions.dropSupply}
             onPickupNearbyLoot={engineActions.pickupNearbyLoot}
+            ownedItems={inventory.own}
+            onPlayEmote={engineActions.playEmote}
           />
         </HudErrorBoundary>
       )}

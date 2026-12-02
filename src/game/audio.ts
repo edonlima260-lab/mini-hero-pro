@@ -1,13 +1,76 @@
-export type FootstepSurface = 'grass' | 'road' | 'wood' | 'water' | 'sand';
+export type FootstepSurface = 'grass' | 'road' | 'wood' | 'water' | 'sand' | 'snow' | 'metal';
+
+export interface SpatialVec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface FootstepPlayOptions {
+  sprint?: boolean;
+  crouch?: boolean;
+  surface?: FootstepSurface;
+  volume?: number;
+  position?: SpatialVec3;
+  isLocal?: boolean;
+  maxDistance?: number;
+}
+
+export interface ReloadPlayOptions {
+  weaponIndex?: number;
+  reloadDuration?: number;
+  position?: SpatialVec3;
+  isLocal?: boolean;
+  maxDistance?: number;
+}
+
+export interface NearbyVehicleAudioSnapshot {
+  id: string;
+  car: number; // 0 = moto, 1 = car, 2 = heli
+  x: number;
+  y: number;
+  z: number;
+  vx?: number;
+  vz?: number;
+  sp: number;
+  m: number;
+  active?: boolean;
+}
+
+interface SpatialVehicleEmitter {
+  id: string;
+  kind: number;
+  panner: PannerNode;
+  airLpf: BiquadFilterNode;
+  outGain: GainNode;
+  engFilter: BiquadFilterNode;
+  o1: OscillatorNode;
+  o2: OscillatorNode;
+  o3: OscillatorNode;
+  noiseSrc: AudioBufferSourceNode | null;
+  noiseGain: GainNode | null;
+  lfo: OscillatorNode | null;
+  tireSrc: AudioBufferSourceNode | null;
+  tireFilter: BiquadFilterNode | null;
+  tireGain: GainNode | null;
+}
 
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterComp: DynamicsCompressorNode | null = null;
   private masterGain: GainNode | null = null;
+  private footstepsBus: GainNode | null = null;
+  private vehiclesBus: GainNode | null = null;
+  private weaponsBus: GainNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
   private echoInput: GainNode | null = null;
   private echoConvolver: ConvolverNode | null = null;
   private lastDistantEchoAt = 0;
+  private stepParity = 0;
+  private listenerPos: SpatialVec3 = { x: 0, y: 2, z: 0 };
+  private listenerFwd: SpatialVec3 = { x: 0, y: 0, z: -1 };
+  private listenerVel: SpatialVec3 = { x: 0, y: 0, z: 0 };
+  private hasListenerPos = false;
   private musicTimer: number | null = null;
   private musicGain: GainNode | null = null;
   private ambSrc: AudioBufferSourceNode | null = null;
@@ -19,6 +82,9 @@ export class SoundEngine {
     o3: OscillatorNode;
     n: AudioBufferSourceNode | null;
     lfo: OscillatorNode | null;
+    tireSrc: AudioBufferSourceNode | null;
+    tireFilter: BiquadFilterNode | null;
+    tireGain: GainNode | null;
     g: GainNode;
     f: BiquadFilterNode;
     ng: GainNode | null;
@@ -28,6 +94,7 @@ export class SoundEngine {
     lastGear: number;
     lastPopAt: number;
   } | null = null;
+  private nearbyVehicleEmitters = new Map<string, SpatialVehicleEmitter>();
 
   public enabled = true;
   public musicEnabled = true;
@@ -105,6 +172,22 @@ export class SoundEngine {
         this.masterComp = comp;
         this.masterGain = mg;
 
+        // Dedicated multi-layer category mix buses feeding the master dynamics bus
+        const fsBus = this.ctx.createGain();
+        fsBus.gain.value = 1.0;
+        fsBus.connect(comp);
+        this.footstepsBus = fsBus;
+
+        const vehBus = this.ctx.createGain();
+        vehBus.gain.value = 0.96;
+        vehBus.connect(comp);
+        this.vehiclesBus = vehBus;
+
+        const wpnBus = this.ctx.createGain();
+        wpnBus.gain.value = 1.0;
+        wpnBus.connect(comp);
+        this.weaponsBus = wpnBus;
+
         // Shared outdoor valley/urban echo convolver bus (zero per-shot convolver overhead)
         const echoIn = this.ctx.createGain();
         echoIn.gain.value = 1.0;
@@ -139,6 +222,150 @@ export class SoundEngine {
     const c = this.getCtx();
     if (!c) return null;
     return this.masterComp || c.destination;
+  }
+
+  private getCategoryBus(category: 'footsteps' | 'vehicles' | 'weapons'): AudioNode | null {
+    const c = this.getCtx();
+    if (!c) return null;
+    if (category === 'footsteps') return this.footstepsBus || this.masterComp || c.destination;
+    if (category === 'vehicles') return this.vehiclesBus || this.masterComp || c.destination;
+    return this.weaponsBus || this.masterComp || c.destination;
+  }
+
+  /**
+   * Synchronizes the Web Audio API 3D AudioListener position and orientation
+   * with the active Three.js player camera every frame.
+   */
+  public updateListener(
+    px: number,
+    py: number,
+    pz: number,
+    fx: number,
+    fy: number,
+    fz: number,
+    ux = 0,
+    uy = 1,
+    uz = 0,
+    dt = 0.016,
+  ): void {
+    const prevX = this.listenerPos.x;
+    const prevY = this.listenerPos.y;
+    const prevZ = this.listenerPos.z;
+    if (this.hasListenerPos && dt > 0.001) {
+      const invDt = 1 / Math.max(0.008, dt);
+      this.listenerVel.x = Math.max(-80, Math.min(80, (px - prevX) * invDt));
+      this.listenerVel.y = Math.max(-80, Math.min(80, (py - prevY) * invDt));
+      this.listenerVel.z = Math.max(-80, Math.min(80, (pz - prevZ) * invDt));
+    }
+    this.listenerPos.x = px;
+    this.listenerPos.y = py;
+    this.listenerPos.z = pz;
+    this.listenerFwd.x = fx;
+    this.listenerFwd.y = fy;
+    this.listenerFwd.z = fz;
+    this.hasListenerPos = true;
+
+    const c = this.ctx;
+    if (!c || !this.enabled || c.state !== 'running') return;
+    try {
+      const l = c.listener;
+      const now = c.currentTime;
+      if (l.positionX && l.forwardX && l.upX) {
+        l.positionX.setTargetAtTime(px, now, 0.018);
+        l.positionY.setTargetAtTime(py, now, 0.018);
+        l.positionZ.setTargetAtTime(pz, now, 0.018);
+        l.forwardX.setTargetAtTime(fx, now, 0.018);
+        l.forwardY.setTargetAtTime(fy, now, 0.018);
+        l.forwardZ.setTargetAtTime(fz, now, 0.018);
+        l.upX.setTargetAtTime(ux, now, 0.018);
+        l.upY.setTargetAtTime(uy, now, 0.018);
+        l.upZ.setTargetAtTime(uz, now, 0.018);
+      } else {
+        const legacy = l as AudioListener & {
+          setPosition?: (x: number, y: number, z: number) => void;
+          setOrientation?: (fx: number, fy: number, fz: number, ux: number, uy: number, uz: number) => void;
+        };
+        legacy.setPosition?.(px, py, pz);
+        legacy.setOrientation?.(fx, fy, fz, ux, uy, uz);
+      }
+    } catch {
+      // ignore unsupported AudioParam scheduling
+    }
+  }
+
+  /**
+   * Builds a true 3D Web Audio spatial node graph (PannerNode with HRTF + inverse-distance
+   * rolloff + atmospheric high-frequency air-absorption LPF + outdoor echo send).
+   */
+  private createSpatialSourceChain(
+    c: AudioContext,
+    dest: AudioNode,
+    pos: SpatialVec3,
+    refDistance: number,
+    maxDistance: number,
+    rolloffFactor: number,
+    echoSendScale = 0.14,
+  ): {
+    input: AudioNode;
+    distMeters: number;
+    distNorm: number;
+    audible: boolean;
+    delaySec: number;
+  } {
+    const dx = pos.x - this.listenerPos.x;
+    const dy = pos.y - this.listenerPos.y;
+    const dz = pos.z - this.listenerPos.z;
+    const distMeters = Math.hypot(dx, dy, dz);
+    if (distMeters >= maxDistance) {
+      return { input: dest, distMeters, distNorm: 1, audible: false, delaySec: 0 };
+    }
+    const distNorm = Math.max(0, Math.min(1, (distMeters - refDistance) / Math.max(1, maxDistance - refDistance)));
+    const delaySec = distMeters > 10 ? Math.min(0.28, (distMeters - 10) / 343) : 0;
+
+    // Real 3D Web Audio PannerNode with inverse-distance attenuation
+    const panner = c.createPanner();
+    panner.panningModel = 'HRTF';
+    panner.distanceModel = 'inverse';
+    panner.refDistance = refDistance;
+    panner.maxDistance = maxDistance;
+    panner.rolloffFactor = rolloffFactor;
+    panner.coneInnerAngle = 360;
+    panner.coneOuterAngle = 360;
+    panner.coneOuterGain = 0;
+
+    const now = c.currentTime;
+    if (panner.positionX) {
+      panner.positionX.setValueAtTime(pos.x, now);
+      panner.positionY.setValueAtTime(pos.y, now);
+      panner.positionZ.setValueAtTime(pos.z, now);
+    } else {
+      const legacyPanner = panner as PannerNode & { setPosition?: (x: number, y: number, z: number) => void };
+      legacyPanner.setPosition?.(pos.x, pos.y, pos.z);
+    }
+
+    // Smooth distance taper near maxDistance so sources fade cleanly to zero at the edge of range
+    const edgeGain = c.createGain();
+    const edgeFade = distNorm > 0.72 ? Math.max(0.001, 1 - (distNorm - 0.72) / 0.28) : 1.0;
+    edgeGain.gain.value = edgeFade;
+
+    // Atmospheric high-frequency air absorption low-pass filter (16 kHz close -> ~750 Hz far)
+    const airLpf = c.createBiquadFilter();
+    airLpf.type = 'lowpass';
+    airLpf.Q.value = 0.65;
+    airLpf.frequency.value = Math.max(680, 16500 * Math.pow(0.045, Math.pow(distNorm, 0.9)));
+
+    airLpf.connect(panner);
+    panner.connect(edgeGain);
+    edgeGain.connect(dest);
+
+    if (this.echoInput && echoSendScale > 0.01 && distNorm > 0.08) {
+      const echoSend = c.createGain();
+      echoSend.gain.value = Math.min(0.45, echoSendScale * (0.35 + distNorm * 0.9) * edgeFade);
+      airLpf.connect(echoSend);
+      echoSend.connect(this.echoInput);
+    }
+
+    return { input: airLpf, distMeters, distNorm, audible: true, delaySec };
   }
 
   private getNoiseBuffer(): AudioBuffer | null {
@@ -518,29 +745,62 @@ export class SoundEngine {
     }
   }
 
-  public playVehicleExit(): void {
+  public playVehicleExit(position?: SpatialVec3): void {
     if (!this.enabled) return;
     try {
       const c = this.getCtx();
-      const dest = this.getDest();
+      const bus = this.getCategoryBus('vehicles');
       const buf = this.getNoiseBuffer();
-      if (!c || !dest || !buf) return;
-      const t = c.currentTime;
-      // Latch release + heavy door thud
-      this.tone(360, 0.045, 'triangle', 0.11);
+      if (!c || !bus || !buf) return;
+
+      let outNode: AudioNode = bus;
+      let t = c.currentTime;
+      if (position) {
+        const sp = this.createSpatialSourceChain(c, bus, position, 3.0, 52, 1.55, 0.12);
+        if (!sp.audible) return;
+        outNode = sp.input;
+        t += sp.delaySec;
+      }
+
+      // Layer 1: Metallic door latch release click
+      const latch = c.createOscillator();
+      const lg = c.createGain();
+      latch.type = 'triangle';
+      latch.frequency.setValueAtTime(520, t);
+      latch.frequency.exponentialRampToValueAtTime(190, t + 0.045);
+      lg.gain.setValueAtTime(0.14, t);
+      lg.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+      latch.connect(lg);
+      lg.connect(outNode);
+      latch.start(t);
+      latch.stop(t + 0.055);
+
+      // Layer 2: Heavy damped car door slam thud
       const src = c.createBufferSource();
       src.buffer = buf;
       const flt = c.createBiquadFilter();
       flt.type = 'lowpass';
       flt.frequency.value = 340;
       const g = c.createGain();
-      g.gain.setValueAtTime(0.24, t + 0.05);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
+      g.gain.setValueAtTime(0.28, t + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.21);
       src.connect(flt);
       flt.connect(g);
-      g.connect(dest);
-      src.start(t + 0.05);
-      src.stop(t + 0.2);
+      g.connect(outNode);
+      src.start(t + 0.05, 0, 0.18);
+
+      // Layer 3: Chassis low-end door seal thump
+      const thump = c.createOscillator();
+      const tg = c.createGain();
+      thump.type = 'sine';
+      thump.frequency.setValueAtTime(94, t + 0.05);
+      thump.frequency.exponentialRampToValueAtTime(36, t + 0.18);
+      tg.gain.setValueAtTime(0.22, t + 0.05);
+      tg.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
+      thump.connect(tg);
+      tg.connect(outNode);
+      thump.start(t + 0.05);
+      thump.stop(t + 0.2);
     } catch {
       // ignore
     }
@@ -587,142 +847,229 @@ export class SoundEngine {
     }
   }
 
-  public playFootstep(
-    sprintOrOpts:
-      | boolean
-      | { sprint?: boolean; crouch?: boolean; surface?: FootstepSurface; volume?: number } = false,
-  ): void {
+  /**
+   * Multi-Layer 3D Spatial Footstep Synthesizer (Web Audio API):
+   * - Layer 1: Low-frequency heel impact & surface body resonance
+   * - Layer 2: Delayed heel-to-toe weight transfer grit/foliage/splash/snow roll
+   * - Layer 3: High-frequency surface micro-detail (twig snap, snow crystal crunch, metal ring, water spray)
+   * - Layer 4: Tactical clothing/gear foley rustle
+   * Supports true 3D PannerNode HRTF + inverse-distance attenuation + air absorption when `position` is supplied.
+   */
+  public playFootstep(sprintOrOpts: boolean | FootstepPlayOptions = false): void {
     if (!this.enabled) return;
-    const opts = typeof sprintOrOpts === 'boolean' ? { sprint: sprintOrOpts } : sprintOrOpts;
+    const opts: FootstepPlayOptions = typeof sprintOrOpts === 'boolean' ? { sprint: sprintOrOpts } : sprintOrOpts;
     const sprint = Boolean(opts.sprint);
     const crouch = Boolean(opts.crouch);
     const surface: FootstepSurface = opts.surface || 'grass';
-    const volScale = Math.max(0.08, Math.min(1.25, opts.volume ?? 1));
+    const isLocal = opts.isLocal ?? !opts.position;
+    const volScale = Math.max(0.05, Math.min(1.25, opts.volume ?? 1));
 
     try {
       const c = this.getCtx();
-      const dest = this.getDest();
+      const bus = this.getCategoryBus('footsteps');
       const buf = this.getNoiseBuffer();
-      if (!c || !dest || !buf) return;
-      const t = c.currentTime;
-      const jitter = 0.88 + Math.random() * 0.24;
-      const speedMult = crouch ? 0.44 : sprint ? 1.38 : 0.90;
-      const masterVol = speedMult * volScale;
-      const offset = (Math.random() * 0.35);
+      if (!c || !bus || !buf) return;
 
-      // 1. Physical heel-weight impact (filtered low-end noise thud — zero sine beep)
+      let outNode: AudioNode = bus;
+      let t = c.currentTime;
+      let distNorm = 0;
+
+      // Alternate left/right foot micro-character so consecutive strides feel organic
+      this.stepParity = (this.stepParity + 1) & 1;
+      const footBias = this.stepParity === 0 ? 0.96 : 1.04;
+
+      if (!isLocal && opts.position) {
+        const hearingRange = opts.maxDistance ?? (crouch ? 15 : sprint ? 42 : 28);
+        const sp = this.createSpatialSourceChain(
+          c,
+          bus,
+          opts.position,
+          crouch ? 1.8 : 2.6,
+          hearingRange,
+          crouch ? 2.1 : 1.55,
+          surface === 'road' || surface === 'metal' || surface === 'wood' ? 0.20 : 0.11,
+        );
+        if (!sp.audible) return;
+        outNode = sp.input;
+        t += sp.delaySec;
+        distNorm = sp.distNorm;
+      } else if (typeof c.createStereoPanner === 'function') {
+        const microPan = c.createStereoPanner();
+        microPan.pan.value = this.stepParity === 0 ? -0.075 : 0.075;
+        microPan.connect(bus);
+        outNode = microPan;
+      }
+
+      const jitter = (0.90 + Math.random() * 0.20) * footBias;
+      const speedMult = crouch ? 0.42 : sprint ? 1.32 : 0.88;
+      const masterVol = speedMult * volScale * (isLocal ? 1.0 : 1.15);
+      const offset = Math.random() * 0.42;
+
+      // LAYER 1: Physical heel-weight impact & surface body resonance
       const heelSrc = c.createBufferSource();
       heelSrc.buffer = buf;
-      heelSrc.playbackRate.value = 0.74 * jitter;
+      heelSrc.playbackRate.value = (surface === 'metal' ? 1.08 : 0.72) * jitter;
       const heelFlt = c.createBiquadFilter();
-      heelFlt.type = surface === 'wood' ? 'bandpass' : 'lowpass';
-      heelFlt.Q.value = surface === 'wood' ? 2.4 : 1.1;
+      heelFlt.type = surface === 'wood' || surface === 'metal' ? 'bandpass' : 'lowpass';
+      heelFlt.Q.value = surface === 'metal' ? 4.2 : surface === 'wood' ? 2.6 : 1.15;
       const heelHz =
-        surface === 'road'
-          ? 210
+        surface === 'metal'
+          ? 340
           : surface === 'wood'
-            ? 240
-            : surface === 'water'
-              ? 165
-              : surface === 'sand'
-                ? 140
-                : 155;
-      heelFlt.frequency.setValueAtTime(heelHz * jitter * (sprint ? 1.15 : 0.96), t);
-      heelFlt.frequency.exponentialRampToValueAtTime(52, t + 0.052);
+            ? 235
+            : surface === 'road'
+              ? 215
+              : surface === 'water'
+                ? 170
+                : surface === 'snow'
+                  ? 135
+                  : surface === 'sand'
+                    ? 145
+                    : 158;
+      heelFlt.frequency.setValueAtTime(heelHz * jitter * (sprint ? 1.16 : 0.95), t);
+      heelFlt.frequency.exponentialRampToValueAtTime(surface === 'metal' ? 120 : 48, t + 0.056);
       const heelGain = c.createGain();
       heelGain.gain.setValueAtTime(
-        (surface === 'road' || surface === 'wood' ? 0.34 : 0.24) * masterVol,
+        (surface === 'road' || surface === 'wood' || surface === 'metal' ? 0.36 : 0.26) * masterVol,
         t,
       );
-      heelGain.gain.exponentialRampToValueAtTime(0.001, t + 0.058);
+      heelGain.gain.exponentialRampToValueAtTime(0.001, t + 0.064);
       heelSrc.connect(heelFlt);
       heelFlt.connect(heelGain);
-      heelGain.connect(dest);
-      heelSrc.start(t, offset, 0.075);
+      heelGain.connect(outNode);
+      heelSrc.start(t, offset, 0.08);
 
-      // 2. Heel-to-toe surface contact texture (offset +16ms for natural stride weight roll)
+      // Sub-surface resonant body thump (wood deck / asphalt impact / metal catwalk ring)
+      if (surface === 'wood' || surface === 'road' || surface === 'metal') {
+        const bodyOsc = c.createOscillator();
+        const bodyGain = c.createGain();
+        bodyOsc.type = surface === 'metal' ? 'triangle' : 'sine';
+        const bodyStart = surface === 'metal' ? 285 * jitter : surface === 'wood' ? 132 * jitter : 92 * jitter;
+        const bodyDur = surface === 'metal' ? 0.09 : 0.058;
+        bodyOsc.frequency.setValueAtTime(bodyStart, t);
+        bodyOsc.frequency.exponentialRampToValueAtTime(surface === 'metal' ? 165 : 44, t + bodyDur);
+        bodyGain.gain.setValueAtTime((surface === 'metal' ? 0.14 : 0.16) * masterVol, t);
+        bodyGain.gain.exponentialRampToValueAtTime(0.001, t + bodyDur);
+        bodyOsc.connect(bodyGain);
+        bodyGain.connect(outNode);
+        bodyOsc.start(t);
+        bodyOsc.stop(t + bodyDur + 0.01);
+      }
+
+      // LAYER 2: Heel-to-toe surface contact texture (offset +14..22ms for natural stride weight roll)
       const toeTime = t + (sprint ? 0.014 : 0.022);
       const gritSrc = c.createBufferSource();
       gritSrc.buffer = buf;
-      gritSrc.playbackRate.value = jitter * (sprint ? 1.12 : 0.96);
+      gritSrc.playbackRate.value = jitter * (sprint ? 1.14 : 0.96);
       const gritFlt = c.createBiquadFilter();
       const gritGain = c.createGain();
 
       if (surface === 'water') {
         gritFlt.type = 'bandpass';
-        gritFlt.Q.value = 1.4;
-        gritFlt.frequency.setValueAtTime(1650 * jitter, toeTime);
-        gritFlt.frequency.exponentialRampToValueAtTime(360, toeTime + 0.17);
+        gritFlt.Q.value = 1.35;
+        gritFlt.frequency.setValueAtTime(1750 * jitter, toeTime);
+        gritFlt.frequency.exponentialRampToValueAtTime(340, toeTime + 0.18);
         gritGain.gain.setValueAtTime(0.02 * masterVol, toeTime);
-        gritGain.gain.linearRampToValueAtTime(0.22 * masterVol, toeTime + 0.022);
-        gritGain.gain.exponentialRampToValueAtTime(0.001, toeTime + 0.19);
+        gritGain.gain.linearRampToValueAtTime(0.25 * masterVol, toeTime + 0.022);
+        gritGain.gain.exponentialRampToValueAtTime(0.001, toeTime + 0.20);
+      } else if (surface === 'snow') {
+        // Dense powdery snow compression crunch
+        gritFlt.type = 'bandpass';
+        gritFlt.Q.value = 1.65;
+        gritFlt.frequency.setValueAtTime(1280 * jitter, toeTime);
+        gritFlt.frequency.exponentialRampToValueAtTime(420, toeTime + 0.125);
+        gritGain.gain.setValueAtTime(0.015 * masterVol, toeTime);
+        gritGain.gain.linearRampToValueAtTime(0.24 * masterVol, toeTime + 0.018);
+        gritGain.gain.exponentialRampToValueAtTime(0.001, toeTime + 0.135);
       } else if (surface === 'road') {
         gritFlt.type = 'bandpass';
-        gritFlt.Q.value = 1.2;
-        gritFlt.frequency.setValueAtTime(1750 * jitter, toeTime);
-        gritFlt.frequency.exponentialRampToValueAtTime(680, toeTime + 0.048);
-        gritGain.gain.setValueAtTime(0.18 * masterVol, toeTime);
-        gritGain.gain.exponentialRampToValueAtTime(0.001, toeTime + 0.056);
+        gritFlt.Q.value = 1.25;
+        gritFlt.frequency.setValueAtTime(1820 * jitter, toeTime);
+        gritFlt.frequency.exponentialRampToValueAtTime(660, toeTime + 0.05);
+        gritGain.gain.setValueAtTime(0.20 * masterVol, toeTime);
+        gritGain.gain.exponentialRampToValueAtTime(0.001, toeTime + 0.058);
       } else if (surface === 'wood') {
         gritFlt.type = 'bandpass';
         gritFlt.Q.value = 3.1;
-        gritFlt.frequency.setValueAtTime(420 * jitter, toeTime);
-        gritFlt.frequency.exponentialRampToValueAtTime(220, toeTime + 0.075);
-        gritGain.gain.setValueAtTime(0.24 * masterVol, toeTime);
-        gritGain.gain.exponentialRampToValueAtTime(0.001, toeTime + 0.085);
+        gritFlt.frequency.setValueAtTime(435 * jitter, toeTime);
+        gritFlt.frequency.exponentialRampToValueAtTime(215, toeTime + 0.078);
+        gritGain.gain.setValueAtTime(0.25 * masterVol, toeTime);
+        gritGain.gain.exponentialRampToValueAtTime(0.001, toeTime + 0.088);
+      } else if (surface === 'metal') {
+        gritFlt.type = 'bandpass';
+        gritFlt.Q.value = 5.2;
+        gritFlt.frequency.setValueAtTime(2450 * jitter, toeTime);
+        gritFlt.frequency.exponentialRampToValueAtTime(1180, toeTime + 0.068);
+        gritGain.gain.setValueAtTime(0.22 * masterVol, toeTime);
+        gritGain.gain.exponentialRampToValueAtTime(0.001, toeTime + 0.078);
       } else if (surface === 'sand') {
         gritFlt.type = 'bandpass';
-        gritFlt.Q.value = 0.8;
-        gritFlt.frequency.setValueAtTime(2550 * jitter, toeTime);
-        gritFlt.frequency.exponentialRampToValueAtTime(980, toeTime + 0.115);
-        gritGain.gain.setValueAtTime(0.19 * masterVol, toeTime);
-        gritGain.gain.exponentialRampToValueAtTime(0.001, toeTime + 0.125);
+        gritFlt.Q.value = 0.85;
+        gritFlt.frequency.setValueAtTime(2600 * jitter, toeTime);
+        gritFlt.frequency.exponentialRampToValueAtTime(960, toeTime + 0.115);
+        gritGain.gain.setValueAtTime(0.20 * masterVol, toeTime);
+        gritGain.gain.exponentialRampToValueAtTime(0.001, toeTime + 0.128);
       } else {
-        // Real grass & dry leaf/twig brush
+        // Grass & dry foliage brush
         gritFlt.type = 'bandpass';
-        gritFlt.Q.value = 0.9;
-        gritFlt.frequency.setValueAtTime((sprint ? 1950 : 1420) * jitter, toeTime);
-        gritFlt.frequency.exponentialRampToValueAtTime(540, toeTime + 0.105);
-        gritGain.gain.setValueAtTime(0.16 * masterVol, toeTime);
-        gritGain.gain.exponentialRampToValueAtTime(0.001, toeTime + 0.115);
-
-        // Crisp high-frequency dry-blade crinkle
-        const twigSrc = c.createBufferSource();
-        twigSrc.buffer = buf;
-        twigSrc.playbackRate.value = 1.45 * jitter;
-        const twigFlt = c.createBiquadFilter();
-        twigFlt.type = 'highpass';
-        twigFlt.frequency.value = 3100;
-        const twigGain = c.createGain();
-        twigGain.gain.setValueAtTime(0.055 * masterVol, toeTime);
-        twigGain.gain.exponentialRampToValueAtTime(0.001, toeTime + 0.048);
-        twigSrc.connect(twigFlt);
-        twigFlt.connect(twigGain);
-        twigGain.connect(dest);
-        twigSrc.start(toeTime, (offset + 0.17) % 0.4, 0.06);
+        gritFlt.Q.value = 0.92;
+        gritFlt.frequency.setValueAtTime((sprint ? 1980 : 1440) * jitter, toeTime);
+        gritFlt.frequency.exponentialRampToValueAtTime(520, toeTime + 0.108);
+        gritGain.gain.setValueAtTime(0.18 * masterVol, toeTime);
+        gritGain.gain.exponentialRampToValueAtTime(0.001, toeTime + 0.118);
       }
 
       gritSrc.connect(gritFlt);
       gritFlt.connect(gritGain);
-      gritGain.connect(dest);
-      gritSrc.start(toeTime, (offset + 0.09) % 0.4, 0.21);
+      gritGain.connect(outNode);
+      gritSrc.start(toeTime, (offset + 0.09) % 0.45, 0.22);
 
-      // 3. Tactical fabric / equipment swing rustle during sprint
-      if (sprint && !crouch && volScale > 0.45) {
+      // LAYER 3: High-frequency surface micro-detail (attenuated naturally at distance)
+      if (distNorm < 0.72) {
+        const detailSrc = c.createBufferSource();
+        detailSrc.buffer = buf;
+        detailSrc.playbackRate.value = (surface === 'snow' ? 1.62 : 1.48) * jitter;
+        const detailFlt = c.createBiquadFilter();
+        detailFlt.type = 'highpass';
+        detailFlt.frequency.value =
+          surface === 'snow'
+            ? 3600
+            : surface === 'water'
+              ? 2800
+              : surface === 'road' || surface === 'sand'
+                ? 3400
+                : 3100;
+        const detailGain = c.createGain();
+        const detailDur = surface === 'water' ? 0.11 : surface === 'snow' ? 0.075 : 0.048;
+        const detailAmp =
+          (surface === 'snow' ? 0.095 : surface === 'water' ? 0.09 : 0.058) * masterVol * (1 - distNorm * 0.85);
+        detailGain.gain.setValueAtTime(detailAmp, toeTime + 0.006);
+        detailGain.gain.exponentialRampToValueAtTime(0.001, toeTime + 0.006 + detailDur);
+        detailSrc.connect(detailFlt);
+        detailFlt.connect(detailGain);
+        detailGain.connect(outNode);
+        detailSrc.start(toeTime + 0.006, (offset + 0.19) % 0.45, detailDur + 0.02);
+      }
+
+      // LAYER 4: Tactical gear, sling & cloth rustle foley (close-range & sprint)
+      if (!crouch && distNorm < 0.48 && (sprint || isLocal)) {
         const gearSrc = c.createBufferSource();
         gearSrc.buffer = buf;
-        gearSrc.playbackRate.value = 1.2 * jitter;
+        gearSrc.playbackRate.value = 1.18 * jitter;
         const gearFlt = c.createBiquadFilter();
         gearFlt.type = 'bandpass';
-        gearFlt.Q.value = 1.1;
-        gearFlt.frequency.value = 2750;
+        gearFlt.Q.value = 1.2;
+        gearFlt.frequency.value = 2680;
         const gearGain = c.createGain();
-        gearGain.gain.setValueAtTime(0.042 * volScale, t + 0.02);
-        gearGain.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
-        gearSrc.connect(gearFlt);
-        gearFlt.connect(gearGain);
-        gearGain.connect(dest);
-        gearSrc.start(t + 0.02, (offset + 0.25) % 0.4, 0.11);
+        const gearAmp = (sprint ? 0.048 : 0.022) * volScale * (1 - distNorm * 1.4);
+        if (gearAmp > 0.004) {
+          gearGain.gain.setValueAtTime(gearAmp, t + 0.02);
+          gearGain.gain.exponentialRampToValueAtTime(0.001, t + 0.115);
+          gearSrc.connect(gearFlt);
+          gearFlt.connect(gearGain);
+          gearGain.connect(outNode);
+          gearSrc.start(t + 0.02, (offset + 0.27) % 0.45, 0.12);
+        }
       }
     } catch {
       // ignore
@@ -803,42 +1150,150 @@ export class SoundEngine {
     }
   }
 
-  public playReload(): void {
+  /**
+   * Multi-Layer Weapon-Class Spatial Reload Engine (Web Audio API):
+   * - Synchronizes foley timing to actual weapon reloadDuration (respecting Fast Mag upgrades)
+   * - Distinct multi-layer mechanical synthesis per firearm family (Rifle/SMG, Shotgun, Bolt Sniper, Pistol/Revolver)
+   * - Routes enemy/ally reloads through a real 3D PannerNode with inverse-distance attenuation + air absorption
+   */
+  public playReload(opts: ReloadPlayOptions = {}): void {
     if (!this.enabled) return;
     try {
       const c = this.getCtx();
-      const dest = this.getDest();
+      const bus = this.getCategoryBus('weapons');
       const buf = this.getNoiseBuffer();
-      if (!c || !dest || !buf) {
+      if (!c || !bus || !buf) {
         this.tone(520, 0.045, 'triangle', 0.09);
         return;
       }
-      const now = c.currentTime;
-      const clickAt = (offset: number, freq: number, q: number, dur: number, gain: number, rate = 1.2) => {
+
+      const weaponIndex = opts.weaponIndex ?? 0;
+      const isLocal = opts.isLocal ?? !opts.position;
+      let outNode: AudioNode = bus;
+      let now = c.currentTime;
+      let distScale = 1.0;
+
+      if (!isLocal && opts.position) {
+        const sp = this.createSpatialSourceChain(
+          c,
+          bus,
+          opts.position,
+          2.0,
+          opts.maxDistance ?? 28,
+          1.85,
+          0.16,
+        );
+        if (!sp.audible) return;
+        outNode = sp.input;
+        now += sp.delaySec;
+        distScale = 0.92;
+      }
+
+      const durScale = Math.max(0.55, Math.min(1.65, (opts.reloadDuration ?? 1.65) / 1.65));
+
+      const noiseHit = (
+        offset: number,
+        freq: number,
+        q: number,
+        dur: number,
+        gain: number,
+        rate = 1.2,
+        endFreq?: number,
+      ) => {
+        const at = now + offset * durScale;
         const src = c.createBufferSource();
         src.buffer = buf;
         src.playbackRate.value = rate;
         const flt = c.createBiquadFilter();
         flt.type = 'bandpass';
         flt.Q.value = q;
-        flt.frequency.setValueAtTime(freq, now + offset);
+        flt.frequency.setValueAtTime(freq, at);
+        if (endFreq) flt.frequency.exponentialRampToValueAtTime(Math.max(80, endFreq), at + dur);
         const g = c.createGain();
-        g.gain.setValueAtTime(gain, now + offset);
-        g.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
+        g.gain.setValueAtTime(gain * distScale, at);
+        g.gain.exponentialRampToValueAtTime(0.001, at + dur);
         src.connect(flt);
         flt.connect(g);
-        g.connect(dest);
-        src.start(now + offset, (offset * 0.7) % 0.35, dur + 0.02);
+        g.connect(outNode);
+        src.start(at, (offset * 0.73) % 0.45, dur + 0.025);
       };
-      // Stage 1: Mag release latch & slide-out
-      clickAt(0.0, 2600, 4.2, 0.045, 0.24, 1.45);
-      clickAt(0.055, 1150, 2.0, 0.085, 0.16, 1.0);
-      // Stage 2: Fresh magazine seated firmly
-      clickAt(0.28, 720, 1.6, 0.09, 0.26, 0.88);
-      clickAt(0.32, 2250, 3.8, 0.05, 0.22, 1.38);
-      // Stage 3: Metallic bolt pull & release clack
-      clickAt(0.52, 1950, 3.2, 0.075, 0.23, 1.28);
-      clickAt(0.61, 3200, 4.6, 0.06, 0.28, 1.55);
+
+      const metalPing = (offset: number, startHz: number, endHz: number, dur: number, gain: number, type: OscillatorType = 'triangle') => {
+        const at = now + offset * durScale;
+        const osc = c.createOscillator();
+        const g = c.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(startHz, at);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, endHz), at + dur);
+        g.gain.setValueAtTime(gain * distScale, at);
+        g.gain.exponentialRampToValueAtTime(0.001, at + dur);
+        osc.connect(g);
+        g.connect(outNode);
+        osc.start(at);
+        osc.stop(at + dur + 0.015);
+      };
+
+      const isShotgun = weaponIndex === 5 || weaponIndex === 10 || weaponIndex === 14;
+      const isSniper = weaponIndex === 6 || weaponIndex === 11 || weaponIndex === 15;
+      const isPistol = weaponIndex === 4 || weaponIndex === 12;
+
+      // Layer 1: Weapon handling cloth / grip tilt foley
+      noiseHit(0.0, 920, 0.9, 0.14, 0.085, 0.95, 1650);
+
+      if (isShotgun) {
+        // Shotgun multi-shell feed + heavy pump/lever rack
+        // Open loading gate
+        noiseHit(0.06, 2350, 4.0, 0.04, 0.21, 1.35);
+        metalPing(0.065, 1180, 620, 0.038, 0.075);
+        // Three staggered shell insertions into tube magazine
+        [0.22, 0.44, 0.66].forEach((at) => {
+          noiseHit(at, 1480, 2.8, 0.065, 0.19, 1.15, 780);
+          metalPing(at + 0.028, 1740, 1020, 0.032, 0.072);
+        });
+        // Heavy pump/lever cycle back & forward (chk-chk)
+        noiseHit(0.92, 1180, 2.2, 0.085, 0.28, 0.98, 620);
+        metalPing(0.93, 480, 240, 0.065, 0.11, 'sawtooth');
+        noiseHit(1.06, 2150, 3.4, 0.075, 0.30, 1.32, 1280);
+        metalPing(1.065, 920, 410, 0.055, 0.10);
+      } else if (isSniper) {
+        // Bolt-action sniper: heavy steel box-mag drop, firm insertion, 2-stage bolt cycle
+        noiseHit(0.04, 1980, 4.4, 0.05, 0.25, 1.25);
+        noiseHit(0.11, 780, 1.8, 0.11, 0.22, 0.85, 420);
+        metalPing(0.12, 540, 260, 0.08, 0.085);
+        // Heavy steel magazine seated into well
+        noiseHit(0.46, 520, 1.4, 0.10, 0.30, 0.78, 260);
+        metalPing(0.50, 1340, 680, 0.05, 0.11);
+        noiseHit(0.51, 2450, 4.2, 0.055, 0.25, 1.4);
+        // Heavy bolt lift -> pull -> push -> lock
+        noiseHit(0.78, 1650, 3.6, 0.065, 0.23, 1.18, 920);
+        metalPing(0.80, 1420, 880, 0.045, 0.085);
+        noiseHit(0.94, 2100, 3.8, 0.075, 0.27, 1.32, 1180);
+        noiseHit(1.06, 2950, 5.0, 0.055, 0.30, 1.52);
+        metalPing(1.065, 1120, 520, 0.05, 0.10);
+      } else if (isPistol) {
+        // Pistol / Revolver: crisp mag/cylinder eject, swift lock, sharp metallic slide rack
+        noiseHit(0.03, 3100, 4.8, 0.035, 0.22, 1.55);
+        noiseHit(0.09, 1650, 2.4, 0.07, 0.16, 1.22, 920);
+        noiseHit(0.32, 1150, 2.2, 0.065, 0.25, 1.1, 640);
+        metalPing(0.35, 1980, 1120, 0.04, 0.095);
+        noiseHit(0.54, 2750, 4.2, 0.055, 0.26, 1.48);
+        noiseHit(0.62, 3650, 5.2, 0.048, 0.29, 1.65);
+        metalPing(0.62, 1680, 920, 0.042, 0.095);
+      } else {
+        // Assault Rifle / SMG: 4-layer tactical reload (latch -> mag slide-out -> mag seat + slap -> bolt pull & slam)
+        noiseHit(0.02, 2650, 4.4, 0.045, 0.24, 1.45);
+        metalPing(0.025, 1620, 980, 0.032, 0.065);
+        noiseHit(0.08, 1120, 1.9, 0.095, 0.17, 0.98, 640);
+        // Fresh mag inserted & locked
+        noiseHit(0.36, 680, 1.5, 0.095, 0.28, 0.86, 340);
+        metalPing(0.39, 320, 140, 0.06, 0.11, 'sine');
+        noiseHit(0.41, 2320, 4.0, 0.052, 0.24, 1.38);
+        metalPing(0.415, 1840, 1150, 0.038, 0.082);
+        // Charging handle / bolt carrier pull & heavy release slam
+        noiseHit(0.68, 1920, 3.2, 0.075, 0.24, 1.26, 1120);
+        noiseHit(0.79, 3250, 4.8, 0.062, 0.30, 1.56);
+        metalPing(0.795, 1280, 540, 0.048, 0.095);
+      }
     } catch {
       this.tone(520, 0.045, 'triangle', 0.09);
       setTimeout(() => this.tone(860, 0.055, 'triangle', 0.095), 240);
@@ -1263,58 +1718,95 @@ export class SoundEngine {
     });
   }
 
-  public playVehicleStart(kind: number): void {
+  public playVehicleStart(kind: number, position?: SpatialVec3): void {
     if (!this.enabled) return;
     try {
       const c = this.getCtx();
-      const dest = this.getDest();
-      if (!c || !dest) return;
-      const t = c.currentTime;
+      const bus = this.getCategoryBus('vehicles');
+      const buf = this.getNoiseBuffer();
+      if (!c || !bus) return;
+
+      let outNode: AudioNode = bus;
+      let t = c.currentTime;
+      if (position) {
+        const sp = this.createSpatialSourceChain(c, bus, position, 4.5, 95, 1.45, 0.22);
+        if (!sp.audible) return;
+        outNode = sp.input;
+        t += sp.delaySec;
+      }
+
+      // Layer 1: Starter motor crank & ignition combustion bark
       const osc = c.createOscillator();
       const flt = c.createBiquadFilter();
       const g = c.createGain();
-      osc.type = kind === 0 ? 'sawtooth' : 'sawtooth';
+      osc.type = 'sawtooth';
       flt.type = 'lowpass';
       if (kind === 0) {
-        // Sport motorcycle starter crank + crisp throttle blip
         osc.frequency.setValueAtTime(75, t);
-        osc.frequency.exponentialRampToValueAtTime(220, t + 0.18);
-        osc.frequency.exponentialRampToValueAtTime(92, t + 0.42);
-        flt.frequency.setValueAtTime(980, t);
+        osc.frequency.exponentialRampToValueAtTime(225, t + 0.18);
+        osc.frequency.exponentialRampToValueAtTime(92, t + 0.44);
+        flt.frequency.setValueAtTime(1040, t);
       } else if (kind === 1) {
-        // Armored V8 ignition bark
         osc.frequency.setValueAtTime(34, t);
-        osc.frequency.exponentialRampToValueAtTime(118, t + 0.22);
-        osc.frequency.exponentialRampToValueAtTime(48, t + 0.55);
-        flt.frequency.setValueAtTime(520, t);
+        osc.frequency.exponentialRampToValueAtTime(124, t + 0.22);
+        osc.frequency.exponentialRampToValueAtTime(48, t + 0.56);
+        flt.frequency.setValueAtTime(560, t);
       } else {
-        // Helicopter turbine spool
         osc.frequency.setValueAtTime(120, t);
-        osc.frequency.exponentialRampToValueAtTime(420, t + 0.65);
-        flt.frequency.setValueAtTime(1200, t);
+        osc.frequency.exponentialRampToValueAtTime(440, t + 0.68);
+        flt.frequency.setValueAtTime(1320, t);
       }
       g.gain.setValueAtTime(0.01, t);
-      g.gain.linearRampToValueAtTime(0.24, t + 0.08);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+      g.gain.linearRampToValueAtTime(0.25, t + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.62);
       osc.connect(flt);
       flt.connect(g);
-      g.connect(dest);
+      g.connect(outNode);
       osc.start(t);
-      osc.stop(t + 0.64);
+      osc.stop(t + 0.66);
+
+      // Layer 2: Exhaust ignition cough / turbine intake rush
+      if (buf) {
+        const n = c.createBufferSource();
+        n.buffer = buf;
+        n.playbackRate.value = kind === 2 ? 1.35 : 0.85;
+        const bp = c.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.Q.value = 1.6;
+        bp.frequency.setValueAtTime(kind === 2 ? 1400 : kind === 0 ? 640 : 320, t + 0.06);
+        bp.frequency.exponentialRampToValueAtTime(kind === 2 ? 2600 : 180, t + 0.48);
+        const ng = c.createGain();
+        ng.gain.setValueAtTime(0.01, t + 0.06);
+        ng.gain.linearRampToValueAtTime(0.18, t + 0.14);
+        ng.gain.exponentialRampToValueAtTime(0.001, t + 0.52);
+        n.connect(bp);
+        bp.connect(ng);
+        ng.connect(outNode);
+        n.start(t + 0.06, 0, 0.50);
+      }
     } catch {
       // ignore
     }
   }
 
-  public playVehicleGearShift(isMoto: boolean): void {
+  public playVehicleGearShift(isMoto: boolean, position?: SpatialVec3): void {
     if (!this.enabled) return;
     try {
       const c = this.getCtx();
-      const dest = this.getDest();
+      const bus = this.getCategoryBus('vehicles');
       const buf = this.getNoiseBuffer();
-      if (!c || !dest || !buf) return;
-      const t = c.currentTime;
-      // Exhaust pop / blow-off valve chirp
+      if (!c || !bus || !buf) return;
+
+      let outNode: AudioNode = bus;
+      let t = c.currentTime;
+      if (position) {
+        const sp = this.createSpatialSourceChain(c, bus, position, 4.0, 85, 1.5, 0.18);
+        if (!sp.audible) return;
+        outNode = sp.input;
+        t += sp.delaySec;
+      }
+
+      // Layer 1: Exhaust backfire pop / turbo blow-off chirp
       const src = c.createBufferSource();
       src.buffer = buf;
       src.playbackRate.value = isMoto ? 1.15 : 0.78;
@@ -1328,23 +1820,42 @@ export class SoundEngine {
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
       src.connect(bp);
       bp.connect(g);
-      g.connect(dest);
+      g.connect(outNode);
       src.start(t, Math.random() * 0.25, 0.13);
 
-      // Sub exhaust thump
-      this.tone(isMoto ? 130 : 78, 0.075, 'triangle', isMoto ? 0.12 : 0.15);
+      // Layer 2: Gearbox clutch thump
+      const thump = c.createOscillator();
+      const tg = c.createGain();
+      thump.type = 'triangle';
+      thump.frequency.setValueAtTime(isMoto ? 132 : 80, t);
+      thump.frequency.exponentialRampToValueAtTime(38, t + 0.08);
+      tg.gain.setValueAtTime(isMoto ? 0.12 : 0.15, t);
+      tg.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
+      thump.connect(tg);
+      tg.connect(outNode);
+      thump.start(t);
+      thump.stop(t + 0.09);
     } catch {
       // ignore
     }
   }
 
-  public playVehicleHorn(kind: number): void {
+  public playVehicleHorn(kind: number, position?: SpatialVec3): void {
     if (!this.enabled) return;
     try {
       const c = this.getCtx();
-      const dest = this.getDest();
-      if (!c || !dest) return;
-      const t = c.currentTime;
+      const bus = this.getCategoryBus('vehicles');
+      if (!c || !bus) return;
+
+      let outNode: AudioNode = bus;
+      let t = c.currentTime;
+      if (position) {
+        const sp = this.createSpatialSourceChain(c, bus, position, 6.0, 120, 1.35, 0.26);
+        if (!sp.audible) return;
+        outNode = sp.input;
+        t += sp.delaySec;
+      }
+
       const freqs = kind === 0 ? [580, 740] : [340, 425];
       freqs.forEach((hz) => {
         const o = c.createOscillator();
@@ -1356,12 +1867,12 @@ export class SoundEngine {
         flt.Q.value = 2.0;
         flt.frequency.value = hz * 1.8;
         g.gain.setValueAtTime(0.001, t);
-        g.gain.linearRampToValueAtTime(0.11, t + 0.02);
-        g.gain.setValueAtTime(0.11, t + 0.24);
+        g.gain.linearRampToValueAtTime(0.12, t + 0.02);
+        g.gain.setValueAtTime(0.12, t + 0.24);
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.31);
         o.connect(flt);
         flt.connect(g);
-        g.connect(dest);
+        g.connect(outNode);
         o.start(t);
         o.stop(t + 0.33);
       });
@@ -1370,14 +1881,24 @@ export class SoundEngine {
     }
   }
 
-  public playNitroBoost(): void {
+  public playNitroBoost(position?: SpatialVec3): void {
     if (!this.enabled) return;
     try {
       const c = this.getCtx();
-      const dest = this.getDest();
+      const bus = this.getCategoryBus('vehicles');
       const buf = this.getNoiseBuffer();
-      if (!c || !dest || !buf) return;
-      const t = c.currentTime;
+      if (!c || !bus || !buf) return;
+
+      let outNode: AudioNode = bus;
+      let t = c.currentTime;
+      if (position) {
+        const sp = this.createSpatialSourceChain(c, bus, position, 5.0, 110, 1.4, 0.24);
+        if (!sp.audible) return;
+        outNode = sp.input;
+        t += sp.delaySec;
+      }
+
+      // Layer 1: Pressurized nitrous jet whoosh
       const src = c.createBufferSource();
       src.buffer = buf;
       src.playbackRate.value = 1.4;
@@ -1393,8 +1914,21 @@ export class SoundEngine {
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.54);
       src.connect(bp);
       bp.connect(g);
-      g.connect(dest);
+      g.connect(outNode);
       src.start(t, 0, 0.56);
+
+      // Layer 2: Afterburner sub-ignition surge
+      const sub = c.createOscillator();
+      const sg = c.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(112, t);
+      sub.frequency.exponentialRampToValueAtTime(54, t + 0.44);
+      sg.gain.setValueAtTime(0.18, t);
+      sg.gain.exponentialRampToValueAtTime(0.001, t + 0.46);
+      sub.connect(sg);
+      sg.connect(outNode);
+      sub.start(t);
+      sub.stop(t + 0.48);
     } catch {
       // ignore
     }
@@ -1641,7 +2175,16 @@ export class SoundEngine {
   }
 
   public updateVehicleEngine(
-    vehicle: { car: number; sp: number; m: number; y: number; boost?: boolean; gear?: number; rpmPct?: number } | null
+    vehicle: {
+      car: number;
+      sp: number;
+      m: number;
+      y: number;
+      boost?: boolean;
+      gear?: number;
+      rpmPct?: number;
+      surface?: FootstepSurface;
+    } | null
   ): void {
     if (!this.enabled || !vehicle || (this.engState && this.engState.kind !== vehicle.car)) {
       if (this.engState) {
@@ -1651,6 +2194,7 @@ export class SoundEngine {
           this.engState.o3,
           this.engState.n,
           this.engState.lfo,
+          this.engState.tireSrc,
           this.engState.turboOsc,
         ].forEach((x) => {
           try {
@@ -1666,7 +2210,7 @@ export class SoundEngine {
 
     try {
       const c = this.getCtx();
-      const dest = this.getDest();
+      const dest = this.getCategoryBus('vehicles');
       if (!c || !dest) return;
       if (!this.engState) {
         const g = c.createGain();
@@ -1681,8 +2225,7 @@ export class SoundEngine {
         const o1 = c.createOscillator();
         const o2 = c.createOscillator();
         const o3 = c.createOscillator();
-        // Moto: aggressive 4-stroke inline-4 / sport exhaust harmonics
-        // Car: deep armored V8 dual-bank rumble
+        // Layer 1: Primary combustion harmonics (Moto inline-4 / Car V8 / Heli turbine)
         o1.type = vehicle.car === 2 ? 'triangle' : 'sawtooth';
         o2.type = vehicle.car === 0 ? 'sawtooth' : 'triangle';
         o3.type = 'sine';
@@ -1702,9 +2245,15 @@ export class SoundEngine {
         o2.start();
         o3.start();
 
+        // Layer 2: Exhaust intake rumble / helicopter main rotor blade-slap LFO
         let n: AudioBufferSourceNode | null = null;
         let ng: GainNode | null = null;
         let lfo: OscillatorNode | null = null;
+        // Layer 3: Dedicated surface-reactive tire/road/gravel/water rolling friction layer
+        let tireSrc: AudioBufferSourceNode | null = null;
+        let tireFilter: BiquadFilterNode | null = null;
+        let tireGain: GainNode | null = null;
+
         const buf = this.getNoiseBuffer();
         if (buf) {
           n = c.createBufferSource();
@@ -1725,10 +2274,24 @@ export class SoundEngine {
             lfo.connect(lg);
             lg.connect(ng.gain);
             lfo.start();
+          } else {
+            tireSrc = c.createBufferSource();
+            tireSrc.buffer = buf;
+            tireSrc.loop = true;
+            tireFilter = c.createBiquadFilter();
+            tireFilter.type = 'bandpass';
+            tireFilter.Q.value = 1.05;
+            tireFilter.frequency.value = 520;
+            tireGain = c.createGain();
+            tireGain.gain.value = 0;
+            tireSrc.connect(tireFilter);
+            tireFilter.connect(tireGain);
+            tireGain.connect(dest);
+            tireSrc.start(0, 0.35);
           }
         }
 
-        // Turbocharger spool whine oscillator (Car & Moto boost)
+        // Layer 4: Turbocharger spool whine oscillator (Car & Moto boost)
         let turboOsc: OscillatorNode | null = null;
         let turboGain: GainNode | null = null;
         if (vehicle.car !== 2) {
@@ -1749,6 +2312,9 @@ export class SoundEngine {
           n,
           ng,
           lfo,
+          tireSrc,
+          tireFilter,
+          tireGain,
           g,
           f,
           turboOsc,
@@ -1762,6 +2328,24 @@ export class SoundEngine {
       const ratio = Math.min(1.25, Math.abs(vehicle.sp || 0) / Math.max(10, vehicle.m || 30));
       const now = c.currentTime;
       const boosting = Boolean(vehicle.boost);
+      const surface: FootstepSurface = vehicle.surface || 'road';
+
+      // Update surface-reactive tire rolling noise layer
+      if (this.engState.tireFilter && this.engState.tireGain) {
+        const speedActivity = Math.min(1, Math.abs(vehicle.sp || 0) / Math.max(8, vehicle.m || 26));
+        const tireHz =
+          surface === 'water'
+            ? 1450 + speedActivity * 950
+            : surface === 'grass' || surface === 'sand' || surface === 'snow'
+              ? 680 + speedActivity * 640
+              : 380 + speedActivity * 520;
+        const tireVol =
+          speedActivity > 0.04
+            ? (surface === 'water' ? 0.085 : surface === 'road' ? 0.052 : 0.068) * speedActivity
+            : 0;
+        this.engState.tireFilter.frequency.setTargetAtTime(tireHz, now, 0.07);
+        this.engState.tireGain.gain.setTargetAtTime(tireVol, now, 0.06);
+      }
 
       if (this.engState.kind === 2) {
         const altRatio = Math.min(1, Math.max(0, (vehicle.y || 0) / 36));
@@ -1771,7 +2355,6 @@ export class SoundEngine {
         this.engState.f.frequency.setTargetAtTime(420 + ratio * 460, now, 0.06);
         this.engState.g.gain.setTargetAtTime(0.08 + 0.07 * altRatio + ratio * 0.04, now, 0.05);
       } else if (this.engState.kind === 0) {
-        // Real 4-stroke 1000cc Sportbike engine (6-speed gear curve + screaming top-end + exhaust pop)
         const gear = Math.max(1, Math.min(6, vehicle.gear ?? Math.min(6, Math.floor(ratio * 5.4) + 1)));
         const rpmNorm =
           typeof vehicle.rpmPct === 'number'
@@ -1800,7 +2383,6 @@ export class SoundEngine {
           this.engState.turboGain.gain.setTargetAtTime(boosting ? 0.11 : ratio > 0.55 ? (ratio - 0.55) * 0.06 : 0, now, 0.08);
         }
       } else {
-        // Real Armored V8 Car / SUV engine (5-speed shift + throaty dual-bank rumble + turbo whistle + tire hum)
         const gear = Math.max(1, Math.min(5, vehicle.gear ?? Math.min(5, Math.floor(ratio * 4.5) + 1)));
         const rpmNorm =
           typeof vehicle.rpmPct === 'number'
@@ -1817,12 +2399,11 @@ export class SoundEngine {
 
         const baseHz = 36 + rpmNorm * 92 + (gear - 1) * 7 + (boosting ? 16 : 0);
         this.engState.o1.frequency.setTargetAtTime(baseHz, now, 0.04);
-        this.engState.o2.frequency.setTargetAtTime(baseHz * 1.5, now, 0.04); // V8 firing-order fifth
-        this.engState.o3.frequency.setTargetAtTime(baseHz * 0.5, now, 0.04); // Deep exhaust sub
+        this.engState.o2.frequency.setTargetAtTime(baseHz * 1.5, now, 0.04);
+        this.engState.o3.frequency.setTargetAtTime(baseHz * 0.5, now, 0.04);
         this.engState.f.frequency.setTargetAtTime(240 + rpmNorm * 960 + (boosting ? 420 : 0), now, 0.05);
         this.engState.g.gain.setTargetAtTime(0.062 + rpmNorm * 0.085 + (boosting ? 0.025 : 0), now, 0.05);
         if (this.engState.ng) {
-          // Tire-on-asphalt & engine intake air rush
           this.engState.ng.gain.setTargetAtTime(0.16 + ratio * 0.36 + (boosting ? 0.16 : 0), now, 0.06);
         }
         if (this.engState.turboOsc && this.engState.turboGain) {
@@ -1835,10 +2416,248 @@ export class SoundEngine {
     }
   }
 
+  private stopSpatialVehicleEmitter(em: SpatialVehicleEmitter): void {
+    [em.o1, em.o2, em.o3, em.noiseSrc, em.lfo, em.tireSrc].forEach((node) => {
+      try {
+        node?.stop();
+      } catch {
+        // ignore
+      }
+    });
+    try {
+      em.outGain.disconnect();
+      em.panner.disconnect();
+    } catch {
+      // ignore
+    }
+  }
+
+  public clearNearbyVehicles(): void {
+    for (const em of this.nearbyVehicleEmitters.values()) {
+      this.stopSpatialVehicleEmitter(em);
+    }
+    this.nearbyVehicleEmitters.clear();
+  }
+
+  /**
+   * Maintains up to 3 real 3D spatial Web Audio PannerNode emitters for nearby active/moving/idling
+   * world vehicles, with real inverse-distance rolloff, atmospheric air absorption, tire noise,
+   * and radial-velocity Doppler pitch shifting relative to the player.
+   */
+  public updateNearbyVehicles(vehicles: NearbyVehicleAudioSnapshot[]): void {
+    if (!this.enabled || vehicles.length === 0) {
+      if (this.nearbyVehicleEmitters.size > 0) this.clearNearbyVehicles();
+      return;
+    }
+    const c = this.ctx;
+    const bus = this.vehiclesBus || this.masterComp;
+    if (!c || !bus || c.state !== 'running') return;
+
+    const MAX_DIST = 115;
+    // Select up to 3 closest audible vehicles within MAX_DIST
+    const ranked: { v: NearbyVehicleAudioSnapshot; dist: number }[] = [];
+    for (let i = 0; i < vehicles.length; i++) {
+      const v = vehicles[i];
+      const absSp = Math.abs(v.sp || 0);
+      if (!v.active && absSp < 0.35) continue;
+      const dist = Math.hypot(v.x - this.listenerPos.x, v.y - this.listenerPos.y, v.z - this.listenerPos.z);
+      if (dist < MAX_DIST) {
+        ranked.push({ v, dist });
+      }
+    }
+    ranked.sort((a, b) => a.dist - b.dist);
+    const activeSlice = ranked.slice(0, 3);
+    const keepIds = new Set(activeSlice.map((item) => item.v.id));
+
+    for (const [id, em] of this.nearbyVehicleEmitters.entries()) {
+      if (!keepIds.has(id)) {
+        this.stopSpatialVehicleEmitter(em);
+        this.nearbyVehicleEmitters.delete(id);
+      }
+    }
+
+    const now = c.currentTime;
+    const buf = this.getNoiseBuffer();
+
+    for (const { v, dist } of activeSlice) {
+      let em = this.nearbyVehicleEmitters.get(v.id);
+      if (em && em.kind !== v.car) {
+        this.stopSpatialVehicleEmitter(em);
+        this.nearbyVehicleEmitters.delete(v.id);
+        em = undefined;
+      }
+
+      if (!em) {
+        try {
+          const panner = c.createPanner();
+          panner.panningModel = 'HRTF';
+          panner.distanceModel = 'inverse';
+          panner.refDistance = v.car === 2 ? 9.0 : 5.5;
+          panner.maxDistance = MAX_DIST;
+          panner.rolloffFactor = v.car === 2 ? 1.25 : 1.48;
+
+          const airLpf = c.createBiquadFilter();
+          airLpf.type = 'lowpass';
+          airLpf.Q.value = 0.65;
+          airLpf.frequency.value = 6000;
+
+          const outGain = c.createGain();
+          outGain.gain.value = 0;
+
+          const engFilter = c.createBiquadFilter();
+          engFilter.type = 'lowpass';
+          engFilter.Q.value = v.car === 0 ? 2.1 : 1.7;
+          engFilter.frequency.value = v.car === 0 ? 480 : 320;
+
+          const o1 = c.createOscillator();
+          const o2 = c.createOscillator();
+          const o3 = c.createOscillator();
+          o1.type = v.car === 2 ? 'triangle' : 'sawtooth';
+          o2.type = v.car === 0 ? 'sawtooth' : 'triangle';
+          o3.type = 'sine';
+          const g1 = c.createGain();
+          const g2 = c.createGain();
+          const g3 = c.createGain();
+          g1.gain.value = 0.45;
+          g2.gain.value = 0.30;
+          g3.gain.value = 0.38;
+          o1.connect(g1);
+          o2.connect(g2);
+          o3.connect(g3);
+          g1.connect(engFilter);
+          g2.connect(engFilter);
+          g3.connect(engFilter);
+          o1.start();
+          o2.start();
+          o3.start();
+
+          let noiseSrc: AudioBufferSourceNode | null = null;
+          let noiseGain: GainNode | null = null;
+          let lfo: OscillatorNode | null = null;
+          let tireSrc: AudioBufferSourceNode | null = null;
+          let tireFilter: BiquadFilterNode | null = null;
+          let tireGain: GainNode | null = null;
+
+          if (buf) {
+            noiseSrc = c.createBufferSource();
+            noiseSrc.buffer = buf;
+            noiseSrc.loop = true;
+            noiseGain = c.createGain();
+            noiseGain.gain.value = v.car === 2 ? 0.55 : 0.24;
+            noiseSrc.connect(noiseGain);
+            noiseGain.connect(engFilter);
+            noiseSrc.start();
+
+            if (v.car === 2) {
+              lfo = c.createOscillator();
+              lfo.type = 'sine';
+              lfo.frequency.value = 13.0;
+              const lg = c.createGain();
+              lg.gain.value = 0.44;
+              lfo.connect(lg);
+              lg.connect(noiseGain.gain);
+              lfo.start();
+            } else {
+              tireSrc = c.createBufferSource();
+              tireSrc.buffer = buf;
+              tireSrc.loop = true;
+              tireFilter = c.createBiquadFilter();
+              tireFilter.type = 'bandpass';
+              tireFilter.Q.value = 1.0;
+              tireFilter.frequency.value = 520;
+              tireGain = c.createGain();
+              tireGain.gain.value = 0;
+              tireSrc.connect(tireFilter);
+              tireFilter.connect(tireGain);
+              tireGain.connect(airLpf);
+              tireSrc.start(0, 0.25);
+            }
+          }
+
+          engFilter.connect(outGain);
+          outGain.connect(airLpf);
+          airLpf.connect(panner);
+          panner.connect(bus);
+
+          em = {
+            id: v.id,
+            kind: v.car,
+            panner,
+            airLpf,
+            outGain,
+            engFilter,
+            o1,
+            o2,
+            o3,
+            noiseSrc,
+            noiseGain,
+            lfo,
+            tireSrc,
+            tireFilter,
+            tireGain,
+          };
+          this.nearbyVehicleEmitters.set(v.id, em);
+        } catch {
+          continue;
+        }
+      }
+
+      // Update 3D position on PannerNode
+      if (em.panner.positionX) {
+        em.panner.positionX.setTargetAtTime(v.x, now, 0.04);
+        em.panner.positionY.setTargetAtTime(v.y + 0.9, now, 0.04);
+        em.panner.positionZ.setTargetAtTime(v.z, now, 0.04);
+      } else {
+        const legacyP = em.panner as PannerNode & { setPosition?: (x: number, y: number, z: number) => void };
+        legacyP.setPosition?.(v.x, v.y + 0.9, v.z);
+      }
+
+      // Compute physical Doppler shift factor based on relative radial velocity
+      const invDist = dist > 0.5 ? 1 / dist : 0;
+      const dirX = (v.x - this.listenerPos.x) * invDist;
+      const dirZ = (v.z - this.listenerPos.z) * invDist;
+      const relVx = (v.vx ?? 0) - this.listenerVel.x;
+      const relVz = (v.vz ?? 0) - this.listenerVel.z;
+      const radialSpeed = relVx * dirX + relVz * dirZ; // positive = moving away, negative = approaching
+      const doppler = Math.max(0.84, Math.min(1.18, 343 / Math.max(260, 343 + radialSpeed)));
+
+      const distNorm = Math.max(0, Math.min(1, (dist - 5) / (MAX_DIST - 5)));
+      const edgeFade = distNorm > 0.72 ? Math.max(0, 1 - (distNorm - 0.72) / 0.28) : 1;
+      const airCutoff = Math.max(520, 14000 * Math.pow(0.038, Math.pow(distNorm, 0.9)));
+      em.airLpf.frequency.setTargetAtTime(airCutoff, now, 0.05);
+
+      const ratio = Math.min(1.2, Math.abs(v.sp || 0) / Math.max(10, v.m || 28));
+      const baseHz =
+        v.car === 2
+          ? (48 + Math.min(1, Math.max(0, v.y / 36)) * 14) * doppler
+          : v.car === 0
+            ? (62 + ratio * 155) * doppler
+            : (38 + ratio * 84) * doppler;
+
+      em.o1.frequency.setTargetAtTime(baseHz, now, 0.045);
+      em.o2.frequency.setTargetAtTime(baseHz * (v.car === 0 ? 2.0 : 1.5), now, 0.045);
+      em.o3.frequency.setTargetAtTime(baseHz * 0.5, now, 0.045);
+      em.engFilter.frequency.setTargetAtTime(
+        (v.car === 0 ? 420 + ratio * 1350 : 240 + ratio * 760),
+        now,
+        0.05,
+      );
+
+      const level = (v.car === 2 ? 0.14 : 0.075 + ratio * 0.09) * edgeFade;
+      em.outGain.gain.setTargetAtTime(level, now, 0.05);
+
+      if (em.tireGain && em.tireFilter) {
+        em.tireFilter.frequency.setTargetAtTime(420 + ratio * 560, now, 0.06);
+        em.tireGain.gain.setTargetAtTime(ratio > 0.05 ? 0.06 * ratio * edgeFade : 0, now, 0.06);
+      }
+    }
+  }
+
   public dispose(): void {
     this.setLobbyMusic(false);
     this.setAmbience(false);
     this.updateVehicleEngine(null);
+    this.clearNearbyVehicles();
     if (this.ctx) {
       void this.ctx.close().catch(() => {});
       this.ctx = null;

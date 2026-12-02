@@ -4,7 +4,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { FootstepSurface, SoundEngine } from './audio';
+import { FootstepSurface, NearbyVehicleAudioSnapshot, SoundEngine } from './audio';
 import { TacticalPostShader } from './postFx';
 import { DepthSSAOPass } from './ssaoPass';
 import {
@@ -542,6 +542,8 @@ const _vIntroDampPos = new THREE.Vector3();
 const _vIntroDampLook = new THREE.Vector3();
 
 const _vAirFx = new THREE.Vector3();
+const _vAudioFwd = new THREE.Vector3();
+const _vAudioUp = new THREE.Vector3(0, 1, 0);
 
 interface WalkAnimCtx {
   dt?: number;
@@ -816,6 +818,9 @@ export class GameEngine {
   private inspectingDrop: SupplyDrop | null = null;
   private inspectingDeathBox: DeathLootBox | null = null;
   private vehicles: VehicleObject[] = [];
+  private vehicleIdleTimers = new Map<VehicleObject, number>();
+  private readonly nearbyVehicleAudioPool: NearbyVehicleAudioSnapshot[] = [];
+  private readonly nearbyVehicleAudioFrame: NearbyVehicleAudioSnapshot[] = [];
   private grenades: GrenadeObj[] = [];
   private particleSystem!: ParticleSystem;
   private tracers: TracerObj[] = [];
@@ -3491,6 +3496,7 @@ export class GameEngine {
     this.voice.leaveMatch();
     this.sound.setAmbience(false);
     this.sound.updateVehicleEngine(null);
+    this.sound.clearNearbyVehicles();
     this.sound.setLobbyMusic(true);
     if (document.pointerLockElement) document.exitPointerLock();
     this.clearDynamic();
@@ -3585,6 +3591,8 @@ export class GameEngine {
     this.inspectingDrop = null;
     this.inspectingDeathBox = null;
     this.vehicles = [];
+    this.vehicleIdleTimers.clear();
+    this.sound.clearNearbyVehicles();
     this.actors = [];
     for (const z of this.zombies) {
       this.scene.remove(z.g);
@@ -4518,6 +4526,7 @@ export class GameEngine {
     this.voice.leaveMatch();
     this.sound.setAmbience(false);
     this.sound.updateVehicleEngine(null);
+    this.sound.clearNearbyVehicles();
     if (document.pointerLockElement) document.exitPointerLock();
 
     this.callbacks.onMatchEnd(summary);
@@ -5896,7 +5905,11 @@ export class GameEngine {
     if (p.rl > 0 || amArr[p.w] >= maxMag || p.ammoReserve[cal] <= 0 || p.veh) return;
     p.rl = this.getEffectiveReloadTime(p.w);
     p.ads = 0;
-    this.sound.playReload();
+    this.sound.playReload({
+      weaponIndex: p.w,
+      reloadDuration: p.rl,
+      isLocal: true,
+    });
   }
 
   public switchWeapon(weaponIndex: number): void {
@@ -6352,12 +6365,16 @@ export class GameEngine {
     if (!v) return;
     p.x = v.x + Math.cos(v.yaw) * 2.6;
     p.z = v.z - Math.sin(v.yaw) * 2.6;
-    v.sp = 0;
+    // Allow natural post-exit coasting & idling engine spindown for real 3D distance attenuation as player walks away
+    v.sp = Math.max(-4.5, Math.min(8.5, v.sp * 0.55));
+    if (v.fuel > 0) {
+      this.vehicleIdleTimers.set(v, v.car === 2 ? 18 : 14);
+    }
     p.veh = null;
     this.lowFuelBeeped = false;
     this.vehicleSpotLight.intensity = 0;
     this.sound.updateVehicleEngine(null);
-    this.sound.playVehicleExit();
+    this.sound.playVehicleExit({ x: v.x, y: v.y + 0.9, z: v.z });
     this.cameraMode = 1;
     p.cr = 0;
     p.y = this.world.surfaceHeight(p.x, p.z, (v.y || 0) + 1.5);
@@ -6415,8 +6432,9 @@ export class GameEngine {
       this.vehicleBoostHeld = false;
       this.vehicleBoostingNow = false;
       this.lowFuelBeeped = nv.fuel < 20;
+      this.vehicleIdleTimers.delete(nv);
       this.cameraMode = 2;
-      this.sound.playVehicleStart(nv.car);
+      this.sound.playVehicleStart(nv.car, { x: nv.x, y: nv.y + 0.9, z: nv.z });
       if (nv.fuel <= 0) {
         this.setBanner('⛽ Tanque vazio! Passe em um galão vermelho no mapa para abastecer');
       }
@@ -7339,6 +7357,7 @@ export class GameEngine {
     this.voice.leaveMatch();
     this.sound.setAmbience(false);
     this.sound.updateVehicleEngine(null);
+    this.sound.clearNearbyVehicles();
     if (document.pointerLockElement) document.exitPointerLock();
     this.callbacks.onMatchEnd(summary);
   }
@@ -7409,7 +7428,8 @@ export class GameEngine {
 
   public honkVehicleHorn(): void {
     if (!this.inMatch || !this.player?.veh || this.paused) return;
-    this.sound.playVehicleHorn(this.player.veh.car);
+    const hv = this.player.veh;
+    this.sound.playVehicleHorn(hv.car, { x: hv.x, y: hv.y + 1.0, z: hv.z });
   }
 
   public playPassPurchaseChime(): void {
@@ -7975,6 +7995,7 @@ export class GameEngine {
           sprint: sprint && !p.cr,
           crouch: Boolean(p.cr),
           surface: this.detectSurfaceAt(p.x, p.y, p.z),
+          isLocal: true,
         });
       }
     }
@@ -8351,7 +8372,7 @@ export class GameEngine {
         this.vehicleNitro > 3;
       if (wantBoost) {
         if (!this.vehicleBoostingNow && this.vehicleBoostSfxCd <= 0) {
-          this.sound.playNitroBoost();
+          this.sound.playNitroBoost({ x: v.x, y: v.y + 0.6, z: v.z });
           this.vehicleBoostSfxCd = 0.65;
         }
         this.vehicleBoostingNow = true;
@@ -8455,6 +8476,7 @@ export class GameEngine {
         boost: this.vehicleBoostingNow,
         gear: this.vehicleGearNum,
         rpmPct: this.vehicleRpmPct,
+        surface: v.car === 2 ? 'road' : this.detectSurfaceAt(v.x, v.y, v.z),
       });
 
       p.x = v.x;
@@ -8816,15 +8838,54 @@ export class GameEngine {
       dm.mesh.rotation.y += dt * 3.2;
     }
 
-    // Vehicle Aggressive LOD & Distance Culling
+    // Vehicle Aggressive LOD, Post-Exit Coasting/Idle Spindown & 3D Spatial Audio Snapshots
     const vehLodDist = (this.isEntryMobile ? 42 : 56) * effLod;
     const vehLodSq = vehLodDist * vehLodDist;
+    this.nearbyVehicleAudioFrame.length = 0;
     for (let vi = 0; vi < this.vehicles.length; vi++) {
       const v = this.vehicles[vi];
       if (v === p.veh) {
         v.g.visible = true;
         setVehicleLod(v, 0);
       } else {
+        let idleLeft = this.vehicleIdleTimers.get(v) ?? 0;
+        if (idleLeft > 0) {
+          idleLeft = Math.max(0, idleLeft - dt);
+          if (idleLeft <= 0 || v.fuel <= 0) {
+            this.vehicleIdleTimers.delete(v);
+            idleLeft = 0;
+          } else {
+            this.vehicleIdleTimers.set(v, idleLeft);
+          }
+        }
+        // Smooth coasting physics for unmanned vehicles with residual velocity
+        if (Math.abs(v.sp) > 0.08) {
+          const drag = Math.exp(-dt * (v.car === 2 ? 1.1 : 2.3));
+          v.sp *= drag;
+          if (Math.abs(v.sp) < 0.08) v.sp = 0;
+          const vxStep = -Math.sin(v.yaw) * v.sp;
+          const vzStep = -Math.cos(v.yaw) * v.sp;
+          v.x = Math.max(5 - half, Math.min(half - 5, v.x + vxStep * dt));
+          v.z = Math.max(5 - half, Math.min(half - 5, v.z + vzStep * dt));
+          if (v.car !== 2) {
+            v.y = this.world.surfaceHeight(v.x, v.z, v.y + 1.5);
+            for (let wi = 0; wi < v.wheels.length; wi++) {
+              v.wheels[wi].rotation.x -= v.sp * dt * 2.2;
+            }
+          }
+          v.g.position.set(v.x, v.y, v.z);
+        }
+        if (v.car === 2 && idleLeft > 0 && v.fuel > 0) {
+          const gHeli = this.world.groundHeight(v.x, v.z);
+          if (v.y > gHeli + 0.05) {
+            v.y = Math.max(gHeli, v.y - 4.5 * dt);
+            v.g.position.y = v.y;
+          }
+          const spinRatio = Math.min(1, idleLeft / 6);
+          if (v.rt) v.rt.rotation.y += dt * (12 + 22 * spinRatio);
+          if (v.tr) v.tr.rotation.x += dt * (20 + 30 * spinRatio);
+        }
+
         const vdx = v.x - lodOriginX;
         const vdz = v.z - lodOriginZ;
         const vdSq = vdx * vdx + vdz * vdz;
@@ -8840,8 +8901,30 @@ export class GameEngine {
             }
           }
         }
+
+        const audioActive = idleLeft > 0 || Math.abs(v.sp) > 0.35;
+        if (audioActive && vdSq < 13225) {
+          const slotIdx = this.nearbyVehicleAudioFrame.length;
+          let snap = this.nearbyVehicleAudioPool[slotIdx];
+          if (!snap) {
+            snap = { id: '', car: 1, x: 0, y: 0, z: 0, vx: 0, vz: 0, sp: 0, m: 24, active: true };
+            this.nearbyVehicleAudioPool[slotIdx] = snap;
+          }
+          snap.id = `veh_${vi}`;
+          snap.car = v.car;
+          snap.x = v.x;
+          snap.y = v.y + (v.car === 2 ? 1.4 : 0.85);
+          snap.z = v.z;
+          snap.vx = -Math.sin(v.yaw) * v.sp;
+          snap.vz = -Math.cos(v.yaw) * v.sp;
+          snap.sp = v.sp;
+          snap.m = v.m;
+          snap.active = true;
+          this.nearbyVehicleAudioFrame.push(snap);
+        }
       }
     }
+    this.sound.updateNearbyVehicles(this.nearbyVehicleAudioFrame);
 
     setCharacterLod(p.g, 0);
 
@@ -8908,6 +8991,18 @@ export class GameEngine {
         const rMoveStrafe = rMoving && moveDist > 1e-5 ? (rDx * rRightX + rDz * rRightZ) / moveDist : 0;
         if (rMoving) {
           e.walkPhase = (e.walkPhase ?? ai * 0.7) + moveDist * 2.65 * (rMoveFwd < -0.25 ? -1 : 1);
+          const remoteSprint = rSpeed > 6.4 && !e.remoteCr;
+          const remotePeriod = e.remoteCr ? 0.52 : remoteSprint ? 0.29 : 0.40;
+          if (distPlayerSq < 1764 && this.matchTime - e.fs > remotePeriod) {
+            e.fs = this.matchTime;
+            this.sound.playFootstep({
+              sprint: remoteSprint,
+              crouch: Boolean(e.remoteCr),
+              surface: this.detectSurfaceAt(e.x, e.y, e.z),
+              position: { x: e.x, y: e.y, z: e.z },
+              isLocal: false,
+            });
+          }
         }
         const prevRemoteAir = e.air;
         e.air = rAir;
@@ -9549,13 +9644,13 @@ export class GameEngine {
           _walkCtxBot.turnRate = turnRateU;
           this.animateCharacterWalk(e.g, actuallyMoved, e.walkPhase ?? ai * 0.7, _walkCtxBot.sprint ? 0.84 : 0.72, false, false, _walkCtxBot);
         }
-        if (actuallyMoved && distPlayerSq < 900 && this.matchTime - e.fs > 0.34) {
+        if (actuallyMoved && distPlayerSq < 1764 && this.matchTime - e.fs > 0.34) {
           e.fs = this.matchTime;
-          const distM = Math.sqrt(distPlayerSq);
           this.sound.playFootstep({
-            sprint: true,
+            sprint: bSpeed > 5.4,
             surface: this.detectSurfaceAt(e.x, e.y, e.z),
-            volume: Math.max(0.08, (1 - distM / 30) * 0.62),
+            position: { x: e.x, y: e.y, z: e.z },
+            isLocal: false,
           });
         }
         continue;
@@ -9840,6 +9935,14 @@ export class GameEngine {
         if ((e.am as number) <= 0) {
           e.am = bw.mag;
           e.cd = bw.rl * (isRankedEnemy ? 1.0 : 1.2);
+          if (distPlayerSq < 784) {
+            this.sound.playReload({
+              weaponIndex: e.w,
+              reloadDuration: e.cd,
+              position: { x: e.x, y: e.y + 1.35, z: e.z },
+              isLocal: false,
+            });
+          }
         } else {
           const o = _v3.set(e.x, e.y + 1.56, e.z);
           const d = _v4.set(activeFireTarget.x, activeFireTarget.y + 1.18, activeFireTarget.z).sub(o).normalize();
@@ -10016,13 +10119,14 @@ export class GameEngine {
         _walkCtxBot.turnRate = turnRateA;
         this.animateCharacterWalk(e.g, actuallyMovedA, e.walkPhase ?? ai * 0.7, botSprintA ? 0.84 : 0.72, true, false, _walkCtxBot);
       }
-      if (actuallyMovedA && distPlayerSq < 900 && this.matchTime - e.fs > 0.42) {
+      if (actuallyMovedA && distPlayerSq < 1764 && this.matchTime - e.fs > (botTacticalCrouch ? 0.52 : botSprintA ? 0.32 : 0.42)) {
         e.fs = this.matchTime;
-        const distM = Math.sqrt(distPlayerSq);
         this.sound.playFootstep({
-          sprint: Boolean(mv && !canSeeFireTarget),
+          sprint: botSprintA,
+          crouch: botTacticalCrouch,
           surface: this.detectSurfaceAt(e.x, e.y, e.z),
-          volume: Math.max(0.08, (1 - distM / 30) * 0.56),
+          position: { x: e.x, y: e.y, z: e.z },
+          isLocal: false,
         });
       }
     }
@@ -10285,6 +10389,7 @@ export class GameEngine {
       this.voice.leaveMatch();
       this.sound.setAmbience(false);
       this.sound.updateVehicleEngine(null);
+      this.sound.clearNearbyVehicles();
       if (document.pointerLockElement) document.exitPointerLock();
 
       this.callbacks.onMatchEnd(summary);
@@ -12762,6 +12867,9 @@ export class GameEngine {
       }
     }
     const groundY = this.world.groundHeight(x, z);
+    if (y > groundY + 4.2) {
+      return 'metal';
+    }
     if (y > groundY + 0.35) {
       return 'wood';
     }
@@ -13971,6 +14079,20 @@ export class GameEngine {
               if (cf.visible) cf.update(this.matchTime);
             }
             this.updateCamera(dt);
+            this.camera.getWorldDirection(_vAudioFwd);
+            _vAudioUp.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
+            this.sound.updateListener(
+              this.camera.position.x,
+              this.camera.position.y,
+              this.camera.position.z,
+              _vAudioFwd.x,
+              _vAudioFwd.y,
+              _vAudioFwd.z,
+              _vAudioUp.x,
+              _vAudioUp.y,
+              _vAudioUp.z,
+              dt,
+            );
             const pLod = this.player;
             const lodOriginX = this.spectating || !pLod || pLod.air > 0 || this.droneState ? this.camera.position.x : pLod.x;
             const lodOriginZ = this.spectating || !pLod || pLod.air > 0 || this.droneState ? this.camera.position.z : pLod.z;

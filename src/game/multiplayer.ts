@@ -331,8 +331,8 @@ export class MultiplayerClient {
     const rawRtt = Math.max(1, Math.min(999, Math.round(delta)));
 
     // Strongly dampen transient main-thread WebGL frame-stall / GC spikes once wire baseline is known
-    if (this.latencyMs !== null && this.rttSamples.length >= 3 && rawRtt > this.latencyMs + 28) {
-      this.rttSamples.push(Math.round(this.latencyMs + (rawRtt - this.latencyMs) * 0.08));
+    if (this.latencyMs !== null && this.rttSamples.length >= 3 && rawRtt > this.latencyMs + 22) {
+      this.rttSamples.push(Math.round(this.latencyMs + (rawRtt - this.latencyMs) * 0.06));
     } else {
       this.rttSamples.push(rawRtt);
     }
@@ -348,9 +348,9 @@ export class MultiplayerClient {
     if (this.latencyMs === null) {
       this.latencyMs = p05;
     } else if (p05 < this.latencyMs) {
-      this.latencyMs = Math.round(this.latencyMs * 0.25 + p05 * 0.75);
+      this.latencyMs = Math.round(this.latencyMs * 0.22 + p05 * 0.78);
     } else {
-      this.latencyMs = Math.round(this.latencyMs * 0.84 + p05 * 0.16);
+      this.latencyMs = Math.round(this.latencyMs * 0.86 + p05 * 0.14);
     }
 
     this.netQuality =
@@ -368,9 +368,9 @@ export class MultiplayerClient {
     if (!this.isConnected() || !this.ws) return;
     if (typeof document !== 'undefined' && document.hidden) return;
     // Never enqueue ping probes behind a congested write queue or overlap in-flight pings
-    if (this.ws.bufferedAmount > 384) return;
+    if (this.ws.bufferedAmount > 256) return;
     const now = performance.now();
-    if (this.pingInFlightAt > 0 && now - this.pingInFlightAt < 580) return;
+    if (this.pingInFlightAt > 0 && now - this.pingInFlightAt < 520) return;
     this.pingInFlightAt = now;
     this.ws.send(`p${now.toFixed(1)}`);
   }
@@ -563,10 +563,10 @@ export class MultiplayerClient {
 
   public sendState(state: SendStatePayload): void {
     if (!this.activeRoomId || !this.isConnected()) return;
-    // Drop stale movement snapshots if WebSocket send buffer is congested (prevents bufferbloat ping spikes)
-    if (this.ws && this.ws.bufferedAmount > 640) return;
+    // Strict anti-bufferbloat guard: drop stale movement snapshots immediately if socket queue > 256B
+    if (this.ws && this.ws.bufferedAmount > 256) return;
     const now = performance.now();
-    const minPaceMs = this.isMobileNet ? 68 : 52;
+    const minPaceMs = this.isMobileNet ? 70 : 54;
     if (!state.look && !state.nick && now - this.lastSentStateAt < minPaceMs) {
       return;
     }

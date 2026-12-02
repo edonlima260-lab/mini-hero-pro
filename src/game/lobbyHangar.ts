@@ -35,19 +35,41 @@ export interface LobbyHangarOptions {
  */
 export class LobbyHangarStage {
   public readonly group: THREE.Group;
-  public readonly backgroundColor = new THREE.Color(0x162030);
-  public readonly fog = new THREE.FogExp2(0x1c2838, 0.0078);
+  public readonly backgroundColor = new THREE.Color(0x0d1b2f);
+  public readonly fog = new THREE.FogExp2(0x132642, 0.0082);
   public isActive = false;
   private cameraLayoutMode: LobbyCameraMode = 'lobby';
 
   private readonly backdropMesh: THREE.Mesh;
   private readonly backdropMat: THREE.MeshBasicMaterial;
+  private readonly skyBackdropMat: THREE.ShaderMaterial;
   private readonly fallbackTex: THREE.CanvasTexture;
   private externalTex: THREE.Texture | null = null;
+  private readonly lobbyTimeUniform = { value: 0 };
+  private readonly lobbyParallaxUniform = { value: new THREE.Vector2(0, 0) };
+  private readonly lobbyBgTexUniform: { value: THREE.Texture | null } = { value: null };
+  private readonly lobbyHasBgTexUniform = { value: 0 };
 
   private readonly particles: THREE.Points;
   private readonly particlePositions: Float32Array;
   private readonly particleSeeds: EmberSeed[] = [];
+
+  // Multi-layer 3D/5D falling snowstorm
+  private readonly snowPoints: THREE.Points;
+  private readonly snowPositions: Float32Array;
+  private readonly snowSeeds: { x: number; y: number; z: number; fallSpeed: number; sway: number; phase: number }[] = [];
+
+  // Flying 5D stylized animated Santa Claus & Reindeer Sleigh + golden stardust trail
+  private readonly santaGroup: THREE.Group;
+  private readonly santaWaveArm: THREE.Group;
+  private readonly santaReindeerLegs: THREE.Object3D[] = [];
+  private readonly santaRudolphNoseMat: THREE.MeshBasicMaterial;
+  private readonly santaTrailPoints: THREE.Points;
+  private readonly santaTrailPositions: Float32Array;
+  private readonly santaTrailAges: Float32Array;
+  private santaTrailCursor = 0;
+  private santaTrailSpawnAccum = 0;
+  private readonly christmasLightMats: THREE.MeshBasicMaterial[] = [];
 
   private readonly spotCyan: THREE.SpotLight;
   private readonly spotAmber: THREE.SpotLight;
@@ -141,13 +163,13 @@ export class LobbyHangarStage {
     map.colorSpace = THREE.SRGBColorSpace;
     map.wrapS = map.wrapT = THREE.RepeatWrapping;
     map.repeat.set(9, 9);
-    map.anisotropy = 8;
+    map.anisotropy = 16;
 
     const bumpMap = this.trackTex(new THREE.CanvasTexture(bc));
     bumpMap.colorSpace = THREE.NoColorSpace;
     bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
     bumpMap.repeat.set(9, 9);
-    bumpMap.anisotropy = 8;
+    bumpMap.anisotropy = 16;
 
     return { map, bumpMap };
   }
@@ -163,6 +185,35 @@ export class LobbyHangarStage {
     grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
     g.fillStyle = grad;
     g.fillRect(0, 0, 64, 64);
+    const tex = this.trackTex(new THREE.CanvasTexture(c));
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private createSnowflakeTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d')!;
+    g.clearRect(0, 0, 64, 64);
+    const grad = g.createRadialGradient(32, 32, 2, 32, 32, 28);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+    grad.addColorStop(0.45, 'rgba(224, 242, 254, 0.85)');
+    grad.addColorStop(1, 'rgba(224, 242, 254, 0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    // Crisp 6-pointed crystalline snowflake arms
+    g.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+    g.lineWidth = 2.2;
+    g.lineCap = 'round';
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      const cx = 32 + Math.cos(a) * 20;
+      const cy = 32 + Math.sin(a) * 20;
+      g.beginPath();
+      g.moveTo(32, 32);
+      g.lineTo(cx, cy);
+      g.stroke();
+    }
     const tex = this.trackTex(new THREE.CanvasTexture(c));
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
@@ -249,9 +300,10 @@ export class LobbyHangarStage {
     this.group.name = 'MHP_LobbyHangarGroup';
     this.group.visible = false;
 
-    // 1. Procedural sunset airfield backdrop
+    // 1. Engine 6 5D Christmas & War Animated Sky Backdrop (blends holiday war loadscreen + live GPU blizzard snow & aurora!)
     this.fallbackTex = this.createFallbackBackdropTexture();
-    const backdropGeo = new THREE.PlaneGeometry(54, 26);
+    this.lobbyBgTexUniform.value = this.fallbackTex;
+    const backdropGeo = new THREE.PlaneGeometry(58, 28);
     this.disposableGeometries.push(backdropGeo);
 
     this.backdropMat = new THREE.MeshBasicMaterial({
@@ -261,24 +313,122 @@ export class LobbyHangarStage {
     });
     this.disposableMaterials.push(this.backdropMat);
 
+    this.skyBackdropMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: this.lobbyTimeUniform,
+        uParallax: this.lobbyParallaxUniform,
+        uBgTex: this.lobbyBgTexUniform,
+        uHasBgTex: this.lobbyHasBgTexUniform,
+      },
+      depthWrite: false,
+      fog: false,
+      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `precision highp float;
+varying vec2 vUv;
+uniform float uTime;
+uniform vec2 uParallax;
+uniform sampler2D uBgTex;
+uniform float uHasBgTex;
+float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+float n2(vec2 p){
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 p){
+  float s = 0.0, a = 0.52;
+  mat2 m = mat2(0.80, 0.60, -0.60, 0.80);
+  for(int i = 0; i < 4; i++){ s += a * n2(p); p = m * p * 2.03 + vec2(9.2, 5.7); a *= 0.49; }
+  return s;
+}
+float snowLayer(vec2 uv, float scale, float speed, float wind, float t){
+  vec2 p = uv * scale;
+  p.y += t * speed;
+  p.x += sin(t * 0.8 + p.y * 0.4) * 0.45 + t * wind;
+  vec2 id = floor(p);
+  vec2 f = fract(p) - 0.5;
+  float r = h21(id);
+  vec2 off = vec2(fract(r * 19.3) - 0.5, fract(r * 41.7) - 0.5) * 0.56;
+  float d = length(f - off);
+  float size = mix(0.05, 0.14, fract(r * 73.1));
+  return smoothstep(size, size * 0.18, d) * step(0.52, r);
+}
+void main(){
+  vec2 uv = vUv;
+  vec2 pUv = clamp((uv - 0.5) * 0.94 + 0.5 + uParallax * vec2(-0.014, -0.008), 0.002, 0.998);
+
+  vec3 col;
+  if(uHasBgTex > 0.5){
+    // High-fidelity Christmas & War 5D Loadscreen integrated directly into the living 3D Lobby sky
+    col = texture2D(uBgTex, pUv).rgb;
+    // Live animated Aurora Borealis shimmer sweeping over upper night sky
+    float aurWave = sin(uv.x * 7.5 + uTime * 0.55) * 0.5 + 0.5;
+    float aurMask = smoothstep(0.45, 0.88, uv.y) * smoothstep(1.0, 0.72, uv.y) * (0.35 + 0.65 * n2(vec2(uv.x * 4.2 + uTime * 0.08, uv.y * 2.5)));
+    vec3 aurCol = mix(vec3(0.08, 0.78, 0.54), vec3(0.95, 0.30, 0.42), aurWave * 0.35);
+    col += aurCol * aurMask * 0.18;
+    // Gentle winter moonlight & ground snow horizon blend into the 3D snowy tarmac
+    float bottomBlend = smoothstep(0.24, 0.0, uv.y);
+    col = mix(col, vec3(0.14, 0.22, 0.34), bottomBlend * 0.52);
+  } else {
+    float h = clamp((uv.y - 0.16) / 0.84, 0.0, 1.0);
+    vec3 zenith = vec3(0.04, 0.09, 0.20);
+    vec3 midSky = vec3(0.09, 0.21, 0.38);
+    vec3 horizonCol = vec3(0.32, 0.48, 0.68);
+    col = mix(horizonCol, midSky, smoothstep(0.0, 0.45, h));
+    col = mix(col, zenith, smoothstep(0.38, 0.96, h));
+
+    // Luminous winter full moon
+    vec2 moonUv = vec2(0.56 - uParallax.x * 0.015, 0.62 - uParallax.y * 0.01);
+    float mDist = length((uv - moonUv) * vec2(1.9, 1.0));
+    col += vec3(0.84, 0.93, 1.0) * (exp(-mDist * 4.5) * 0.48 + smoothstep(0.085, 0.055, mDist) * 0.95);
+
+    // Emerald & crimson Christmas Aurora Borealis curtains
+    float aur = fbm(vec2(uv.x * 3.8 + uTime * 0.06, uv.y * 2.2 - uTime * 0.03));
+    float aurBand = smoothstep(0.45, 0.76, aur) * smoothstep(0.30, 0.75, uv.y) * smoothstep(0.98, 0.65, uv.y);
+    col += mix(vec3(0.10, 0.88, 0.56), vec3(0.95, 0.26, 0.38), sin(uv.x * 6.0 + uTime * 0.4) * 0.28 + 0.28) * aurBand * 0.52;
+
+    // Snow-capped winter mountain peaks
+    float ridge = 0.24 + 0.075 * sin(uv.x * 9.5 + 0.8) + 0.035 * sin(uv.x * 23.0 + 2.1);
+    if(uv.y < ridge){
+      float snowCap = smoothstep(ridge - 0.055, ridge - 0.008, uv.y);
+      col = mix(vec3(0.11, 0.17, 0.28), vec3(0.82, 0.90, 0.98), snowCap * 0.82);
+    }
+    // Warm festive runway holiday beacons
+    float bx = fract(uv.x * 16.0) - 0.5;
+    float by = (uv.y - 0.185) * 14.0;
+    float bGlow = exp(-(bx * bx * 12.0 + by * by * 14.0)) * (0.75 + 0.25 * sin(uTime * 3.8 + floor(uv.x * 16.0)));
+    vec3 bCol = mod(floor(uv.x * 16.0), 2.0) < 0.5 ? vec3(1.0, 0.28, 0.28) : vec3(1.0, 0.84, 0.34);
+    col += bCol * bGlow * 0.85;
+  }
+
+  // Live GPU falling snow across background sky (single crisp far layer when 3D foreground snowstorm is active)
+  float snFar = snowLayer(uv + uParallax * 0.012, 20.0, 0.56, -0.18, uTime);
+  col += vec3(0.92, 0.97, 1.0) * (snFar * 0.68);
+
+  gl_FragColor = vec4(col, 1.0);
+}`,
+    });
+    this.disposableMaterials.push(this.skyBackdropMat);
+
     if (options.backgroundImageUrl) {
       const loader = new THREE.TextureLoader();
       loader.load(
         options.backgroundImageUrl,
         (loadedTex) => {
           loadedTex.colorSpace = THREE.SRGBColorSpace;
+          loadedTex.anisotropy = 8;
           this.externalTex = loadedTex;
-          this.backdropMat.map = loadedTex;
-          this.backdropMat.needsUpdate = true;
+          this.lobbyBgTexUniform.value = loadedTex;
+          this.lobbyHasBgTexUniform.value = 1.0;
         },
         undefined,
         () => {
-          // Keep procedural fallback texture if external image fails
+          // Keep procedural aurora & snow Christmas sky if external image fails
         },
       );
     }
 
-    this.backdropMesh = new THREE.Mesh(backdropGeo, this.backdropMat);
+    this.backdropMesh = new THREE.Mesh(backdropGeo, this.skyBackdropMat);
     this.backdropMesh.position.set(0.5, 5.4, -18.5);
     this.group.add(this.backdropMesh);
 
@@ -287,8 +437,8 @@ export class LobbyHangarStage {
       (Boolean(window.matchMedia?.('(pointer:coarse)').matches) ||
         /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
 
-    // 2. Floating golden embers/particles in the hangar air
-    const particleCount = isMobileHangar ? 22 : 48;
+    // 2. Floating golden Christmas stardust sparkles in the hangar air
+    const particleCount = isMobileHangar ? 20 : 42;
     this.particlePositions = new Float32Array(particleCount * 3);
     for (let i = 0; i < particleCount; i++) {
       const x = (Math.random() - 0.5) * 22;
@@ -314,9 +464,9 @@ export class LobbyHangarStage {
     const pMat = new THREE.PointsMaterial({
       color: 0xfde68a,
       map: emberTex,
-      size: 0.24,
+      size: 0.22,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.65,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       sizeAttenuation: true,
@@ -326,12 +476,49 @@ export class LobbyHangarStage {
     this.particles = new THREE.Points(pGeo, pMat);
     this.group.add(this.particles);
 
-    // 3. Balanced Realistic Studio Hangar Spotlights (warm golden key + soft cool rim without neon washout)
-    this.spotCyan = new THREE.SpotLight(0x93c5fd, 1.85, 26, Math.PI / 4, 0.72);
+    // 2b. Multi-Layer 3D/5D Falling Christmas Snowstorm across foreground, hero & hangar depths!
+    const snowCount = isMobileHangar ? 72 : 155;
+    this.snowPositions = new Float32Array(snowCount * 3);
+    for (let i = 0; i < snowCount; i++) {
+      const x = (Math.random() - 0.5) * 32;
+      const y = Math.random() * 10.5;
+      const z = -15.5 + Math.random() * 19.5;
+      this.snowPositions[i * 3] = x;
+      this.snowPositions[i * 3 + 1] = y;
+      this.snowPositions[i * 3 + 2] = z;
+      this.snowSeeds.push({
+        x,
+        y,
+        z,
+        fallSpeed: 1.05 + Math.random() * 1.45,
+        sway: 0.38 + Math.random() * 0.65,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+    const snowGeo = this.trackGeo(new THREE.BufferGeometry());
+    snowGeo.setAttribute('position', new THREE.BufferAttribute(this.snowPositions, 3));
+    const snowTex = this.createSnowflakeTexture();
+    const snowMat = this.trackMat(
+      new THREE.PointsMaterial({
+        color: 0xf0f9ff,
+        map: snowTex,
+        size: 0.24,
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+        sizeAttenuation: true,
+      }),
+    );
+    this.snowPoints = new THREE.Points(snowGeo, snowMat);
+    this.snowPoints.frustumCulled = false;
+    this.group.add(this.snowPoints);
+
+    // 3. Balanced Christmas-Winter Hangar Studio Spotlights (icy arctic rim + warm festive golden key)
+    this.spotCyan = new THREE.SpotLight(0xbae6fd, 2.05, 28, Math.PI / 4, 0.72);
     this.spotCyan.position.set(-4.2, 6.2, 3.2);
     this.spotCyan.target.position.set(0.8, 1.25, 0);
 
-    this.spotAmber = new THREE.SpotLight(0xffd28a, 2.55, 26, Math.PI / 4, 0.68);
+    this.spotAmber = new THREE.SpotLight(0xffd27d, 2.65, 28, Math.PI / 4, 0.68);
     this.spotAmber.position.set(4.8, 5.8, 4.0);
     this.spotAmber.target.position.set(0.8, 1.15, 0);
 
@@ -342,18 +529,65 @@ export class LobbyHangarStage {
       this.group.add(this.spotAmber.target);
     }
 
-    // 4. Hangar architecture: textured PBR concrete tarmac floor, corrugated steel walls, roof beam, stenciled crates
+    // 4. Hangar architecture: Engine 6 5D Snow-Blanketed War Tarmac + Sparkling Ice Crystals + 3D Snowdrifts + Christmas Pine Trees
     const tarmacTex = this.createTarmacTextures();
     const floorGeo = new THREE.PlaneGeometry(68, 68);
     const floorMat = new THREE.MeshStandardMaterial({
       map: tarmacTex.map,
       bumpMap: tarmacTex.bumpMap,
-      bumpScale: 0.06,
-      color: 0xd0d9e6,
-      roughness: 0.78,
+      bumpScale: 0.085,
+      color: 0xe2ecf8,
+      roughness: 0.64,
       metalness: 0.14,
-      envMapIntensity: 0.65,
+      envMapIntensity: 1.05,
     });
+    floorMat.customProgramCacheKey = () => 'lobby-tarmac-christmas-5d-v1';
+    floorMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uLobbyTime = this.lobbyTimeUniform;
+      shader.vertexShader = `varying vec3 vTarmacWPos;\n` + shader.vertexShader;
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `
+        #include <begin_vertex>
+        vTarmacWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        `,
+      );
+      shader.fragmentShader =
+        `uniform float uLobbyTime;\nvarying vec3 vTarmacWPos;\n` +
+        `float tHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}\n` +
+        `float tNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(tHash(i),tHash(i+vec2(1.0,0.0)),f.x),mix(tHash(i+vec2(0.0,1.0)),tHash(i+vec2(1.0,1.0)),f.x),f.y);}\n` +
+        shader.fragmentShader;
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `
+        #include <color_fragment>
+        // Thick glistening Christmas snow blanket on hangar runway with realistic tire tracks & sparkling ice crystals
+        float tMacro = tNoise(vTarmacWPos.xz * 0.24);
+        float tMid = tNoise(vTarmacWPos.xz * 0.85);
+        float tMicro = tNoise(vTarmacWPos.xz * 5.6);
+        float tirePath = smoothstep(0.6, 2.2, abs(vTarmacWPos.x - 0.8)) * 0.35 + 0.65;
+        float snowMask = clamp(smoothstep(0.20, 0.72, tMacro * 0.68 + tMid * 0.32) * 0.86 * tirePath + 0.32, 0.0, 0.96);
+        vec3 snowCol = mix(vec3(0.76, 0.86, 0.96), vec3(0.97, 0.99, 1.0), tMicro * 0.55 + 0.45);
+        diffuseColor.rgb = mix(diffuseColor.rgb * 0.88, snowCol, snowMask);
+
+        // Ice-glazed puddles & diamond snow crystal micro-sparkles catching aurora + holiday spotlights
+        vec3 tView = normalize(cameraPosition - vTarmacWPos);
+        float tFres = pow(1.0 - max(tView.y, 0.0), 3.4);
+        float glintHash = tHash(floor(vTarmacWPos.xz * 18.0));
+        float crystalGlint = step(0.955, glintHash) * (0.5 + 0.5 * sin(uLobbyTime * 4.5 + glintHash * 62.8)) * snowMask;
+        vec3 holidayRefl = mix(vec3(0.32, 0.68, 0.94), vec3(1.0, 0.76, 0.38), smoothstep(-6.0, 8.0, vTarmacWPos.x));
+        diffuseColor.rgb += holidayRefl * tFres * 0.28 + vec3(1.0, 0.99, 0.96) * crystalGlint * 0.75;
+        `,
+      );
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <roughnessmap_fragment>',
+        `
+        #include <roughnessmap_fragment>
+        float icePatch = smoothstep(0.56, 0.78, tMacro);
+        roughnessFactor = mix(0.68, 0.16, icePatch * 0.82);
+        `,
+      );
+    };
     this.disposableGeometries.push(floorGeo);
     this.disposableMaterials.push(floorMat);
 
@@ -361,6 +595,455 @@ export class LobbyHangarStage {
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     this.group.add(floor);
+
+    // 4a. Sculpted 3D Snowdrifts / Snowbanks piled organically on the snowy hangar ground (1 draw call!)
+    {
+      const driftGeo = this.trackGeo(new THREE.SphereGeometry(1.0, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55));
+      const driftMat = this.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xeef6ff,
+          roughness: 0.72,
+          metalness: 0.04,
+          envMapIntensity: 0.75,
+        }),
+      );
+      const driftSpecs: [number, number, number, number, number][] = [
+        [-4.2, -1.8, 2.3, 0.42, 1.9],
+        [-7.5, -5.2, 3.4, 0.68, 2.6],
+        [-11.0, -8.5, 4.2, 0.85, 3.2],
+        [4.8, -1.9, 2.5, 0.45, 2.0],
+        [8.4, -4.8, 3.6, 0.72, 2.8],
+        [11.6, -9.2, 4.4, 0.92, 3.4],
+        [-2.8, -11.5, 3.8, 0.62, 2.5],
+        [3.6, -12.2, 4.1, 0.70, 2.7],
+        [-6.0, 1.4, 2.6, 0.36, 1.9],
+        [6.4, 1.2, 2.8, 0.38, 2.0],
+        [-9.2, -1.6, 3.1, 0.58, 2.4],
+        [9.8, -2.0, 3.3, 0.62, 2.5],
+        [-0.4, -13.8, 4.6, 0.75, 2.9],
+        [13.4, -5.5, 4.0, 0.82, 3.0],
+      ];
+      const drifts = new THREE.InstancedMesh(driftGeo, driftMat, driftSpecs.length);
+      const dObj = new THREE.Object3D();
+      for (let i = 0; i < driftSpecs.length; i++) {
+        const [dx, dz, sx, sy, sz] = driftSpecs[i];
+        dObj.position.set(dx, -0.04, dz);
+        dObj.rotation.set(0, i * 0.85, 0);
+        dObj.scale.set(sx, sy, sz);
+        dObj.updateMatrix();
+        drifts.setMatrixAt(i, dObj.matrix);
+      }
+      drifts.instanceMatrix.needsUpdate = true;
+      drifts.receiveShadow = true;
+      this.group.add(drifts);
+    }
+
+    // 4b. Decorated Glowing 3D Christmas Pine Trees framing the snowy war hangar!
+    {
+      const trunkMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x4a2e1b, roughness: 0.92 }));
+      const pineMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x164e2e, roughness: 0.84 }));
+      const snowCapMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xf1f7ff, roughness: 0.62 }));
+      const starMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+      const bulbColors = [0xff3b3b, 0xfbbf24, 0x38bdf8, 0x34d399];
+      const bulbMats = bulbColors.map((hex) => {
+        const m = this.trackMat(new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 1 }));
+        this.christmasLightMats.push(m);
+        return m;
+      });
+      const trunkGeo = this.trackGeo(new THREE.CylinderGeometry(0.18, 0.26, 0.95, 8));
+      const cone1Geo = this.trackGeo(new THREE.ConeGeometry(1.45, 1.9, 9));
+      const cone2Geo = this.trackGeo(new THREE.ConeGeometry(1.12, 1.65, 9));
+      const cone3Geo = this.trackGeo(new THREE.ConeGeometry(0.76, 1.35, 9));
+      const snowRingGeo = this.trackGeo(new THREE.ConeGeometry(0.78, 0.42, 9));
+      const starGeo = this.trackGeo(new THREE.OctahedronGeometry(0.24, 0));
+      const bulbGeo = this.trackGeo(new THREE.SphereGeometry(0.085, 8, 8));
+
+      const treePlacements: [number, number, number][] = [
+        [-5.6, -4.6, 1.18],
+        [6.3, -4.9, 1.24],
+        [-9.8, -9.8, 1.42],
+        [9.6, -9.4, 1.36],
+      ];
+      for (let t = 0; t < treePlacements.length; t++) {
+        const [tx, tz, sc] = treePlacements[t];
+        const tree = new THREE.Group();
+        tree.position.set(tx, 0, tz);
+        tree.scale.setScalar(sc);
+
+        const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+        trunk.position.y = 0.47;
+        tree.add(trunk);
+
+        const c1 = new THREE.Mesh(cone1Geo, pineMat);
+        c1.position.y = 1.6;
+        tree.add(c1);
+
+        const c2 = new THREE.Mesh(cone2Geo, pineMat);
+        c2.position.y = 2.62;
+        tree.add(c2);
+
+        const c3 = new THREE.Mesh(cone3Geo, pineMat);
+        c3.position.y = 3.55;
+        tree.add(c3);
+
+        // Fresh snow cap resting on the upper pine tip
+        const cap = new THREE.Mesh(snowRingGeo, snowCapMat);
+        cap.position.y = 4.02;
+        tree.add(cap);
+
+        // Glowing golden Christmas star topper
+        const star = new THREE.Mesh(starGeo, starMat);
+        star.position.y = 4.35;
+        tree.add(star);
+
+        // Twinkling colorful Christmas ornaments spiralling up the tree
+        for (let b = 0; b < 14; b++) {
+          const frac = b / 13;
+          const by = 1.05 + frac * 2.85;
+          const br = (1.32 - frac * 0.92);
+          const ba = b * 1.45 + t * 0.8;
+          const bulb = new THREE.Mesh(bulbGeo, bulbMats[(b + t) % bulbMats.length]);
+          bulb.position.set(Math.cos(ba) * br, by, Math.sin(ba) * br);
+          tree.add(bulb);
+        }
+
+        this.group.add(tree);
+      }
+    }
+
+    // 4c. Frost-Tipped Living Perimeter Airfield Grass (1 single InstancedMesh draw call, GPU animated!)
+    {
+      const gCanvas = document.createElement('canvas');
+      gCanvas.width = gCanvas.height = 128;
+      const gx = gCanvas.getContext('2d')!;
+      gx.clearRect(0, 0, 128, 128);
+      for (let b = 0; b < 24; b++) {
+        const bx = 14 + (b / 23) * 100 + ((b % 3) - 1) * 3;
+        const bh = 54 + ((b * 37) % 62);
+        const lean = ((b % 5) - 2) * 9;
+        const grad = gx.createLinearGradient(bx, 128, bx + lean, 128 - bh);
+        grad.addColorStop(0, '#1e3824');
+        grad.addColorStop(0.55, '#467a52');
+        grad.addColorStop(0.84, '#d8ecfc');
+        grad.addColorStop(1, '#ffffff');
+        gx.strokeStyle = grad;
+        gx.lineWidth = 3.6 - (b % 3) * 0.7;
+        gx.lineCap = 'round';
+        gx.beginPath();
+        gx.moveTo(bx, 128);
+        gx.quadraticCurveTo(bx + lean * 0.45, 128 - bh * 0.55, bx + lean, 128 - bh);
+        gx.stroke();
+      }
+      const gTex = this.trackTex(new THREE.CanvasTexture(gCanvas));
+      gTex.colorSpace = THREE.SRGBColorSpace;
+      gTex.anisotropy = 8;
+
+      const tuftParts: THREE.BufferGeometry[] = [];
+      for (let k = 0; k < 3; k++) {
+        const card = new THREE.PlaneGeometry(0.95, 0.62, 1, 2);
+        card.translate(0, 0.31, 0);
+        card.rotateY((k * Math.PI) / 3);
+        tuftParts.push(card);
+      }
+      const vertCount = tuftParts.reduce((a, g) => a + g.attributes.position.count, 0);
+      const idxCount = tuftParts.reduce((a, g) => a + (g.index ? g.index.count : g.attributes.position.count), 0);
+      const mergedPos = new Float32Array(vertCount * 3);
+      const mergedNorm = new Float32Array(vertCount * 3);
+      const mergedUv = new Float32Array(vertCount * 2);
+      const mergedIdx = new Uint16Array(idxCount);
+      let vOff = 0;
+      let iOff = 0;
+      for (const part of tuftParts) {
+        mergedPos.set(part.attributes.position.array as Float32Array, vOff * 3);
+        mergedNorm.set(part.attributes.normal.array as Float32Array, vOff * 3);
+        mergedUv.set(part.attributes.uv.array as Float32Array, vOff * 2);
+        const pIdx = part.index!;
+        for (let j = 0; j < pIdx.count; j++) {
+          mergedIdx[iOff++] = pIdx.getX(j) + vOff;
+        }
+        vOff += part.attributes.position.count;
+        part.dispose();
+      }
+      const lobbyGrassGeo = this.trackGeo(new THREE.BufferGeometry());
+      lobbyGrassGeo.setAttribute('position', new THREE.BufferAttribute(mergedPos, 3));
+      lobbyGrassGeo.setAttribute('normal', new THREE.BufferAttribute(mergedNorm, 3));
+      lobbyGrassGeo.setAttribute('uv', new THREE.BufferAttribute(mergedUv, 2));
+      lobbyGrassGeo.setIndex(new THREE.BufferAttribute(mergedIdx, 1));
+
+      const lobbyGrassMat = this.trackMat(
+        new THREE.MeshStandardMaterial({
+          map: gTex,
+          alphaTest: 0.32,
+          side: THREE.DoubleSide,
+          roughness: 0.78,
+          metalness: 0.0,
+          envMapIntensity: 0.45,
+        }),
+      );
+      lobbyGrassMat.customProgramCacheKey = () => 'lobby-grass-christmas-v1';
+      lobbyGrassMat.onBeforeCompile = (shader) => {
+        shader.uniforms.uLobbyTime = this.lobbyTimeUniform;
+        shader.vertexShader = `uniform float uLobbyTime;\nvarying float vLGTip;\n` + shader.vertexShader;
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `
+          #include <begin_vertex>
+          float lgTip = clamp(position.y / 0.62, 0.0, 1.0);
+          vec3 lgW = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+          float lgWave = sin(uLobbyTime * 2.1 + lgW.x * 0.42 + lgW.z * 0.38) * 0.11 + cos(uLobbyTime * 3.8 + lgW.x * 0.9) * 0.035;
+          transformed.x += lgWave * lgTip * lgTip;
+          transformed.z += lgWave * 0.6 * lgTip * lgTip;
+          vLGTip = lgTip;
+          `,
+        );
+        shader.fragmentShader = `varying float vLGTip;\n` + shader.fragmentShader;
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <color_fragment>',
+          `
+          #include <color_fragment>
+          diffuseColor.rgb = mix(diffuseColor.rgb * 0.72, vec3(0.92, 0.96, 1.0), vLGTip * 0.52);
+          `,
+        );
+      };
+
+      const tuftCount = isMobileHangar ? 72 : 168;
+      const lobbyGrass = new THREE.InstancedMesh(lobbyGrassGeo, lobbyGrassMat, tuftCount);
+      const gDummy = new THREE.Object3D();
+      for (let i = 0; i < tuftCount; i++) {
+        const side = i % 2 === 0 ? -1 : 1;
+        const s1 = ((i * 73 + 19) % 100) / 100;
+        const s2 = ((i * 137 + 41) % 100) / 100;
+        const gxPos = side * (6.2 + s1 * 11.5);
+        const gzPos = -15.2 + s2 * 13.8;
+        const gScale = 0.72 + ((i * 29) % 10) * 0.07;
+        gDummy.position.set(gxPos, 0.0, gzPos);
+        gDummy.rotation.set(0, s1 * Math.PI * 2, 0);
+        gDummy.scale.set(gScale, gScale * (0.85 + s2 * 0.45), gScale);
+        gDummy.updateMatrix();
+        lobbyGrass.setMatrixAt(i, gDummy.matrix);
+      }
+      lobbyGrass.instanceMatrix.needsUpdate = true;
+      lobbyGrass.receiveShadow = true;
+      this.group.add(lobbyGrass);
+    }
+
+    // 4d. Flying 3D/5D Stylized Cartoon Santa Claus & Illuminated Reindeer Sleigh + Golden Stardust Trail!
+    {
+      const santaGroup = new THREE.Group();
+      const redSuitMat = this.trackMat(
+        new THREE.MeshStandardMaterial({ color: 0xe11d2e, roughness: 0.42, metalness: 0.08, emissive: 0x3b070c, emissiveIntensity: 0.35 }),
+      );
+      const sleighGoldMat = this.trackMat(
+        new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.22, metalness: 0.85, emissive: 0x78350f, emissiveIntensity: 0.45 }),
+      );
+      const whiteFurMat = this.trackMat(
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, emissive: 0xcbd5e1, emissiveIntensity: 0.22 }),
+      );
+      const skinMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xfed7aa, roughness: 0.65 }));
+      const beltMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.45 }));
+      const sackMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.78 }));
+      const deerMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x9c5528, roughness: 0.68 }));
+      const antlerMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xe2b887, roughness: 0.75 }));
+      this.santaRudolphNoseMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0xff2424 }));
+
+      // Gleaming Crimson Sleigh Body & Curved Golden Runners (faces +Z)
+      const sleighBase = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.15, 0.48, 2.05)), redSuitMat);
+      sleighBase.position.set(0, 0.36, -0.3);
+      santaGroup.add(sleighBase);
+
+      const sleighBack = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.18, 0.72, 0.22)), redSuitMat);
+      sleighBack.position.set(0, 0.74, -1.26);
+      sleighBack.rotation.x = -0.22;
+      santaGroup.add(sleighBack);
+
+      const sleighTrim = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.22, 0.09, 2.12)), sleighGoldMat);
+      sleighTrim.position.set(0, 0.61, -0.3);
+      santaGroup.add(sleighTrim);
+
+      for (const side of [-0.52, 0.52]) {
+        const runner = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.08, 0.08, 2.55)), sleighGoldMat);
+        runner.position.set(side, 0.04, -0.2);
+        santaGroup.add(runner);
+        const curl = new THREE.Mesh(this.trackGeo(new THREE.TorusGeometry(0.24, 0.045, 8, 12, Math.PI)), sleighGoldMat);
+        curl.position.set(side, 0.28, 1.05);
+        curl.rotation.y = Math.PI / 2;
+        santaGroup.add(curl);
+      }
+
+      // Overflowing gift sack & colorful wrapped holiday boxes behind Santa
+      const giftSack = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.46, 12, 10)), sackMat);
+      giftSack.position.set(0, 0.85, -0.88);
+      santaGroup.add(giftSack);
+      const gift1 = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.32, 0.32, 0.32)), sleighGoldMat);
+      gift1.position.set(-0.28, 1.12, -0.78);
+      gift1.rotation.set(0.2, 0.4, -0.15);
+      santaGroup.add(gift1);
+      const gift2 = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(0.28, 0.28, 0.28)),
+        this.trackMat(new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35 })),
+      );
+      gift2.position.set(0.28, 1.08, -0.82);
+      gift2.rotation.set(-0.15, -0.3, 0.2);
+      santaGroup.add(gift2);
+
+      // Stylized 5D Cartoon Santa Claus sitting proudly in the sleigh
+      const santaTorso = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.44, 12, 10)), redSuitMat);
+      santaTorso.scale.set(1.0, 1.15, 0.95);
+      santaTorso.position.set(0, 0.96, 0.02);
+      santaGroup.add(santaTorso);
+
+      const santaBelt = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.45, 0.45, 0.14, 12)), beltMat);
+      santaBelt.position.set(0, 0.84, 0.02);
+      santaGroup.add(santaBelt);
+
+      const buckle = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.18, 0.16, 0.08)), sleighGoldMat);
+      buckle.position.set(0, 0.84, 0.46);
+      santaGroup.add(buckle);
+
+      const santaHead = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.28, 12, 10)), skinMat);
+      santaHead.position.set(0, 1.56, 0.06);
+      santaGroup.add(santaHead);
+
+      const santaBeard = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.26, 10, 8)), whiteFurMat);
+      santaBeard.scale.set(1.05, 1.15, 0.82);
+      santaBeard.position.set(0, 1.38, 0.22);
+      santaGroup.add(santaBeard);
+
+      const hatBrim = new THREE.Mesh(this.trackGeo(new THREE.TorusGeometry(0.26, 0.07, 8, 14)), whiteFurMat);
+      hatBrim.rotation.x = Math.PI / 2;
+      hatBrim.position.set(0, 1.76, 0.06);
+      santaGroup.add(hatBrim);
+
+      const hatCone = new THREE.Mesh(this.trackGeo(new THREE.ConeGeometry(0.25, 0.58, 10)), redSuitMat);
+      hatCone.position.set(0, 2.02, -0.02);
+      hatCone.rotation.x = -0.35;
+      santaGroup.add(hatCone);
+
+      const hatPom = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.09, 8, 8)), whiteFurMat);
+      hatPom.position.set(0, 2.26, -0.14);
+      santaGroup.add(hatPom);
+
+      // Animated waving right arm!
+      const waveArm = new THREE.Group();
+      waveArm.position.set(0.42, 1.24, 0.08);
+      const armSleeve = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.10, 0.12, 0.56, 8)), redSuitMat);
+      armSleeve.position.set(0, 0.26, 0);
+      waveArm.add(armSleeve);
+      const armCuff = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.12, 8, 8)), whiteFurMat);
+      armCuff.position.set(0, 0.52, 0);
+      waveArm.add(armCuff);
+      const armGlove = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.11, 8, 8)), sackMat);
+      armGlove.position.set(0, 0.62, 0);
+      waveArm.add(armGlove);
+      santaGroup.add(waveArm);
+      this.santaWaveArm = waveArm;
+
+      // 2 Animated Flying Cartoon Reindeer pulled ahead of the sleigh (front one is Rudolph!)
+      const legGeo = this.trackGeo(new THREE.CylinderGeometry(0.055, 0.045, 0.52, 6));
+      const deerOffsets: [number, number, boolean][] = [
+        [0, 2.45, false],
+        [0, 4.35, true],
+      ];
+      for (const [dx, dz, isRudolph] of deerOffsets) {
+        const deer = new THREE.Group();
+        deer.position.set(dx, 0.42, dz);
+
+        const body = new THREE.Mesh(this.trackGeo(new THREE.CapsuleGeometry(0.22, 0.56, 6, 10)), deerMat);
+        body.rotation.x = Math.PI / 2;
+        deer.add(body);
+
+        const neck = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.10, 0.14, 0.42, 8)), deerMat);
+        neck.position.set(0, 0.24, 0.34);
+        neck.rotation.x = 0.42;
+        deer.add(neck);
+
+        const head = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.17, 10, 8)), deerMat);
+        head.scale.set(0.85, 0.85, 1.35);
+        head.position.set(0, 0.44, 0.50);
+        deer.add(head);
+
+        // Antlers
+        for (const aSide of [-1, 1]) {
+          const ant = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.022, 0.03, 0.42, 5)), antlerMat);
+          ant.position.set(aSide * 0.12, 0.68, 0.42);
+          ant.rotation.z = -aSide * 0.42;
+          ant.rotation.x = -0.18;
+          deer.add(ant);
+        }
+
+        // Festive red-gold harness collar
+        const collar = new THREE.Mesh(this.trackGeo(new THREE.TorusGeometry(0.17, 0.04, 6, 12)), redSuitMat);
+        collar.position.set(0, 0.12, 0.28);
+        collar.rotation.x = Math.PI / 2 - 0.3;
+        deer.add(collar);
+
+        if (isRudolph) {
+          const rNose = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.085, 8, 8)), this.santaRudolphNoseMat);
+          rNose.position.set(0, 0.44, 0.72);
+          deer.add(rNose);
+        }
+
+        // 4 Animated Galloping Legs
+        const legCoords: [number, number][] = [
+          [-0.14, 0.24],
+          [0.14, 0.24],
+          [-0.14, -0.26],
+          [0.14, -0.26],
+        ];
+        for (const [lx, lz] of legCoords) {
+          const legPivot = new THREE.Group();
+          legPivot.position.set(lx, -0.06, lz);
+          const legMesh = new THREE.Mesh(legGeo, deerMat);
+          legMesh.position.y = -0.24;
+          legPivot.add(legMesh);
+          deer.add(legPivot);
+          this.santaReindeerLegs.push(legPivot);
+        }
+
+        santaGroup.add(deer);
+      }
+
+      // Golden luminous reins linking sleigh to reindeer
+      for (const rSide of [-0.26, 0.26]) {
+        const rein = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.015, 0.015, 4.1, 5)), sleighGoldMat);
+        rein.rotation.x = Math.PI / 2;
+        rein.position.set(rSide, 0.68, 2.35);
+        santaGroup.add(rein);
+      }
+
+      santaGroup.scale.setScalar(0.88);
+      santaGroup.position.set(-10, 5.4, -9.2);
+      this.santaGroup = santaGroup;
+      this.group.add(this.santaGroup);
+
+      // 5D Magical Golden Stardust Ribbon streaming behind Santa's flying sleigh
+      const trailCount = 44;
+      this.santaTrailPositions = new Float32Array(trailCount * 3);
+      this.santaTrailAges = new Float32Array(trailCount);
+      for (let i = 0; i < trailCount; i++) {
+        this.santaTrailPositions[i * 3] = 0;
+        this.santaTrailPositions[i * 3 + 1] = -100;
+        this.santaTrailPositions[i * 3 + 2] = 0;
+        this.santaTrailAges[i] = 99;
+      }
+      const trailGeo = this.trackGeo(new THREE.BufferGeometry());
+      trailGeo.setAttribute('position', new THREE.BufferAttribute(this.santaTrailPositions, 3));
+      const trailMat = this.trackMat(
+        new THREE.PointsMaterial({
+          color: 0xfde047,
+          map: emberTex,
+          size: 0.42,
+          transparent: true,
+          opacity: 0.92,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          sizeAttenuation: true,
+        }),
+      );
+      this.santaTrailPoints = new THREE.Points(trailGeo, trailMat);
+      this.santaTrailPoints.frustumCulled = false;
+      this.group.add(this.santaTrailPoints);
+    }
 
     // Grounded soft contact shadow under center hero + subtle refined floor pad ring at (0.8, 0.004, 0)
     const heroPadShadowGeo = this.trackGeo(new THREE.PlaneGeometry(1.75, 1.75));
@@ -1018,7 +1701,9 @@ export class LobbyHangarStage {
     const driftX = Math.sin(elapsedTime * 0.45) * 0.45 + this.parallaxX;
     const driftY = Math.cos(elapsedTime * 0.35) * 0.25 + this.parallaxY;
 
-    // 1. Animated sunset backdrop plane
+    // 1. Engine 6 GPU-animated sunset sky, wet tarmac shimmer & living airfield grass uniforms (zero GC)
+    this.lobbyTimeUniform.value = elapsedTime;
+    this.lobbyParallaxUniform.value.set(this.parallaxX, this.parallaxY);
     this.backdropMesh.position.x = 0.5 + driftX * 0.85;
     this.backdropMesh.position.y = 5.4 + driftY * 0.4;
 
@@ -1069,7 +1754,7 @@ export class LobbyHangarStage {
       h.beaconMat.color.setHex(Math.sin(elapsedTime * 10 + i * 2) > 0 ? 0xfef08a : 0xef4444);
     }
 
-    // 7. Rising golden embers (frame-rate independent dt step, zero GC)
+    // 7. Rising golden Christmas sparkles + Multi-Layer 3D/5D Falling Snowstorm (zero GC!)
     const posAttr = this.particles.geometry.getAttribute('position') as THREE.BufferAttribute;
     const arr = this.particlePositions;
     for (let i = 0; i < this.particleSeeds.length; i++) {
@@ -1081,6 +1766,77 @@ export class LobbyHangarStage {
       arr[i * 3 + 2] = seed.z;
     }
     posAttr.needsUpdate = true;
+
+    const snowAttr = this.snowPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const sArr = this.snowPositions;
+    for (let i = 0; i < this.snowSeeds.length; i++) {
+      const sf = this.snowSeeds[i];
+      sf.y -= sf.fallSpeed * safeDt;
+      sf.x -= 0.55 * safeDt;
+      if (sf.y < -0.1) {
+        sf.y = 10.2;
+        sf.x = (Math.random() - 0.5) * 32;
+      }
+      if (sf.x < -16.5) sf.x = 16.5;
+      sArr[i * 3] = sf.x + Math.sin(elapsedTime * 1.45 + sf.phase) * sf.sway + this.parallaxX * 0.35;
+      sArr[i * 3 + 1] = sf.y;
+      sArr[i * 3 + 2] = sf.z;
+    }
+    snowAttr.needsUpdate = true;
+
+    // 7b. Flying 3D/5D Animated Santa Claus & Reindeer Sleigh sweeping across the snowy Christmas sky!
+    {
+      const cycle = ((elapsedTime * 0.115) % 2.0);
+      const dir = cycle < 1.0 ? 1 : -1;
+      const u = cycle < 1.0 ? cycle : cycle - 1.0;
+      const sx = dir === 1 ? -14.5 + u * 29.0 : 14.5 - u * 29.0;
+      const arcAngle = u * Math.PI * 2.0;
+      const sy = 5.15 + Math.sin(arcAngle) * 0.95 + Math.sin(elapsedTime * 2.4) * 0.12;
+      const sz = -8.8 - Math.sin(u * Math.PI) * 2.4;
+      this.santaGroup.position.set(sx, sy, sz);
+      // Face direction of flight (+X when dir=1, -X when dir=-1) + lively climb/dive pitch & bank
+      this.santaGroup.rotation.y = dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+      this.santaGroup.rotation.x = -Math.cos(arcAngle) * 0.16;
+      this.santaGroup.rotation.z = Math.sin(arcAngle) * 0.12 * dir;
+
+      // Cheerful cartoon Santa waving arm + galloping flying reindeer legs + pulsing Rudolph nose!
+      this.santaWaveArm.rotation.z = -0.35 + Math.sin(elapsedTime * 8.2) * 0.52;
+      for (let li = 0; li < this.santaReindeerLegs.length; li++) {
+        const pairPhase = li < 4 ? 0 : 1.5;
+        const isFront = li % 4 < 2;
+        this.santaReindeerLegs[li].rotation.x = Math.sin(elapsedTime * 11.5 + pairPhase + (isFront ? 0 : Math.PI)) * 0.65;
+      }
+      const nosePulse = 0.72 + 0.28 * Math.sin(elapsedTime * 8.5);
+      this.santaRudolphNoseMat.color.setRGB(1.0, 0.12 * nosePulse, 0.12 * nosePulse);
+
+      // Twinkle Christmas tree ornaments smoothly
+      for (let ci = 0; ci < this.christmasLightMats.length; ci++) {
+        const tw = 0.65 + 0.35 * Math.sin(elapsedTime * 4.2 + ci * 1.7);
+        this.christmasLightMats[ci].opacity = tw;
+      }
+
+      // Emit golden stardust trail particles behind the sleigh runners
+      this.santaTrailSpawnAccum += safeDt;
+      while (this.santaTrailSpawnAccum >= 0.04) {
+        this.santaTrailSpawnAccum -= 0.04;
+        const idx = this.santaTrailCursor;
+        this.santaTrailCursor = (this.santaTrailCursor + 1) % this.santaTrailAges.length;
+        this.santaTrailPositions[idx * 3] = sx - dir * 1.15 + (Math.random() - 0.5) * 0.35;
+        this.santaTrailPositions[idx * 3 + 1] = sy + 0.15 + (Math.random() - 0.5) * 0.28;
+        this.santaTrailPositions[idx * 3 + 2] = sz + (Math.random() - 0.5) * 0.35;
+        this.santaTrailAges[idx] = 0;
+      }
+      const trailAttr = this.santaTrailPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+      for (let ti = 0; ti < this.santaTrailAges.length; ti++) {
+        this.santaTrailAges[ti] += safeDt;
+        if (this.santaTrailAges[ti] > 1.75) {
+          this.santaTrailPositions[ti * 3 + 1] = -100;
+        } else {
+          this.santaTrailPositions[ti * 3 + 1] -= 0.32 * safeDt;
+        }
+      }
+      trailAttr.needsUpdate = true;
+    }
 
     // 8. Hero-close framing in lobby & Split-Screen Armory showcase modes
     const squadPull =

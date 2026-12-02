@@ -8,7 +8,7 @@ export type ClashMapId =
   | 'cs_cidade'
   | 'cs_floresta'
   | 'cs_arena';
-export type MapId = 'bermuda' | 'ilha_tropical' | ClashMapId;
+export type MapId = 'bermuda' | 'ilha_tropical' | 'novo_recomeco' | ClashMapId;
 export type GameFormat = 'br' | 'clash1v1' | 'clash2v2' | 'clash4v4';
 export type ClashRoundPhase = 'buy' | 'combat' | 'round_end';
 export type EmoteId = 'booyah' | 'samba' | 'moonwalk' | 'pushup' | 'salute' | 'dab';

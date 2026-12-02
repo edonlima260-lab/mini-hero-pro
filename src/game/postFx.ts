@@ -128,20 +128,20 @@ export const TacticalPostShader = {
         float ghost2 = exp(-length((vUv - ghostPos2) * aspect) * 16.0) * 0.06;
         vec3 flareGhosts = vec3(1.05, 0.86, 0.62) * ghost1 + vec3(0.62, 0.88, 1.10) * ghost2;
 
-        vec2 stepUv = toSun * 0.085;
+        vec2 stepUv = toSun * 0.13;
         vec2 sampleUv = vUv;
         float shaftAccum = 0.0;
-        float decay = 0.84;
-        for (int i = 0; i < 5; i++) {
+        float decay = 0.90;
+        for (int i = 0; i < 3; i++) {
           sampleUv += stepUv;
           vec2 clampedUv = clamp(sampleUv, vec2(0.002), vec2(0.998));
           vec3 sCol = texture2D(tDiffuse, clampedUv).rgb;
           float sLum = dot(sCol, vec3(0.2126, 0.7152, 0.0722));
           shaftAccum += smoothstep(0.74, 1.35, sLum) * decay;
-          decay *= 0.82;
+          decay *= 0.78;
         }
         vec3 sunWarmth = vec3(1.08, 0.91, 0.68);
-        col += (sunWarmth * (shaftAccum * 0.036 + halo * 0.28) + anamorphicStreak + flareGhosts) * uSunGlare * uHdrBoost;
+        col += (sunWarmth * (shaftAccum * 0.052 + halo * 0.28) + anamorphicStreak + flareGhosts) * uSunGlare * uHdrBoost;
       }
 
       // 4. Radial motion streaks during high-speed sprint/skydive/vehicle boost

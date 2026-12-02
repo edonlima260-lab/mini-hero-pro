@@ -692,16 +692,31 @@ export const BetaSitePage: React.FC<BetaSitePageProps> = ({
             <div className="rounded-xl border border-white/10 bg-[#0d1422] p-6 flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between gap-4">
-                  <h3 className="font-display text-xl font-bold text-white">Android (WebAPK HDRP)</h3>
-                  <span className="font-mono-num text-xs text-emerald-300">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src="/pwa-192x192.png"
+                      alt="Logo oficial do Mini Hero Pro"
+                      referrerPolicy="no-referrer"
+                      className="w-12 h-12 rounded-xl border border-amber-400/50 bg-[#080d14] object-cover shrink-0 shadow-[0_0_18px_rgba(251,191,36,0.25)]"
+                    />
+                    <div className="min-w-0">
+                      <div className="font-display text-sm font-black tracking-wide text-amber-300 uppercase truncate">
+                        Mini Hero Pro
+                      </div>
+                      <h3 className="font-display text-lg sm:text-xl font-bold text-white leading-tight truncate">
+                        Android (WebAPK HDRP)
+                      </h3>
+                    </div>
+                  </div>
+                  <span className="font-mono-num text-xs text-emerald-300 shrink-0">
                     {betaInfo?.android.sizeMb ?? 52.4} MB · {versionLabel}
                   </span>
                 </div>
-                <div className="mt-1 text-xs text-slate-400">
+                <div className="mt-2 text-xs text-slate-400">
                   {betaInfo?.android.minOs || 'Android 9.0+ (ARM64 / Chrome WebAPK HDRP)'}
                 </div>
                 <p className="mt-4 text-sm text-slate-300 leading-relaxed">
-                  Instala diretamente na tela inicial do Android em modo tela cheia, com vídeos 60 FPS, controles touch multi-dedo de baixa latência, voz espacial e atualização automática sem cache preso.
+                  Instala diretamente na tela inicial do Android com a logo e nome <strong>Mini Hero Pro</strong> em modo tela cheia permanente, com vídeo de Natal, controles touch multi-dedo e atualização automática.
                 </p>
                 <div className="mt-4 pt-4 border-t border-white/10 space-y-1.5 text-xs text-slate-400 font-mono-num">
                   <div>Pacote: {betaInfo?.android.packageId || 'com.miniheropro.battleroyale.beta'}</div>
@@ -734,12 +749,27 @@ export const BetaSitePage: React.FC<BetaSitePageProps> = ({
             <div className="rounded-xl border border-white/10 bg-[#0d1422] p-6 flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between gap-4">
-                  <h3 className="font-display text-xl font-bold text-white">iOS (iPhone &amp; iPad)</h3>
-                  <span className="font-mono-num text-xs text-sky-300">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src="/apple-touch-icon.png"
+                      alt="Logo oficial do Mini Hero Pro para iOS"
+                      referrerPolicy="no-referrer"
+                      className="w-12 h-12 rounded-xl border border-sky-400/50 bg-[#080d14] object-cover shrink-0 shadow-[0_0_18px_rgba(56,189,248,0.22)]"
+                    />
+                    <div className="min-w-0">
+                      <div className="font-display text-sm font-black tracking-wide text-amber-300 uppercase truncate">
+                        Mini Hero Pro
+                      </div>
+                      <h3 className="font-display text-lg sm:text-xl font-bold text-white leading-tight truncate">
+                        iOS (iPhone &amp; iPad)
+                      </h3>
+                    </div>
+                  </div>
+                  <span className="font-mono-num text-xs text-sky-300 shrink-0">
                     {betaInfo?.ios.sizeMb ?? 54.8} MB · {versionLabel}
                   </span>
                 </div>
-                <div className="mt-1 text-xs text-slate-400">
+                <div className="mt-2 text-xs text-slate-400">
                   {betaInfo?.ios.minOs || 'iOS 15.0+ (Metal / Safari Tela Cheia)'}
                 </div>
                 <p className="mt-4 text-sm text-slate-300 leading-relaxed">
@@ -1100,13 +1130,26 @@ export const BetaSitePage: React.FC<BetaSitePageProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-3">
-              <h3 className="font-display text-lg font-bold text-white">
-                {activeGuide === 'android' ? 'Instalar Beta no Android' : 'Instalar Beta no iPhone / iPad'}
-              </h3>
+              <div className="flex items-center gap-3 min-w-0">
+                <img
+                  src="/pwa-192x192.png"
+                  alt="Logo oficial do Mini Hero Pro"
+                  referrerPolicy="no-referrer"
+                  className="w-12 h-12 rounded-xl border border-amber-400/55 bg-[#080d14] object-cover shrink-0 shadow-[0_0_16px_rgba(251,191,36,0.3)]"
+                />
+                <div className="min-w-0">
+                  <div className="font-display text-sm font-black tracking-wide text-amber-300 uppercase truncate">
+                    Mini Hero Pro
+                  </div>
+                  <h3 className="font-display text-base sm:text-lg font-bold text-white truncate">
+                    {activeGuide === 'android' ? 'Instalar no Android' : 'Instalar no iPhone / iPad'}
+                  </h3>
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={() => setActiveGuide(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
                 aria-label="Fechar guia"
               >
                 <X className="w-5 h-5" />

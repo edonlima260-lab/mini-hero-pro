@@ -236,11 +236,11 @@ export const MatchInventoryModal: React.FC<MatchInventoryModalProps> = React.mem
 
     return (
       <div
-        className="fixed inset-0 z-50 pointer-events-auto bg-[#040812]/62 backdrop-blur-[5px] flex items-center justify-center p-2 sm:p-4 select-none"
+        className="fixed inset-0 z-50 pointer-events-auto bg-[#040812]/80 flex items-center justify-center p-2 sm:p-4 select-none"
         onClick={onClose}
       >
         <div
-          className="w-full max-w-[1160px] max-h-[91dvh] bg-[#080f1d]/84 backdrop-blur-md border border-white/15 rounded-2xl shadow-[0_24px_70px_rgba(0,0,0,0.72)] flex flex-col overflow-hidden"
+          className="w-full max-w-[1160px] max-h-[91dvh] bg-[#080f1d]/96 border border-white/15 rounded-2xl shadow-[0_24px_70px_rgba(0,0,0,0.72)] flex flex-col overflow-hidden"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Compact Top Bar */}

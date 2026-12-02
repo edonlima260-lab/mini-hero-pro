@@ -44,6 +44,13 @@ service cloud.firestore {
       return pid is string && pid.size() >= 8 && pid.size() <= 16 && pid.matches('^MHP-[A-Z0-9]{4,8}$');
     }
 
+    function isValidChatChannel(channelId) {
+      return channelId is string
+        && channelId.size() >= 2
+        && channelId.size() <= 8
+        && channelId in ['BR', 'LATAM', 'NA', 'EU', 'GLOBAL'];
+    }
+
     function hasParentUser(userId) {
       return exists(/databases/$(database)/documents/users/$(userId));
     }
@@ -198,6 +205,40 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidChatMessage(data, channelId) {
+      return data.keys().hasAll([
+          'senderUid', 'playerId', 'senderNick', 'senderLevel', 'senderRankPoints',
+          'senderVerified', 'senderElitePass', 'channel', 'text', 'isPublic', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'senderUid', 'playerId', 'senderNick', 'senderLevel', 'senderRankPoints',
+          'senderVerified', 'senderElitePass', 'channel', 'text', 'isPublic', 'createdAt'
+        ])
+        && isValidId(data.senderUid)
+        && data.senderUid == request.auth.uid
+        && isValidPlayerId(data.playerId)
+        && data.senderNick is string
+        && data.senderNick.size() >= 1
+        && data.senderNick.size() <= 32
+        && data.senderLevel is int
+        && data.senderLevel >= 1
+        && data.senderLevel <= 500
+        && data.senderRankPoints is int
+        && data.senderRankPoints >= 0
+        && data.senderRankPoints <= 50000
+        && data.senderVerified is bool
+        && data.senderElitePass is bool
+        && isValidChatChannel(data.channel)
+        && data.channel == channelId
+        && data.text is string
+        && data.text.size() >= 1
+        && data.text.size() <= 200
+        && !data.text.matches('(?i).*(https?://|www\\.|gerador\\s+de\\s+dimas|hack\\s+gratis|roubar\\s+conta).*')
+        && data.isPublic is bool
+        && data.isPublic == true
+        && data.createdAt is timestamp;
+    }
+
     // =========================================================================
     // COLLECTION 1: /users/{userId} (PII Isolated — Strictly Owner-Only)
     // =========================================================================
@@ -321,6 +362,36 @@ service cloud.firestore {
         && hasParentUser(userId);
 
       allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+    }
+
+    // =========================================================================
+    // COLLECTION 3: /chatChannels/{channelId}/messages/{messageId} (Regional Chat)
+    // =========================================================================
+    match /chatChannels/{channelId}/messages/{messageId} {
+      allow get: if isSignedIn()
+        && isValidChatChannel(channelId)
+        && isValidId(messageId)
+        && (resource == null || (existing().channel == channelId && existing().isPublic == true));
+
+      allow list: if isSignedIn()
+        && isValidChatChannel(channelId)
+        && existing().channel == channelId
+        && existing().isPublic == true;
+
+      allow create: if isVerified()
+        && isValidChatChannel(channelId)
+        && isValidId(messageId)
+        && isValidChatMessage(incoming(), channelId)
+        && incoming().createdAt == request.time
+        && hasParentUser(request.auth.uid);
+
+      allow update: if false;
+
+      allow delete: if isVerified()
+        && isValidChatChannel(channelId)
+        && isValidId(messageId)
+        && resource != null
+        && existing().senderUid == request.auth.uid;
     }
   }
 }

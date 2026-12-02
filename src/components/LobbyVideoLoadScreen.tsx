@@ -11,15 +11,18 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import natalGuerraLobbyImg from '../assets/images/loadscreen_natal_guerra_lobby_1796175383347.jpg';
+import natalPapaiNoelDropImg from '../assets/images/loadscreen_natal_papai_noel_guerra_1796175383519.jpg';
+import natalNeveBatalhaImg from '../assets/images/loadscreen_natal_neve_batalha_1796175384654.jpg';
 import cinematicJetStrikeImg from '../assets/images/cinematic_jet_strike_1794674811008.jpg';
 import batjetDropImg from '../assets/images/loadscreen_batjet_drop_1794673573768.jpg';
-import militaryBaseLobbyImg from '../assets/images/lobby_military_base_tanks_1795093985233.jpg';
 import mhpBatjetTowersImg from '../assets/images/loadscreen_mhp_batjet_towers_1796010037390.jpg';
 import mhpSniperRidgeImg from '../assets/images/loadscreen_mhp_sniper_ridge_1796010038613.jpg';
 import mhpTacticalClashImg from '../assets/images/loadscreen_mhp_tactical_clash_1796010038429.jpg';
 import mhpHeroHangarImg from '../assets/images/loadscreen_mhp_hero_hangar_1796010057196.jpg';
 import { TOTAL_MATCH_PLAYERS, formatKeyLabel } from '../game/constants';
 import { AnimatedGameLogo } from './AnimatedGameLogo';
+import { createChristmas5DState, renderChristmas5DLayer } from '../utils/christmas5dCanvas';
 import {
   getOptimalCanvasDpr,
   getViewportSize,
@@ -106,14 +109,14 @@ interface MuzzleFlash {
   maxLife: number;
 }
 
-const SCENE_SEC = 3;
+const SCENE_SEC = 3.5;
 const SCENE_CHAPTERS = [
-  { start: 0, end: 3, label: 'Mini Hero Pro · Bat-Jet sobre Torres' },
-  { start: 3, end: 6, label: 'Mini Hero Pro · Choque Tático na Chuva' },
-  { start: 6, end: 9, label: 'Mini Hero Pro · Sniper nos Morros' },
-  { start: 9, end: 12, label: 'Mini Hero Pro · Hangar do Esquadrão' },
-  { start: 12, end: 15, label: 'Mini Hero Pro · Ataque Supersônico' },
-  { start: 15, end: 18, label: 'Mini Hero Pro · Salto na Ilha' },
+  { start: 0, end: 3.5, label: 'Natal em Guerra · Base Nevada 5D' },
+  { start: 3.5, end: 7.0, label: 'Natal em Guerra · Drop do Papai Noel' },
+  { start: 7.0, end: 10.5, label: 'Natal em Guerra · Nevasca & Aurora' },
+  { start: 10.5, end: 14.0, label: 'Mini Hero Pro · Bat-Jet sobre Torres' },
+  { start: 14.0, end: 17.5, label: 'Mini Hero Pro · Choque Tático na Chuva' },
+  { start: 17.5, end: 21.0, label: 'Mini Hero Pro · Sniper nos Morros' },
 ];
 const VIDEO_DURATION_SEC = SCENE_CHAPTERS.length * SCENE_SEC;
 
@@ -258,12 +261,12 @@ export const LobbyVideoLoadScreen: React.FC<LobbyVideoLoadScreenProps> = ({
     const reducedShake = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
     const bgSources = [
+      natalGuerraLobbyImg,
+      natalPapaiNoelDropImg,
+      natalNeveBatalhaImg,
       mhpBatjetTowersImg,
       mhpTacticalClashImg,
       mhpSniperRidgeImg,
-      mhpHeroHangarImg,
-      cinematicJetStrikeImg,
-      batjetDropImg,
     ];
     const bgImages: HTMLImageElement[] = [];
     const loadedFlags = bgSources.map(() => false);
@@ -283,6 +286,7 @@ export const LobbyVideoLoadScreen: React.FC<LobbyVideoLoadScreenProps> = ({
     const sparks: SparkParticle[] = [];
     const bloods: BloodSplatter[] = [];
     const flashes: MuzzleFlash[] = [];
+    const christmas5d = createChristmas5DState(getViewportSize().width, getViewportSize().height, 130);
 
     let shakeAmp = 0;
     let bloodFlashAlpha = 0;
@@ -838,6 +842,9 @@ export const LobbyVideoLoadScreen: React.FC<LobbyVideoLoadScreenProps> = ({
         ctx.restore();
       }
 
+      // 5D Christmas & War snowstorm + animated flying cartoon Santa Claus & sleigh
+      renderChristmas5DLayer(ctx, christmas5d, w, h, dt, timeRef.current, 0, 0);
+
       // Crimson hit flash vignette (cached gradient, zero per-frame allocation)
       if (bloodFlashAlpha > 0.01 && cachedBloodGrad) {
         ctx.save();
@@ -865,30 +872,30 @@ export const LobbyVideoLoadScreen: React.FC<LobbyVideoLoadScreenProps> = ({
 
   if (mode === 'backdrop') {
     return (
-      <div className="fixed inset-0 z-0 bg-gradient-to-b from-[#0b1018] via-[#12161e] to-[#080a0f] pointer-events-none select-none overflow-hidden">
-        {/* High-Fidelity Military Base Courtyard with Armored Tanks, Soldiers & Campfire (GPU-composited, zero 2D canvas lag) */}
+      <div className="fixed inset-0 z-0 bg-gradient-to-b from-[#071122] via-[#0d1c33] to-[#08101c] pointer-events-none select-none overflow-hidden">
+        {/* High-Fidelity 5D Christmas & War Snowy Base Backdrop (GPU-composited) */}
         <img
-          src={militaryBaseLobbyImg}
-          alt="Base Militar Mini Herói Pro com tanques blindados e soldados"
+          src={natalGuerraLobbyImg}
+          alt="Base Militar Natalina Mini Hero Pro com neve, tanques, helicópteros e Papai Noel voando"
           referrerPolicy="no-referrer"
           className="absolute inset-0 w-full h-full object-cover object-center mhp-lobby-bg-drift"
         />
-        {/* Warm campfire ground ambience glow + tactical contrast scrim so 3D hero & weapon skins pop */}
+        {/* Winter aurora + warm Christmas light scrim so 3D hero & weapon skins pop */}
         <div
           className="absolute inset-0"
           style={{
             background:
-              'radial-gradient(ellipse at 26% 78%, rgba(249, 115, 22, 0.22) 0%, rgba(234, 88, 12, 0.08) 28%, transparent 56%), radial-gradient(ellipse at 84% 72%, rgba(245, 158, 11, 0.16) 0%, transparent 40%), linear-gradient(180deg, rgba(6, 9, 15, 0.56) 0%, rgba(6, 9, 15, 0.14) 44%, rgba(6, 9, 15, 0.68) 100%)',
+              'radial-gradient(ellipse at 26% 78%, rgba(56, 189, 248, 0.16) 0%, transparent 52%), radial-gradient(ellipse at 82% 72%, rgba(245, 158, 11, 0.18) 0%, transparent 44%), linear-gradient(180deg, rgba(6, 12, 24, 0.44) 0%, rgba(6, 12, 24, 0.12) 44%, rgba(8, 15, 28, 0.64) 100%)',
           }}
         />
-        {/* Subtle floating firelight embers synced with the 3D campfire (pure GPU CSS transform/opacity) */}
+        {/* Subtle floating snow/sparkle accents synced with 3D snowfall */}
         <div className="mhp-lobby-embers" aria-hidden="true">
-          <span style={{ left: '22%', animationDelay: '0s', animationDuration: '4.6s' }} />
-          <span style={{ left: '26%', animationDelay: '1.1s', animationDuration: '5.2s' }} />
-          <span style={{ left: '30%', animationDelay: '2.3s', animationDuration: '4.1s' }} />
-          <span style={{ left: '78%', animationDelay: '0.6s', animationDuration: '5.5s' }} />
-          <span style={{ left: '84%', animationDelay: '1.9s', animationDuration: '4.8s' }} />
-          <span style={{ left: '88%', animationDelay: '3.1s', animationDuration: '5.0s' }} />
+          <span style={{ left: '16%', animationDelay: '0s', animationDuration: '4.6s', background: '#e0f2fe' }} />
+          <span style={{ left: '28%', animationDelay: '1.1s', animationDuration: '5.2s', background: '#ffffff' }} />
+          <span style={{ left: '44%', animationDelay: '2.3s', animationDuration: '4.1s', background: '#fef08a' }} />
+          <span style={{ left: '68%', animationDelay: '0.6s', animationDuration: '5.5s', background: '#e0f2fe' }} />
+          <span style={{ left: '82%', animationDelay: '1.9s', animationDuration: '4.8s', background: '#ffffff' }} />
+          <span style={{ left: '91%', animationDelay: '3.1s', animationDuration: '5.0s', background: '#bae6fd' }} />
         </div>
       </div>
     );

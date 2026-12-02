@@ -10,6 +10,7 @@ import {
   Timestamp,
   Unsubscribe,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocFromServer,
@@ -24,6 +25,11 @@ import {
   where,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+import {
+  CHAT_MAX_LENGTH,
+  ChatRegionChannel,
+  isValidChatChannel,
+} from './game/chatFilter';
 import type { PartnershipPassState } from './game/partnershipPass';
 import type {
   FriendItem,
@@ -551,3 +557,137 @@ export function subscribeLeaderboard(
     },
   );
 }
+
+// ============================================================================
+// REGIONAL GLOBAL LOBBY CHAT (Firestore /chatChannels/{channelId}/messages)
+// ============================================================================
+export interface CloudChatMessage {
+  id: string;
+  senderUid: string;
+  playerId: string;
+  senderNick: string;
+  senderLevel: number;
+  senderRankPoints: number;
+  senderVerified: boolean;
+  senderElitePass: boolean;
+  channel: ChatRegionChannel;
+  text: string;
+  createdAtMs: number;
+}
+
+const MAX_REVERSE_TS = 9_999_999_999_999;
+
+export function subscribeRegionChat(
+  channel: ChatRegionChannel,
+  onData: (messages: CloudChatMessage[]) => void,
+  onErrorCallback?: (error: unknown) => void,
+): Unsubscribe {
+  const safeChannel: ChatRegionChannel = isValidChatChannel(channel) ? channel : 'BR';
+  const path = `chatChannels/${safeChannel}/messages`;
+  // Lexicographically reverse-chronological doc IDs always yield the 50 newest messages with ZERO composite indexes
+  const q = query(
+    collection(db, 'chatChannels', safeChannel, 'messages'),
+    where('channel', '==', safeChannel),
+    where('isPublic', '==', true),
+    limit(50),
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: CloudChatMessage[] = [];
+      snapshot.forEach((docSnap) => {
+        const d = docSnap.data();
+        const ts = d.createdAt as Timestamp | undefined;
+        let createdAtMs = Date.now();
+        if (ts && typeof ts.toMillis === 'function') {
+          createdAtMs = ts.toMillis();
+        } else {
+          const prefix = Number(docSnap.id.split('_')[0]);
+          if (Number.isFinite(prefix) && prefix > 0 && prefix < MAX_REVERSE_TS) {
+            createdAtMs = MAX_REVERSE_TS - prefix;
+          }
+        }
+        list.push({
+          id: docSnap.id,
+          senderUid: String(d.senderUid || ''),
+          playerId: String(d.playerId || ''),
+          senderNick: String(d.senderNick || 'Operador').slice(0, 32),
+          senderLevel: clampInt(d.senderLevel, 1, 500, 1),
+          senderRankPoints: clampInt(d.senderRankPoints, 0, 50000, 300),
+          senderVerified: Boolean(d.senderVerified),
+          senderElitePass: Boolean(d.senderElitePass),
+          channel: isValidChatChannel(d.channel) ? d.channel : safeChannel,
+          text: String(d.text || '').slice(0, CHAT_MAX_LENGTH),
+          createdAtMs,
+        });
+      });
+      // Sort ascending by timestamp so newest messages appear at the bottom of the feed
+      list.sort((a, b) => a.createdAtMs - b.createdAtMs || b.id.localeCompare(a.id));
+      onData(list);
+    },
+    (error) => {
+      if (onErrorCallback) {
+        onErrorCallback(error);
+      }
+      handleFirestoreError(error, OperationType.LIST, path);
+    },
+  );
+}
+
+export async function sendRegionChatMessage(params: {
+  channel: ChatRegionChannel;
+  playerId: string;
+  senderNick: string;
+  senderLevel: number;
+  senderRankPoints: number;
+  senderVerified: boolean;
+  senderElitePass: boolean;
+  text: string;
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Faça login com Google para enviar mensagens no chat.');
+  }
+  const safeChannel: ChatRegionChannel = isValidChatChannel(params.channel) ? params.channel : 'BR';
+  const safeText = String(params.text || '').trim().slice(0, CHAT_MAX_LENGTH);
+  if (!safeText) return;
+
+  const invTs = String(Math.max(1, MAX_REVERSE_TS - Date.now())).padStart(13, '0');
+  const rand = Math.random().toString(36).replace(/[^a-z0-9]/g, '').slice(0, 6).padEnd(6, '0');
+  const msgId = `${invTs}_${rand}`;
+  const path = `chatChannels/${safeChannel}/messages/${msgId}`;
+
+  try {
+    await setDoc(doc(db, 'chatChannels', safeChannel, 'messages', msgId), {
+      senderUid: user.uid,
+      playerId: sanitizePlayerId(params.playerId),
+      senderNick: sanitizeNick(params.senderNick),
+      senderLevel: clampInt(params.senderLevel, 1, 500, 1),
+      senderRankPoints: clampInt(params.senderRankPoints, 0, 50000, 300),
+      senderVerified: Boolean(params.senderVerified),
+      senderElitePass: Boolean(params.senderElitePass),
+      channel: safeChannel,
+      text: safeText,
+      isPublic: true,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteRegionChatMessage(
+  channel: ChatRegionChannel,
+  messageId: string,
+): Promise<void> {
+  const safeChannel: ChatRegionChannel = isValidChatChannel(channel) ? channel : 'BR';
+  const safeId = String(messageId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (!safeId) return;
+  const path = `chatChannels/${safeChannel}/messages/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'chatChannels', safeChannel, 'messages', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+

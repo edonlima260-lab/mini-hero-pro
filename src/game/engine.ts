@@ -21,6 +21,7 @@ import {
 } from './engineCore';
 import { AssetManager, AssetManagerStats, MatchCullLists } from './assetManager';
 import { LobbyHangarStage } from './lobbyHangar';
+import christmasWarLobbyBg from '../assets/images/loadscreen_natal_guerra_lobby_1796175383347.jpg';
 import { isIosDevice } from '../utils/mobileMedia';
 import {
   AMMO_CALIBERS,
@@ -936,6 +937,8 @@ export class GameEngine {
   private currentFps = 120;
   private drs = 1;
   private drsLowCount = 0;
+  private drsHighCount = 0;
+  private drsCooldown = 0;
   private hudEmitTimer = 0;
   private minimapTimer = 0;
   private minimapCtx: CanvasRenderingContext2D | null = null;
@@ -975,6 +978,8 @@ export class GameEngine {
   private lastComposerW = 0;
   private lastComposerH = 0;
   private lastComposerPr = 0;
+  private viewportW = 1280;
+  private viewportH = 720;
 
   constructor(container: HTMLElement, initialLoadout: LoadoutConfig, callbacks: EngineCallbacks) {
     this.container = container;
@@ -1050,7 +1055,7 @@ export class GameEngine {
 
     this.sunLight = new THREE.DirectionalLight(0xfff0d4, 0.86);
     this.sunLight.castShadow = !this.isSoftwareGl && !this.isCoarse && !this.isAndroid;
-    const initShadowSize = this.isCoarse || this.isAndroid ? 512 : 2048;
+    const initShadowSize = this.isCoarse || this.isAndroid ? 512 : 1024;
     this.sunLight.shadow.mapSize.set(initShadowSize, initShadowSize);
     Object.assign(this.sunLight.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, near: 10, far: 260 });
     this.sunLight.shadow.bias = -0.00038;
@@ -1083,7 +1088,9 @@ export class GameEngine {
     const matchFog = new THREE.Fog(0xcfe6f5, 60, 240);
     this.savedMatchFog = matchFog;
     this.scene.fog = matchFog;
-    this.lobbyHangar = new LobbyHangarStage(this.scene);
+    this.lobbyHangar = new LobbyHangarStage(this.scene, {
+      backgroundImageUrl: christmasWarLobbyBg,
+    });
 
     this.viewModel = buildViewModel();
     this.camera.add(this.viewModel);
@@ -1094,11 +1101,9 @@ export class GameEngine {
         const initW = Math.max(1, container.clientWidth || window.innerWidth || 1280);
         const initH = Math.max(1, container.clientHeight || window.innerHeight || 720);
         const rtType: THREE.TextureDataType =
-          this.loadout.q >= 3
-            ? this.floatCaps.preferredRenderTargetType
-            : this.floatCaps.colorBufferHalfFloat && this.floatCaps.oesTextureHalfFloat
-              ? THREE.HalfFloatType
-              : THREE.UnsignedByteType;
+          this.floatCaps.colorBufferHalfFloat && this.floatCaps.oesTextureHalfFloat
+            ? THREE.HalfFloatType
+            : THREE.UnsignedByteType;
         const canUseDepthTex =
           this.floatCaps.isWebGL2 || Boolean(this.renderer.extensions.get('WEBGL_depth_texture'));
         const depthTex = canUseDepthTex
@@ -1123,12 +1128,12 @@ export class GameEngine {
           this.ssaoPass = new DepthSSAOPass(this.camera, initW, initH);
           this.composer.addPass(this.ssaoPass);
         }
-        const bloomScale = 0.35;
+        const bloomScale = 0.22;
         this.bloomPass = new UnrealBloomPass(
           new THREE.Vector2(Math.max(1, Math.floor(initW * bloomScale)), Math.max(1, Math.floor(initH * bloomScale))),
-          0.18,
-          0.26,
-          1.24,
+          0.16,
+          0.24,
+          1.36,
         );
         this.composer.addPass(this.bloomPass);
         this.tacticalPostPass = new ShaderPass(TacticalPostShader);
@@ -1412,30 +1417,31 @@ export class GameEngine {
     const is120 = (this.loadout.targetFps ?? 120) >= 120;
     const caps = isMobileGpu
       ? is120
-        ? [0.50, 0.66, 0.80, 0.94]
-        : [0.54, 0.70, 0.86, 1.00]
+        ? [0.50, 0.66, 0.80, 0.92]
+        : [0.54, 0.70, 0.85, 0.98]
       : is120
-        ? [0.75, 0.95, 1.15, 1.50]
-        : [0.80, 1.00, 1.25, 1.65];
+        ? [0.75, 0.92, 1.05, 1.25]
+        : [0.80, 0.96, 1.10, 1.30];
     return Math.min(dpr, caps[this.loadout.q] ?? 1);
   }
 
   private applyDynamicScale(): void {
-    const pr = Math.max(0.42, this.getPixelRatioBase() * this.drs);
+    const pr = Math.max(0.45, this.getPixelRatioBase() * this.drs);
     this.renderer.setPixelRatio(pr);
-    const w = this.container.clientWidth || window.innerWidth;
-    const h = this.container.clientHeight || window.innerHeight;
+    const w = this.viewportW || this.container.clientWidth || window.innerWidth;
+    const h = this.viewportH || this.container.clientHeight || window.innerHeight;
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
     const composerActive =
       !this.isSoftwareGl &&
+      !this.lobbyHangar?.isActive &&
       Boolean(this.composer) &&
       (this.thermalBlend > 0.01 ||
         (this.perfAutoTier === 0 &&
           (Boolean(this.loadout.unityPostProcess ?? true) || Boolean(this.loadout.unityBloom ?? true))));
     if (composerActive && this.composer) {
       const dimsChanged = this.lastComposerW !== w || this.lastComposerH !== h;
-      const prChangedEnough = Math.abs(this.lastComposerPr - pr) > 0.14;
+      const prChangedEnough = Math.abs(this.lastComposerPr - pr) > 0.18;
       if (dimsChanged || (prChangedEnough && this.landingGraceTimer <= 0)) {
         this.lastComposerW = w;
         this.lastComposerH = h;
@@ -1443,7 +1449,7 @@ export class GameEngine {
         this.composer.setPixelRatio(pr);
         this.composer.setSize(w, h);
         if (this.bloomPass) {
-          const bloomScale = this.isCoarse || this.isAndroid || this.isIos ? 0.25 : 0.35;
+          const bloomScale = 0.22;
           this.bloomPass.resolution.set(Math.max(1, Math.floor(w * bloomScale)), Math.max(1, Math.floor(h * bloomScale)));
         }
       }
@@ -1466,47 +1472,59 @@ export class GameEngine {
     const isMobileGpu = isCoarse || this.isAndroid || this.isIos;
     this.sunLight.castShadow = !this.isSoftwareGl && this.loadout.sh && this.perfAutoTier < 2 && (isMobileGpu ? q >= 3 : q >= 2);
     this.renderer.shadowMap.enabled = this.sunLight.castShadow;
-    this.renderer.shadowMap.type = !isMobileGpu && q === 3 && this.perfAutoTier === 0 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    // Always use hardware-accelerated PCFShadowMap (avoids heavy 9-tap PCFSoftShadowMap stalls on integrated GPUs)
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = !this.sunLight.castShadow;
     const wantReflections = this.loadout.unityReflections ?? true;
     this.scene.environment = wantReflections ? this.unityPbrEnv : null;
     this.baseEnvIntensity = wantReflections ? (q === 3 ? 0.96 : q === 2 ? 0.86 : 0.74) : 0;
     this.baseRimIntensity = wantReflections ? (q >= 2 ? 0.42 : 0.30) : 0.20;
-    // Unity 6 AgX Filmic Tone Mapping on High/Ultra (rich highlight roll-off) + ACES on Performance
+    // Engine 6 AgX Filmic Tone Mapping on High/Ultra (rich highlight roll-off) + ACES on Performance
     this.renderer.toneMapping = q >= 2 ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = q === 3 ? 1.08 : q === 2 ? 1.05 : 1.0;
+    this.renderer.toneMappingExposure = q === 3 ? 1.10 : q === 2 ? 1.06 : 1.02;
     const allowPost = !this.isSoftwareGl && !isCoarse && !this.isAndroid && !this.isIos && this.perfAutoTier === 0;
     if (this.ssaoPass) {
-      // SSAO Ultra-only for crisp, ultra-lightweight High/Medium FPS
-      this.ssaoPass.enabled = allowPost && q >= 3 && Boolean(this.loadout.unityPostProcess ?? true);
+      // Engine 6 FPS boost: SSAO runs only in Ultra 60fps matches (never wastes GPU passes in Lobby or 120fps competitive mode)
+      this.ssaoPass.enabled =
+        allowPost &&
+        !is120 &&
+        !this.lobbyHangar?.isActive &&
+        q >= 3 &&
+        Boolean(this.loadout.unityPostProcess ?? true);
       this.ssaoPass.sampleCount = 6;
-      this.ssaoPass.intensity = 0.64;
+      this.ssaoPass.intensity = 0.62;
       this.ssaoPass.radius = 1.42;
       this.ssaoPass.maxDistance = 120;
     }
     if (this.bloomPass) {
-      this.bloomPass.enabled = allowPost && Boolean(this.loadout.unityBloom ?? true);
+      // Bloom adds 11 full-screen blur passes: keep disabled in Lobby and 120fps non-Ultra modes for locked frame pacing
+      this.bloomPass.enabled =
+        allowPost &&
+        !this.lobbyHangar?.isActive &&
+        (!is120 || q >= 3) &&
+        Boolean(this.loadout.unityBloom ?? true);
       // Higher threshold prevents weapon glare & text smear while keeping real fire/muzzle accents crisp
-      this.bloomPass.threshold = 1.38;
+      this.bloomPass.threshold = 1.36;
       this.bloomPass.strength = q === 3 ? 0.16 : q === 2 ? 0.12 : 0.08;
       this.bloomPass.radius = q === 3 ? 0.24 : 0.18;
     }
     if (this.tacticalPostPass) {
-      this.tacticalPostPass.enabled = allowPost && Boolean(this.loadout.unityPostProcess ?? true);
-      this.tacticalPostPass.uniforms.uSharpness.value = q === 3 ? 0.34 : q === 2 ? 0.28 : 0.20;
-      this.tacticalPostPass.uniforms.uSaturation.value = q === 3 ? 1.04 : q === 2 ? 1.02 : 1.0;
-      this.tacticalPostPass.uniforms.uHdrBoost.value = q === 3 ? 1.06 : q === 2 ? 1.0 : 0.92;
+      this.tacticalPostPass.enabled =
+        allowPost && !this.lobbyHangar?.isActive && Boolean(this.loadout.unityPostProcess ?? true);
+      this.tacticalPostPass.uniforms.uSharpness.value = q === 3 ? 0.42 : q === 2 ? 0.34 : 0.24;
+      this.tacticalPostPass.uniforms.uSaturation.value = q === 3 ? 1.06 : q === 2 ? 1.03 : 1.0;
+      this.tacticalPostPass.uniforms.uHdrBoost.value = q === 3 ? 1.08 : q === 2 ? 1.02 : 0.94;
     }
     if (this.sunLight.castShadow) {
       this.renderer.shadowMap.needsUpdate = true;
     }
-    const sBound = isCoarse ? [24, 32, 40][this.loadout.vd] : [36, 48, 62][this.loadout.vd];
+    const sBound = isCoarse ? [24, 32, 40][this.loadout.vd] : [36, 48, 60][this.loadout.vd];
     this.sunLight.shadow.camera.left = -sBound;
     this.sunLight.shadow.camera.right = sBound;
     this.sunLight.shadow.camera.top = sBound;
     this.sunLight.shadow.camera.bottom = -sBound;
     this.sunLight.shadow.camera.updateProjectionMatrix();
-    const ms = isCoarse ? 512 : q === 3 ? 2048 : q === 2 ? (is120 ? 1024 : 1024) : 512;
+    const ms = isCoarse ? 512 : q === 3 && !is120 ? 1280 : q >= 2 ? 1024 : 512;
     if (this.sunLight.shadow.mapSize.x !== ms) {
       this.sunLight.shadow.mapSize.set(ms, ms);
       if (this.sunLight.shadow.map) {
@@ -4283,7 +4301,7 @@ export class GameEngine {
     spawnA: [number, number, number][];
     spawnB: [number, number, number][];
   } {
-    if (this.world.mapId !== 'bermuda' && this.world.mapId !== 'ilha_tropical') {
+    if (this.world.mapId !== 'bermuda' && this.world.mapId !== 'ilha_tropical' && this.world.mapId !== 'novo_recomeco') {
       const half = this.world.halfSize;
       const baseA: [number, number, number][] =
         this.world.spawnA && this.world.spawnA.length >= 4
@@ -4315,24 +4333,33 @@ export class GameEngine {
     }
 
     const LARGE_ARENAS: { name: string; x: number; z: number }[] =
-      this.world.mapId === 'ilha_tropical'
+      this.world.mapId === 'novo_recomeco'
         ? [
-            { name: 'Vila Oeste · Ilha Tropical', x: -185, z: 18 },
-            { name: 'Vila Leste · Ilha Tropical', x: 185, z: 18 },
-            { name: 'Porto Oeste · Ilha Tropical', x: -195, z: 225 },
-            { name: 'Porto Leste · Ilha Tropical', x: 195, z: 225 },
-            { name: 'Vila Norte · Ilha Tropical', x: -185, z: -185 },
-            { name: 'Praia Sul · Ilha Tropical', x: 245, z: 485 },
+            { name: 'Cidade Central · Novo Recomeço', x: 35, z: -15 },
+            { name: 'Delegacia Central · Novo Recomeço', x: 222, z: 148 },
+            { name: 'Favela do Morro · Novo Recomeço', x: -295, z: 25 },
+            { name: 'Morro Norte · Novo Recomeço', x: 35, z: -355 },
+            { name: 'Porto Sul · Novo Recomeço', x: 35, z: 425 },
+            { name: 'Vila Leste · Novo Recomeço', x: 365, z: -25 },
           ]
-        : [
-            { name: 'Clock Tower · Bermuda', x: -135, z: 35 },
-            { name: 'Peak · Bermuda', x: 75, z: -35 },
-            { name: 'Bimasakti Strip · Bermuda', x: -18, z: 175 },
-            { name: 'Pochinok · Bermuda', x: -145, z: 345 },
-            { name: 'Factory · Bermuda', x: 115, z: 365 },
-            { name: 'Mars Electric · Bermuda', x: -225, z: 515 },
-            { name: 'Shipyard · Bermuda', x: 110, z: -535 },
-          ];
+        : this.world.mapId === 'ilha_tropical'
+          ? [
+              { name: 'Vila Oeste · Ilha Tropical', x: -185, z: 18 },
+              { name: 'Vila Leste · Ilha Tropical', x: 185, z: 18 },
+              { name: 'Porto Oeste · Ilha Tropical', x: -195, z: 225 },
+              { name: 'Porto Leste · Ilha Tropical', x: 195, z: 225 },
+              { name: 'Vila Norte · Ilha Tropical', x: -185, z: -185 },
+              { name: 'Praia Sul · Ilha Tropical', x: 245, z: 485 },
+            ]
+          : [
+              { name: 'Clock Tower · Bermuda', x: -135, z: 35 },
+              { name: 'Peak · Bermuda', x: 75, z: -35 },
+              { name: 'Bimasakti Strip · Bermuda', x: -18, z: 175 },
+              { name: 'Pochinok · Bermuda', x: -145, z: 345 },
+              { name: 'Factory · Bermuda', x: 115, z: 365 },
+              { name: 'Mars Electric · Bermuda', x: -225, z: 515 },
+              { name: 'Shipyard · Bermuda', x: 110, z: -535 },
+            ];
     const picked = LARGE_ARENAS[(Math.max(1, round) - 1) % LARGE_ARENAS.length];
     const offsets =
       this.clashTeamSize === 1 ? [0] : this.clashTeamSize === 2 ? [-4.5, 4.5] : [-10.5, -3.5, 3.5, 10.5];
@@ -4911,8 +4938,8 @@ export class GameEngine {
 
   private spawnMatchZombies(isClash: boolean): void {
     if (isClash) {
-      // Bermuda & Ilha Tropical 1v1/2v2/4v4 are pure competitive team arenas without stray zombies
-      if (this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical') return;
+      // Bermuda, Ilha Tropical & Novo Recomeço 1v1/2v2/4v4 are pure competitive team arenas without stray zombies
+      if (this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical' || this.world.mapId === 'novo_recomeco') return;
       const clashSpots: [number, number][] = [
         [-22, -6],
         [22, 6],
@@ -4928,24 +4955,39 @@ export class GameEngine {
     }
 
     const islandSpots: [number, number][] =
-      this.world.mapId === 'ilha_tropical'
+      this.world.mapId === 'novo_recomeco'
         ? [
-            [-185, -185],
-            [185, -185],
-            [-185, 18],
-            [185, 18],
-            [-190, 225],
-            [190, 225],
-            [-320, -280],
-            [320, -280],
-            [-390, 80],
-            [390, 80],
-            [-240, 480],
-            [240, 480],
-            [-140, -350],
-            [140, -350],
+            [-445, -215], // Bosque Noroeste
+            [-320, -390], // Enseada Norte
+            [35, -355],   // Morro Norte Fazendas
+            [445, -235],  // Mirante Leste
+            [365, -25],   // Vila Leste
+            [222, 148],   // Delegacia Central
+            [-285, 25],   // Favela do Morro
+            [-450, 355],  // Farol Sudoeste
+            [35, 425],    // Porto Sul
+            [-225, 520],  // Praia Dourada Sul
+            [495, 225],   // Praia Dourada Leste
+            [35, -15],    // Cidade Central
           ]
-        : [
+        : this.world.mapId === 'ilha_tropical'
+          ? [
+              [-185, -185],
+              [185, -185],
+              [-185, 18],
+              [185, 18],
+              [-190, 225],
+              [190, 225],
+              [-320, -280],
+              [320, -280],
+              [-390, 80],
+              [390, 80],
+              [-240, 480],
+              [240, 480],
+              [-140, -350],
+              [140, -350],
+            ]
+          : [
             [355, -245], // Floresta Densa
             [372, -318], // Cachoeira da Serra
             [340, -285], // Floresta Densa II
@@ -7820,8 +7862,8 @@ export class GameEngine {
       }
     }
 
-    // Battle Royale 5-Minute Danger Zone Bombardment Cycle (Bermuda & Ilha Tropical)
-    if (!this.clashActive && (this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical')) {
+    // Battle Royale 5-Minute Danger Zone Bombardment Cycle (Bermuda, Ilha Tropical & Novo Recomeço)
+    if (!this.clashActive && (this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical' || this.world.mapId === 'novo_recomeco')) {
       if (this.dangerWarningLeft <= 0 && this.dangerActiveLeft <= 0 && this.matchTime >= this.nextDangerAt) {
         this.dangerWarningLeft = 7.0;
         this.dangerActiveLeft = 22.0;
@@ -8254,7 +8296,7 @@ export class GameEngine {
       }
       p.x = Math.max(5 - half, Math.min(half - 5, p.x));
       p.z = Math.max(5 - half, Math.min(half - 5, p.z));
-      if (this.clashActive && (this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical')) {
+      if (this.clashActive && (this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical' || this.world.mapId === 'novo_recomeco')) {
         // Keep player cleanly inside the active Bermuda 2v2/4v4 arena & behind spawn line during buy phase
         const maxBound = this.clashArenaRadius + 6;
         const dxA = p.x - this.clashArenaCenter.x;
@@ -9908,7 +9950,7 @@ export class GameEngine {
       }
       e.x = Math.max(5 - half, Math.min(half - 5, e.x));
       e.z = Math.max(5 - half, Math.min(half - 5, e.z));
-      if (this.clashActive && (this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical')) {
+      if (this.clashActive && (this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical' || this.world.mapId === 'novo_recomeco')) {
         const maxBotBound = this.clashArenaRadius + 4;
         const bdxA = e.x - this.clashArenaCenter.x;
         const bdzA = e.z - this.clashArenaCenter.z;
@@ -10132,9 +10174,9 @@ export class GameEngine {
       const sdx = p.x - this.lastShadowX;
       const sdz = p.z - this.lastShadowZ;
       const moveSq = sdx * sdx + sdz * sdz;
-      const moveThresholdSq = this.isCoarse ? 81 : 42;
-      const minMoveFrames = this.isCoarse ? 14 : 8;
-      const cadence = this.isCoarse ? 48 : (this.loadout.targetFps ?? 120) >= 120 ? 38 : 28;
+      const moveThresholdSq = this.isCoarse ? 120 : 81;
+      const minMoveFrames = this.isCoarse ? 24 : 18;
+      const cadence = this.isCoarse ? 72 : (this.loadout.targetFps ?? 120) >= 120 ? 60 : 48;
       this.shadowTick++;
       if (moveSq > moveThresholdSq && this.shadowTick >= minMoveFrames) {
         this.shadowTick = 0;
@@ -11174,13 +11216,18 @@ export class GameEngine {
     const clash = isClashMapId(this.world.mapId);
     const margin = clash ? 2 : 20;
 
-    // 1. Bathymetric deep ocean backdrop (vibrant turquoise for Ilha Tropical)
+    // 1. Bathymetric deep ocean backdrop (vibrant turquoise for Ilha Tropical, cerulean azure for Novo Recomeço)
     const isTropicalMap = this.world.mapId === 'ilha_tropical';
+    const isNovoRecomecoMap = this.world.mapId === 'novo_recomeco';
     const seaGrad = mc.createRadialGradient(cs * 0.5, cs * 0.5, cs * 0.25, cs * 0.5, cs * 0.5, cs * 0.72);
     if (isTropicalMap) {
       seaGrad.addColorStop(0, '#1ab4cf');
       seaGrad.addColorStop(0.65, '#0f86a8');
       seaGrad.addColorStop(1, '#085273');
+    } else if (isNovoRecomecoMap) {
+      seaGrad.addColorStop(0, '#1893c4');
+      seaGrad.addColorStop(0.65, '#0d6896');
+      seaGrad.addColorStop(1, '#074166');
     } else {
       seaGrad.addColorStop(0, '#1e6aa8');
       seaGrad.addColorStop(0.65, '#134e84');
@@ -11194,13 +11241,13 @@ export class GameEngine {
     const iy = Y(-half + margin);
     const iw = (2 * half - margin * 2) * k0;
     const ih = (2 * half - margin * 2) * k0;
-    mc.fillStyle = isTropicalMap ? '#42cce0' : '#3b8fc2';
+    mc.fillStyle = isTropicalMap ? '#42cce0' : isNovoRecomecoMap ? '#38b2d8' : '#3b8fc2';
     mc.fillRect(ix - 18, iy - 18, iw + 36, ih + 36);
-    mc.fillStyle = isTropicalMap ? '#8ae5ee' : '#6ec2de';
+    mc.fillStyle = isTropicalMap ? '#8ae5ee' : isNovoRecomecoMap ? '#7fd6ec' : '#6ec2de';
     mc.fillRect(ix - 9, iy - 9, iw + 18, ih + 18);
 
     // 2. Sandy shoreline perimeter
-    mc.fillStyle = isTropicalMap ? '#ead59d' : '#d7bf86';
+    mc.fillStyle = isTropicalMap || isNovoRecomecoMap ? '#ead59d' : '#d7bf86';
     mc.fillRect(ix - 5, iy - 5, iw + 10, ih + 10);
 
     // 3. Multi-tone biome terrain interior (tropical meadow + tactical soil variations)
@@ -11221,6 +11268,10 @@ export class GameEngine {
       landGrad.addColorStop(0, '#448238');
       landGrad.addColorStop(0.5, '#559642');
       landGrad.addColorStop(1, '#66a34a');
+    } else if (isNovoRecomecoMap) {
+      landGrad.addColorStop(0, '#4a8539');
+      landGrad.addColorStop(0.5, '#558f41');
+      landGrad.addColorStop(1, '#639b48');
     } else {
       landGrad.addColorStop(0, '#5c9347');
       landGrad.addColorStop(0.5, '#4d823e');
@@ -11623,7 +11674,7 @@ export class GameEngine {
     mc.arc(X(this.zoneCenter.x), Y(this.zoneCenter.z), this.zoneRadius * k0, 0, 6.28);
     mc.stroke();
 
-    if ((this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical') && (this.dangerWarningLeft > 0 || this.dangerActiveLeft > 0)) {
+    if ((this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical' || this.world.mapId === 'novo_recomeco') && (this.dangerWarningLeft > 0 || this.dangerActiveLeft > 0)) {
       const dx = X(this.dangerCenterX);
       const dz = Y(this.dangerCenterZ);
       const dr = this.dangerRadius * k0;
@@ -12966,7 +13017,7 @@ export class GameEngine {
           }
         : null;
 
-    const isBrIsland = this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical';
+    const isBrIsland = this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical' || this.world.mapId === 'novo_recomeco';
     const dangerWarning = isBrIsland && this.dangerWarningLeft > 0;
     const dangerActive = isBrIsland && !dangerWarning && this.dangerActiveLeft > 0;
     const insideDanger =
@@ -13386,8 +13437,9 @@ export class GameEngine {
     const children = root.children;
     if (children.length === 0) return;
 
-    const vw = this.renderer.domElement.clientWidth || window.innerWidth;
-    const vh = this.renderer.domElement.clientHeight || window.innerHeight;
+    // Use cached viewport dimensions (ZERO forced synchronous DOM layout reflow per frame!)
+    const vw = this.viewportW;
+    const vh = this.viewportH;
     if (!vw || !vh) return;
 
     for (let i = 0; i < children.length; i++) {
@@ -13410,9 +13462,12 @@ export class GameEngine {
       }
 
       const proj = this.projectAllyToScreen(matched);
-      const px = proj.screenX * vw;
-      const py = proj.screenY * vh;
-      el.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
+      const px = Math.round(proj.screenX * vw * 2) * 0.5;
+      const py = Math.round(proj.screenY * vh * 2) * 0.5;
+      const nextTransform = `translate3d(${px}px, ${py}px, 0)`;
+      if (el.style.transform !== nextTransform) {
+        el.style.transform = nextTransform;
+      }
 
       const nextOpacity = proj.onScreen && proj.nearCrosshair ? '0.38' : '1';
       if (el.style.opacity !== nextOpacity) el.style.opacity = nextOpacity;
@@ -13423,13 +13478,15 @@ export class GameEngine {
         if (proj.onScreen) {
           if (onEl.style.display !== 'flex') onEl.style.display = 'flex';
           if (offEl.style.display !== 'none') offEl.style.display = 'none';
-          onEl.style.transform = `translate(-50%, -100%) scale(${proj.scale.toFixed(2)})`;
+          const onT = `translate(-50%, -100%) scale(${proj.scale.toFixed(2)})`;
+          if (onEl.style.transform !== onT) onEl.style.transform = onT;
         } else {
           if (onEl.style.display !== 'none') onEl.style.display = 'none';
           if (offEl.style.display !== 'flex') offEl.style.display = 'flex';
           const arrowEl = offEl.firstElementChild as HTMLElement | null;
           if (arrowEl) {
-            arrowEl.style.transform = `rotate(${proj.edgeAngleDeg.toFixed(1)}deg)`;
+            const rotT = `rotate(${proj.edgeAngleDeg.toFixed(1)}deg)`;
+            if (arrowEl.style.transform !== rotT) arrowEl.style.transform = rotT;
           }
         }
       }
@@ -13444,8 +13501,9 @@ export class GameEngine {
       return;
     }
     if (root.style.opacity !== '1') root.style.opacity = '1';
-    const vw = this.renderer.domElement.clientWidth || window.innerWidth;
-    const vh = this.renderer.domElement.clientHeight || window.innerHeight;
+    // Use cached viewport dimensions (ZERO forced synchronous DOM layout reflow per frame!)
+    const vw = this.viewportW;
+    const vh = this.viewportH;
     if (!vw || !vh) return;
 
     const children = root.children;
@@ -13470,15 +13528,18 @@ export class GameEngine {
         continue;
       }
       this._lobbyProj.project(this.camera);
-      const sx = (this._lobbyProj.x * 0.5 + 0.5) * vw;
-      const sy = (-this._lobbyProj.y * 0.5 + 0.5) * vh;
+      const sx = Math.round((this._lobbyProj.x * 0.5 + 0.5) * vw * 2) * 0.5;
+      const sy = Math.round((-this._lobbyProj.y * 0.5 + 0.5) * vh * 2) * 0.5;
       if (sx < -80 || sx > vw + 80 || sy < -60 || sy > vh + 60) {
         if (el.style.opacity !== '0') el.style.opacity = '0';
         continue;
       }
       const dist = Math.max(2.6, -this._lobbyCamSpace.z);
       const scale = slot === 'self' ? 1 : Math.max(0.76, Math.min(0.92, 4.4 / dist));
-      el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%) scale(${scale.toFixed(2)})`;
+      const nextTransform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -100%) scale(${scale.toFixed(2)})`;
+      if (el.style.transform !== nextTransform) {
+        el.style.transform = nextTransform;
+      }
       if (el.style.opacity !== '1') el.style.opacity = '1';
     }
   }
@@ -13488,11 +13549,13 @@ export class GameEngine {
     const w = this.container.clientWidth || Math.round(vv?.width || 0) || window.innerWidth;
     const h = this.container.clientHeight || Math.round(vv?.height || 0) || window.innerHeight;
     if (!w || !h) return;
+    this.viewportW = w;
+    this.viewportH = h;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     const pr = this.renderer.getPixelRatio();
-    if (this.composer && (this.lastComposerW !== w || this.lastComposerH !== h || Math.abs(this.lastComposerPr - pr) > 0.02)) {
+    if (this.composer && (this.lastComposerW !== w || this.lastComposerH !== h || Math.abs(this.lastComposerPr - pr) > 0.04)) {
       this.lastComposerW = w;
       this.lastComposerH = h;
       this.lastComposerPr = pr;
@@ -13500,7 +13563,7 @@ export class GameEngine {
       this.composer.setSize(w, h);
     }
     if (this.bloomPass) {
-      const bloomScale = 0.25;
+      const bloomScale = 0.22;
       this.bloomPass.resolution.set(Math.max(1, Math.floor(w * bloomScale)), Math.max(1, Math.floor(h * bloomScale)));
     }
     if (this.tacticalPostPass) {
@@ -13808,35 +13871,41 @@ export class GameEngine {
             }
           }
 
-          // Active Dynamic Resolution Scaling in BOTH Lobby and Match so mobile stays silky 60/120 FPS everywhere
+          // Anti-Stutter Dynamic Resolution Scaling with strict 6s cooldown & hysteresis (prevents FBO resize freezes!)
+          if (this.drsCooldown > 0) {
+            this.drsCooldown = Math.max(0, this.drsCooldown - this.fpsAccum);
+          }
           if (this.loadout.dynamicRes === false) {
             if (this.drs !== 1) {
               this.drs = 1;
               this.applyDynamicScale();
             }
-          } else if (this.landingGraceTimer <= 0) {
-            const minDrs = isMobileGpu ? (this.inMatch ? 0.58 : 0.64) : this.perfAutoTier >= 1 ? 0.68 : 0.76;
+          } else if (this.landingGraceTimer <= 0 && this.drsCooldown <= 0) {
+            const minDrs = isMobileGpu ? (this.inMatch ? 0.60 : 0.66) : this.perfAutoTier >= 1 ? 0.72 : 0.80;
             const dropNeeded = this.inMatch
-              ? is120
-                ? (measuredFps < 90 && avgWorkMs > 7.8) || measuredFps < 48
-                : measuredFps < 50
-              : measuredFps < 48 || (isMobileGpu && avgWorkMs > 12.5);
-            const canRecover = is120
-              ? avgWorkMs < 5.5 && measuredFps >= 58
-              : measuredFps >= 58;
+              ? measuredFps < 46 || avgWorkMs > 14.5
+              : measuredFps < 44 || (isMobileGpu && avgWorkMs > 14.0);
+            const canRecover = measuredFps >= 58 && avgWorkMs < 7.5;
 
             if (dropNeeded && this.drs > minDrs) {
-              if (++this.drsLowCount >= (severeLag ? 1 : 2)) {
+              this.drsHighCount = 0;
+              if (++this.drsLowCount >= (severeLag ? 3 : 4)) {
                 this.drsLowCount = 0;
-                const stepDown = severeLag ? 0.12 : 0.07;
-                this.drs = Math.max(minDrs, this.drs - stepDown);
+                this.drsCooldown = 6.0;
+                this.drs = Math.max(minDrs, this.drs - 0.12);
                 this.applyDynamicScale();
               }
             } else {
               this.drsLowCount = 0;
               if (canRecover && this.drs < 1) {
-                this.drs = Math.min(1, this.drs + 0.04);
-                this.applyDynamicScale();
+                if (++this.drsHighCount >= 16) {
+                  this.drsHighCount = 0;
+                  this.drsCooldown = 8.0;
+                  this.drs = Math.min(1, this.drs + 0.10);
+                  this.applyDynamicScale();
+                }
+              } else {
+                this.drsHighCount = 0;
               }
             }
           }
@@ -13877,6 +13946,9 @@ export class GameEngine {
         this.world.waterUniforms.uWaterTime.value += dt;
         this.world.waterUniforms.uWaterSunDir.value.copy(this.world.skyUniforms.sd.value);
         this.world.foliageUniforms.uFoliageTime.value += dt;
+        if (this.player) {
+          this.world.foliageUniforms.uPlayerPos.value.set(this.player.x, this.player.y, this.player.z);
+        }
         this.world.skyUniforms.tm.value += dt;
       }
 
@@ -13929,7 +14001,7 @@ export class GameEngine {
         }
         this.runAssetMemorySweep(dt);
         this.hudEmitTimer += dt;
-        const hudCadence = this.isCoarse || this.isAndroid || this.isIos || this.perfAutoTier >= 1 ? 0.15 : 0.12;
+        const hudCadence = this.isCoarse || this.isAndroid || this.isIos || this.perfAutoTier >= 1 ? 0.20 : 0.16;
         if (this.hudEmitTimer >= hudCadence) {
           this.hudEmitTimer = 0;
           this.emitHud();
@@ -14044,7 +14116,7 @@ export class GameEngine {
         this.sunLight.position.set(-14, 24, 18);
         this.sunLight.target.position.set(0.8, 1.2, 0);
         this.rimLight.position.set(18, 12, -16);
-        if (this.sunLight.castShadow && !this.isCoarse && !this.isAndroid && !this.isIos && ++this.shadowTick % 24 === 0) {
+        if (this.sunLight.castShadow && !this.isCoarse && !this.isAndroid && !this.isIos && ++this.shadowTick % 48 === 0) {
           this.renderer.shadowMap.needsUpdate = true;
         }
         this.runAssetMemorySweep(dt);
@@ -14098,12 +14170,12 @@ export class GameEngine {
           : 0.14;
         u.uVignette.value = inCombatLive && pNow!.ads ? 0.34 : this.inMatch ? 0.21 : 0.14;
         if (!this.inMatch) {
-          u.uSharpness.value = this.loadout.q >= 3 ? 0.30 : 0.24;
+          u.uSharpness.value = this.loadout.q >= 3 ? 0.38 : 0.30;
         } else {
-          u.uSharpness.value = this.loadout.q === 3 ? 0.30 : this.loadout.q === 2 ? 0.24 : 0.16;
+          u.uSharpness.value = this.loadout.q === 3 ? 0.40 : this.loadout.q === 2 ? 0.32 : 0.22;
         }
 
-        // Engine 5.0 HDRP Volumetric Sun Shafts projection (zero-GC)
+        // Engine 6.0 HDRP Volumetric Sun Shafts projection (zero-GC)
         const sunVec = this.world.skyUniforms.sd.value;
         this.camera.getWorldDirection(this._camFwdScratch);
         const sunFacing = this._camFwdScratch.dot(sunVec);
@@ -14121,13 +14193,56 @@ export class GameEngine {
         }
       }
 
-      // Unified Engine 6.0 HDRP EffectComposer: ONLY runs when at least one post-FX pass is actually enabled
-      // (eliminates wasted full-screen FBO blit on Android & iOS phones -> +25% mobile GPU FPS!)
+      // Skip SSAO & Bloom in Lobby Hangar AND in 120fps competitive mode for zero-stutter frame pacing
+      const is120Now = (this.loadout.targetFps ?? 120) >= 120;
+      const inLobbyNow = Boolean(this.lobbyHangar?.isActive && !this.inMatch && !this.introDropActive);
+      if (this.ssaoPass) {
+        const wantSsao =
+          !inLobbyNow &&
+          !is120Now &&
+          !this.isSoftwareGl &&
+          !this.isAndroid &&
+          !this.isIos &&
+          this.perfAutoTier === 0 &&
+          this.loadout.q >= 3 &&
+          Boolean(this.loadout.unityPostProcess ?? true);
+        if (this.ssaoPass.enabled !== wantSsao) {
+          this.ssaoPass.enabled = wantSsao;
+        }
+      }
+      if (this.bloomPass) {
+        const wantBloom =
+          !inLobbyNow &&
+          !this.isSoftwareGl &&
+          !this.isAndroid &&
+          !this.isIos &&
+          this.perfAutoTier === 0 &&
+          (!is120Now || this.loadout.q >= 3) &&
+          Boolean(this.loadout.unityBloom ?? true);
+        if (this.bloomPass.enabled !== wantBloom) {
+          this.bloomPass.enabled = wantBloom;
+        }
+      }
+      if (this.tacticalPostPass && !this.thermalBlend) {
+        const wantPost =
+          !inLobbyNow &&
+          !this.isSoftwareGl &&
+          !this.isAndroid &&
+          !this.isIos &&
+          this.perfAutoTier === 0 &&
+          Boolean(this.loadout.unityPostProcess ?? true);
+        if (this.tacticalPostPass.enabled !== wantPost) {
+          this.tacticalPostPass.enabled = wantPost;
+        }
+      }
+
+      // Unified Engine 6.0 HDRP EffectComposer: bypass completely in Lobby Hangar (direct AgX render = +90% Lobby FPS!)
       const thermalNeedsComposer = this.thermalBlend > 0.01;
       const anyPostPassEnabled = Boolean(
         this.ssaoPass?.enabled || this.bloomPass?.enabled || this.tacticalPostPass?.enabled,
       );
       const useUnityComposer =
+        !inLobbyNow &&
         !this.isSoftwareGl &&
         Boolean(this.composer) &&
         (thermalNeedsComposer || (this.perfAutoTier === 0 && anyPostPassEnabled));

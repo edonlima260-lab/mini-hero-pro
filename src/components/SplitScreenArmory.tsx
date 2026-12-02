@@ -220,7 +220,7 @@ export const SplitScreenArmory: React.FC<SplitScreenArmoryProps> = ({
       <div className="relative flex-1 min-h-[34dvh] lg:min-h-0 flex flex-col justify-between p-3 sm:p-5 pointer-events-none">
         {/* Top-Left Camera Controls over 3D Viewport */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="pointer-events-auto inline-flex items-center gap-1 rounded-lg bg-[#080f1d]/82 backdrop-blur-md border border-white/14 p-1 shadow-lg">
+          <div className="pointer-events-auto inline-flex items-center gap-1 rounded-lg bg-[#080f1d]/92 border border-white/14 p-1 shadow-lg">
             <button
               type="button"
               onClick={() => {
@@ -265,14 +265,14 @@ export const SplitScreenArmory: React.FC<SplitScreenArmoryProps> = ({
             </button>
           </div>
 
-          <div className="hidden sm:block text-[11px] font-mono-num text-slate-300/80 bg-[#080f1d]/65 backdrop-blur-sm border border-white/10 rounded-md px-2.5 py-1">
+          <div className="hidden sm:block text-[11px] font-mono-num text-slate-300/90 bg-[#080f1d]/90 border border-white/10 rounded-md px-2.5 py-1">
             Arraste no 3D para girar 360°
           </div>
         </div>
 
         {/* Bottom-Left Floating Telemetry & Comparative Weapon Stat Card */}
         <div className="hidden sm:flex flex-col gap-2 max-w-[360px] pointer-events-auto">
-          <div className="rounded-xl bg-[#070d19]/84 backdrop-blur-md border border-white/14 p-3.5 shadow-2xl space-y-2.5">
+          <div className="rounded-xl bg-[#070d19]/94 border border-white/14 p-3.5 shadow-2xl space-y-2.5">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-[10px] font-mono-num uppercase tracking-[0.14em] text-amber-300/90">
@@ -369,7 +369,7 @@ export const SplitScreenArmory: React.FC<SplitScreenArmoryProps> = ({
       </div>
 
       {/* RIGHT ~40%: Sleek Translucent Armory Customization Drawer */}
-      <aside className="pointer-events-auto w-full lg:w-[430px] xl:w-[470px] max-h-[60dvh] lg:max-h-full h-full bg-[#080f1d]/93 backdrop-blur-md border-t lg:border-t-0 lg:border-l border-white/14 flex flex-col overflow-hidden shadow-2xl">
+      <aside className="pointer-events-auto w-full lg:w-[430px] xl:w-[470px] max-h-[60dvh] lg:max-h-full h-full bg-[#080f1d]/96 border-t lg:border-t-0 lg:border-l border-white/14 flex flex-col overflow-hidden shadow-2xl">
         {/* Drawer Segmented Sub-Tabs */}
         <div className="grid grid-cols-5 gap-1 p-2 border-b border-white/10 bg-[#060b16]/90 shrink-0">
           {(

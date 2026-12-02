@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronRight, Map, Sparkles, Trophy } from 'lucide-react';
+import natalGuerraLobbyImg from '../assets/images/loadscreen_natal_guerra_lobby_1796175383347.jpg';
+import natalPapaiNoelDropImg from '../assets/images/loadscreen_natal_papai_noel_guerra_1796175383519.jpg';
+import natalNeveBatalhaImg from '../assets/images/loadscreen_natal_neve_batalha_1796175384654.jpg';
 import squadCombatImg from '../assets/images/loadscreen_squad_combat_1794673143371.jpg';
 import batjetDropImg from '../assets/images/loadscreen_batjet_drop_1794673573768.jpg';
 import mhpBatjetTowersImg from '../assets/images/loadscreen_mhp_batjet_towers_1796010037390.jpg';
@@ -27,12 +30,13 @@ export interface ReturnLoadScreenProps {
 }
 
 const RETURN_GALLERY = [
+  natalGuerraLobbyImg,
+  natalPapaiNoelDropImg,
+  natalNeveBatalhaImg,
   mhpHeroHangarImg,
   mhpBatjetTowersImg,
   mhpSniperRidgeImg,
   mhpTacticalClashImg,
-  squadCombatImg,
-  batjetDropImg,
 ];
 
 const TRANSITION_TIPS: string[] = [
@@ -124,10 +128,10 @@ export const ReturnLoadScreen: React.FC<ReturnLoadScreenProps> = ({
         {!bgFailed ? (
           <img
             src={bgSrc}
-            alt="Mini Hero Pro"
+            alt="Mini Hero Pro Natal em Guerra"
             referrerPolicy="no-referrer"
             onError={() => setBgFailed(true)}
-            className="mhp-ken-burns w-full h-full object-cover object-center opacity-45"
+            className="mhp-ken-burns w-full h-full object-cover object-center opacity-60"
           />
         ) : (
           <div className="w-full h-full bg-gradient-to-br from-slate-950 via-[#0d192b] to-[#1a2234]" />

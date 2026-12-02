@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <title>Mapa Bermuda 3D Completo - Free Fire Engine</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body { margin: 0; overflow: hidden; background: #0b192c; font-family: 'Segoe UI', sans-serif; }
+    #hud {
+      position: absolute; top: 14px; left: 14px; color: #fff;
+      background: rgba(10, 15, 25, 0.78); padding: 12px 16px; border-radius: 8px;
+      border-left: 4px solid #f59e0b; font-size: 13px; line-height: 1.55;
+      pointer-events: none;
+    }
+    #controls-bar {
+      position: absolute; bottom: 16px; left: 16px; display: flex; gap: 8px; z-index: 10;
+    }
+    select, button {
+      background: rgba(15, 23, 42, 0.88); color: #fff; border: 1px solid #f59e0b;
+      padding: 8px 12px; border-radius: 6px; font-size: 13px; cursor: pointer;
+    }
+    button:hover, select:hover { background: #f59e0b; color: #000; font-weight: bold; }
+    #radar-box {
+      position: absolute; top: 14px; right: 14px; width: 210px; height: 210px;
+      background: rgba(8, 20, 35, 0.85); border: 2px solid #f59e0b;
+      border-radius: 10px; overflow: hidden; pointer-events: none;
+    }
+    #crosshair {
+      position: absolute; top: 50%; left: 50%; width: 6px; height: 6px;
+      background: #fff; border-radius: 50%; transform: translate(-50%, -50%);
+      box-shadow: 0 0 4px #000; pointer-events: none;
+    }
+    #prompt {
+      position: absolute; top: 56%; left: 50%; transform: translateX(-50%);
+      background: rgba(0, 0, 0, 0.82); color: #fbbf24; padding: 7px 14px;
+      border-radius: 6px; font-weight: bold; font-size: 14px; display: none;
+      border: 1px solid #fbbf24; pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <b style="color:#fbbf24; font-size:15px;">BERMUDA 3D — MAPA COMPLETO</b><br>
+    Clique na tela para travar a câmera<br>
+    <b>WASD</b>: Andar | <b>Shift</b>: Correr | <b>Espaço</b>: Pular<br>
+    <b>E</b>: Abrir/Fechar Portas ou Usar Tirolesa
+  </div>
+
+  <div id="radar-box">
+    <canvas id="radar" width="210" height="210"></canvas>
+  </div>
+
+  <div id="controls-bar">
+    <select id="teleport-select">
+      <option value="">📍 Teleportar para Região...</option>
+    </select>
+    <button id="btn-export">💾 Exportar JSON do Mapa</button>
+  </div>
+
+  <div id="crosshair"></div>
+  <div id="prompt">Pressione [E]</div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { getBermudaHeight, buildTerrainAndNature } from '../terreno.js';
+    import { BERMUDA_REGIONS, buildBermudaCities } from '../cidades.js';
+
+    // --- CENA, CÂMERA E RENDERER ---
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x7ec8e3);
+    scene.fog = new THREE.FogExp2(0x7ec8e3, 0.0011);
+
+    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 1400);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.body.appendChild(renderer.domElement);
+
+    // --- ILUMINAÇÃO ---
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x3b5e2b, 0.75);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfff4e0, 1.45);
+    dirLight.position.set(220, 320, 180);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(2048, 2048);
+    dirLight.shadow.camera.near = 10;
+    dirLight.shadow.camera.far = 900;
+    const shadowBound = 360;
+    dirLight.shadow.camera.left = -shadowBound;
+    dirLight.shadow.camera.right = shadowBound;
+    dirLight.shadow.camera.top = shadowBound;
+    dirLight.shadow.camera.bottom = -shadowBound;
+    scene.add(dirLight);
+
+    // --- CONSTRUIR TERRENO E CIDADES ---
+    buildTerrainAndNature(scene);
+    const { doors, ziplines } = buildBermudaCities(scene);
+
+    // --- MENU DE TELEPORTE E EXPORTAÇÃO ---
+    const selectEl = document.getElementById('teleport-select');
+    BERMUDA_REGIONS.forEach((reg, idx) => {
+      const opt = document.createElement('option');
+      opt.value = idx;
+      opt.textContent = `${reg.name} (${reg.x}, ${reg.z})`;
+      selectEl.appendChild(opt);
+    });
+
+    const player = {
+      pos: new THREE.Vector3(10, getBermudaHeight(10, 15) + 3, 28), // Começa em Peak
+      velY: 0,
+      yaw: 0,
+      pitch: 0,
+      onGround: false,
+      activeZip: null,
+      zipProgress: 0
+    };
+
+    selectEl.addEventListener('change', (e) => {
+      if (e.target.value === '') return;
+      const r = BERMUDA_REGIONS[Number(e.target.value)];
+      player.pos.set(r.x, getBermudaHeight(r.x, r.z) + 4, r.z + 10);
+      player.velY = 0;
+      player.activeZip = null;
+      selectEl.blur();
+    });
+
+    document.getElementById('btn-export').addEventListener('click', () => {
+      const data = {
+        mapName: 'Bermuda_3D',
+        size: { width: 800, depth: 800 },
+        regions: BERMUDA_REGIONS.map(r => ({ ...r, y: Number(getBermudaHeight(r.x, r.z).toFixed(2)) })),
+        totalDoors: doors.length,
+        totalZiplines: ziplines.length
+      };
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'bermuda_mapa_dados.json';
+      a.click();
+    });
+
+    // --- CONTROLES DE TECLADO E MOUSE ---
+    const keys = {};
+    let hoveredDoor = null;
+    let nearbyZip = null;
+
+    window.addEventListener('keydown', (e) => {
+      keys[e.code] = true;
+      if (e.code === 'KeyE') {
+        if (hoveredDoor) {
+          hoveredDoor.open = !hoveredDoor.open;
+          hoveredDoor.targetAngle = hoveredDoor.open ? -Math.PI * 0.55 : 0;
+        } else if (nearbyZip && !player.activeZip) {
+          player.activeZip = nearbyZip;
+          player.zipProgress = 0;
+        }
+      }
+    });
+    window.addEventListener('keyup', (e) => keys[e.code] = false);
+
+    // --- FULLSCREEN PERMANENTE ---
+    function ensureBermudaFullscreen() {
+      const el = document.documentElement;
+      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+        const req = el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen || el.msRequestFullscreen;
+        if (req) {
+          Promise.resolve(req.call(el, { navigationUI: 'hide' })).catch(() => {
+            Promise.resolve(req.call(el)).catch(() => {});
+          });
+        }
+      }
+      if (navigator.keyboard && typeof navigator.keyboard.lock === 'function') {
+        navigator.keyboard.lock(['Escape']).catch(() => {});
+      }
+    }
+
+    ensureBermudaFullscreen();
+    window.addEventListener('pointerdown', ensureBermudaFullscreen, { capture: true, passive: true });
+    window.addEventListener('touchstart', ensureBermudaFullscreen, { capture: true, passive: true });
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') ensureBermudaFullscreen();
+    }, { capture: true, passive: true });
+
+    renderer.domElement.addEventListener('click', () => {
+      ensureBermudaFullscreen();
+      renderer.domElement.requestPointerLock();
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (document.pointerLockElement === renderer.domElement) {
+        player.yaw -= e.movementX * 0.0022;
+        player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch - e.movementY * 0.0022));
+      }
+    });
+
+    function handleViewportResize() {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+    window.addEventListener('resize', handleViewportResize);
+    document.addEventListener('fullscreenchange', handleViewportResize);
+    document.addEventListener('webkitfullscreenchange', handleViewportResize);
+
+    // --- RADAR / MINIMAPA 2D ---
+    const radarCanvas = document.getElementById('radar');
+    const rCtx = radarCanvas.getContext('2d');
+
+    function drawRadar() {
+      rCtx.clearRect(0, 0, 210, 210);
+      // Ilha principal no minimapa
+      rCtx.fillStyle = '#2d5a27';
+      rCtx.beginPath();
+      rCtx.arc(105, 105, 86, 0, Math.PI * 2);
+      rCtx.fill();
+
+      // Ilha Sentosa
+      rCtx.beginPath();
+      rCtx.arc(168, 160, 20, 0, Math.PI * 2);
+      rCtx.fill();
+
+      // Pontos das 20 cidades
+      rCtx.fillStyle = '#e2e8f0';
+      rCtx.font = '8px sans-serif';
+      rCtx.textAlign = 'center';
+      for (const reg of BERMUDA_REGIONS) {
+        const rx = 105 + (reg.x / 400) * 95;
+        const rz = 105 + (reg.z / 400) * 95;
+        rCtx.fillRect(rx - 1.5, rz - 1.5, 3, 3);
+        rCtx.fillText(reg.name, rx, rz - 3);
+      }
+
+      // Posição e direção do jogador
+      const px = 105 + (player.pos.x / 400) * 95;
+      const pz = 105 + (player.pos.z / 400) * 95;
+      rCtx.save();
+      rCtx.translate(px, pz);
+      rCtx.rotate(-player.yaw);
+      rCtx.fillStyle = '#fbbf24';
+      rCtx.beginPath();
+      rCtx.moveTo(0, -6);
+      rCtx.lineTo(4, 5);
+      rCtx.lineTo(-4, 5);
+      rCtx.closePath();
+      rCtx.fill();
+      rCtx.restore();
+    }
+
+    // --- LOOP PRINCIPAL ---
+    const raycaster = new THREE.Raycaster();
+    const centerNDC = new THREE.Vector2(0, 0);
+    const doorMeshes = doors.map(d => d.mesh);
+    const doorByMesh = new Map(doors.map(d => [d.mesh, d]));
+    const promptEl = document.getElementById('prompt');
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      if (player.activeZip) {
+        // Deslizando na tirolesa
+        const dist = player.activeZip.start.distanceTo(player.activeZip.end);
+        player.zipProgress += (38 * dt) / dist;
+        if (player.zipProgress >= 1) {
+          player.pos.copy(player.activeZip.end);
+          player.activeZip = null;
+          player.velY = 0;
+        } else {
+          player.pos.lerpVectors(player.activeZip.start, player.activeZip.end, player.zipProgress);
+          player.pos.y -= 1.2;
+        }
+      } else {
+        // Movimento normal
+        const speed = (keys['ShiftLeft'] ? 22 : 11) * dt;
+        const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+        const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+
+        if (keys['KeyW']) player.pos.addScaledVector(forward, speed);
+        if (keys['KeyS']) player.pos.addScaledVector(forward, -speed);
+        if (keys['KeyD']) player.pos.addScaledVector(right, speed);
+        if (keys['KeyA']) player.pos.addScaledVector(right, -speed);
+
+        // Pulo e gravidade
+        if (keys['Space'] && player.onGround) {
+          player.velY = 9.5;
+          player.onGround = false;
+        }
+        player.velY -= 24 * dt;
+        player.pos.y += player.velY * dt;
+
+        const floorY = Math.max(getBermudaHeight(player.pos.x, player.pos.z), -0.3) + 1.8;
+        if (player.pos.y <= floorY) {
+          player.pos.y = floorY;
+          player.velY = 0;
+          player.onGround = true;
+        }
+      }
+
+      // Atualizar câmera
+      camera.position.copy(player.pos);
+      camera.rotation.order = 'YXZ';
+      camera.rotation.y = player.yaw;
+      camera.rotation.x = player.pitch;
+
+      // Animação suave das portas
+      for (const door of doors) {
+        door.pivot.rotation.y += (door.targetAngle - door.pivot.rotation.y) * Math.min(1, dt * 10);
+      }
+
+      // Detectar porta ou tirolesa próxima
+      hoveredDoor = null;
+      nearbyZip = null;
+      if (!player.activeZip) {
+        raycaster.setFromCamera(centerNDC, camera);
+        const hits = raycaster.intersectObjects(doorMeshes, false);
+        if (hits.length > 0 && hits[0].distance <= 5.5) {
+          hoveredDoor = doorByMesh.get(hits[0].object) || null;
+        }
+        if (!hoveredDoor) {
+          for (const zip of ziplines) {
+            if (player.pos.distanceTo(zip.start) < 6.5) {
+              nearbyZip = { start: zip.start, end: zip.end };
+              break;
+            }
+            if (player.pos.distanceTo(zip.end) < 6.5) {
+              nearbyZip = { start: zip.end, end: zip.start };
+              break;
+            }
+          }
+        }
+      }
+
+      if (hoveredDoor) {
+        promptEl.textContent = hoveredDoor.open ? 'Pressione [E] para Fechar Porta' : 'Pressione [E] para Abrir Porta';
+        promptEl.style.display = 'block';
+      } else if (nearbyZip && !player.activeZip) {
+        promptEl.textContent = 'Pressione [E] para Usar Tirolesa';
+        promptEl.style.display = 'block';
+      } else {
+        promptEl.style.display = 'none';
+      }
+
+      drawRadar();
+      renderer.render(scene, camera);
+    }
+
+    animate();
+  </script>
+</body>
+</html>

@@ -145,7 +145,7 @@ export const DimasRoyaleModal: React.FC<DimasRoyaleModalProps> = ({
   return (
     <div
       className={`fixed inset-0 z-50 flex flex-col transition-colors duration-300 ${
-        view3D ? 'bg-slate-950/28 pointer-events-none' : 'bg-[#060910]/94 backdrop-blur-md pointer-events-auto'
+        view3D ? 'bg-slate-950/28 pointer-events-none' : 'bg-[#060910]/96 pointer-events-auto'
       }`}
     >
       {/* Top Bar — Free Fire Sorte Royale Header */}
@@ -606,7 +606,7 @@ export const DimasRoyaleModal: React.FC<DimasRoyaleModalProps> = ({
 
       {/* Prize Reveal Overlay after Spin */}
       {lastRewards && (
-        <div className="fixed inset-0 z-60 bg-[#050810]/88 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto">
+        <div className="fixed inset-0 z-60 bg-[#050810]/94 flex items-center justify-center p-4 pointer-events-auto">
           <div
             className={`w-full max-w-xl rounded-2xl border p-4 sm:p-5 space-y-4 shadow-2xl ${
               wonGrandInBatch

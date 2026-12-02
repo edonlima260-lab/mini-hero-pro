@@ -174,6 +174,7 @@ export interface WorldData {
   foliageUniforms: {
     uFoliageTime: { value: number };
     uWindStrength: { value: number };
+    uPlayerPos: { value: THREE.Vector3 };
   };
   grassInstanced: THREE.InstancedMesh | null;
   shrubInstanced: THREE.InstancedMesh | null;
@@ -843,32 +844,59 @@ function createLakebedTexture(maxAniso: number): THREE.CanvasTexture {
 }
 
 function createAsphaltTexture(maxAniso: number): THREE.CanvasTexture {
+  const sz = 512;
   const c = document.createElement('canvas');
-  c.width = c.height = 256;
+  c.width = c.height = sz;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#32373e';
-  g.fillRect(0, 0, 256, 256);
+  g.fillStyle = '#2d323a';
+  g.fillRect(0, 0, sz, sz);
 
-  for (let i = 0; i < 4200; i++) {
-    const shade = 38 + ((i * 31) % 34);
-    g.fillStyle = i % 5 === 0 ? `rgba(195,205,215,0.16)` : `rgb(${shade},${shade + 2},${shade + 5})`;
-    g.fillRect((i * 73) % 256, (i * 139) % 256, (i % 2) + 1, (i % 3) + 1);
+  // Subtle worn dark vehicle wheel-track lanes for lifelike highway realism
+  const leftLane = g.createLinearGradient(sz * 0.14, 0, sz * 0.42, 0);
+  leftLane.addColorStop(0, 'rgba(12,15,20,0)');
+  leftLane.addColorStop(0.5, 'rgba(10,13,18,0.24)');
+  leftLane.addColorStop(1, 'rgba(12,15,20,0)');
+  g.fillStyle = leftLane;
+  g.fillRect(sz * 0.14, 0, sz * 0.28, sz);
+
+  const rightLane = g.createLinearGradient(sz * 0.58, 0, sz * 0.86, 0);
+  rightLane.addColorStop(0, 'rgba(12,15,20,0)');
+  rightLane.addColorStop(0.5, 'rgba(10,13,18,0.24)');
+  rightLane.addColorStop(1, 'rgba(12,15,20,0)');
+  g.fillStyle = rightLane;
+  g.fillRect(sz * 0.58, 0, sz * 0.28, sz);
+
+  // High-frequency crushed basalt, granite & quartz micro-aggregate (8K surface detail)
+  for (let i = 0; i < 18500; i++) {
+    const shade = 30 + ((i * 37) % 44);
+    const x = (i * 151 + ((i * 29) % 113)) % sz;
+    const y = (i * 277 + ((i * 43) % 97)) % sz;
+    if (i % 11 === 0) {
+      g.fillStyle = 'rgba(218,224,232,0.22)';
+    } else if (i % 7 === 0) {
+      g.fillStyle = 'rgba(18,21,26,0.34)';
+    } else {
+      g.fillStyle = `rgb(${shade},${shade + 2},${shade + 5})`;
+    }
+    g.fillRect(x, y, (i % 2) + 1, (i % 2) + 1);
   }
-  g.strokeStyle = 'rgba(15,18,22,0.42)';
-  g.lineWidth = 1.2;
-  for (let i = 0; i < 12; i++) {
-    const sx = (i * 53) % 240;
-    const sy = (i * 89) % 240;
+
+  // Natural hairline bitumen stress cracks & tar patches
+  g.strokeStyle = 'rgba(10,12,16,0.52)';
+  g.lineWidth = 1.25;
+  for (let i = 0; i < 20; i++) {
+    const sx = (i * 97 + 23) % (sz - 40);
+    const sy = (i * 131 + 17) % (sz - 40);
     g.beginPath();
     g.moveTo(sx, sy);
-    g.lineTo(sx + ((i % 3) - 1) * 28, sy + 18);
-    g.lineTo(sx + ((i % 2) * 2 - 1) * 14, sy + 38);
+    g.lineTo(sx + ((i % 3) - 1) * 34, sy + 24);
+    g.lineTo(sx + ((i % 2) * 2 - 1) * 22, sy + 52);
     g.stroke();
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = Math.min(4, maxAniso);
+  tex.anisotropy = Math.min(16, maxAniso);
   return tex;
 }
 
@@ -1030,7 +1058,8 @@ export function buildWorld(
   const roadSegments: RoadSegmentDef[] = [];
   const isBermuda = mapId === 'bermuda';
   const isTropical = mapId === 'ilha_tropical';
-  const isLargeMap = isBermuda || isTropical;
+  const isNovoRecomeco = mapId === 'novo_recomeco';
+  const isLargeMap = isBermuda || isTropical || isNovoRecomeco;
 
   // Tropical Island sinuous central river path (headwaters in northern mountains -> southern ocean mouth)
   const tropicalRiverCenterX = (z: number) => Math.sin(z * 0.0046) * 44 + Math.sin(z * 0.0108 + 0.8) * 16;
@@ -1062,21 +1091,32 @@ export function buildWorld(
   }
   const giantHillTowers: GiantHillTowerSpec[] = isClash
     ? []
-    : isTropical
+    : isNovoRecomeco
       ? [
-          { x: -415, z: -185, r: 58, h: 22, flatR: 18, towerH: 60, name: 'MORRO TORRE OESTE' },
-          { x: 415, z: -175, r: 58, h: 22, flatR: 18, towerH: 58, name: 'MORRO TORRE LESTE' },
-          { x: 405, z: 375, r: 56, h: 20, flatR: 17, towerH: 54, name: 'MORRO FAROL SUL' },
+          { x: 455, z: -245, r: 58, h: 20, flatR: 18, towerH: 56, name: 'MIRANTE LESTE' },
+          { x: -455, z: 365, r: 56, h: 19, flatR: 17, towerH: 54, name: 'FAROL SUDOESTE' },
         ]
-      : [
-          { x: -185, z: -285, r: 58, h: 22, flatR: 18, towerH: 62, name: 'MORRO TORRE NORTE' },
-          { x: 315, z: -245, r: 56, h: 20, flatR: 17, towerH: 56, name: 'MORRO SENTINELA' },
-          { x: -275, z: 295, r: 58, h: 21, flatR: 18, towerH: 58, name: 'MORRO MIRANTE SUL' },
-          { x: 365, z: 315, r: 55, h: 19, flatR: 17, towerH: 54, name: 'MORRO TITAN' },
-        ];
+      : isTropical
+        ? [
+            { x: -415, z: -185, r: 58, h: 22, flatR: 18, towerH: 60, name: 'MORRO TORRE OESTE' },
+            { x: 415, z: -175, r: 58, h: 22, flatR: 18, towerH: 58, name: 'MORRO TORRE LESTE' },
+            { x: 405, z: 375, r: 56, h: 20, flatR: 17, towerH: 54, name: 'MORRO FAROL SUL' },
+          ]
+        : [
+            { x: -185, z: -285, r: 58, h: 22, flatR: 18, towerH: 62, name: 'MORRO TORRE NORTE' },
+            { x: 315, z: -245, r: 56, h: 20, flatR: 17, towerH: 56, name: 'MORRO SENTINELA' },
+            { x: -275, z: 295, r: 58, h: 21, flatR: 18, towerH: 58, name: 'MORRO MIRANTE SUL' },
+            { x: 365, z: 315, r: 55, h: 19, flatR: 17, towerH: 54, name: 'MORRO TITAN' },
+          ];
   const hills: [number, number, number, number, number?][] = giantHillTowers.map((g) => [g.x, g.z, g.r, g.h, g.flatR]);
+  if (isNovoRecomeco) {
+    // Morro Oeste (Favela do Morro — towering 24m hillside overlooking Cidade Central)
+    hills.push([-295, 25, 165, 24, 48]);
+    // Morro Norte (Fazendas & Terras Altas — lush 16m elevated highland plateau)
+    hills.push([35, -355, 165, 16, 66]);
+  }
 
-  // Military Air Base ("Base Aérea" / Bermuda Hangar) where all helicopters are stationed
+  // Military Air Base ("Base Aérea" / Delegacia Central Helipontos) where helicopters are stationed
   const airBase: AirBaseInfo = isBermuda
     ? {
         x: -295,
@@ -1090,13 +1130,25 @@ export function buildWorld(
           [-282, -37],
         ],
       }
-    : {
-        x: 0,
-        z: 0,
-        w: 0,
-        d: 0,
-        helipads: [],
-      };
+    : isNovoRecomeco
+      ? {
+          x: 238,
+          z: 148,
+          w: 98,
+          d: 76,
+          helipads: [
+            [264, 130],
+            [264, 166],
+            [125, 425],
+          ],
+        }
+      : {
+          x: 0,
+          z: 0,
+          w: 0,
+          d: 0,
+          helipads: [],
+        };
 
   // Spatial Hash Grids (24m cells) for O(1) surfaceHeight, physics pushOut, and raycasting
   const SPATIAL_CELL = 24;
@@ -1680,26 +1732,44 @@ export function buildWorld(
         { name: 'Mars Electric', x: -225, z: 515, major: true },
         { name: 'Sentosa', x: 435, z: 495, major: true },
       ]
-    : isTropical
+    : isNovoRecomeco
       ? [
-          { name: 'Montanhas do Norte', x: 0, z: -525, major: true },
-          { name: 'Cachoeira da Nascente', x: 6, z: -435, major: true },
-          { name: 'Serra Oeste', x: -310, z: -475 },
-          { name: 'Serra Leste', x: 315, z: -465 },
-          { name: 'Ponte Norte', x: tropicalRiverCenterX(-185), z: -185, major: true },
-          { name: 'Vila Oeste', x: -175, z: -25, major: true },
-          { name: 'Ponte Central', x: tropicalRiverCenterX(18), z: 18, major: true },
-          { name: 'Vila Leste', x: 175, z: 15, major: true },
-          { name: 'Porto Oeste', x: -215, z: 220, major: true },
-          { name: 'Ponte Sul', x: tropicalRiverCenterX(225), z: 225, major: true },
-          { name: 'Porto Leste', x: 215, z: 225, major: true },
-          { name: 'Bosque das Bananeiras', x: -395, z: 65 },
-          { name: 'Mata Tropical Leste', x: 405, z: -120 },
-          { name: 'Foz do Rio', x: tropicalRiverCenterX(460), z: 460, major: true },
-          { name: 'Praia Sul Oeste', x: -245, z: 545, major: true },
-          { name: 'Praia Sul Leste', x: 260, z: 540, major: true },
+          { name: 'Cidade Central', x: 35, z: -15, major: true },
+          { name: 'Favela do Morro', x: -295, z: 25, major: true },
+          { name: 'Delegacia Central', x: 222, z: 148, major: true },
+          { name: 'Heliponto Central', x: 264, z: 148, major: true },
+          { name: 'Morro Norte · Fazendas', x: 35, z: -355, major: true },
+          { name: 'Porto Sul', x: 35, z: 425, major: true },
+          { name: 'Cais dos Contêineres', x: -55, z: 445 },
+          { name: 'Vila Leste', x: 365, z: -25, major: true },
+          { name: 'Bairro Norte', x: 35, z: -155 },
+          { name: 'Praia Dourada Sul', x: -235, z: 530, major: true },
+          { name: 'Praia Dourada Leste', x: 505, z: 225, major: true },
+          { name: 'Enseada Norte', x: -325, z: -410, major: true },
+          { name: 'Bosque Noroeste', x: -455, z: -215 },
+          { name: 'Mirante Leste', x: 455, z: -245, major: true },
+          { name: 'Farol Sudoeste', x: -455, z: 365, major: true },
         ]
-      : [];
+      : isTropical
+        ? [
+            { name: 'Montanhas do Norte', x: 0, z: -525, major: true },
+            { name: 'Cachoeira da Nascente', x: 6, z: -435, major: true },
+            { name: 'Serra Oeste', x: -310, z: -475 },
+            { name: 'Serra Leste', x: 315, z: -465 },
+            { name: 'Ponte Norte', x: tropicalRiverCenterX(-185), z: -185, major: true },
+            { name: 'Vila Oeste', x: -175, z: -25, major: true },
+            { name: 'Ponte Central', x: tropicalRiverCenterX(18), z: 18, major: true },
+            { name: 'Vila Leste', x: 175, z: 15, major: true },
+            { name: 'Porto Oeste', x: -215, z: 220, major: true },
+            { name: 'Ponte Sul', x: tropicalRiverCenterX(225), z: 225, major: true },
+            { name: 'Porto Leste', x: 215, z: 225, major: true },
+            { name: 'Bosque das Bananeiras', x: -395, z: 65 },
+            { name: 'Mata Tropical Leste', x: 405, z: -120 },
+            { name: 'Foz do Rio', x: tropicalRiverCenterX(460), z: 460, major: true },
+            { name: 'Praia Sul Oeste', x: -245, z: 545, major: true },
+            { name: 'Praia Sul Leste', x: 260, z: 540, major: true },
+          ]
+        : [];
 
   // Natural Lakes & Coastal Channels
   const lakes: LakeDef[] = isBermuda
@@ -1710,13 +1780,19 @@ export function buildWorld(
         { x: 110, z: -615, rx: 110, rz: 36, rot: 0.04 }, // Shipyard Cove
         { x: -80, z: -225, rx: 32, rz: 24, rot: 0.4 }, // Valley Pond
       ]
-    : isTropical
+    : isNovoRecomeco
       ? [
-          { x: tropicalRiverCenterX(-485), z: -485, rx: 38, rz: 30, rot: 0.1 }, // Lago da Nascente
-          { x: -390, z: 340, rx: 44, rz: 28, rot: -0.35 }, // Lagoa Oeste
-          { x: 410, z: 310, rx: 46, rz: 30, rot: 0.42 }, // Lagoa Leste
+          { x: -335, z: -465, rx: 68, rz: 36, rot: 0.22 }, // Enseada Norte
+          { x: 510, z: 345, rx: 56, rz: 34, rot: -0.42 }, // Lagoa Praia Leste
+          { x: -210, z: 475, rx: 58, rz: 30, rot: 0.16 }, // Baía do Porto Oeste
         ]
-      : [];
+      : isTropical
+        ? [
+            { x: tropicalRiverCenterX(-485), z: -485, rx: 38, rz: 30, rot: 0.1 }, // Lago da Nascente
+            { x: -390, z: 340, rx: 44, rz: 28, rot: -0.35 }, // Lagoa Oeste
+            { x: 410, z: 310, rx: 46, rz: 30, rot: 0.42 }, // Lagoa Leste
+          ]
+        : [];
 
   const nearLake = (x: number, z: number, margin = 4): boolean =>
     lakes.some((lk) => {
@@ -1773,6 +1849,17 @@ export function buildWorld(
   const waterUniforms = {
     uWaterTime: { value: 0 },
     uWaterSunDir: { value: new THREE.Vector3(0.5, 0.85, 0.3).normalize() },
+  };
+  const foliageUniforms = {
+    uFoliageTime: { value: 0 },
+    uWindStrength: { value: 1.0 },
+    uPlayerPos: { value: new THREE.Vector3(0, -100, 0) },
+  };
+  // GPU-animated weather uniforms (zero per-frame JS vertex loops or VBO uploads on PC/Android/iOS)
+  const weatherUniforms = {
+    uTime: { value: 0 },
+    uRainOpacity: { value: 0 },
+    uWindX: { value: 0.24 },
   };
 
   const createRealWaterMaterial = (colorHex: number, opacity: number, waveScale: number, repeatTex: boolean) => {
@@ -1848,7 +1935,12 @@ export function buildWorld(
   seaGeo.rotateX(-Math.PI / 2);
   const seaMesh = new THREE.Mesh(
     seaGeo,
-    createRealWaterMaterial(isTropical ? 0x16a4c6 : 0x1b79b8, isTropical ? 0.94 : 0.96, 0.06, true),
+    createRealWaterMaterial(
+      isNovoRecomeco ? 0x0b7da8 : isTropical ? 0x16a4c6 : 0x1b79b8,
+      isNovoRecomeco || isTropical ? 0.94 : 0.96,
+      0.06,
+      true,
+    ),
   );
   seaMesh.position.y = -1.35;
   seaMesh.castShadow = false;
@@ -2277,7 +2369,16 @@ export function buildWorld(
         [435, 495, 515, 225], // Sentosa -> Cape Town
         [-525, 215, -335, 130], // Rim Nam -> Katulistiwa
       ]
-    : [];
+    : isNovoRecomeco
+      ? [
+          [-248, 25, -96, -15], // Favela do Morro -> Cidade Central
+          [-252, 78, -118, 215], // Favela do Morro -> Acesso Porto
+          [35, -288, 35, -152], // Morro Norte Fazendas -> Cidade Central
+          [222, 118, 358, -18], // Delegacia Central -> Vila Leste
+          [222, 180, 95, 392], // Delegacia Central -> Porto Sul
+          [448, -238, 225, -152], // Mirante Leste -> Avenida Norte
+        ]
+      : [];
   const FV: [number, number][] = isBermuda
     ? [
         [-525, 215], // Morro Rim Nam (Favela Costeira)
@@ -2384,7 +2485,7 @@ export function buildWorld(
     frontExtra = 4.6,
     sideExtra = 2.8,
   ): [number, number] | null => {
-    if (!isBermuda) return [prefX, prefZ];
+    if (!isBermuda && !isNovoRecomeco) return [prefX, prefZ];
     const check = (x: number, z: number) => {
       const x1 = x - halfW - sideExtra;
       const x2 = x + halfW + sideExtra;
@@ -2816,6 +2917,34 @@ export function buildWorld(
     addDirtRoad(bxC + 36, -80, 185, -85, 8.2); // Riverbank access lane
     addDirtRoad(bxS + 38, 130, 185, 125, 8.2); // Riverbank access lane
     addDirtRoad(330, 410, 185, 495, 9.0);      // South-East Beach Loop
+  } else if (isNovoRecomeco) {
+    // =========================================================================
+    // NOVO RECOMEÇO: Paved Asphalt Avenue Grid connecting Cidade Central,
+    // Delegacia Central + Heliponto, Morro Oeste Favela base, Morro Norte & Porto Sul
+    // =========================================================================
+    // East-West Urban Avenues
+    addRoadSegment(-125, -155, 365, -155, 11.0, 0.04, false, true); // Av. Perimetral Norte
+    addRoadSegment(-125, -15, 365, -15, 12.0, 0.04, false, true);   // Av. Central Novo Recomeço
+    addRoadSegment(-125, 115, 215, 115, 11.5, 0.04, false, true);   // Av. Delegacia Central
+    addRoadSegment(-125, 245, 365, 245, 10.5, 0.04, false, true);   // Av. Porto & Costa Sul
+    // North-South Urban Boulevards
+    addRoadSegment(-115, -205, -115, 295, 10.5, 0.04, false, true); // Av. Base do Morro (Favela)
+    addRoadSegment(35, -215, 35, 395, 12.0, 0.04, false, true);     // Av. Principal (Norte <-> Porto Sul)
+    addRoadSegment(175, -165, 175, 255, 11.0, 0.04, false, true);   // Av. Leste & Delegacia
+    addRoadSegment(345, -175, 345, 315, 10.0, 0.04, false, true);   // Av. Vila Leste & Praia Dourada
+    // Coastal & Tactical Connector Arterials
+    addRoadSegment(35, 395, -95, 425, 10.0, 0.04, false, false);    // Acesso Cais dos Contêineres
+    addRoadSegment(35, 395, 175, 395, 10.0, 0.04, false, false);    // Acesso Heliponto do Porto
+    addRoadSegment(345, 245, 495, 225, 9.2, 0.04, false, false);    // Estrada Praia Dourada Leste
+    addRoadSegment(-115, 245, -265, 365, 9.2, 0.04, false, false);  // Estrada Praia Sul & Farol
+    addRoadSegment(-115, -155, -255, -275, 9.0, 0.04, false, false);// Estrada Enseada Norte
+
+    // Clean Roundabout Junctions at Major City Intersections
+    addRoundaboutJunction(35, -15, 16.5, 5.8);   // Praça Novo Recomeço
+    addRoundaboutJunction(175, 115, 14.5, 4.8);  // Rotatória Delegacia Central
+    addRoundaboutJunction(-115, 115, 14.0, 4.6); // Acesso Morro Oeste (Favela)
+    addRoundaboutJunction(35, -155, 14.5, 4.8);  // Portal Morro Norte (Fazendas)
+    addRoundaboutJunction(35, 245, 14.5, 4.8);   // Portal Porto Sul
   }
 
   // Photorealistic weathered Mediterranean / coastal stucco wall palette (off-white, warm limestone, dry sand & muted clay)
@@ -2862,7 +2991,10 @@ export function buildWorld(
   ) => {
     const w = 14;
     const d = 12;
-    const lot = isLargeMap ? findClearLot(rawX, rawZ, w * 0.5, d * 0.5, 5.2, 2.6) : ([rawX, rawZ] as [number, number]);
+    const lot =
+      isLargeMap && yBase <= 0.1
+        ? findClearLot(rawX, rawZ, w * 0.5, d * 0.5, 5.2, 2.6)
+        : ([rawX, rawZ] as [number, number]);
     if (!lot) return;
     if (isTropical && inTropicalRiver(lot[0], lot[1], 14)) return;
     const x = lot[0];
@@ -4362,12 +4494,70 @@ export function buildWorld(
   const roadBucketMat = new THREE.MeshStandardMaterial({
     map: asphaltTex,
     vertexColors: true,
-    roughness: 0.9,
-    metalness: 0.04,
+    roughness: 0.84,
+    metalness: 0.08,
+    envMapIntensity: 0.85,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
+  roadBucketMat.customProgramCacheKey = () => 'road-engine6-8k-v1';
+  roadBucketMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uRoadTime = foliageUniforms.uFoliageTime;
+    shader.uniforms.uRoadRain = weatherUniforms.uRainOpacity;
+    shader.uniforms.uRoadSunDir = waterUniforms.uWaterSunDir;
+    shader.vertexShader = `varying vec3 vRoadWPos;\n` + shader.vertexShader;
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `
+      #include <begin_vertex>
+      vRoadWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+      `,
+    );
+    shader.fragmentShader =
+      `uniform float uRoadTime;\nuniform float uRoadRain;\nuniform vec3 uRoadSunDir;\nvarying vec3 vRoadWPos;\n` +
+      `float roadHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}\n` +
+      `float roadNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(roadHash(i),roadHash(i+vec2(1.0,0.0)),f.x),mix(roadHash(i+vec2(0.0,1.0)),roadHash(i+vec2(1.0,1.0)),f.x),f.y);}\n` +
+      shader.fragmentShader;
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `
+      #include <color_fragment>
+      // Engine 6 8K Living Road: world-space anti-tiling basalt aggregate, worn bitumen sheen & live rain puddles
+      float rMacro = roadNoise(vRoadWPos.xz * 0.095);
+      float rMid = roadNoise(vRoadWPos.xz * 0.42);
+      float rMicro = roadNoise(vRoadWPos.xz * 4.85);
+      float rCrack = smoothstep(0.04, 0.0, abs(rMid - 0.5)) * 0.22;
+      diffuseColor.rgb *= (0.87 + 0.16 * rMacro + 0.12 * rMicro - rCrack);
+
+      // Subtle sun-grazing micro-aggregate quartz sparkle & live rainwater puddles
+      vec3 rView = normalize(cameraPosition - vRoadWPos);
+      float rFresnel = pow(1.0 - max(rView.y, 0.0), 4.0);
+      float puddleRaw = rMacro * 0.65 + rMid * 0.35;
+      float rRainWetCached = clamp(uRoadRain * 1.35, 0.0, 1.0);
+      float rPuddleMaskCached = smoothstep(0.46, 0.70, puddleRaw) * max(rRainWetCached, 0.16);
+      // Darken wet porous bitumen realistically
+      diffuseColor.rgb *= mix(1.0, 0.64, clamp(rRainWetCached * 0.85 + rPuddleMaskCached * 0.42, 0.0, 1.0));
+      // Animated concentric raindrop micro-ripples & sky/sun reflection shimmer inside puddles
+      float ripple = 0.0;
+      if (rRainWetCached > 0.05 && rPuddleMaskCached > 0.05) {
+        float rippleRing = sin(length(fract(vRoadWPos.xz * 1.15) - 0.5) * 34.0 - uRoadTime * 9.5) * 0.5 + 0.5;
+        ripple = rippleRing * rRainWetCached * rPuddleMaskCached * 0.14;
+      }
+      vec3 rHalf = normalize(rView + normalize(uRoadSunDir));
+      float rSunGlint = pow(max(rHalf.y, 0.0), mix(24.0, 96.0, rPuddleMaskCached)) * smoothstep(0.02, 0.35, uRoadSunDir.y);
+      vec3 skyReflCol = mix(vec3(0.48, 0.66, 0.88), vec3(1.0, 0.86, 0.64), smoothstep(0.42, 0.04, uRoadSunDir.y));
+      diffuseColor.rgb += skyReflCol * (rFresnel * (0.06 + rPuddleMaskCached * 0.42) + ripple) + vec3(1.0, 0.94, 0.82) * rSunGlint * (0.05 + rPuddleMaskCached * 0.36);
+      `,
+    );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <roughnessmap_fragment>',
+      `
+      #include <roughnessmap_fragment>
+      roughnessFactor = mix(roughnessFactor, 0.11, clamp(rPuddleMaskCached * 0.88 + rRainWetCached * 0.35, 0.0, 0.92));
+      `,
+    );
+  };
   const brickBucketMat = new THREE.MeshStandardMaterial({ map: brickTex, vertexColors: true, roughness: 0.88, metalness: 0.04 });
   const favelaBucketMat = new THREE.MeshStandardMaterial({ map: favelaBrickTex, vertexColors: true, roughness: 0.91, metalness: 0.03 });
   const cementBucketMat = new THREE.MeshStandardMaterial({
@@ -4924,6 +5114,552 @@ export function buildWorld(
       if (n % 15 === 0) FN.push([x, 0.14, z, rnd(0.85, 1.6), 0.54, rnd(0.85, 1.6), rnd(0, 6), hc(rnd(78, 108), 0.36, rnd(0.22, 0.34))]);
       if (n % 24 === 0) FW.push([x + 0.3, 0.42 * k, z, k * 0.82, k * 0.82, k * 0.82, 0, [0xe8dc96, 0xd9a87a, 0xe8e2d5, 0xd4c898][n % 4]]);
     }
+  } else if (isNovoRecomeco) {
+    // =========================================================================
+    // NOVO RECOMEÇO — COMPLETE ADVANCED 3D BATTLE ROYALE ISLAND
+    // 1. Cidade Central (Colorful Enterable Houses + Plaza + Doors)
+    // 2. Delegacia Central + Dual Circular Helipontos (Spawn real Apaches!)
+    // 3. Favela do Morro Oeste (32+ Terraced Hillside Shacks + Interactive Doors + Escadarias)
+    // 4. Morro Norte (Fazendas, Red Barns, Silos & Elevated Farmhouses)
+    // 5. Porto Sul & Cais dos Contêineres + Praia Dourada + Mirantes
+    // =========================================================================
+
+    // Reusable interactive hinged double-door helper for custom landmark buildings
+    const addLandmarkDoubleDoor = (dx: number, doorFloorY: number, dz: number) => {
+      const pivotLeft = new THREE.Group();
+      pivotLeft.position.set(dx - 1.5, doorFloorY, dz);
+      const leafLeft = new THREE.Mesh(doorLeftMergedGeo, doorMergedMat);
+      leafLeft.castShadow = false;
+      leafLeft.receiveShadow = true;
+      leafLeft.matrixAutoUpdate = false;
+      leafLeft.updateMatrix();
+      pivotLeft.add(leafLeft);
+      pivotLeft.matrixAutoUpdate = false;
+      pivotLeft.updateMatrix();
+      doorsGroup.add(pivotLeft);
+
+      const pivotRight = new THREE.Group();
+      pivotRight.position.set(dx + 1.5, doorFloorY, dz);
+      const leafRight = new THREE.Mesh(doorRightMergedGeo, doorMergedMat);
+      leafRight.castShadow = false;
+      leafRight.receiveShadow = true;
+      leafRight.matrixAutoUpdate = false;
+      leafRight.updateMatrix();
+      pivotRight.add(leafRight);
+      pivotRight.matrixAutoUpdate = false;
+      pivotRight.updateMatrix();
+      doorsGroup.add(pivotRight);
+
+      const doorCol: ColliderBox = [dx - 1.58, dz - 0.32, dx + 1.58, dz + 0.32, doorFloorY + 2.85];
+      doorCol.minY = doorFloorY;
+      doorCol.disabled = false;
+      colliders.push(doorCol);
+      doors.push({
+        id: doorIdSeq++,
+        pivot: pivotLeft,
+        pivotRight,
+        x: dx,
+        y: doorFloorY,
+        z: dz,
+        open: false,
+        anim: 0,
+        collider: doorCol,
+      });
+    };
+
+    // Helper: Circular Concrete Helipad with Blue/Yellow Ring, Giant "H" & Beacon Lights
+    const buildCircularHelipad = (hx: number, hz: number, hy = 0.24, ringHex = 0x38bdf8) => {
+      const padBase = new THREE.CylinderGeometry(9.2, 9.8, 0.24, 24);
+      pushGeom('cement', padBase, hx, hy, hz, 0x525c68);
+      const padRing = new THREE.CylinderGeometry(8.0, 8.0, 0.14, 24);
+      pushGeom('roads', padRing, hx, hy + 0.10, hz, ringHex);
+      const padInner = new THREE.CylinderGeometry(7.2, 7.2, 0.12, 24);
+      pushGeom('roads', padInner, hx, hy + 0.16, hz, 0x374151);
+      // Giant high-contrast "H" markings
+      addBox('roads', 0.85, 0.08, 6.2, hx - 2.1, hy + 0.25, hz, 0xfacc15);
+      addBox('roads', 0.85, 0.08, 6.2, hx + 2.1, hy + 0.25, hz, 0xfacc15);
+      addBox('roads', 4.2, 0.08, 0.9, hx, hy + 0.25, hz, 0xfacc15);
+      // Corner tactical beacon bollards
+      for (const sx of [-8.2, 8.2]) {
+        for (const sz of [-8.2, 8.2]) {
+          addBox('iron', 0.38, 0.45, 0.38, hx + sx, hy + 0.28, hz + sz, 0x38bdf8);
+        }
+      }
+      roofs.push({ x1: hx - 9.2, z1: hz - 9.2, x2: hx + 9.2, z2: hz + 9.2, topY: hy + 0.24, minY: hy - 0.5 });
+    };
+
+    // -------------------------------------------------------------------------
+    // 1. DELEGACIA CENTRAL & HELIPONTO (Sul-Leste da Cidade: x=222, z=148)
+    // -------------------------------------------------------------------------
+    {
+      const dx = 222;
+      const dz = 148;
+      const w = 28;
+      const d = 18;
+      const h = 9.2;
+      const x1 = dx - w * 0.5;
+      const x2 = dx + w * 0.5;
+      const z1 = dz - d * 0.5;
+      const z2 = dz + d * 0.5;
+      const policeSlate = 0x2c3e50;
+      const policeBlue = 0x3498db;
+      const trimLight = 0xe2e8f0;
+      const ironDark = 0x1e293b;
+
+      // Full paved Police HQ & Helipad apron
+      addBox('cement', 98, 0.24, 76, 238, 0.12, 148, 0x94a3b8, 4.5);
+      // Yellow tactical safety stripe bordering helipad zone
+      addBox('roads', 0.65, 0.06, 68, 245, 0.27, 148, 0xfacc15);
+
+      // Perimeter security Jersey barriers with front vehicle entry gap
+      wlBucket('cement', 190, 110, 286, 111.2, 1.35, 0x64748b);
+      wlBucket('cement', 190, 185, 286, 186.2, 1.35, 0x64748b);
+      wlBucket('cement', 285, 110, 286.2, 186, 1.35, 0x64748b);
+      wlBucket('cement', 190, 110, 191.2, 134, 1.35, 0x64748b);
+      wlBucket('cement', 190, 162, 191.2, 186, 1.35, 0x64748b);
+
+      // Main Enterable Delegacia Building (hollow walls + wide double door on front z2)
+      addBox('cement', w, 0.28, d, dx, 0.24, dz, 0xcbd5e1);
+      wlBucket('cement', x1, z1, x2, z1 + 0.6, h, policeSlate); // Rear wall
+      wlBucket('cement', x1, z1, x1 + 0.6, z2, h, policeSlate); // West wall
+      wlBucket('cement', x2 - 0.6, z1, x2, z2, h, policeSlate); // East wall
+      // Front wall split around wide 3.1m double doorway
+      wlBucket('cement', x1, z2 - 0.6, dx - 1.55, z2, h, policeSlate);
+      wlBucket('cement', dx + 1.55, z2 - 0.6, x2, z2, h, policeSlate);
+      addBox('cement', 3.4, h - 2.85, 0.62, dx, 2.85 + (h - 2.85) * 0.5, z2 - 0.3, policeSlate);
+
+      // Signature Vibrant Blue Police Stripe wrapping all 4 facades (user blueprint signature!)
+      addBox('iron', w + 0.45, 1.35, d + 0.45, dx, 4.9, dz, policeBlue);
+      addBox('iron', w + 0.5, 0.42, d + 0.5, dx, h + 0.25, dz, policeBlue);
+      // White tactical trim cornice
+      addBox('cement', w + 1.0, 0.48, d + 1.0, dx, h + 0.62, dz, trimLight);
+
+      // Bulletproof blue-tinted windows on upper & lower floors
+      addBox('glass', 8.2, 2.0, 0.2, dx - 7.8, 2.4, z2 + 0.05, 0x7dd3fc);
+      addBox('glass', 8.2, 2.0, 0.2, dx + 7.8, 2.4, z2 + 0.05, 0x7dd3fc);
+      addBox('glass', 20.0, 1.9, 0.2, dx, 7.2, z2 + 0.05, 0x93c5fd);
+      addBox('glass', 20.0, 1.9, 0.2, dx, 7.2, z1 - 0.05, 0x93c5fd);
+
+      // Front entrance canopy + siren beacons (red & blue!)
+      addBox('cement', 8.6, 0.34, 4.0, dx, 3.65, z2 + 2.0, 0x334155);
+      addBox('iron', 0.28, 3.5, 0.28, dx - 3.9, 1.8, z2 + 3.7, ironDark);
+      addBox('iron', 0.28, 3.5, 0.28, dx + 3.9, 1.8, z2 + 3.7, ironDark);
+      addBox('iron', 1.6, 0.42, 0.42, dx - 1.2, 4.02, z2 + 3.85, 0x2563eb);
+      addBox('iron', 1.6, 0.42, 0.42, dx + 1.2, 4.02, z2 + 3.85, 0xdc2626);
+
+      // Interactive Double Door into Delegacia Central!
+      addLandmarkDoubleDoor(dx, 0.36, z2 - 0.25);
+
+      // Interior Police Reception Desk, Command Monitors & Iron Detention Cells
+      addBox('cement', 6.4, 1.05, 1.1, dx - 5.5, 0.88, dz + 2.2, 0x475569);
+      colliders.push([dx - 8.7, dz + 1.6, dx - 2.3, dz + 2.8, 1.5]);
+      addBox('iron', 3.4, 1.1, 0.14, dx - 5.5, 1.95, dz + 2.2, 0x0f172a);
+      addBox('glass', 3.2, 0.95, 0.06, dx - 5.5, 1.95, dz + 2.3, 0x38bdf8);
+      // Iron Jail Cell bars on rear-east corner
+      for (let bx = dx + 4.0; bx <= dx + 12.2; bx += 0.9) {
+        addBox('iron', 0.12, 3.8, 0.12, bx, 2.25, dz - 2.4, ironDark);
+      }
+      addBox('iron', 8.8, 0.22, 0.22, dx + 8.1, 4.1, dz - 2.4, ironDark);
+      colliders.push([dx + 3.8, dz - 2.6, dx + 12.5, dz - 2.2, 4.2]);
+
+      // Flat sniper rooftop + parapet cover + comm antenna + exterior staircase
+      addBox('cement', w + 0.6, 0.95, 0.35, dx, h + 1.28, z1 - 0.2, 0x475569);
+      addBox('cement', w + 0.6, 0.95, 0.35, dx, h + 1.28, z2 + 0.2, 0x475569);
+      addBox('iron', 0.35, 7.2, 0.35, dx - 9.5, h + 4.2, dz - 5.0, ironDark);
+      addBox('iron', 2.4, 0.22, 2.4, dx - 9.5, h + 7.4, dz - 5.0, policeBlue);
+      addStaircase(x1 - 1.1, 0.24, dz - 4.5, 'z', 1, 1.55, 4.6, 6.8, 12, 'iron', 0x475569, policeBlue);
+      addStaircase(x1 - 1.1, 4.84, dz + 2.6, 'z', -1, 1.55, h + 0.86 - 4.84, 6.8, 12, 'iron', 0x475569, policeBlue);
+
+      roofs.push({ x1: x1 - 0.5, z1: z1 - 0.5, x2: x2 + 0.5, z2: z2 + 0.5, topY: h + 0.86, minY: h - 0.8 });
+      shelters.push({ x1, z1, x2, z2, roofY: h + 0.86, baseY: 0.24 });
+      houses.push([x1, z1, x2, z2, 2]);
+      indoorLootSpots.push([dx, 0.45, dz + 0.5], [dx + 7.5, 0.45, dz + 3.5], [dx - 7.5, 0.45, dz - 4.5]);
+      lajeLootSpots.push([dx, h + 0.96, dz], [dx + 6.5, h + 0.96, dz - 2.5]);
+
+      // Dual Circular Helipontos right beside Delegacia Central (real Apache Helicopters spawn here!)
+      buildCircularHelipad(264, 130, 0.28, 0x3498db);
+      buildCircularHelipad(264, 166, 0.28, 0x3498db);
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. CIDADE CENTRAL & VILA LESTE (Colorful Enterable Houses w/ Doors & Furniture)
+    // -------------------------------------------------------------------------
+    // Praça Novo Recomeço Monument inside central roundabout (35, -15)
+    addBox('cement', 7.2, 0.45, 7.2, 35, 0.35, -15, 0xcbd5e1);
+    const monCyl = new THREE.CylinderGeometry(1.1, 1.6, 5.4, 12);
+    pushGeom('cement', monCyl, 35, 3.1, -15, 0xe2e8f0);
+    const monTop = new THREE.OctahedronGeometry(1.35, 0);
+    pushGeom('iron', monTop, 35, 6.8, -15, 0x38bdf8);
+    colliders.push([33.4, -16.6, 36.6, -13.4, 7.5]);
+
+    const cityPalette = [0xf2dfc4, 0xd8c3a5, 0xa8dadc, 0xe9c46a, 0xe4b8a8, 0xc5d6b0, 0xb8c4d6, 0xe0c9a6];
+    const cityHouseCoords: [number, number, boolean][] = [
+      // Quadrante Noroeste da Cidade Central
+      [-76, -112, true], [-32, -112, true], [-76, -60, false], [-30, -58, true],
+      [-78, 32, true], [-32, 34, false], [-78, 82, true], [-32, 82, true],
+      // Quadrante Nordeste da Cidade Central
+      [82, -112, true], [132, -112, true], [82, -60, true], [134, -58, false],
+      [84, 34, true], [132, 36, true], [82, 82, false], [130, 82, true],
+      // Zona Sul da Cidade (entre Av. Delegacia e Av. Porto)
+      [-76, 162, true], [-28, 162, false], [-76, 206, true],
+      [82, 162, true], [132, 164, true], [84, 206, false], [134, 206, true],
+      // Vila Leste (entre Av. Delegacia Leste e Av. Costeira Leste)
+      [232, -110, true], [288, -108, false], [232, -56, true], [290, -56, true],
+      [232, 34, true], [292, 34, false], [292, 84, true],
+      [392, -98, true], [392, -38, false], [392, 34, true], [392, 112, true], [392, 190, false],
+      // Bairro Norte (ao longo da Av. Perimetral Norte)
+      [-68, -196, true], [122, -196, true], [242, -196, false],
+      // Praia Dourada Sul & Leste (Casas Costeiras)
+      [-215, 515, false], [-255, 535, true], [-175, 540, false],
+      [485, 190, true], [515, 240, false], [470, 275, true],
+    ];
+    cityHouseCoords.forEach(([hx, hz, two], i) => {
+      buildHouse(hx, hz, cityPalette[i % cityPalette.length], 0, !two, two);
+    });
+
+    // -------------------------------------------------------------------------
+    // 3. FAVELA DO MORRO OESTE (Real 3D Hillside Terraced Shacks w/ Interactive Doors!)
+    //    Centered on Morro Oeste (-295, 25), rising up to +24m overlooking Cidade Central!
+    // -------------------------------------------------------------------------
+    {
+      const favelaColors = [0xe76f51, 0xf4a261, 0xe9c46a, 0x2a9d8f, 0x8fb8de, 0xd4a373, 0xc77dff, 0xe2e8f0];
+      const shackCoords: [number, number, boolean][] = [
+        // Topo do Morro (Platô +24m — Mirante da Favela)
+        [-312, 8, true], [-282, 6, true], [-316, 36, true], [-280, 40, false], [-298, -18, true], [-298, 60, true],
+        // Encosta Leste (descendo de frente para a Cidade Central — combate vertical intenso!)
+        [-248, -22, true], [-246, 10, true], [-248, 42, false], [-246, 74, true],
+        [-216, -42, false], [-212, -8, true], [-214, 28, true], [-212, 64, false], [-216, 98, true],
+        [-182, -26, true], [-180, 12, false], [-182, 48, true], [-180, 84, true],
+        // Encosta Norte & Sul do Morro
+        [-272, -58, true], [-318, -56, false], [-268, 96, true], [-316, 94, false],
+        [-348, -24, true], [-352, 16, false], [-348, 56, true],
+        // Pé do Morro (Becos próximos à Av. Base do Morro)
+        [-152, -46, false], [-152, -4, true], [-152, 42, true], [-152, 88, false],
+      ];
+
+      shackCoords.forEach(([sx, sz, twoStory], idx) => {
+        const yGround = groundHeight(sx, sz);
+        const w = twoStory ? 7.2 : 6.2;
+        const d = twoStory ? 6.8 : 6.0;
+        const h1 = 3.25;
+        const h2 = twoStory ? 3.05 : 0;
+        const hTot = h1 + h2;
+        const x1 = sx - w * 0.5;
+        const x2 = sx + w * 0.5;
+        const z1 = sz - d * 0.5;
+        const z2 = sz + d * 0.5;
+        const wt = 0.34;
+        const rawBrick = idx % 3 === 0;
+        const bucket: BucketKey = rawBrick ? 'favelaBrick' : 'cement';
+        const tint = rawBrick ? 0xffffff : favelaColors[idx % favelaColors.length];
+
+        // Deep concrete retaining foundation plinth so zero corners float on the hillside slope!
+        const minCornerY = Math.min(
+          groundHeight(x1, z1),
+          groundHeight(x2, z1),
+          groundHeight(x1, z2),
+          groundHeight(x2, z2),
+        );
+        const plinthTop = Math.max(yGround, minCornerY + 0.15);
+        const plinthH = Math.max(0.6, plinthTop - (minCornerY - 2.6));
+        addBox('cement', w + 0.5, plinthH, d + 0.5, sx, plinthTop - plinthH * 0.5, sz, 0x8b929c);
+        roofs.push({ x1: x1 - 0.3, z1: z1 - 0.3, x2: x2 + 0.3, z2: z2 + 0.3, topY: plinthTop + 0.12, minY: plinthTop - 1.2 });
+
+        // Hollow enterable 1st floor walls + real interactive hinged front door
+        wlSeg(bucket, x1, z1, x2, z1 + wt, h1, tint, plinthTop);
+        wlSeg(bucket, x1, z1, x1 + wt, z2, h1, tint, plinthTop);
+        wlSeg(bucket, x2 - wt, z1, x2, z2, h1, tint, plinthTop);
+        wlSeg(bucket, x1, z2 - wt, sx - 1.5, z2, h1, tint, plinthTop);
+        wlSeg(bucket, sx + 1.5, z2 - wt, x2, z2, h1, tint, plinthTop);
+        addBox(bucket, 3.1, h1 - 2.75, wt, sx, plinthTop + 2.75 + (h1 - 2.75) * 0.5, z2 - wt * 0.5, tint);
+        // Real interactive hinged door (press E / tap Abrir!)
+        addLandmarkDoubleDoor(sx, plinthTop, z2 - 0.22);
+
+        // Front window with iron frame
+        addBox('glass', 1.2, 0.95, 0.08, sx + w * 0.28, plinthTop + 1.85, z2 + 0.04, 0x7dd3fc);
+        addBox('iron', 1.28, 0.07, 0.12, sx + w * 0.28, plinthTop + 2.34, z2 + 0.05, 0x1e293b);
+
+        // Concrete slab + climbable exterior stair
+        addBox('cement', w + 0.5, 0.24, d + 0.5, sx, plinthTop + h1 + 0.12, sz, 0xb9bec4);
+        let lajeTopY = plinthTop + h1 + 0.24;
+        addStaircase(x1 - 0.78, plinthTop, sz - d * 0.34, 'z', 1, 1.15, h1 + 0.24, d * 0.72, 9, 'cement', 0xbec3c8, 0x22272d);
+
+        if (twoStory) {
+          const y2 = plinthTop + h1 + 0.24;
+          const upperBucket: BucketKey = idx % 2 === 0 ? 'favelaBrick' : 'cement';
+          const upperTint = upperBucket === 'favelaBrick' ? 0xffffff : favelaColors[(idx + 3) % favelaColors.length];
+          roofs.push({ x1: x1 - 0.3, z1: z1 - 0.3, x2: x2 + 0.3, z2: z2 + 0.3, topY: y2, minY: y2 - 1.0 });
+          wlSeg(upperBucket, x1 + 0.1, z1 + 0.1, x2 - 0.1, z1 + 0.1 + wt, h2, upperTint, y2);
+          wlSeg(upperBucket, x1 + 0.1, z1 + 0.1, x1 + 0.1 + wt, z2 - 0.1, h2, upperTint, y2);
+          wlSeg(upperBucket, x2 - 0.1 - wt, z1 + 0.1, x2 - 0.1, z2 - 0.1, h2, upperTint, y2);
+          wlSeg(upperBucket, x1 + 0.1, z2 - 0.1 - wt, sx - 0.95, z2 - 0.1, h2, upperTint, y2);
+          wlSeg(upperBucket, sx + 0.95, z2 - 0.1 - wt, x2 - 0.1, z2 - 0.1, h2, upperTint, y2);
+          addStaircase(x2 + 0.78, y2, sz + d * 0.32, 'z', -1, 1.15, h2 + 0.24, d * 0.7, 9, 'cement', 0xbec3c8, 0x22272d);
+          addBox('cement', w + 0.6, 0.24, d + 0.6, sx, y2 + h2 + 0.12, sz, 0xb9bec4);
+          lajeTopY = y2 + h2 + 0.24;
+          // Corrugated metal canopy on top laje
+          addBox('iron', w * 0.7, 0.08, d * 0.6, sx, lajeTopY + 2.2, sz, 0x5c646e);
+          indoorLootSpots.push([sx, y2 + 0.12, sz]);
+        }
+
+        // Low mureta parapet + iconic blue caixa d'água
+        addBox('cement', w + 0.45, 0.5, 0.22, sx, lajeTopY + 0.25, z1 - 0.15, 0xb9bec4);
+        addBox('cement', w + 0.45, 0.5, 0.22, sx, lajeTopY + 0.25, z2 + 0.15, 0xb9bec4);
+        if (idx % 2 === 0) {
+          addBox('glass', 1.15, 1.05, 1.15, sx + w * 0.22, lajeTopY + 0.62, sz - d * 0.2, 0x1976d2);
+        }
+
+        roofs.push({ x1: x1 - 0.35, z1: z1 - 0.35, x2: x2 + 0.35, z2: z2 + 0.35, topY: lajeTopY, minY: lajeTopY - 1.1 });
+        shelters.push({ x1, z1, x2, z2, roofY: lajeTopY, baseY: plinthTop });
+        houses.push([x1, z1, x2, z2]);
+        indoorLootSpots.push([sx, plinthTop + 0.2, sz]);
+        lajeLootSpots.push([sx - 0.6, lajeTopY + 0.1, sz + 0.4]);
+        // Keep vertical reference
+        void hTot;
+      });
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. MORRO NORTE — FAZENDAS & TERRAS ALTAS (x=35, z=-355, +16m elevated plateau)
+    // -------------------------------------------------------------------------
+    {
+      const fzY = groundHeight(35, -355);
+      // 3 Rural Farmhouses on the elevated northern plateau (with doors & furniture!)
+      buildHouse(-6, -342, 0xe8d5b7, fzY, true, false);
+      buildHouse(76, -342, 0xd8c3a5, fzY, false, true);
+      buildHouse(35, -395, 0xc5d6b0, fzY, true, false);
+
+      // Iconic Red Agricultural Barn (Celeiro Vermelho) — enterable + hay-bale tactical cover
+      const buildFarmBarn = (bx: number, bz: number) => {
+        const by = groundHeight(bx, bz);
+        const bw = 18;
+        const bd = 12;
+        const bh = 6.4;
+        addBox('cement', bw + 1.2, 1.2, bd + 1.2, bx, by - 0.5, bz, 0x8b929c);
+        wlBucket('brick', bx - bw / 2, bz - bd / 2, bx + bw / 2, bz - bd / 2 + 0.5, bh, 0xb91c1c, by);
+        wlBucket('brick', bx - bw / 2, bz - bd / 2, bx - bw / 2 + 0.5, bz + bd / 2, bh, 0xb91c1c, by);
+        wlBucket('brick', bx + bw / 2 - 0.5, bz - bd / 2, bx + bw / 2, bz + bd / 2, bh, 0xb91c1c, by);
+        wlBucket('brick', bx - bw / 2, bz + bd / 2 - 0.5, bx - 2.4, bz + bd / 2, bh, 0xb91c1c, by);
+        wlBucket('brick', bx + 2.4, bz + bd / 2 - 0.5, bx + bw / 2, bz + bd / 2, bh, 0xb91c1c, by);
+        // White barn X-trim & corrugated roof
+        addBox('cement', bw + 0.3, 0.35, bd + 0.3, bx, by + bh + 0.15, bz, 0xf8fafc);
+        addBox('iron', bw + 1.4, 0.45, bd + 1.4, bx, by + bh + 0.52, bz, 0x334155);
+        // Golden hay bales inside & outside for sniper cover
+        for (const [hxOff, hzOff] of [[-5.5, -2.5], [5.5, -2.2], [-11.5, 2.5], [11.2, 3.2]]) {
+          addBox('cement', 2.2, 1.35, 1.6, bx + hxOff, by + 0.68, bz + hzOff, 0xd9a84e);
+          colliders.push([bx + hxOff - 1.15, bz + hzOff - 0.85, bx + hxOff + 1.15, bz + hzOff + 0.85, by + 1.4]);
+        }
+        addStaircase(bx + bw / 2 + 0.85, by, bz - 3.0, 'z', 1, 1.2, bh + 0.72, 6.4, 12, 'iron', 0x475569, 0x1e293b);
+        roofs.push({ x1: bx - bw / 2 - 0.5, z1: bz - bd / 2 - 0.5, x2: bx + bw / 2 + 0.5, z2: bz + bd / 2 + 0.5, topY: by + bh + 0.75, minY: by + bh - 0.8 });
+        shelters.push({ x1: bx - bw / 2, z1: bz - bd / 2, x2: bx + bw / 2, z2: bz + bd / 2, roofY: by + bh + 0.75, baseY: by });
+        houses.push([bx - bw / 2, bz - bd / 2, bx + bw / 2, bz + bd / 2]);
+        indoorLootSpots.push([bx, by + 0.25, bz], [bx - 4, by + 0.25, bz + 2]);
+        lajeLootSpots.push([bx, by + bh + 0.85, bz]);
+      };
+      buildFarmBarn(35, -330);
+      buildFarmBarn(-18, -385);
+
+      // 2 Metallic Cylindrical Grain Silos beside the Main Barn
+      for (const [sx, sz] of [[52, -326], [59, -326]] as [number, number][]) {
+        const sy = groundHeight(sx, sz);
+        const siloBody = new THREE.CylinderGeometry(3.1, 3.2, 11.5, 16);
+        pushGeom('iron', siloBody, sx, sy + 5.75, sz, 0xcbd5e1);
+        const siloCap = new THREE.ConeGeometry(3.3, 2.6, 16);
+        pushGeom('iron', siloCap, sx, sy + 12.8, sz, 0x94a3b8);
+        colliders.push([sx - 3.2, sz - 3.2, sx + 3.2, sz + 3.2, sy + 14.0]);
+      }
+
+      // Wooden Ranch Fence framing the northern hilltop overlook
+      for (let fx = -48; fx <= 116; fx += 8) {
+        const fy = groundHeight(fx, -306);
+        addBox('cement', 0.22, 1.35, 0.22, fx, fy + 0.68, -306, 0x8b5a2b);
+        if (fx < 116) {
+          addBox('cement', 8.0, 0.14, 0.12, fx + 4, fy + 1.05, -306, 0x9c6b3b);
+          addBox('cement', 8.0, 0.14, 0.12, fx + 4, fy + 0.55, -306, 0x9c6b3b);
+        }
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. PORTO SUL & CAIS DOS CONTÊINERES (x=35, z=425)
+    // -------------------------------------------------------------------------
+    {
+      // Concrete port dock apron
+      addBox('cement', 225, 0.28, 128, 25, 0.14, 445, 0x9ca3af, 5.0);
+      // Coastal Heliponto at East end of Porto Sul (matches airBase.helipads[2])
+      buildCircularHelipad(125, 425, 0.30, 0xfacc15);
+
+      // 2 Enterable Steel Port Warehouses (Galpões Portuários)
+      buildWarehouse(58, 398, 26, 15, 7.6, 0x1e3a5f, 0xdbeafe);
+      buildWarehouse(-18, 398, 24, 15, 7.6, 0x334155, 0xe2e8f0);
+
+      // Colorful Tactical Shipping Containers in CQB alleys (walkable roofs + loot!)
+      const containerSpecs: [number, number, number, number, number][] = [
+        [-68, 430, 9.6, 3.2, 0x1d4ed8],
+        [-68, 446, 9.6, 3.2, 0xb91c1c],
+        [-68, 462, 9.6, 3.2, 0xd97706],
+        [-48, 434, 3.2, 9.6, 0x047857],
+        [-48, 456, 3.2, 9.6, 0x334155],
+        [-22, 442, 9.6, 3.2, 0xb91c1c],
+        [-22, 460, 9.6, 3.2, 0x1d4ed8],
+        [14, 446, 9.6, 3.2, 0xd97706],
+        [14, 462, 9.6, 3.2, 0x0f766e],
+        [46, 446, 9.6, 3.2, 0x1e40af],
+        [78, 446, 3.2, 9.6, 0x991b1b],
+        [94, 462, 9.6, 3.2, 0x475569],
+      ];
+      for (const [cx, cz, cw, cd, col] of containerSpecs) {
+        const ch = 3.1;
+        addBox('iron', cw, ch, cd, cx, 0.28 + ch * 0.5, cz, col);
+        colliders.push([cx - cw * 0.5, cz - cd * 0.5, cx + cw * 0.5, cz + cd * 0.5, 0.28 + ch]);
+        roofs.push({ x1: cx - cw * 0.5, z1: cz - cd * 0.5, x2: cx + cw * 0.5, z2: cz + cd * 0.5, topY: 0.28 + ch, minY: 2.0 });
+        lajeLootSpots.push([cx, 0.28 + ch + 0.1, cz]);
+      }
+      // Climbable ramp up onto the central container block
+      addStaircase(-22, 0.28, 436, 'z', 1, 2.2, 3.1, 4.4, 8, 'iron', 0x475569, 0xfacc15);
+
+      // Towering Yellow Industrial Port Crane (Guindaste)
+      const crX = 28;
+      const crZ = 486;
+      for (const ox of [-5.2, 5.2]) {
+        for (const oz of [-3.2, 3.2]) {
+          addBox('iron', 0.85, 19.0, 0.85, crX + ox, 9.5, crZ + oz, 0xeab308);
+          colliders.push([crX + ox - 0.55, crZ + oz - 0.55, crX + ox + 0.55, crZ + oz + 0.55, 19.0]);
+        }
+      }
+      addBox('iron', 12.0, 1.4, 8.0, crX, 18.8, crZ, 0xca8a04);
+      addBox('iron', 2.4, 1.6, 32.0, crX, 20.6, crZ + 8.0, 0xfacc15);
+
+      // Southern Dock Pier jutting out toward the ocean
+      addBox('cement', 16, 0.55, 72, 28, 0.45, 544, 0x9c7b52, 3.2);
+      roofs.push({ x1: 20, z1: 508, x2: 36, z2: 580, topY: 0.72, minY: -0.2 });
+      for (let pz = 514; pz <= 576; pz += 10) {
+        addBox('iron', 0.48, 2.2, 0.48, 21.2, -0.4, pz, 0x4b3621);
+        addBox('iron', 0.48, 2.2, 0.48, 34.8, -0.4, pz, 0x4b3621);
+      }
+      indoorLootSpots.push([28, 0.82, 548], [28, 0.82, 572]);
+    }
+
+    // 6. Giant Scenic Mirante Towers on Outer Ridges
+    buildGiantHillTowers();
+
+    // 7. Dense Broadleaf Forests & Pine Groves around Morro Norte, Bosque Noroeste & Outer Island
+    const novoForestZones: [number, number, number, number][] = [
+      [-455, -215, 155, 165], // Bosque Noroeste
+      [-175, -355, 140, 115], // Mata Oeste do Morro Norte
+      [255, -355, 155, 135],  // Mata Nordeste
+      [485, -55, 135, 115],   // Mata Costeira Leste
+      [-465, 195, 135, 110],  // Mata Sudoeste (atrás da Favela)
+      [355, 395, 135, 110],   // Mata Sudeste
+    ];
+    for (const [fcx, fcz, fRad, targetCount] of novoForestZones) {
+      for (let i = 0, fn = 0; i < targetCount * 6 && fn < targetCount; i++) {
+        const ang = rnd(0, Math.PI * 2);
+        const rad = Math.sqrt(Math.random()) * fRad;
+        const x = fcx + Math.cos(ang) * rad;
+        const z = fcz + Math.sin(ang) * rad;
+        if (Math.abs(x) > H - 24 || Math.abs(z) > H - 24) continue;
+        if (nearLake(x, z, 5) || !isFreeGround(x, z, 3.2)) continue;
+        const gy = groundHeight(x, z);
+        fn++;
+        const s2 = rnd(1.0, 1.7);
+        const ry = rnd(0, 6.28);
+        colliders.push([x - 0.5, z - 0.5, x + 0.5, z + 0.5, gy + 4.5]);
+        TL.t.push([x, 1.65 * s2, z, s2, s2 * 1.1, s2, ry, hc(rnd(24, 34), 0.38, rnd(0.38, 0.54))]);
+        treePositions.push([x, gy + 1.65 * s2, z]);
+        const gh2 = rnd(96, 134);
+        TL.b1.push([x, 4.8 * s2, z, s2 * 1.15, s2, s2 * 1.15, ry, hc(gh2, 0.54, rnd(0.62, 0.82))]);
+        TL.b2.push([x + 0.8 * s2, 6.6 * s2, z - 0.4 * s2, s2 * 0.94, s2 * 0.92, s2 * 0.94, ry + 1.2, hc(gh2 + 5, 0.52, rnd(0.68, 0.88))]);
+        if (fn % 4 === 0) {
+          bushes.push({ x: x + 2.1, z: z - 1.4 });
+          TL.bu.push([x + 2.1, 0.88, z - 1.4, 1.25, 1.0, 1.25, rnd(0, 6), hc(rnd(94, 132), 0.48, rnd(0.56, 0.78))]);
+        }
+      }
+    }
+
+    // Scattered Urban Shade Trees & Hillside Trees
+    for (let i = 0, n = 0; i < 1400 && n < 200; i++) {
+      const x = rnd(-H + 34, H - 34);
+      const z = rnd(-H + 34, H - 34);
+      if (nearLake(x, z, 5) || !isFreeGround(x, z, 3.6)) continue;
+      const gy = groundHeight(x, z);
+      n++;
+      const s2 = rnd(0.95, 1.48);
+      const ry = rnd(0, 6.28);
+      colliders.push([x - 0.46, z - 0.46, x + 0.46, z + 0.46, gy + 4.3]);
+      TL.t.push([x, 1.65 * s2, z, s2, s2 * 1.06, s2, ry, hc(rnd(24, 34), 0.36, rnd(0.4, 0.56))]);
+      treePositions.push([x, gy + 1.65 * s2, z]);
+      const gh2 = rnd(94, 130);
+      TL.b1.push([x, 4.8 * s2, z, s2 * 1.1, s2, s2 * 1.1, ry, hc(gh2, 0.52, rnd(0.64, 0.84))]);
+      TL.b2.push([x + 0.65 * s2, 6.45 * s2, z - 0.38 * s2, s2 * 0.9, s2 * 0.9, s2 * 0.9, ry + 1.2, hc(gh2 + 4, 0.5, rnd(0.7, 0.88))]);
+    }
+
+    // Coastal Coconut Palms ringing all golden beaches of Novo Recomeço
+    for (let i = 0, n = 0; i < 2200 && n < 195; i++) {
+      const x = Math.random() < 0.5 ? (Math.random() < 0.5 ? -1 : 1) * rnd(H - 96, H - 18) : rnd(-H + 22, H - 22);
+      const z = Math.abs(x) > H - 102 ? rnd(-H + 24, H - 24) : (Math.random() < 0.5 ? -1 : 1) * rnd(H - 102, H - 18);
+      if (Math.abs(x) > H - 14 || Math.abs(z) > H - 14) continue;
+      if (nearLake(x, z, 4) || !isFreeGround(x, z, 3.0)) continue;
+      const gy = groundHeight(x, z);
+      n++;
+      const s2 = rnd(0.85, 1.36);
+      const ry = rnd(0, 6.28);
+      colliders.push([x - 0.4, z - 0.4, x + 0.4, z + 0.4, gy + 4.2]);
+      PL.t.push([x, 3.2 * s2, z, s2, s2, s2, ry, hc(rnd(28, 38), 0.32, rnd(0.62, 0.78))]);
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * 6.28 + ry;
+        PL.f.push([x + Math.cos(a) * 0.28 * s2, 6.35 * s2, z + Math.sin(a) * 0.28 * s2, s2, s2, s2, -a, hc(rnd(96, 126), 0.48, rnd(0.72, 0.92))]);
+      }
+    }
+
+    // Coastal & Hillside Rocks
+    for (let i = 0; i < 88; i++) {
+      const k = rnd(0.75, 2.3);
+      const rx = rnd(-H + 26, H - 26);
+      const rz = rnd(-H + 26, H - 26);
+      if (onRoad(rx, rz, 5.5) || nearLake(rx, rz, 3) || pointBlocked(rx, 0.5, rz, 2.2)) continue;
+      TL.ro.push([rx, 0.38 * k, rz, k * 1.18, k * 0.78, k, rnd(0, 6), 0x818a91]);
+    }
+
+    // Tactical Bushes
+    for (let i = 0, n = 0; i < 720 && n < 200; i++) {
+      const x = rnd(-H + 26, H - 26);
+      const z = rnd(-H + 26, H - 26);
+      if (!isFreeGround(x, z, 3.6) || nearLake(x, z, 3)) continue;
+      n++;
+      bushes.push({ x, z });
+      for (const o of [[0, 0], [1.1, 0.5], [-0.9, 0.7]]) {
+        TL.bu.push([x + o[0], 0.9, z + o[1], 1.15, 0.92, 1.15, rnd(0, 6), hc(rnd(94, 130), 0.48, rnd(0.64, 0.86))]);
+      }
+    }
+
+    buildSpatialIndex();
+
+    // Quadtree-culled Instanced Tall Grass & Understory (Ultra-smooth FPS!)
+    for (let i = 0, n = 0; i < 16500 && n < 5800; i++) {
+      const x = rnd(-H + 20, H - 20);
+      const z = rnd(-H + 20, H - 20);
+      if (onRoad(x, z) || nearLake(x, z, 2) || nearAirBase(x, z, 4) || pointBlocked(x, 0.5, z, 0.5)) continue;
+      n++;
+      const k = rnd(0.88, 1.68);
+      const isDryTuft = n % 5 === 0;
+      GR2.push([
+        x,
+        0,
+        z,
+        k,
+        k * rnd(0.9, 1.44),
+        k,
+        rnd(0, 6.28),
+        isDryTuft ? hc(rnd(44, 62), rnd(0.26, 0.40), rnd(0.58, 0.78)) : hc(rnd(68, 102), rnd(0.28, 0.44), rnd(0.46, 0.72)),
+      ]);
+      if (SHRUB.length < 2400 && n % 2 === 0) {
+        const sk = rnd(0.95, 1.8);
+        SHRUB.push([x + rnd(-0.65, 0.65), 0, z + rnd(-0.65, 0.65), sk, sk * rnd(0.9, 1.4), sk, rnd(0, 6.28), hc(rnd(70, 104), rnd(0.28, 0.44), rnd(0.42, 0.66))]);
+      }
+      if (n % 16 === 0) FN.push([x, 0.14, z, rnd(0.85, 1.55), 0.52, rnd(0.85, 1.55), rnd(0, 6), hc(rnd(78, 108), 0.36, rnd(0.22, 0.34))]);
+      if (n % 26 === 0) FW.push([x + 0.3, 0.42 * k, z, k * 0.82, k * 0.82, k * 0.82, 0, [0xe8dc96, 0xd9a87a, 0xe8e2d5, 0xd4c898][n % 4]]);
+    }
   } else {
     buildSpatialIndex();
   }
@@ -4935,7 +5671,6 @@ export function buildWorld(
   const palmTex = createPalmFrondTexture(maxAniso);
   const grassTuftTex = createGrassTuftTexture(maxAniso);
   const wildWeedTex = createWildWeedTexture(maxAniso);
-  const foliageUniforms = { uFoliageTime: { value: 0 }, uWindStrength: { value: 1.0 } };
 
   const barkMat = new THREE.MeshStandardMaterial({ map: barkTex, roughness: 0.94, metalness: 0.0, envMapIntensity: 0.28 });
   const applyCanopyWindShader = (mat: THREE.MeshStandardMaterial, key: string, amp: number) => {
@@ -5132,20 +5867,22 @@ export function buildWorld(
   const buildWindGroundFoliageMat = (map: THREE.CanvasTexture, key: string, swayScale: number) => {
     const mat = new THREE.MeshStandardMaterial({
       map,
-      color: 0xdfe2d2,
+      color: 0xe2e8d4,
       alphaTest: 0.34,
       side: THREE.DoubleSide,
-      roughness: 0.88,
+      roughness: 0.84,
       metalness: 0.0,
-      envMapIntensity: 0.28,
+      envMapIntensity: 0.34,
     });
-    mat.customProgramCacheKey = () => `${key}-sss7`;
+    mat.customProgramCacheKey = () => `${key}-engine6-8k-v1`;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uFoliageTime = foliageUniforms.uFoliageTime;
       shader.uniforms.uWindStrength = foliageUniforms.uWindStrength;
+      shader.uniforms.uPlayerPos = foliageUniforms.uPlayerPos;
       shader.uniforms.uSunDir = waterUniforms.uWaterSunDir;
+      shader.uniforms.uGrassRain = weatherUniforms.uRainOpacity;
       shader.vertexShader =
-        `uniform float uFoliageTime;\nuniform float uWindStrength;\nvarying vec3 vGrassWorldPos;\nvarying float vGrassTip;\n` +
+        `uniform float uFoliageTime;\nuniform float uWindStrength;\nuniform vec3 uPlayerPos;\nvarying vec3 vGrassWorldPos;\nvarying float vGrassTip;\nvarying float vGrassWave;\n` +
         shader.vertexShader;
       shader.vertexShader = shader.vertexShader.replace(
         '#include <begin_vertex>',
@@ -5158,29 +5895,56 @@ export function buildWorld(
           vec3 iWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
           float fPhase = position.x * 0.5 + position.z * 0.5;
         #endif
-        float tipMask = clamp(position.y * 1.12, 0.0, 1.0);
-        float gust = (sin(uFoliageTime * 2.15 + fPhase) * 0.095 + cos(uFoliageTime * 3.5 + fPhase * 1.7) * 0.038) * ${swayScale.toFixed(2)} * uWindStrength;
-        transformed.x += gust * tipMask * tipMask;
-        transformed.z += gust * 0.65 * tipMask * tipMask;
+        float tipMask = clamp(position.y * 1.15, 0.0, 1.0);
+        float tipSq = tipMask * tipMask;
+        // Engine 6 Living Wind Field: broad travelling wind waves across hills + crisp local blade flutter
+        float rollingWave = sin(uFoliageTime * 1.75 + iWorld.x * 0.085 + iWorld.z * 0.062) * 0.5 + 0.5;
+        float gustPrimary = sin(uFoliageTime * 2.25 + fPhase + rollingWave * 1.35) * 0.115;
+        float gustFlutter = cos(uFoliageTime * 4.35 + fPhase * 1.9) * 0.042;
+        float gustTotal = (gustPrimary + gustFlutter + (rollingWave - 0.35) * 0.085) * ${swayScale.toFixed(2)} * uWindStrength;
+        transformed.x += gustTotal * tipSq;
+        transformed.z += gustTotal * 0.72 * tipSq;
+
+        // Real-time GPU player-walk grass parting & elastic spring bend (zero CPU overhead)
+        vec2 toBlade = iWorld.xz - uPlayerPos.xz;
+        float pDist = length(toBlade);
+        float vAlign = smoothstep(2.6, 0.45, abs(iWorld.y - uPlayerPos.y));
+        float pPush = (1.0 - smoothstep(0.22, 1.95, pDist)) * vAlign;
+        vec2 pushDir = toBlade / max(pDist, 0.001);
+        transformed.x += pushDir.x * pPush * 0.62 * tipSq;
+        transformed.z += pushDir.y * pPush * 0.62 * tipSq;
+        transformed.y -= pPush * 0.24 * tipSq;
+
         vGrassWorldPos = iWorld + transformed;
         vGrassTip = tipMask;
+        vGrassWave = rollingWave;
         `,
       );
       shader.fragmentShader =
-        `uniform vec3 uSunDir;\nvarying vec3 vGrassWorldPos;\nvarying float vGrassTip;\n` +
+        `uniform vec3 uSunDir;\nuniform float uGrassRain;\nvarying vec3 vGrassWorldPos;\nvarying float vGrassTip;\nvarying float vGrassWave;\n` +
         shader.fragmentShader;
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <color_fragment>',
         `
         #include <color_fragment>
-        // Strong grounded root AO + warm sun-drenched olive tips + smooth far distance fade
+        // Engine 6 8K Grass Shading: grounded soil AO, chlorophyll sunlight waves, Mie translucency & wet dew
         float gDist = length(vGrassWorldPos - cameraPosition);
-        float distFade = 1.0 - smoothstep(105.0, 155.0, gDist);
+        float distFade = 1.0 - smoothstep(115.0, 168.0, gDist);
         diffuseColor.a *= distFade;
         vec3 gView = normalize(vGrassWorldPos - cameraPosition);
-        float gTrans = pow(max(dot(gView, normalize(uSunDir)), 0.0), 3.2) * smoothstep(0.02, 0.32, uSunDir.y);
-        diffuseColor.rgb *= mix(0.64, 1.12, vGrassTip);
-        diffuseColor.rgb += vec3(0.16, 0.18, 0.06) * gTrans * vGrassTip;
+        float gSunUp = smoothstep(0.02, 0.32, uSunDir.y);
+        float gTrans = pow(max(dot(gView, normalize(uSunDir)), 0.0), 2.8) * gSunUp;
+        float waveSheen = mix(0.95, 1.09, vGrassWave * vGrassTip);
+        diffuseColor.rgb *= mix(0.58, 1.16, vGrassTip) * waveSheen;
+        diffuseColor.rgb *= mix(1.0, 0.84, clamp(uGrassRain, 0.0, 1.0));
+        diffuseColor.rgb += vec3(0.20, 0.25, 0.07) * gTrans * vGrassTip;
+        `,
+      );
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <roughnessmap_fragment>',
+        `
+        #include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, 0.38, clamp(uGrassRain * 0.85, 0.0, 0.85) * vGrassTip);
         `,
       );
     };
@@ -5481,87 +6245,105 @@ export function buildWorld(
     uLightning: { value: 0 },
   };
   const skyDome = new THREE.Mesh(
-    new THREE.SphereGeometry(120, 32, 16),
+    new THREE.SphereGeometry(120, 28, 14),
     new THREE.ShaderMaterial({
       uniforms: skyUniforms,
       side: THREE.BackSide,
       depthWrite: false,
-      depthTest: false,
+      depthTest: true,
+      depthFunc: THREE.LessEqualDepth,
       fog: false,
-      vertexShader: 'varying vec3 v;void main(){v=normalize(position);vec4 pos=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position=pos;}',
+      vertexShader: 'varying vec3 v;void main(){v=normalize(position);vec4 pos=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position=pos.xyww;}',
       fragmentShader: `precision mediump float;
 varying vec3 v;uniform vec3 top,mid,bot,sd;uniform float tm,cover,night,uLightning;
-float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}
 float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1.,0.)),f.x),mix(hs(i+vec2(0.,1.)),hs(i+vec2(1.,1.)),f.x),f.y);}
-float fb(vec2 p){float a=.52,s=0.;for(int i=0;i<4;i++){s+=a*ns(p);p=p*2.03+vec2(13.7,7.3);a*=.5;}return s;}
+float fb(vec2 p){float a=.54,s=0.;mat2 m=mat2(0.80,0.60,-0.60,0.80);for(int i=0;i<3;i++){s+=a*ns(p);p=m*p*2.04+vec2(13.7,7.3);a*=.48;}return s;}
 void main(){
   vec3 d=normalize(v);
+  vec3 sunDir=normalize(sd);
   float h=d.y;
-  float sunEl=clamp(sd.y,-0.2,1.0);
-  float sunsetBand=smoothstep(0.45,-0.02,sunEl)*(1.-night);
+  float sunEl=clamp(sunDir.y,-0.25,1.0);
+  float sunsetBand=smoothstep(0.48,-0.04,sunEl)*(1.-night);
 
-  // Rayleigh vertical atmospheric scattering + crisp horizon aerial haze
-  vec3 c=mix(bot,mid,smoothstep(-.06,.24,h));
-  c=mix(c,top,smoothstep(.20,.92,h));
+  // Engine 6 Physical Rayleigh Atmosphere + Aerial Horizon Scattering
+  float horizonCurve=pow(1.-clamp(h,0.,1.),3.2);
+  vec3 c=mix(bot,mid,smoothstep(-0.08,0.22,h));
+  c=mix(c,top,smoothstep(0.18,0.90,h));
+  c=mix(c,mix(bot,vec3(1.0,0.74,0.48),sunsetBand*0.62),horizonCurve*0.28*(1.-night*0.65));
 
-  // Mie forward scattering, crisp solar disc corona & warm golden-hour rim
-  float s=max(dot(d,sd),0.);
-  float horizonGlow=exp(-abs(h)*7.2)*pow(max(dot(normalize(vec3(d.x,0.,d.z)),normalize(vec3(sd.x,0.,sd.z))),0.),2.8);
-  c+=vec3(1.0,.54,.24)*(horizonGlow*0.48*sunsetBand);
-  float sunDisc=smoothstep(0.9982,0.9994,s)*(1.-cover*0.65);
-  c+=vec3(1.0,.90,.72)*(pow(s,8.)*.20+pow(s,64.)*.34+sunDisc*1.35)*(1.-night);
+  // Mie Forward Scattering, Solar Corona & Crepuscular Sunbeams (God-Rays)
+  float s=max(dot(d,sunDir),0.);
+  if(sunsetBand>0.02){
+    vec2 dHoriz=normalize(vec2(d.x,d.z)+vec2(0.0001));
+    vec2 sHoriz=normalize(vec2(sunDir.x,sunDir.z)+vec2(0.0001));
+    float horizonGlow=exp(-abs(h)*6.4)*pow(max(dot(dHoriz,sHoriz),0.),2.4);
+    c+=vec3(1.0,0.52,0.20)*(horizonGlow*0.62*sunsetBand);
+  }
+  if(night<0.98){
+    float sunDisc=smoothstep(0.9984,0.9995,s)*(1.-cover*0.68);
+    float godRays=s>0.35?(0.5+0.5*sin(atan(d.y-sunDir.y,dot(cross(vec3(0.,1.,0.),sunDir),d))*11.0+tm*0.18))*pow(s,6.5)*smoothstep(0.0,0.38,h)*(0.25+0.55*cover):0.0;
+    c+=vec3(1.0,0.92,0.76)*(pow(s,7.)*0.24+pow(s,58.)*0.40+sunDisc*1.65+godRays*0.18)*(1.-night);
+  }
 
-  // Lunar disc & cool night atmospheric halo
-  float m=max(dot(d,-sd),0.);
-  float moonDisc=smoothstep(0.9985,0.9993,m);
-  c+=vec3(.62,.76,1.0)*(pow(m,14.)*.14+pow(m,85.)*.20+moonDisc*0.85)*night;
+  // Crisp Lunar Disc & Atmospheric Moonlight Halo
+  if(night>0.01){
+    float m=max(dot(d,-sunDir),0.);
+    float moonDisc=smoothstep(0.9986,0.9994,m);
+    c+=vec3(0.64,0.78,1.0)*(pow(m,12.)*0.18+pow(m,90.)*0.28+moonDisc*1.05)*night;
+  }
 
-  if(h>0.){
-    // High wispy cirrus cloud layer
-    vec2 uvHi=d.xz/(h+.26)*0.85+vec2(tm*.007,-tm*.004);
-    float cirrus=smoothstep(0.54,0.88,fb(uvHi*1.65))*smoothstep(0.05,0.35,h)*(0.35+0.4*cover);
-    vec3 cirrusCol=mix(vec3(0.88,0.93,1.0),vec3(1.0,0.80,0.56),sunsetBand)*mix(1.,.26,night);
-    c=mix(c,cirrusCol,cirrus*0.46);
+  if(h>0.01){
+    // High-altitude wispy cirrus streaks (single lightweight noise tap)
+    vec2 uvHi=d.xz/(h+0.24)*1.65+vec2(tm*0.012,-tm*0.006);
+    float cirrus=smoothstep(0.56,0.88,ns(uvHi)*0.65+ns(uvHi*2.15)*0.35)*smoothstep(0.04,0.32,h)*(0.30+0.44*cover);
+    vec3 cirrusCol=mix(vec3(0.92,0.96,1.0),vec3(1.0,0.78,0.52),sunsetBand)*mix(1.,0.24,night);
+    c=mix(c,cirrusCol,cirrus*0.42);
 
-    // Photorealistic sculpted cumulus cloud deck with crisp cream-white tops & cool-slate undersides
-    vec2 uv=d.xz/(h+.17)*1.24+vec2(tm*.011,tm*.0055);
-    float f=fb(uv);
-    float fShadow=fb(uv-sd.xz*0.16);
-    float cl=smoothstep(1.-cover,1.-cover+.27,f)*smoothstep(0.015,.20,h);
-    float selfShade=clamp((f-fShadow)*2.8+0.58,0.22,1.0);
-    float silver=pow(s,5.5)*0.48*(1.-night);
-    vec3 cloudShadow=mix(vec3(0.54,0.59,0.66),vec3(0.50,0.36,0.38),sunsetBand);
-    vec3 cloudLit=mix(vec3(0.99,0.985,0.965),vec3(0.98,0.78,0.56),sunsetBand);
-    vec3 cc=(mix(cloudShadow,cloudLit,selfShade)+vec3(1.,.94,.82)*silver)*mix(1.,.28,night);
-    // Thunderstorm sheet lightning illuminating cloud underside
-    cc+=vec3(0.74,0.86,1.0)*uLightning*(0.45+0.65*(1.-selfShade));
-    c=mix(c,cc,cl*.94);
+    // Engine 6 Volumetric-Look Sculpted Cumulus Deck (high-FPS 3-octave FBM + conditional self-shadow)
+    vec2 uv=d.xz/(h+0.165)*1.28+vec2(tm*0.0115,tm*0.0058);
+    float baseF=fb(uv);
+    float f=baseF*0.80+ns(uv*3.1-vec2(tm*0.016,0.0))*0.20;
+    float cl=smoothstep(1.0-cover,1.0-cover+0.28,f)*smoothstep(0.012,0.19,h);
+    if(cl>0.008){
+      float fShadow=ns(uv-sunDir.xz*0.18)*0.68+ns((uv-sunDir.xz*0.18)*2.1)*0.32;
+      float selfShade=clamp((f-fShadow)*3.1+0.58,0.20,1.0);
+      float silver=pow(s,4.8)*(1.0-cl*0.52)*0.62*(1.-night);
+      vec3 cloudShadow=mix(vec3(0.46,0.53,0.63),vec3(0.44,0.30,0.35),sunsetBand);
+      vec3 cloudLit=mix(vec3(1.0,0.99,0.97),vec3(1.0,0.76,0.50),sunsetBand);
+      vec3 cc=(mix(cloudShadow,cloudLit,selfShade)+vec3(1.0,0.94,0.82)*silver)*mix(1.,0.24,night);
+      cc+=vec3(0.76,0.88,1.0)*uLightning*(0.48+0.72*(1.-selfShade));
+      float horizonFade=smoothstep(0.012,0.16,h);
+      c=mix(c,cc,cl*0.95*horizonFade);
+    }
 
-    // Subtle atmospheric lightning sky scatter
-    c+=vec3(0.42,0.56,0.78)*uLightning*0.26*smoothstep(0.0,0.5,h);
+    if(uLightning>0.01){
+      c+=vec3(0.44,0.58,0.82)*uLightning*0.28*smoothstep(0.0,0.5,h);
+    }
 
-    // Twinkling starfield at night through cloud breaks
-    float az=atan(d.z,d.x);float el=asin(clamp(h,-1.,1.));
-    vec2 su=vec2(az*78.,el*78.);vec2 sc=floor(su);vec2 sf=fract(su)-.5;
-    float sr=hs(sc);
-    float twinkle=0.72+0.28*sin(tm*2.8+sr*62.8);
-    float starDot=smoothstep(.15,.02,length(sf))*step(.984,sr)*night*(1.-cl)*smoothstep(.12,.42,h)*twinkle;
-    c+=vec3(.90,.95,1.)*starDot;
+    // Night Milky Way galactic band & twinkling starfield (ZERO cost during daytime!)
+    if(night>0.01){
+      float clearSky=(1.-cl)*night;
+      if(clearSky>0.01){
+        float milkyBand=exp(-pow((d.x*0.72-d.z*0.48+d.y*0.35)*3.4,2.0))*ns(d.xz*4.2+vec2(1.4,2.9));
+        c+=vec3(0.16,0.22,0.36)*milkyBand*clearSky*smoothstep(0.08,0.45,h)*0.45;
+        float az=atan(d.z,d.x);float el=asin(clamp(h,-1.,1.));
+        vec2 su=vec2(az*88.,el*88.);vec2 sc=floor(su);vec2 sf=fract(su)-.5;
+        float sr=hs(sc);
+        float twinkle=0.68+0.32*sin(tm*3.2+sr*62.8);
+        float starDot=smoothstep(.15,.018,length(sf))*step(.982,sr)*clearSky*smoothstep(.10,.38,h)*twinkle;
+        vec3 starTint=mix(vec3(0.84,0.92,1.0),vec3(1.0,0.92,0.78),fract(sr*19.7));
+        c+=starTint*starDot*1.15;
+      }
+    }
   }
   gl_FragColor=vec4(c,1.);
 }`,
     }),
   );
   skyDome.frustumCulled = false;
-  skyDome.renderOrder = -100;
+  skyDome.renderOrder = 100;
   worldGroup.add(skyDome);
-
-  // GPU-animated weather uniforms (zero per-frame JS vertex loops or VBO uploads on PC/Android/iOS)
-  const weatherUniforms = {
-    uTime: { value: 0 },
-    uRainOpacity: { value: 0 },
-    uWindX: { value: 0.24 },
-  };
 
   // GPU-animated Wind-Slanted Rain streaks with smooth camera-distance fade
   const rainCount = 640;
@@ -6104,24 +6886,46 @@ void main(){
           { x: -(H + 62), z: -48, radius: 44, height: 50, seed: 3.1 },
           { x: H + 62, z: 42, radius: 46, height: 54, seed: 5.4 },
         ]
-      : isTropical
+      : isNovoRecomeco
         ? [
-            // Tall lush northern mountain range feeding the crystal central river
+            // Scenic Coastal Granite Headlands & Waterfalls framing Novo Recomeço
             {
-              x: tropicalRiverCenterX(-535),
-              z: -545,
-              radius: 78,
-              height: 82,
-              seed: 1.4,
-              waterfall: { dirX: 0, dirZ: 1, width: 15.5, fallH: 44, poolRadius: 24 },
+              x: -525,
+              z: -485,
+              radius: 56,
+              height: 62,
+              seed: 1.9,
+              waterfall: { dirX: 0.55, dirZ: 0.84, width: 11.5, fallH: 34, poolRadius: 17 },
             },
-            { x: -165, z: -530, radius: 72, height: 74, seed: 2.7 },
-            { x: 175, z: -528, radius: 74, height: 76, seed: 4.1 },
-            { x: -335, z: -510, radius: 66, height: 64, seed: 5.8 },
-            { x: 340, z: -508, radius: 68, height: 68, seed: 7.2 },
-            { x: -495, z: -475, radius: 58, height: 54, seed: 8.6 },
-            { x: 500, z: -470, radius: 60, height: 56, seed: 9.9 },
+            {
+              x: 525,
+              z: -475,
+              radius: 54,
+              height: 58,
+              seed: 3.4,
+              waterfall: { dirX: -0.45, dirZ: 0.89, width: 10.5, fallH: 30, poolRadius: 15 },
+            },
+            { x: -555, z: -20, radius: 48, height: 52, seed: 5.2 },
+            { x: 565, z: 485, radius: 48, height: 50, seed: 7.1 },
           ]
+        : isTropical
+          ? [
+              // Tall lush northern mountain range feeding the crystal central river
+              {
+                x: tropicalRiverCenterX(-535),
+                z: -545,
+                radius: 78,
+                height: 82,
+                seed: 1.4,
+                waterfall: { dirX: 0, dirZ: 1, width: 15.5, fallH: 44, poolRadius: 24 },
+              },
+              { x: -165, z: -530, radius: 72, height: 74, seed: 2.7 },
+              { x: 175, z: -528, radius: 74, height: 76, seed: 4.1 },
+              { x: -335, z: -510, radius: 66, height: 64, seed: 5.8 },
+              { x: 340, z: -508, radius: 68, height: 68, seed: 7.2 },
+              { x: -495, z: -475, radius: 58, height: 54, seed: 8.6 },
+              { x: 500, z: -470, radius: 60, height: 56, seed: 9.9 },
+            ]
         : [
             // 1. Serra da Cachoeira Principal (Nordeste, junto à Floresta Densa)
             {

@@ -1,5 +1,6 @@
 import { Component, ErrorInfo, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BetaSitePage } from './components/BetaSitePage';
+import { ChristmasLoadingVideo } from './components/ChristmasLoadingVideo';
 import { FriendsPanel } from './components/FriendsPanel';
 import { IntroDropOverlay } from './components/IntroDropOverlay';
 import { LoadScreen } from './components/LoadScreen';
@@ -51,10 +52,10 @@ import {
 import { GameEngine, IntroDropHudState } from './game/engine';
 import {
   enterFullscreen,
+  installPermanentFullscreen,
   isFullscreenActive,
   isIosDevice,
   isStandaloneDisplayMode,
-  toggleFullscreen,
 } from './game/fullscreen';
 import { MultiplayerClient } from './game/multiplayer';
 import {
@@ -242,6 +243,7 @@ export default function App() {
     };
   }, [initialInviteParams.inviterId]);
   const [phase, setPhase] = useState<GamePhase>(initialRoute.startPhase);
+  const [christmasVideoDone, setChristmasVideoDone] = useState(false);
   const [introDropState, setIntroDropState] = useState<IntroDropHudState>({
     progress: 0,
     altitudeM: 4200,
@@ -813,16 +815,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const syncFs = () => setIsFullscreen(isFullscreenActive());
-    document.addEventListener('fullscreenchange', syncFs);
-    document.addEventListener('webkitfullscreenchange', syncFs);
-    window.addEventListener('resize', syncFs);
-    window.addEventListener('orientationchange', syncFs);
+    const teardownPermanentFullscreen = installPermanentFullscreen((active) => {
+      setIsFullscreen(active);
+    });
     return () => {
-      document.removeEventListener('fullscreenchange', syncFs);
-      document.removeEventListener('webkitfullscreenchange', syncFs);
-      window.removeEventListener('resize', syncFs);
-      window.removeEventListener('orientationchange', syncFs);
+      teardownPermanentFullscreen();
       Object.values(inviteTimersRef.current).forEach((id) => window.clearTimeout(id));
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
@@ -833,7 +830,7 @@ export default function App() {
 
   const handleToggleFullscreen = useCallback(() => {
     const isTouch = window.matchMedia?.('(pointer:coarse)').matches ?? false;
-    void toggleFullscreen(isTouch).then((active) => {
+    void enterFullscreen(isTouch).then((active) => {
       setIsFullscreen(active);
       if (!active && isIosDevice() && !isStandaloneDisplayMode()) {
         pushToast("No iPhone/iPad: toque em Compartilhar e 'Adicionar à Tela de Início' para tela cheia real!");
@@ -1430,9 +1427,9 @@ export default function App() {
   useEffect(() => {
     const eng = engineRef.current;
     if (eng) {
-      if (phase === 'website') {
+      if (phase === 'website' || (phase === 'loading' && !christmasVideoDone)) {
         eng.sound.setLobbyMusic(false);
-      } else if (phase === 'loading' || phase === 'lobby') {
+      } else if ((phase === 'loading' && christmasVideoDone) || phase === 'lobby') {
         if (loadoutRef.current.mu && loadoutRef.current.sd) {
           eng.sound.setLobbyMusic(true);
         }
@@ -1455,7 +1452,7 @@ export default function App() {
         }
       }
     }
-  }, [phase]);
+  }, [phase, christmasVideoDone]);
 
   const handleUpdateLoadout = useCallback(
     (next: LoadoutConfig) => {
@@ -2277,9 +2274,7 @@ export default function App() {
       }
 
       const isTouch = window.matchMedia?.('(pointer:coarse)').matches ?? false;
-      if (isTouch) {
-        void enterFullscreen(true);
-      }
+      void enterFullscreen(isTouch);
 
       const targetTotalPlayers = getModeTotalPlayers(effectiveFormat, effectiveMap);
       let count = startCount;
@@ -2544,13 +2539,23 @@ export default function App() {
           autoUpdatingLabel={autoUpdatingLabel}
           onPlayWeb={() => {
             engineRef.current?.sound.uiClick();
+            const isTouch = window.matchMedia?.('(pointer:coarse)').matches ?? false;
+            void enterFullscreen(isTouch);
+            setChristmasVideoDone(false);
             setPhase('loading');
           }}
           onForceUpdate={() => handleForceUpdate()}
         />
       )}
 
-      {phase === 'loading' && (
+      {phase === 'loading' && !christmasVideoDone && (
+        <ChristmasLoadingVideo
+          engineReady={engineReady}
+          onComplete={() => setChristmasVideoDone(true)}
+        />
+      )}
+
+      {phase === 'loading' && christmasVideoDone && (
         <LoadScreen
           engineReady={engineReady}
           playerName={loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Jogador'}
@@ -2566,9 +2571,7 @@ export default function App() {
             engineRef.current?.sound.uiClick();
             engineRef.current?.sound.setLobbyMusic(false);
             const isTouch = window.matchMedia?.('(pointer:coarse)').matches ?? false;
-            if (isTouch) {
-              void enterFullscreen(true);
-            }
+            void enterFullscreen(isTouch);
             setIntroDropState({
               progress: 0,
               altitudeM: 4200,

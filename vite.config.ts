@@ -15,12 +15,13 @@ export default defineConfig(() => {
         includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
-          name: 'Mini Hero Pro — Battle Royale 3D',
-          short_name: 'MiniHero Pro',
+          name: 'Mini Hero Pro',
+          short_name: 'Mini Hero Pro',
           description: 'Battle Royale 3D tático com heróis, veículos, tirolesas, paredes de gelo e arenas 4v4.',
           theme_color: '#080d14',
           background_color: '#080d14',
-          display: 'standalone',
+          display: 'fullscreen',
+          display_override: ['fullscreen', 'standalone'],
           orientation: 'landscape',
           start_url: '/mini-hero-pro/jogar',
           scope: '/',
@@ -81,6 +82,12 @@ export default defineConfig(() => {
     ],
     build: {
       target: 'es2018',
+      rollupOptions: {
+        input: {
+          main: path.resolve(import.meta.dirname, 'index.html'),
+          bermuda3d: path.resolve(import.meta.dirname, 'bermuda-3d/index.html'),
+        },
+      },
     },
     oxc: {
       target: 'es2018',

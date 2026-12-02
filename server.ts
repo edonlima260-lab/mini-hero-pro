@@ -16,6 +16,7 @@ import {
 } from './src/game/rechargeCatalog.ts';
 
 type ServerMapId =
+  | 'novo_recomeco'
   | 'bermuda'
   | 'ilha_tropical'
   | 'cs_ilha'
@@ -26,6 +27,7 @@ type ServerMapId =
 
 function normalizeServerMapId(raw: unknown): ServerMapId {
   switch (raw) {
+    case 'novo_recomeco':
     case 'ilha_tropical':
     case 'cs_ilha':
     case 'cs_favela':
@@ -1570,10 +1572,61 @@ async function startServer(): Promise<void> {
     });
   });
 
+  app.get('/manifest.webmanifest', (_req, res) => {
+    const manifest = {
+      id: '/',
+      name: 'Mini Hero Pro',
+      short_name: 'Mini Hero Pro',
+      description: 'Battle Royale 3D tático com heróis, veículos, tirolesas, paredes de gelo e arenas 4v4.',
+      theme_color: '#080d14',
+      background_color: '#080d14',
+      display: 'fullscreen',
+      display_override: ['fullscreen', 'standalone'],
+      orientation: 'landscape',
+      start_url: '/mini-hero-pro/jogar',
+      scope: '/',
+      icons: [
+        {
+          src: '/pwa-192x192.png',
+          sizes: '192x192',
+          type: 'image/png',
+          purpose: 'any',
+        },
+        {
+          src: '/pwa-512x512.png',
+          sizes: '512x512',
+          type: 'image/png',
+          purpose: 'any',
+        },
+        {
+          src: '/pwa-maskable-512x512.png',
+          sizes: '512x512',
+          type: 'image/png',
+          purpose: 'maskable',
+        },
+      ],
+    };
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.send(JSON.stringify(manifest, null, 2));
+  });
+
   app.get('/api/beta/ios-profile.mobileconfig', (req, res) => {
     const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
     const host = req.get('host') || `localhost:${PORT}`;
     const targetUrl = `${proto}://${host}/mini-hero-pro/jogar?_v=${APP_RELEASE_VERSION}`;
+    let iconXml = '';
+    try {
+      const iconPath = fs.existsSync(path.resolve(__dirname, 'public', 'apple-touch-icon.png'))
+        ? path.resolve(__dirname, 'public', 'apple-touch-icon.png')
+        : path.resolve(__dirname, 'public', 'pwa-192x192.png');
+      if (fs.existsSync(iconPath)) {
+        const iconBase64 = fs.readFileSync(iconPath).toString('base64');
+        iconXml = `\n      <key>Icon</key>\n      <data>${iconBase64}</data>`;
+      }
+    } catch {
+      // ignore optional icon read failure
+    }
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -1582,11 +1635,11 @@ async function startServer(): Promise<void> {
   <array>
     <dict>
       <key>FullScreen</key>
-      <true/>
+      <true/>${iconXml}
       <key>IsRemovable</key>
       <true/>
       <key>Label</key>
-      <string>MiniHero Pro</string>
+      <string>Mini Hero Pro</string>
       <key>PayloadDescription</key>
       <string>Atalho em tela cheia para Mini Hero Pro (${APP_RELEASE_VERSION}) no iPhone e iPad</string>
       <key>PayloadDisplayName</key>
@@ -1606,7 +1659,7 @@ async function startServer(): Promise<void> {
     </dict>
   </array>
   <key>PayloadDescription</key>
-  <string>Instala o Mini Hero Pro (${APP_RELEASE_VERSION} HDRP) em modo tela cheia no iPhone e iPad com animações otimizadas para iOS.</string>
+  <string>Instala o Mini Hero Pro (${APP_RELEASE_VERSION} HDRP) com ícone oficial em modo tela cheia no iPhone e iPad.</string>
   <key>PayloadDisplayName</key>
   <string>Mini Hero Pro — iOS ${APP_RELEASE_VERSION}</string>
   <key>PayloadIdentifier</key>
@@ -1636,6 +1689,8 @@ async function startServer(): Promise<void> {
     const launchUrl = `${proto}://${host}/mini-hero-pro/jogar?_v=${APP_RELEASE_VERSION}`;
     const bundle = {
       appName: 'Mini Hero Pro',
+      shortName: 'Mini Hero Pro',
+      iconUrl: `${proto}://${host}/pwa-512x512.png`,
       packageId: 'com.miniheropro.battleroyale.beta',
       versionName: liveAppVersion,
       versionCode: liveBuildCode,
@@ -1717,6 +1772,11 @@ self.addEventListener('fetch', () => {});
       }
     };
 
+    app.get(['/bermuda-3d', '/bermuda-3d/'], (_req, res) => {
+      setNoStoreHeaders(res);
+      res.sendFile(path.join(distDir, 'bermuda-3d', 'index.html'), { etag: false, lastModified: false });
+    });
+
     app.get(['/', '/jogar', '/mini-hero-pro', '/mini-hero-pro/*'], (_req, res) => {
       sendFreshDistIndex(res);
     });
@@ -1745,6 +1805,10 @@ self.addEventListener('fetch', () => {});
       sendFreshDistIndex(res);
     });
   } else {
+    app.get(['/bermuda-3d', '/bermuda-3d/'], (_req, res) => {
+      res.redirect(302, '/bermuda-3d/index.html');
+    });
+
     app.use((req, res, next) => {
       if (req.path.endsWith('.glb')) {
         res.type('model/gltf-binary');

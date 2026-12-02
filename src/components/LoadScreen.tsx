@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronRight, Globe, Shield, Users, Volume2, VolumeX, Wifi } from 'lucide-react';
+import natalGuerraLobbyImg from '../assets/images/loadscreen_natal_guerra_lobby_1796175383347.jpg';
+import natalPapaiNoelDropImg from '../assets/images/loadscreen_natal_papai_noel_guerra_1796175383519.jpg';
+import natalNeveBatalhaImg from '../assets/images/loadscreen_natal_neve_batalha_1796175384654.jpg';
 import tacticalDesktopSplash from '../assets/images/loadscreen_island_drop_1794673141719.jpg';
 import tacticalPortraitSplash from '../assets/images/cinematic_firefight_action_1794674811540.jpg';
 import cinematicJetStrikeImg from '../assets/images/cinematic_jet_strike_1794674811008.jpg';
@@ -11,6 +14,7 @@ import mhpSniperRidgeImg from '../assets/images/loadscreen_mhp_sniper_ridge_1796
 import mhpTacticalClashImg from '../assets/images/loadscreen_mhp_tactical_clash_1796010038429.jpg';
 import { APP_VERSION, TOTAL_MATCH_PLAYERS } from '../game/constants';
 import { AnimatedGameLogo } from './AnimatedGameLogo';
+import { createChristmas5DState, renderChristmas5DLayer } from '../utils/christmas5dCanvas';
 import {
   getOptimalCanvasDpr,
   getViewportSize,
@@ -72,16 +76,16 @@ interface ReactorRing {
   color: string;
 }
 
-const SCENE_SLIDE_SEC = 3;
+const SCENE_SLIDE_SEC = 3.5;
 const TRAILER_CHAPTERS = [
-  { start: 0, end: 3, title: 'MINI HERO PRO · BAT-JET SOBRE TORRES', sub: 'Salto Estratégico sobre Morros e Torres Gigantes' },
-  { start: 3, end: 6, title: 'MINI HERO PRO · HANGAR DO ESQUADRÃO', sub: 'Heróis de Elite Prontos para a Operação' },
-  { start: 6, end: 9, title: 'MINI HERO PRO · VIGIA DA SERRA', sub: 'Snipers de Longa Distância & Drops Aéreos' },
-  { start: 9, end: 12, title: 'MINI HERO PRO · CHOQUE NA CHUVA', sub: 'Paredes de Gelo & Combate Tático sob Chuva' },
-  { start: 12, end: 15, title: 'MINI HERO PRO · INVASÃO NA ILHA', sub: 'Terreno 3D Realista & Exploração Total' },
-  { start: 15, end: 18, title: 'MINI HERO PRO · ATAQUE AÉREO', sub: 'Jatos Supersônicos & Ação em Alta Altitude' },
-  { start: 18, end: 21, title: 'MINI HERO PRO · ARSENAL BALÍSTICO', sub: '18 Armas com Sons Reais, Ecos e Acessórios' },
-  { start: 21, end: 24, title: 'MINI HERO PRO · DROP DE SUPRIMENTOS', sub: 'Bermuda Battle Royale & Arenas Squad 4v4' },
+  { start: 0, end: 3.5, title: 'NATAL EM GUERRA · BASE NEVADA 5D', sub: 'Neve Caindo, Hangar Blindado & Papai Noel Voando' },
+  { start: 3.5, end: 7.0, title: 'NATAL EM GUERRA · DROP DO PAPAI NOEL', sub: 'Salto na Neve, Trenó Mágico & Suprimentos Natalinos' },
+  { start: 7.0, end: 10.5, title: 'NATAL EM GUERRA · NOITE DE NEVASCA', sub: 'Clima Natalino em 5D sob Lua Cheia & Aurora Boreal' },
+  { start: 10.5, end: 14.0, title: 'MINI HERO PRO · BAT-JET SOBRE TORRES', sub: 'Salto Estratégico sobre Morros e Torres Gigantes' },
+  { start: 14.0, end: 17.5, title: 'MINI HERO PRO · HANGAR DO ESQUADRÃO', sub: 'Heróis de Elite Prontos para a Operação' },
+  { start: 17.5, end: 21.0, title: 'MINI HERO PRO · VIGIA DA SERRA', sub: 'Snipers de Longa Distância & Drops Aéreos' },
+  { start: 21.0, end: 24.5, title: 'MINI HERO PRO · CHOQUE NA CHUVA', sub: 'Paredes de Gelo & Combate Tático sob Chuva' },
+  { start: 24.5, end: 28.0, title: 'MINI HERO PRO · ARSENAL BALÍSTICO', sub: 'Bermuda Battle Royale & Arenas Squad 4v4' },
 ];
 const TRAILER_DURATION_SEC = TRAILER_CHAPTERS.length * SCENE_SLIDE_SEC;
 
@@ -394,6 +398,9 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
     let cancelled = false;
     let settled = 0;
     const sources = [
+      natalGuerraLobbyImg,
+      natalPapaiNoelDropImg,
+      natalNeveBatalhaImg,
       mhpBatjetTowersImg,
       mhpHeroHangarImg,
       mhpSniperRidgeImg,
@@ -468,13 +475,13 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
     };
 
     const sceneSources = [
+      natalGuerraLobbyImg,
+      natalPapaiNoelDropImg,
+      natalNeveBatalhaImg,
       mhpBatjetTowersImg,
       mhpHeroHangarImg,
       mhpSniperRidgeImg,
       mhpTacticalClashImg,
-      tacticalDesktopSplash,
-      cinematicJetStrikeImg,
-      loadscreenArsenalImg,
       loadscreenAirdropImg,
     ];
     const sceneImages: HTMLImageElement[] = [];
@@ -485,6 +492,17 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
     const tracers: TracerBeam[] = [];
     const sparks: EnergySpark[] = [];
     const rings: ReactorRing[] = [];
+    const christmas5d = createChristmas5DState(getViewportSize().width, getViewportSize().height, 145);
+    let pointerPx = 0;
+    let pointerPy = 0;
+    let smoothPx = 0;
+    let smoothPy = 0;
+    const onPointerMove5d = (ev: PointerEvent) => {
+      const vp = getViewportSize();
+      pointerPx = (ev.clientX / Math.max(1, vp.width) - 0.5) * 2;
+      pointerPy = (ev.clientY / Math.max(1, vp.height) - 0.5) * 2;
+    };
+    window.addEventListener('pointermove', onPointerMove5d, { passive: true });
 
     let elapsed = 0;
     let lastChapter = -1;
@@ -892,6 +910,11 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
       }
       ctx.globalAlpha = 1;
 
+      // 5D Christmas & War animated layer: multi-depth snowfall, ground snow glow & flying cartoon Santa sleigh!
+      smoothPx += (pointerPx - smoothPx) * Math.min(1, dt * 5);
+      smoothPy += (pointerPy - smoothPy) * Math.min(1, dt * 5);
+      renderChristmas5DLayer(ctx, christmas5d, w, h, dt, elapsed, smoothPx, smoothPy);
+
       // Scene cut flash
       if (flashWhite > 0.01) {
         ctx.fillStyle = `rgba(224, 242, 254, ${flashWhite * 0.35})`;
@@ -905,6 +928,7 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
     raf = window.requestAnimationFrame(frame);
     return () => {
       window.cancelAnimationFrame(raf);
+      window.removeEventListener('pointermove', onPointerMove5d);
       unsubResize();
     };
   }, [playTrailerSfx]);
@@ -1015,7 +1039,7 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
                   : 'bg-slate-900/90 text-slate-300 border border-white/20 cursor-not-allowed'
               }`}
             >
-              <span>{isReady ? 'ENTRAR NO JOGO' : `CARREGANDO ${progress}%`}</span>
+              <span>{isReady ? 'ENTRAR NO LOBBY' : `CARREGANDO ${progress}%`}</span>
               {isReady && <ChevronRight className="w-6 h-6 transition-transform group-hover:translate-x-0.5" />}
             </button>
           </div>

@@ -279,6 +279,82 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Public non-PII regional lobby chat message filtered for forbidden words.",
+      "type": "object",
+      "properties": {
+        "senderUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the message author.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "playerId": {
+          "type": "string",
+          "description": "Author tactical player ID.",
+          "minLength": 8,
+          "maxLength": 16,
+          "pattern": "^MHP-[A-Z0-9]{4,8}$"
+        },
+        "senderNick": {
+          "type": "string",
+          "description": "Public in-game nickname of the sender.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "senderLevel": {
+          "type": "integer",
+          "description": "Current player level."
+        },
+        "senderRankPoints": {
+          "type": "integer",
+          "description": "Current ranked points for rank badge display."
+        },
+        "senderVerified": {
+          "type": "boolean",
+          "description": "Whether sender displays verified badge."
+        },
+        "senderElitePass": {
+          "type": "boolean",
+          "description": "Whether sender owns Elite Pass."
+        },
+        "channel": {
+          "type": "string",
+          "enum": ["BR", "LATAM", "NA", "EU", "GLOBAL"],
+          "description": "Regional lobby chat channel."
+        },
+        "text": {
+          "type": "string",
+          "description": "Moderated chat message text.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Marks document as public non-PII chat message."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when message was posted."
+        }
+      },
+      "required": [
+        "senderUid",
+        "playerId",
+        "senderNick",
+        "senderLevel",
+        "senderRankPoints",
+        "senderVerified",
+        "senderElitePass",
+        "channel",
+        "text",
+        "isPublic",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -297,6 +373,10 @@
     "/leaderboard/{userId}": {
       "schema": { "$ref": "#/entities/LeaderboardEntry" },
       "description": "Public non-PII ranked player summary for global ranking visibility."
+    },
+    "/chatChannels/{channelId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Regional lobby chat messages scoped by region channel (BR, LATAM, NA, EU, GLOBAL)."
     }
   }
 }

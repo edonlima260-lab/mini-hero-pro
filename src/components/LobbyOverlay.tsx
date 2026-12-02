@@ -102,6 +102,7 @@ import { SplitScreenArmory } from './SplitScreenArmory';
 import { UpdateBanner } from './UpdateBanner';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { CloudAccountModal, GoogleLogoSvg } from './CloudAccountModal';
+import { LobbyGlobalChat } from './LobbyGlobalChat';
 import { VerifiedVBadge } from './VerifiedVBadge';
 import { CharacterAvatarSvg, ParachuteSvg, WeaponSvg } from './WeaponIcons';
 import { GameOfficialLogo, WeaponBrandLogo } from './WeaponLogos';
@@ -443,7 +444,10 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   const cycleHangarMode = (delta: number) => {
     const nextIdx = (currentModeIdx + delta + HANGAR_MODES.length) % HANGAR_MODES.length;
     const nextMode = HANGAR_MODES[nextIdx];
-    const brMap: MapId = loadout.mapId === 'ilha_tropical' ? 'ilha_tropical' : 'bermuda';
+    const brMap: MapId =
+      loadout.mapId === 'ilha_tropical' || loadout.mapId === 'novo_recomeco'
+        ? loadout.mapId
+        : 'bermuda';
     update({
       gameFormat: nextMode.format,
       mapId: nextMode.format === 'br' ? brMap : loadout.mapId || 'bermuda',
@@ -693,9 +697,11 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                         onClick={() => update({ gameFormat: 'br', mapId: mp.id })}
                         className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                           isActiveMap
-                            ? mp.id === 'ilha_tropical'
-                              ? 'bg-teal-500/25 text-teal-200 border border-teal-400/60'
-                              : 'bg-amber-500/25 text-amber-200 border border-amber-400/60'
+                            ? mp.id === 'novo_recomeco'
+                              ? 'bg-sky-500/25 text-sky-200 border border-sky-400/60'
+                              : mp.id === 'ilha_tropical'
+                                ? 'bg-teal-500/25 text-teal-200 border border-teal-400/60'
+                                : 'bg-amber-500/25 text-amber-200 border border-amber-400/60'
                             : 'text-slate-400 hover:text-slate-200 border border-transparent'
                         }`}
                       >
@@ -876,10 +882,14 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   onUiClick();
                   onToggleFullscreen();
                 }}
-                title={isFullscreen ? 'Sair da Tela Cheia' : 'Ativar Tela Cheia'}
-                className="hidden sm:flex w-9 h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 text-sky-300 hover:text-white items-center justify-center transition-colors cursor-pointer"
+                title={isFullscreen ? 'Tela Cheia Permanente Ativa' : 'Ativar Tela Cheia Permanente'}
+                className={`hidden sm:flex w-9 h-9 rounded-lg border items-center justify-center transition-colors cursor-pointer ${
+                  isFullscreen
+                    ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300 hover:bg-emerald-500/25'
+                    : 'bg-[#0f141e]/88 hover:bg-[#192336] border-white/15 text-sky-300 hover:text-white'
+                }`}
               >
-                {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                <Maximize2 className="w-4 h-4" />
               </button>
             )}
           </div>
@@ -3331,6 +3341,16 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                 <span>{copiedLink ? 'Link Copiado!' : 'Link Público'}</span>
               </button>
             )}
+
+            <LobbyGlobalChat
+              playerId={_localPlayerId || 'MHP-PLAYER'}
+              playerNick={displayNick}
+              playerLevel={passLevel}
+              playerRankPoints={currentRp}
+              playerVerified={Boolean(loadout.vf)}
+              playerElitePass={Boolean(inventory.prem)}
+              onUiClick={onUiClick}
+            />
           </div>
 
           {/* Bottom Right: Compact Mobile Mode Selector + Glowing Amber START Focal Anchor */}

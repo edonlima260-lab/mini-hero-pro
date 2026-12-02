@@ -35,6 +35,19 @@ export function isFullscreenActive(): boolean {
 
 export function isFullscreenApiSupported(): boolean {
   if (typeof document === 'undefined') return false;
+  const doc = document as Document & {
+    fullscreenEnabled?: boolean;
+    webkitFullscreenEnabled?: boolean;
+    mozFullScreenEnabled?: boolean;
+    msFullscreenEnabled?: boolean;
+  };
+  const enabled =
+    doc.fullscreenEnabled ??
+    doc.webkitFullscreenEnabled ??
+    doc.mozFullScreenEnabled ??
+    doc.msFullscreenEnabled ??
+    true;
+  if (!enabled) return false;
   const el = document.documentElement as HTMLElement & {
     webkitRequestFullscreen?: () => Promise<void> | void;
     mozRequestFullScreen?: () => Promise<void> | void;
@@ -48,7 +61,20 @@ export function isFullscreenApiSupported(): boolean {
   );
 }
 
-export async function enterFullscreen(lockLandscapeOnTouch = false): Promise<boolean> {
+function tryLockEscapeKey(): void {
+  try {
+    const nav = navigator as Navigator & {
+      keyboard?: { lock?: (keys?: string[]) => Promise<void> };
+    };
+    if (nav.keyboard?.lock) {
+      void nav.keyboard.lock(['Escape']).catch(() => {});
+    }
+  } catch {
+    // Ignore when unsupported or inside restricted iframes
+  }
+}
+
+export async function enterFullscreen(lockLandscapeOnTouch = true): Promise<boolean> {
   if (typeof document === 'undefined') return false;
   try {
     const el = document.documentElement as HTMLElement & {
@@ -57,7 +83,7 @@ export async function enterFullscreen(lockLandscapeOnTouch = false): Promise<boo
       msRequestFullscreen?: () => Promise<void> | void;
     };
 
-    if (!isFullscreenActive()) {
+    if (!isFullscreenActive() && isFullscreenApiSupported()) {
       if (el.requestFullscreen) {
         try {
           await el.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions);
@@ -73,8 +99,13 @@ export async function enterFullscreen(lockLandscapeOnTouch = false): Promise<boo
       }
     }
 
+    if (isFullscreenActive()) {
+      tryLockEscapeKey();
+    }
+
     if (
       lockLandscapeOnTouch &&
+      typeof window !== 'undefined' &&
       window.matchMedia?.('(pointer:coarse)').matches &&
       screen.orientation &&
       'lock' in screen.orientation
@@ -90,7 +121,7 @@ export async function enterFullscreen(lockLandscapeOnTouch = false): Promise<boo
     }
     return isFullscreenActive();
   } catch {
-    return false;
+    return isFullscreenActive();
   }
 }
 
@@ -116,10 +147,126 @@ export async function exitFullscreen(): Promise<void> {
   }
 }
 
-export async function toggleFullscreen(lockLandscapeOnTouch = false): Promise<boolean> {
-  if (isFullscreenActive()) {
-    await exitFullscreen();
-    return false;
-  }
+/**
+ * Enforces permanent fullscreen: always activates/restores fullscreen
+ * rather than exiting it.
+ */
+export async function toggleFullscreen(lockLandscapeOnTouch = true): Promise<boolean> {
   return enterFullscreen(lockLandscapeOnTouch);
+}
+
+/**
+ * Installs permanent fullscreen listeners across the entire app:
+ * - Attempts fullscreen immediately on mount.
+ * - Re-enters fullscreen automatically on the first (and any subsequent)
+ *   user gesture whenever the browser is not in fullscreen.
+ * - Keeps keyboard Escape locked (when supported) so ESC pauses the match
+ *   instead of breaking fullscreen.
+ */
+export function installPermanentFullscreen(
+  onChange?: (active: boolean) => void,
+): () => void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return () => {};
+  }
+
+  let lastAttemptAt = 0;
+  let inFlight = false;
+  const isTouch = window.matchMedia?.('(pointer:coarse)').matches ?? false;
+
+  const notify = () => {
+    const active = isFullscreenActive();
+    if (active) {
+      tryLockEscapeKey();
+    }
+    onChange?.(active);
+  };
+
+  const attemptEnter = (force = false) => {
+    if (isFullscreenActive()) {
+      tryLockEscapeKey();
+      return;
+    }
+    if (!isFullscreenApiSupported()) return;
+    const now = performance.now();
+    if (!force && (inFlight || now - lastAttemptAt < 400)) return;
+    lastAttemptAt = now;
+    inFlight = true;
+    void enterFullscreen(isTouch)
+      .then(() => {
+        notify();
+      })
+      .finally(() => {
+        inFlight = false;
+      });
+  };
+
+  const onPointerOrTouch = () => {
+    attemptEnter(false);
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (
+      e.key === 'Escape' ||
+      e.key === 'Tab' ||
+      e.key === 'Meta' ||
+      e.key === 'Alt' ||
+      e.key === 'Control' ||
+      e.key === 'Shift'
+    ) {
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+    attemptEnter(false);
+  };
+
+  const onVisibilityOrFocus = () => {
+    notify();
+    if (document.visibilityState === 'visible') {
+      attemptEnter(false);
+    }
+  };
+
+  document.addEventListener('fullscreenchange', notify);
+  document.addEventListener('webkitfullscreenchange', notify);
+  document.addEventListener('mozfullscreenchange', notify);
+  document.addEventListener('MSFullscreenChange', notify);
+  document.addEventListener('visibilitychange', onVisibilityOrFocus);
+  window.addEventListener('focus', onVisibilityOrFocus);
+  window.addEventListener('resize', notify);
+  window.addEventListener('orientationchange', notify);
+
+  window.addEventListener('pointerdown', onPointerOrTouch, { capture: true, passive: true });
+  window.addEventListener('click', onPointerOrTouch, { capture: true, passive: true });
+  window.addEventListener('touchstart', onPointerOrTouch, { capture: true, passive: true });
+  window.addEventListener('keydown', onKeyDown, { capture: true, passive: true });
+
+  // Attempt immediately on load (succeeds in standalone/permissive contexts)
+  attemptEnter(true);
+  notify();
+
+  return () => {
+    document.removeEventListener('fullscreenchange', notify);
+    document.removeEventListener('webkitfullscreenchange', notify);
+    document.removeEventListener('mozfullscreenchange', notify);
+    document.removeEventListener('MSFullscreenChange', notify);
+    document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+    window.removeEventListener('focus', onVisibilityOrFocus);
+    window.removeEventListener('resize', notify);
+    window.removeEventListener('orientationchange', notify);
+
+    window.removeEventListener('pointerdown', onPointerOrTouch, { capture: true });
+    window.removeEventListener('click', onPointerOrTouch, { capture: true });
+    window.removeEventListener('touchstart', onPointerOrTouch, { capture: true });
+    window.removeEventListener('keydown', onKeyDown, { capture: true });
+  };
 }

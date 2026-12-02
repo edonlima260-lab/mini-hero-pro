@@ -79,6 +79,12 @@ const MAP_VISUALS: Record<
     terrainMeta: string;
   }
 > = {
+  novo_recomeco: {
+    image: storeEventTacticalPassImg,
+    tintClass: 'from-sky-950/35 via-slate-950/25 to-[#050912]',
+    fallbackGradient: 'from-sky-900 via-cyan-950 to-slate-950',
+    terrainMeta: 'Cidade Central · Favela do Morro · Delegacia & Heliponto · Fazendas · Porto',
+  },
   bermuda: {
     image: lobbyNewsUpdateImg,
     tintClass: 'from-amber-950/35 via-slate-950/30 to-[#050912]',
@@ -145,8 +151,8 @@ export const CinematicModeSelectorModal: React.FC<CinematicModeSelectorModalProp
     onUiClick();
     const nextMap: MapId =
       fmt === 'br'
-        ? loadout.mapId === 'ilha_tropical'
-          ? 'ilha_tropical'
+        ? loadout.mapId === 'ilha_tropical' || loadout.mapId === 'novo_recomeco'
+          ? loadout.mapId
           : 'bermuda'
         : loadout.mapId || 'bermuda';
     onUpdateLoadout({ gameFormat: fmt, mapId: nextMap });
@@ -162,7 +168,7 @@ export const CinematicModeSelectorModal: React.FC<CinematicModeSelectorModalProp
 
   return (
     <div
-      className="fixed inset-0 z-40 pointer-events-auto bg-[#04070f]/82 backdrop-blur-md flex items-center justify-center p-2.5 sm:p-5"
+      className="fixed inset-0 z-40 pointer-events-auto bg-[#04070f]/92 flex items-center justify-center p-2.5 sm:p-5"
       onClick={onClose}
     >
       <div

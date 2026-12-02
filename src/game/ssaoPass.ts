@@ -18,13 +18,13 @@ export class DepthSSAOPass extends Pass {
   private fsQuad: FullScreenQuad;
   private fullWidth: number;
   private fullHeight: number;
-  private resolutionScale = 0.5;
+  private resolutionScale = 0.4;
 
   public intensity = 0.74;
   public radius = 1.55;
   public bias = 0.032;
-  public maxDistance = 145.0;
-  public sampleCount = 12;
+  public maxDistance = 125.0;
+  public sampleCount = 6;
 
   constructor(camera: THREE.PerspectiveCamera, width: number, height: number) {
     super();
@@ -252,22 +252,26 @@ export class DepthSSAOPass extends Pass {
           float centerZ = linearizeDepth(centerDepth);
           float depthTol = max(centerZ * 0.042, 0.14);
 
-          // 9-tap depth-aware cross-bilateral filter: silky smooth AO with zero edge bleeding
-          float aoSum = 0.0;
-          float wSum = 0.0;
+          // Fast 5-tap depth-aware cross-bilateral filter (center + 4 cardinals: 45% fewer texture fetches)
+          float centerAo = texture2D(tAO, vUv).r;
+          float aoSum = centerAo * 1.6;
+          float wSum = 1.6;
 
-          for (int y = -1; y <= 1; y++) {
-            for (int x = -1; x <= 1; x++) {
-              vec2 off = vec2(float(x), float(y)) * uAoTexelSize;
-              vec2 sUv = clamp(vUv + off, vec2(0.001), vec2(0.999));
-              float sAo = texture2D(tAO, sUv).r;
-              float sZ = linearizeDepth(texture2D(tDepth, sUv).r);
-              float zDiff = (centerZ - sZ) / depthTol;
-              float spatialW = (x == 0 && y == 0) ? 1.5 : (x == 0 || y == 0 ? 1.0 : 0.7);
-              float w = spatialW * exp(-zDiff * zDiff * 3.2);
-              aoSum += sAo * w;
-              wSum += w;
-            }
+          vec2 off0 = vec2(uAoTexelSize.x, 0.0);
+          vec2 off1 = vec2(0.0, uAoTexelSize.y);
+          vec2 uvs[4];
+          uvs[0] = clamp(vUv + off0, vec2(0.001), vec2(0.999));
+          uvs[1] = clamp(vUv - off0, vec2(0.001), vec2(0.999));
+          uvs[2] = clamp(vUv + off1, vec2(0.001), vec2(0.999));
+          uvs[3] = clamp(vUv - off1, vec2(0.001), vec2(0.999));
+
+          for (int k = 0; k < 4; k++) {
+            float sAo = texture2D(tAO, uvs[k]).r;
+            float sZ = linearizeDepth(texture2D(tDepth, uvs[k]).r);
+            float zDiff = (centerZ - sZ) / depthTol;
+            float w = exp(-zDiff * zDiff * 3.0);
+            aoSum += sAo * w;
+            wSum += w;
           }
 
           float ao = wSum > 0.0001 ? (aoSum / wSum) : 1.0;

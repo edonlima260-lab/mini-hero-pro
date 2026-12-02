@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -62,7 +62,7 @@ import {
   mergeHudLayout,
   resolveRankTier,
 } from '../game/constants';
-import { isFullscreenActive, toggleFullscreen } from '../game/fullscreen';
+import { enterFullscreen, isFullscreenActive } from '../game/fullscreen';
 import { VerifiedVBadge } from './VerifiedVBadge';
 import {
   CLASSIC_MODE_EMBLEM_URL,
@@ -321,7 +321,10 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
     return undefined;
   }, [hud.hp]);
 
-  const ownedEmotes = EMOTES.filter((em) => isEmoteOwned(em, ownedItems));
+  const ownedEmotes = useMemo(
+    () => EMOTES.filter((em) => isEmoteOwned(em, ownedItems)),
+    [ownedItems],
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -397,7 +400,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
       const code = e.code;
-      if (code === 'Tab' || code === 'KeyI' || code === 'KeyB') {
+      if (code === 'Tab' || code === 'KeyI') {
         e.preventDefault();
         setInventoryOpen((prev) => {
           const next = !prev;
@@ -449,7 +452,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
       onToggleFullscreen();
     } else {
       const isTouch = window.matchMedia?.('(pointer:coarse)').matches ?? false;
-      void toggleFullscreen(isTouch).then(setLocalFullscreen);
+      void enterFullscreen(isTouch).then(setLocalFullscreen);
     }
   };
 
@@ -1217,10 +1220,14 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                   <button
                     data-hud-interactive="true"
                     onClick={handleFullscreenClick}
-                    className="pointer-events-auto w-7 h-7 sm:w-8 sm:h-8 rounded bg-slate-900/90 border border-white/15 text-sky-300 flex items-center justify-center hover:border-sky-400/70 transition-colors cursor-pointer"
-                    title={fullscreenOn ? 'Sair da Tela Cheia' : 'Ativar Tela Cheia'}
+                    className={`pointer-events-auto w-7 h-7 sm:w-8 sm:h-8 rounded border flex items-center justify-center transition-colors cursor-pointer ${
+                      fullscreenOn
+                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300 hover:border-emerald-300'
+                        : 'bg-slate-900/90 border-white/15 text-sky-300 hover:border-sky-400/70'
+                    }`}
+                    title={fullscreenOn ? 'Tela Cheia Permanente Ativa' : 'Ativar Tela Cheia Permanente'}
                   >
-                    {fullscreenOn ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                    <Maximize2 className="w-3.5 h-3.5" />
                   </button>
                   {!isSpectating && hud.airState === 0 && !hud.inVehicle && (
                     <div className="relative">
@@ -4033,12 +4040,12 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                     onClick={handleFullscreenClick}
                     className={`flex items-center gap-1.5 px-3 py-1.5 rounded border text-xs font-semibold cursor-pointer ${
                       fullscreenOn
-                        ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                        ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
                         : 'bg-slate-900 border-white/10 text-slate-300 hover:text-white'
                     }`}
                   >
-                    {fullscreenOn ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-                    <span>Tela Cheia: {fullscreenOn ? 'Ativa' : 'Ativar'}</span>
+                    <Maximize2 className="w-3.5 h-3.5" />
+                    <span>Tela Cheia: {fullscreenOn ? 'Permanente' : 'Ativar'}</span>
                   </button>
                 </div>
 

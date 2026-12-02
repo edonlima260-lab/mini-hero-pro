@@ -214,6 +214,8 @@ interface MatchHudProps {
   onPickupNearbyLoot?: (uid: string) => void;
   ownedItems?: string[];
   onPlayEmote?: (id: EmoteId) => void;
+  onPeek?: (dir: -1 | 0 | 1) => void;
+  onHoldBreath?: (active: boolean) => void;
 }
 
 export const MatchHud: React.FC<MatchHudProps> = React.memo(({
@@ -285,6 +287,8 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
   onPickupNearbyLoot,
   ownedItems = [],
   onPlayEmote,
+  onPeek,
+  onHoldBreath,
 }) => {
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const teammateOverlayRef = useRef<HTMLDivElement | null>(null);
@@ -814,6 +818,81 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
             </div>
           )}
 
+          {/* Sniper Hold-Breath Stamina & Interactive Peek Controls */}
+          <div
+            data-hud-interactive="true"
+            className="absolute left-1/2 bottom-[10.5vh] -translate-x-1/2 flex items-center gap-2 font-mono-num pointer-events-auto"
+          >
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                onPeek?.(-1);
+              }}
+              className={`px-2.5 py-2 rounded border text-[10px] font-bold tracking-wider uppercase transition-colors ${
+                hud.peekDir === -1
+                  ? 'bg-amber-500/30 border-amber-400 text-amber-200'
+                  : 'bg-slate-950/85 border-white/15 text-slate-300 hover:border-amber-400/60'
+              }`}
+              aria-label="Inclinar à esquerda"
+            >
+              ◄ Q
+            </button>
+
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                onHoldBreath?.(true);
+              }}
+              onPointerUp={(e) => {
+                e.stopPropagation();
+                onHoldBreath?.(false);
+              }}
+              onPointerCancel={() => onHoldBreath?.(false)}
+              onPointerLeave={() => onHoldBreath?.(false)}
+              className="flex flex-col items-center gap-1 px-3 py-1.5 rounded bg-slate-950/88 border border-white/15 min-w-[176px] active:border-sky-400/70"
+            >
+              <div className="w-full flex items-center justify-between text-[10px] font-bold tracking-wider uppercase">
+                <span className={hud.breathHolding ? 'text-sky-300' : 'text-slate-300'}>
+                  {hud.breathHolding ? 'FÔLEGO PRESO' : 'FÔLEGO [SHIFT]'}
+                </span>
+                <span className={hud.breathHolding ? 'text-sky-200' : 'text-slate-400'}>
+                  {Math.round(hud.breathPct ?? 100)}%
+                </span>
+              </div>
+              <div className="w-full h-1.5 rounded-sm bg-slate-900 overflow-hidden border border-white/10">
+                <div
+                  className="h-full transition-all duration-75"
+                  style={{
+                    width: `${Math.max(0, Math.min(100, Math.round(hud.breathPct ?? 100)))}%`,
+                    backgroundColor: hud.breathHolding
+                      ? '#38bdf8'
+                      : (hud.breathPct ?? 100) < 28
+                        ? '#ef4444'
+                        : '#94a3b8',
+                  }}
+                />
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                onPeek?.(1);
+              }}
+              className={`px-2.5 py-2 rounded border text-[10px] font-bold tracking-wider uppercase transition-colors ${
+                hud.peekDir === 1
+                  ? 'bg-amber-500/30 border-amber-400 text-amber-200'
+                  : 'bg-slate-950/85 border-white/15 text-slate-300 hover:border-amber-400/60'
+              }`}
+              aria-label="Inclinar à direita"
+            >
+              E ►
+            </button>
+          </div>
+
           <span
             className={`absolute right-[14vw] bottom-[14vh] font-display text-xl font-bold drop-shadow ${
               hud.thermalActive ? 'text-orange-400' : 'text-amber-300'
@@ -823,6 +902,43 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
           </span>
         </div>
       )}
+
+      {/* Tactical Peek Controls when aiming (ADS) or currently leaning outside sniper scope */}
+      {!isSpectating && !hud.scoped && !hud.inVehicle && !hud.droneActive && !hud.paused && (hud.ads || Boolean(hud.peekDir)) ? (
+        <div
+          data-hud-interactive="true"
+          className="fixed left-1/2 top-[13.5vh] -translate-x-1/2 z-20 flex items-center gap-1.5 font-mono-num pointer-events-auto"
+        >
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onPeek?.(-1);
+            }}
+            className={`px-2.5 py-1 rounded border text-[10px] font-bold tracking-widest uppercase transition-colors ${
+              hud.peekDir === -1
+                ? 'bg-amber-500/35 border-amber-400 text-amber-200'
+                : 'bg-slate-950/80 border-white/15 text-slate-300 hover:border-amber-400/50'
+            }`}
+          >
+            ◄ PEEK [Q]
+          </button>
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onPeek?.(1);
+            }}
+            className={`px-2.5 py-1 rounded border text-[10px] font-bold tracking-widest uppercase transition-colors ${
+              hud.peekDir === 1
+                ? 'bg-amber-500/35 border-amber-400 text-amber-200'
+                : 'bg-slate-950/80 border-white/15 text-slate-300 hover:border-amber-400/50'
+            }`}
+          >
+            PEEK [E] ►
+          </button>
+        </div>
+      ) : null}
 
       {/* Holographic Reflex Sights (Variants 1 = Red Dot, 2 = EOTech Cyan, 3 = Holo 2x Green) */}
       {!isSpectating && !hud.scoped && hud.ads && hud.scopeVariant >= 1 && hud.scopeVariant <= 3 && !hud.droneActive && (() => {
@@ -2526,10 +2642,12 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
             const speedRatio = Math.max(0, Math.min(1, speedKmh / maxKmh));
             const fuelPct = Math.max(0, Math.min(100, Math.round(hud.vehicleFuelPct)));
             const nitroPct = Math.max(0, Math.min(100, Math.round(hud.vehicleNitroPct ?? 100)));
+            const vehHpPct = Math.max(0, Math.min(100, Math.round(hud.vehicleHpPct ?? 100)));
             const rpmPct = Math.max(0, Math.min(100, Math.round(hud.vehicleRpmPct ?? speedRatio * 100)));
             const gearLabel = hud.vehicleGear || (speedKmh > 2 ? '1' : 'N');
             const isLowFuel = fuelPct > 0 && fuelPct < 20;
             const isEmptyFuel = fuelPct <= 0;
+            const isCriticalVehHp = vehHpPct <= 30;
             const arcLen = 169.65;
             const arcOffset = arcLen * (1 - speedRatio);
             const speedColor = isEmptyFuel
@@ -2542,6 +2660,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                     ? '#fb923c'
                     : accent;
             const fuelBarColor = isEmptyFuel || isLowFuel ? '#ef4444' : fuelPct < 45 ? '#fbbf24' : '#10b981';
+            const vehHpBarColor = vehHpPct <= 30 ? '#ef4444' : vehHpPct <= 60 ? '#f59e0b' : '#22c55e';
             const vehicleLabel =
               hud.vehicleName ||
               (isHeli
@@ -2557,26 +2676,30 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                 className={`pointer-events-auto w-full max-w-[490px] px-3 py-2 sm:px-3.5 sm:py-2.5 ${panelShapeClass}`}
                 style={{
                   ...plateStyle(true),
-                  borderColor: hud.vehicleBoosting
-                    ? 'rgba(56,189,248,0.85)'
-                    : isMoto
-                      ? 'rgba(251,146,60,0.65)'
-                      : 'rgba(148,163,184,0.35)',
+                  borderColor: isCriticalVehHp
+                    ? 'rgba(239,68,68,0.85)'
+                    : hud.vehicleBoosting
+                      ? 'rgba(56,189,248,0.85)'
+                      : isMoto
+                        ? 'rgba(251,146,60,0.65)'
+                        : 'rgba(148,163,184,0.35)',
                 }}
               >
-                {(isLowFuel || isEmptyFuel) && (
+                {(isLowFuel || isEmptyFuel || isCriticalVehHp) && (
                   <div
                     className={`mb-1.5 px-2.5 py-1 rounded border flex items-center justify-center gap-1.5 text-[10px] sm:text-[11px] font-display font-bold uppercase tracking-wider ${
-                      isEmptyFuel
+                      isEmptyFuel || isCriticalVehHp
                         ? 'bg-red-950/90 border-red-400 text-red-200'
                         : 'bg-amber-950/90 border-amber-400 text-amber-200'
                     }`}
                   >
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                     <span>
-                      {isEmptyFuel
-                        ? 'TANQUE VAZIO — REABASTEÇA NUM GALÃO!'
-                        : `COMBUSTÍVEL BAIXO (${fuelPct}%) — PROCURE GALÃO`}
+                      {isCriticalVehHp
+                        ? `MOTOR EM CHAMAS (${vehHpPct}%) — ABANDONE O VEÍCULO!`
+                        : isEmptyFuel
+                          ? 'TANQUE VAZIO — REABASTEÇA NUM GALÃO!'
+                          : `COMBUSTÍVEL BAIXO (${fuelPct}%) — PROCURE GALÃO`}
                     </span>
                   </div>
                 )}
@@ -2681,7 +2804,32 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                       </div>
                     )}
 
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <div>
+                        <div className="flex items-center justify-between text-[10px] font-mono-num mb-0.5">
+                          <span className="inline-flex items-center gap-1 text-slate-300">
+                            <Shield className="w-3 h-3" /> CHASSI
+                          </span>
+                          <span
+                            className={
+                              isCriticalVehHp
+                                ? 'text-red-400 font-bold'
+                                : vehHpPct <= 60
+                                  ? 'text-amber-300 font-bold'
+                                  : 'text-emerald-300 font-bold'
+                            }
+                          >
+                            {vehHpPct}%
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-sm bg-slate-950 border border-white/15 overflow-hidden">
+                          <div
+                            className="h-full transition-all duration-150"
+                            style={{ width: `${vehHpPct}%`, backgroundColor: vehHpBarColor }}
+                          />
+                        </div>
+                      </div>
+
                       <div>
                         <div className="flex items-center justify-between text-[10px] font-mono-num mb-0.5">
                           <span className="inline-flex items-center gap-1 text-slate-300">

@@ -72,9 +72,29 @@ export const TacticalPostShader = {
       vec2 dir = dist > 0.0001 ? (centered / dist) : vec2(0.0);
 
       vec2 sampleCoord = vUv;
-      if (uRainLens > 0.05 && dist > 0.24) {
+      float rainSpec = 0.0;
+      if (uRainLens > 0.05 && dist > 0.18) {
+        // Multi-scale procedural raindrop beads sliding down the camera lens
+        vec2 uvGrid1 = vec2(vUv.x * 16.0, vUv.y * 8.5 + uTime * 0.42);
+        vec2 cell1 = floor(uvGrid1);
+        vec2 f1 = fract(uvGrid1) - 0.5;
+        float r1 = hash12(cell1);
+        float dropY = sin(uTime * (1.2 + r1 * 1.4) + r1 * 6.283) * 0.18;
+        vec2 d1 = f1 - vec2((r1 - 0.5) * 0.42, dropY);
+        float bead1 = smoothstep(0.24, 0.06, length(d1 * vec2(1.0, 0.72))) * step(0.56, r1);
+
+        vec2 uvGrid2 = vec2(vUv.x * 28.0 + 7.3, vUv.y * 15.0 + uTime * 0.78);
+        vec2 cell2 = floor(uvGrid2);
+        vec2 f2 = fract(uvGrid2) - 0.5;
+        float r2 = hash12(cell2 + 19.7);
+        vec2 d2 = f2 - vec2((r2 - 0.5) * 0.45, 0.0);
+        float bead2 = smoothstep(0.22, 0.05, length(d2 * vec2(1.0, 0.78))) * step(0.64, r2);
+
+        float edgeMask = smoothstep(0.18, 0.62, dist) * clamp(uRainLens, 0.0, 1.0);
+        vec2 refractOff = (d1 * bead1 * 0.022 + d2 * bead2 * 0.014) * edgeMask;
         float dropletWave = sin(vUv.x * 46.0 + uTime * 2.4) * cos(vUv.y * 28.0 - uTime * 5.2);
-        sampleCoord += dir * dropletWave * 0.0014 * uRainLens * radialWeight;
+        sampleCoord = clamp(sampleCoord + refractOff + dir * dropletWave * 0.0012 * edgeMask, vec2(0.002), vec2(0.998));
+        rainSpec = (bead1 * 0.16 + bead2 * 0.11) * edgeMask;
       }
 
       vec4 centerSample = texture2D(tDiffuse, sampleCoord);
@@ -85,6 +105,9 @@ export const TacticalPostShader = {
         col.b = texture2D(tDiffuse, sampleCoord - dir * ca).b;
       } else {
         col = centerSample.rgb;
+      }
+      if (rainSpec > 0.001) {
+        col += vec3(0.78, 0.88, 1.0) * rainSpec;
       }
 
       // 2. Engine 5.0 STP / RCAS Sharpening + Local Cavity Micro-AO Clarity + HDR Highlight Halation

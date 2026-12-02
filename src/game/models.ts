@@ -923,6 +923,13 @@ export interface VehicleObject {
   lightsOn: boolean;
   fuel: number;
   maxFuel: number;
+  hp: number;
+  maxHp: number;
+  pitchTilt: number;
+  rollTilt: number;
+  prevSp: number;
+  trackTimer: number;
+  smokeTimer: number;
 }
 
 // Shared lightweight vertex-color PBR materials for LOD1/LOD2 distance proxies (zero extra shader compilations)
@@ -4497,6 +4504,13 @@ export function buildVehicle(car: 0 | 1 | 2, x: number, z: number, yaw: number, 
     lightsOn: false,
     fuel: 100,
     maxFuel: 100,
+    hp: car === 2 ? 320 : car === 1 ? 260 : 180,
+    maxHp: car === 2 ? 320 : car === 1 ? 260 : 180,
+    pitchTilt: 0,
+    rollTilt: 0,
+    prevSp: 0,
+    trackTimer: 0,
+    smokeTimer: 0,
   };
 }
 

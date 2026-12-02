@@ -784,6 +784,9 @@ export interface HudSnapshot {
   ads: boolean;
   scoped: boolean;
   scopeZoomLabel: string;
+  peekDir?: -1 | 0 | 1;
+  breathPct?: number;
+  breathHolding?: boolean;
   thermalActive: boolean;
   thermalTargets: ThermalTargetHud[];
   zombiesAlive: number;
@@ -793,6 +796,7 @@ export interface HudSnapshot {
   vehicleSpeedKmh: number;
   vehicleMaxSpeedKmh: number;
   vehicleFuelPct: number;
+  vehicleHpPct?: number;
   vehicleRpmPct: number;
   vehicleGear: string;
   vehicleNitroPct: number;

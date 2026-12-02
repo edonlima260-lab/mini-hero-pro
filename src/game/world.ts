@@ -39,9 +39,23 @@ export interface ColliderBox {
   disabled?: boolean;
   ice?: boolean;
   glassWindowId?: number;
+  woodCrateId?: number;
+  penetrable?: boolean;
   hp?: number;
   m?: THREE.Mesh;
   oriented?: OrientedRect;
+}
+
+export interface BreakableCrateObj {
+  id: number;
+  mesh: THREE.Group;
+  collider: ColliderBox;
+  x: number;
+  y: number;
+  z: number;
+  hp: number;
+  maxHp: number;
+  broken: boolean;
 }
 
 export interface RoofSurface {
@@ -175,6 +189,7 @@ export interface WorldData {
     uFoliageTime: { value: number };
     uWindStrength: { value: number };
     uPlayerPos: { value: THREE.Vector3 };
+    uVehiclePos: { value: THREE.Vector4 };
   };
   grassInstanced: THREE.InstancedMesh | null;
   shrubInstanced: THREE.InstancedMesh | null;
@@ -194,6 +209,10 @@ export interface WorldData {
   getQuadtreeStats: () => QuadtreeLayerStats;
   setGlassWindowBroken: (winId: number, broken: boolean) => void;
   resetAllGlassWindows: () => void;
+  breakableCrates: BreakableCrateObj[];
+  damageBreakableCrate: (crateId: number, dmg: number) => { brokenNow: boolean; x: number; y: number; z: number } | null;
+  resetAllBreakableCrates: () => void;
+  isIndoors: (x: number, y: number, z: number) => boolean;
   spawnA?: [number, number, number][];
   spawnB?: [number, number, number][];
   buyBarriers?: ColliderBox[];
@@ -1854,6 +1873,7 @@ export function buildWorld(
     uFoliageTime: { value: 0 },
     uWindStrength: { value: 1.0 },
     uPlayerPos: { value: new THREE.Vector3(0, -100, 0) },
+    uVehiclePos: { value: new THREE.Vector4(0, -100, 0, 0) },
   };
   // GPU-animated weather uniforms (zero per-frame JS vertex loops or VBO uploads on PC/Android/iOS)
   const weatherUniforms = {
@@ -3138,6 +3158,7 @@ export function buildWorld(
       const doorCol: ColliderBox = [x - 1.58, z2 - t - 0.05, x + 1.58, z2 + 0.05, doorFloorY + 2.8];
       doorCol.minY = doorFloorY;
       doorCol.disabled = false;
+      doorCol.penetrable = true;
       colliders.push(doorCol);
       doors.push({
         id: doorIdSeq++,
@@ -5874,15 +5895,16 @@ export function buildWorld(
       metalness: 0.0,
       envMapIntensity: 0.34,
     });
-    mat.customProgramCacheKey = () => `${key}-engine6-8k-v1`;
+    mat.customProgramCacheKey = () => `${key}-engine6-8k-v2`;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uFoliageTime = foliageUniforms.uFoliageTime;
       shader.uniforms.uWindStrength = foliageUniforms.uWindStrength;
       shader.uniforms.uPlayerPos = foliageUniforms.uPlayerPos;
+      shader.uniforms.uVehiclePos = foliageUniforms.uVehiclePos;
       shader.uniforms.uSunDir = waterUniforms.uWaterSunDir;
       shader.uniforms.uGrassRain = weatherUniforms.uRainOpacity;
       shader.vertexShader =
-        `uniform float uFoliageTime;\nuniform float uWindStrength;\nuniform vec3 uPlayerPos;\nvarying vec3 vGrassWorldPos;\nvarying float vGrassTip;\nvarying float vGrassWave;\n` +
+        `uniform float uFoliageTime;\nuniform float uWindStrength;\nuniform vec3 uPlayerPos;\nuniform vec4 uVehiclePos;\nvarying vec3 vGrassWorldPos;\nvarying float vGrassTip;\nvarying float vGrassWave;\n` +
         shader.vertexShader;
       shader.vertexShader = shader.vertexShader.replace(
         '#include <begin_vertex>',
@@ -5905,15 +5927,27 @@ export function buildWorld(
         transformed.x += gustTotal * tipSq;
         transformed.z += gustTotal * 0.72 * tipSq;
 
-        // Real-time GPU player-walk grass parting & elastic spring bend (zero CPU overhead)
+        // Real-time GPU player-walk grass & bush parting + elastic spring bend (zero CPU overhead)
         vec2 toBlade = iWorld.xz - uPlayerPos.xz;
         float pDist = length(toBlade);
         float vAlign = smoothstep(2.6, 0.45, abs(iWorld.y - uPlayerPos.y));
-        float pPush = (1.0 - smoothstep(0.22, 1.95, pDist)) * vAlign;
+        float pPush = (1.0 - smoothstep(0.20, 2.25, pDist)) * vAlign;
         vec2 pushDir = toBlade / max(pDist, 0.001);
-        transformed.x += pushDir.x * pPush * 0.62 * tipSq;
-        transformed.z += pushDir.y * pPush * 0.62 * tipSq;
-        transformed.y -= pPush * 0.24 * tipSq;
+        transformed.x += pushDir.x * pPush * 0.72 * tipSq;
+        transformed.z += pushDir.y * pPush * 0.72 * tipSq;
+        transformed.y -= pPush * 0.30 * tipSq;
+
+        // Real-time GPU vehicle tire/chassis foliage flattening when driving off-road
+        if (uVehiclePos.w > 0.1) {
+          vec2 toVeh = iWorld.xz - uVehiclePos.xz;
+          float vDist = length(toVeh);
+          float vAlignV = smoothstep(3.2, 0.6, abs(iWorld.y - uVehiclePos.y));
+          float vPush = (1.0 - smoothstep(0.4, uVehiclePos.w, vDist)) * vAlignV;
+          vec2 vDir = toVeh / max(vDist, 0.001);
+          transformed.x += vDir.x * vPush * 0.95 * tipSq;
+          transformed.z += vDir.y * vPush * 0.95 * tipSq;
+          transformed.y -= vPush * 0.46 * tipSq;
+        }
 
         vGrassWorldPos = iWorld + transformed;
         vGrassTip = tipMask;
@@ -6185,6 +6219,36 @@ export function buildWorld(
     const reedLod1Geo = new THREE.ConeGeometry(0.2, 1.35, 3);
     reedLod1Geo.translate(0, 0.65, 0);
     const reedMat = new THREE.MeshStandardMaterial({ color: 0x4f7d32, roughness: 0.85 });
+    reedMat.customProgramCacheKey = () => 'lake-reeds-bend-v1';
+    reedMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uFoliageTime = foliageUniforms.uFoliageTime;
+      shader.uniforms.uWindStrength = foliageUniforms.uWindStrength;
+      shader.uniforms.uPlayerPos = foliageUniforms.uPlayerPos;
+      shader.uniforms.uVehiclePos = foliageUniforms.uVehiclePos;
+      shader.vertexShader =
+        `uniform float uFoliageTime;\nuniform float uWindStrength;\nuniform vec3 uPlayerPos;\nuniform vec4 uVehiclePos;\n` +
+        shader.vertexShader;
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `
+        #include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vec3 rWorld = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+        #else
+          vec3 rWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        #endif
+        float rTip = clamp(position.y / 1.35, 0.0, 1.0);
+        float rTipSq = rTip * rTip;
+        float rWave = sin(uFoliageTime * 2.1 + rWorld.x * 0.24 + rWorld.z * 0.19) * 0.14 * uWindStrength;
+        transformed.x += rWave * rTipSq;
+        vec2 rToP = rWorld.xz - uPlayerPos.xz;
+        float rDist = length(rToP);
+        float rPush = (1.0 - smoothstep(0.25, 2.1, rDist)) * smoothstep(2.6, 0.4, abs(rWorld.y - uPlayerPos.y));
+        transformed.xz += (rToP / max(rDist, 0.001)) * rPush * 0.72 * rTipSq;
+        transformed.y -= rPush * 0.25 * rTipSq;
+        `,
+      );
+    };
     const reedList: number[][] = lakeReedTransforms.map(([rx, rz, sc]) => [
       rx,
       0.03,
@@ -7093,6 +7157,133 @@ void main(){
     }
   }
 
+  // Destructible Tactical Wooden Cover Crates across POIs (Composite 4-part crates with real shatter physics)
+  const breakableCrates: BreakableCrateObj[] = [];
+  const crateGroupRoot = new THREE.Group();
+  worldGroup.add(crateGroupRoot);
+  {
+    const crateWoodMat = new THREE.MeshStandardMaterial({ color: 0x8d5e34, roughness: 0.88, metalness: 0.04 });
+    const crateFrameMat = new THREE.MeshStandardMaterial({ color: 0x5c3b1e, roughness: 0.82, metalness: 0.08 });
+    const crateStrapMat = new THREE.MeshStandardMaterial({ color: 0x2f343a, roughness: 0.44, metalness: 0.72 });
+    const coreGeo = new THREE.BoxGeometry(1.42, 1.32, 1.42);
+    const frameHGeo = new THREE.BoxGeometry(1.5, 0.14, 1.5);
+    const diagGeo = new THREE.BoxGeometry(1.48, 0.14, 0.12);
+    const strapGeo = new THREE.BoxGeometry(1.52, 0.06, 1.52);
+
+    const maxCrates = isClash ? 10 : 22;
+    for (let pi = 0; pi < pois.length && breakableCrates.length < maxCrates; pi++) {
+      const poi = pois[pi];
+      for (let attempt = 0; attempt < 6 && breakableCrates.length < maxCrates; attempt++) {
+        const ang = (pi * 2.1 + attempt * 1.37) % (Math.PI * 2);
+        const rad = 11 + (attempt % 3) * 7.5;
+        const cx = poi.x + Math.cos(ang) * rad;
+        const cz = poi.z + Math.sin(ang) * rad;
+        if (Math.abs(cx) > H - 24 || Math.abs(cz) > H - 24) continue;
+        if (!isFreeGround(cx, cz, 2.2)) continue;
+        const cy = groundHeight(cx, cz);
+        const grp = new THREE.Group();
+        grp.position.set(cx, cy, cz);
+
+        const body = new THREE.Mesh(coreGeo, crateWoodMat);
+        body.position.y = 0.66;
+        body.castShadow = false;
+        body.receiveShadow = true;
+        grp.add(body);
+
+        const topFrame = new THREE.Mesh(frameHGeo, crateFrameMat);
+        topFrame.position.y = 1.28;
+        grp.add(topFrame);
+        const botFrame = new THREE.Mesh(frameHGeo, crateFrameMat);
+        botFrame.position.y = 0.07;
+        grp.add(botFrame);
+
+        const strap = new THREE.Mesh(strapGeo, crateStrapMat);
+        strap.position.y = 0.68;
+        grp.add(strap);
+
+        const brace = new THREE.Mesh(diagGeo, crateFrameMat);
+        brace.position.set(0, 0.68, 0.71);
+        brace.rotation.z = 0.72;
+        grp.add(brace);
+
+        crateGroupRoot.add(grp);
+        const cid = breakableCrates.length;
+        const col: ColliderBox = [cx - 0.76, cz - 0.76, cx + 0.76, cz + 0.76, cy + 1.38];
+        col.minY = cy;
+        col.woodCrateId = cid;
+        col.penetrable = true;
+        colliders.push(col);
+        breakableCrates.push({
+          id: cid,
+          mesh: grp,
+          collider: col,
+          x: cx,
+          y: cy + 0.68,
+          z: cz,
+          hp: 65,
+          maxHp: 65,
+          broken: false,
+        });
+        break;
+      }
+    }
+    if (breakableCrates.length > 0) {
+      buildSpatialIndex();
+    }
+  }
+
+  const damageBreakableCrate = (
+    crateId: number,
+    dmg: number,
+  ): { brokenNow: boolean; x: number; y: number; z: number } | null => {
+    const cr = breakableCrates[crateId];
+    if (!cr || cr.broken) return null;
+    cr.hp -= dmg;
+    if (cr.hp <= 0) {
+      cr.broken = true;
+      cr.mesh.visible = false;
+      cr.collider.disabled = true;
+      return { brokenNow: true, x: cr.x, y: cr.y, z: cr.z };
+    }
+    // Subtle physical impact jolt on surviving crate
+    cr.mesh.rotation.y += (Math.random() - 0.5) * 0.08;
+    return { brokenNow: false, x: cr.x, y: cr.y, z: cr.z };
+  };
+
+  const resetAllBreakableCrates = (): void => {
+    for (let i = 0; i < breakableCrates.length; i++) {
+      const cr = breakableCrates[i];
+      cr.hp = cr.maxHp;
+      cr.broken = false;
+      cr.mesh.visible = true;
+      cr.mesh.rotation.y = 0;
+      cr.collider.disabled = false;
+    }
+  };
+
+  const isIndoors = (x: number, y: number, z: number): boolean => {
+    // Check shelters first (hangars, warehouses, gazebos)
+    for (let i = 0; i < shelters.length; i++) {
+      const sh = shelters[i];
+      if (x >= sh.x1 && x <= sh.x2 && z >= sh.z1 && z <= sh.z2 && y <= sh.roofY + 0.5) {
+        return true;
+      }
+    }
+    // Check house roof slabs directly overhead
+    const gx = Math.floor(x / SPATIAL_CELL);
+    const gz = Math.floor(z / SPATIAL_CELL);
+    const rBucket = roofGrid.get(spatialKey(gx, gz));
+    if (rBucket) {
+      for (let i = 0; i < rBucket.length; i++) {
+        const rf = rBucket[i];
+        if (x >= rf.x1 && x <= rf.x2 && z >= rf.z1 && z <= rf.z2 && y < rf.minY - 0.2 && rf.minY - y < 8.5) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
   // Run initial LOD pass around map center so Lobby/World compile has valid non-zero buffers
   updateLod(0, 0, 1.0, 260, 2, 2, true);
 
@@ -7133,6 +7324,10 @@ void main(){
     getQuadtreeStats,
     setGlassWindowBroken,
     resetAllGlassWindows,
+    breakableCrates,
+    damageBreakableCrate,
+    resetAllBreakableCrates,
+    isIndoors,
     spawnA: clashArena?.spawnA,
     spawnB: clashArena?.spawnB,
     buyBarriers: clashArena?.buyBarriers,

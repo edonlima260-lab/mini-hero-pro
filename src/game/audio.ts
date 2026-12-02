@@ -14,6 +14,7 @@ export interface FootstepPlayOptions {
   position?: SpatialVec3;
   isLocal?: boolean;
   maxDistance?: number;
+  occlusion?: number; // 0 = clear LOS, 1 = occluded behind wall/building
 }
 
 export interface ReloadPlayOptions {
@@ -22,6 +23,7 @@ export interface ReloadPlayOptions {
   position?: SpatialVec3;
   isLocal?: boolean;
   maxDistance?: number;
+  occlusion?: number;
 }
 
 export interface NearbyVehicleAudioSnapshot {
@@ -65,6 +67,9 @@ export class SoundEngine {
   private noiseBuf: AudioBuffer | null = null;
   private echoInput: GainNode | null = null;
   private echoConvolver: ConvolverNode | null = null;
+  private indoorReverbInput: GainNode | null = null;
+  private indoorReverbWet: GainNode | null = null;
+  private indoorFactor = 0;
   private lastDistantEchoAt = 0;
   private stepParity = 0;
   private listenerPos: SpatialVec3 = { x: 0, y: 2, z: 0 };
@@ -151,6 +156,50 @@ export class SoundEngine {
     return ir;
   }
 
+  private buildIndoorRoomIR(c: AudioContext): AudioBuffer {
+    // 0.85s tight concrete/hangar room impulse response with dense early slapback reflections
+    const dur = 0.85;
+    const sr = c.sampleRate;
+    const len = Math.floor(sr * dur);
+    const ir = c.createBuffer(2, len, sr);
+    const chL = ir.getChannelData(0);
+    const chR = ir.getChannelData(1);
+
+    const earlyTaps: [number, number, number][] = [
+      [0.011, 0.78, 0.56],
+      [0.019, 0.54, 0.74],
+      [0.029, 0.62, 0.48],
+      [0.041, 0.46, 0.60],
+      [0.058, 0.50, 0.42],
+      [0.079, 0.36, 0.44],
+      [0.106, 0.32, 0.28],
+    ];
+    for (let ti = 0; ti < earlyTaps.length; ti++) {
+      const [sec, gL, gR] = earlyTaps[ti];
+      const baseIdx = Math.floor(sec * sr);
+      const spread = Math.floor(0.006 * sr);
+      for (let k = 0; k < spread && baseIdx + k < len; k++) {
+        const env = Math.sin((k / spread) * Math.PI);
+        chL[baseIdx + k] += (Math.random() * 2 - 1) * env * gL;
+        chR[baseIdx + k] += (Math.random() * 2 - 1) * env * gR;
+      }
+    }
+
+    let lpL = 0;
+    let lpR = 0;
+    const tailStart = Math.floor(0.018 * sr);
+    for (let i = tailStart; i < len; i++) {
+      const tSec = i / sr;
+      const decay = Math.exp(-tSec * 5.2) * 0.44;
+      const coeff = Math.max(0.08, 0.58 * Math.exp(-tSec * 2.4));
+      lpL += (Math.random() * 2 - 1 - lpL) * coeff;
+      lpR += (Math.random() * 2 - 1 - lpR) * coeff;
+      chL[i] += lpL * decay;
+      chR[i] += lpR * decay;
+    }
+    return ir;
+  }
+
   private getCtx(): AudioContext | null {
     if (!this.enabled || typeof window === 'undefined') return null;
     try {
@@ -208,6 +257,23 @@ export class SoundEngine {
         echoOut.connect(comp);
         this.echoInput = echoIn;
         this.echoConvolver = conv;
+
+        // Shared indoor/hangar room convolution reverb bus (modulated smoothly by player indoor state)
+        const roomIn = this.ctx.createGain();
+        roomIn.gain.value = 1.0;
+        const roomHpf = this.ctx.createBiquadFilter();
+        roomHpf.type = 'highpass';
+        roomHpf.frequency.value = 130;
+        const roomConv = this.ctx.createConvolver();
+        roomConv.buffer = this.buildIndoorRoomIR(this.ctx);
+        const roomWet = this.ctx.createGain();
+        roomWet.gain.value = 0.0;
+        roomIn.connect(roomHpf);
+        roomHpf.connect(roomConv);
+        roomConv.connect(roomWet);
+        roomWet.connect(comp);
+        this.indoorReverbInput = roomIn;
+        this.indoorReverbWet = roomWet;
       }
       if (this.ctx.state === 'suspended') {
         void this.ctx.resume();
@@ -230,6 +296,21 @@ export class SoundEngine {
     if (category === 'footsteps') return this.footstepsBus || this.masterComp || c.destination;
     if (category === 'vehicles') return this.vehiclesBus || this.masterComp || c.destination;
     return this.weaponsBus || this.masterComp || c.destination;
+  }
+
+  /**
+   * Smoothly adapts acoustic room reverb when the player enters or leaves buildings/hangars.
+   */
+  public setEnvironmentAcoustics(indoorFactor: number): void {
+    const clamped = Math.max(0, Math.min(1, indoorFactor));
+    if (Math.abs(clamped - this.indoorFactor) < 0.02) return;
+    this.indoorFactor = clamped;
+    if (!this.ctx || !this.indoorReverbWet) return;
+    try {
+      this.indoorReverbWet.gain.setTargetAtTime(clamped * 0.42, this.ctx.currentTime, 0.12);
+    } catch {
+      // ignore
+    }
   }
 
   /**
@@ -305,6 +386,7 @@ export class SoundEngine {
     maxDistance: number,
     rolloffFactor: number,
     echoSendScale = 0.14,
+    occlusion = 0,
   ): {
     input: AudioNode;
     distMeters: number;
@@ -321,6 +403,7 @@ export class SoundEngine {
     }
     const distNorm = Math.max(0, Math.min(1, (distMeters - refDistance) / Math.max(1, maxDistance - refDistance)));
     const delaySec = distMeters > 10 ? Math.min(0.28, (distMeters - 10) / 343) : 0;
+    const occ = Math.max(0, Math.min(1, occlusion));
 
     // Real 3D Web Audio PannerNode with inverse-distance attenuation
     const panner = c.createPanner();
@@ -343,16 +426,18 @@ export class SoundEngine {
       legacyPanner.setPosition?.(pos.x, pos.y, pos.z);
     }
 
-    // Smooth distance taper near maxDistance so sources fade cleanly to zero at the edge of range
+    // Smooth distance taper + acoustic wall occlusion gain loss
     const edgeGain = c.createGain();
     const edgeFade = distNorm > 0.72 ? Math.max(0.001, 1 - (distNorm - 0.72) / 0.28) : 1.0;
-    edgeGain.gain.value = edgeFade;
+    edgeGain.gain.value = edgeFade * (1 - occ * 0.44);
 
-    // Atmospheric high-frequency air absorption low-pass filter (16 kHz close -> ~750 Hz far)
+    // Atmospheric high-frequency air absorption + concrete/wall occlusion muffling LPF
     const airLpf = c.createBiquadFilter();
     airLpf.type = 'lowpass';
-    airLpf.Q.value = 0.65;
-    airLpf.frequency.value = Math.max(680, 16500 * Math.pow(0.045, Math.pow(distNorm, 0.9)));
+    airLpf.Q.value = occ > 0.2 ? 0.85 : 0.65;
+    const airCutoff = Math.max(680, 16500 * Math.pow(0.045, Math.pow(distNorm, 0.9)));
+    const occCutoff = 640 + (1 - occ) * 14500;
+    airLpf.frequency.value = Math.min(airCutoff, occCutoff);
 
     airLpf.connect(panner);
     panner.connect(edgeGain);
@@ -360,9 +445,15 @@ export class SoundEngine {
 
     if (this.echoInput && echoSendScale > 0.01 && distNorm > 0.08) {
       const echoSend = c.createGain();
-      echoSend.gain.value = Math.min(0.45, echoSendScale * (0.35 + distNorm * 0.9) * edgeFade);
+      echoSend.gain.value = Math.min(0.45, echoSendScale * (0.35 + distNorm * 0.9) * edgeFade * (1 - occ * 0.35));
       airLpf.connect(echoSend);
       echoSend.connect(this.echoInput);
+    }
+    if (this.indoorReverbInput && this.indoorFactor > 0.08 && distNorm < 0.75) {
+      const roomSend = c.createGain();
+      roomSend.gain.value = Math.min(0.55, (0.28 + echoSendScale) * (1 - distNorm * 0.6) * edgeFade);
+      airLpf.connect(roomSend);
+      roomSend.connect(this.indoorReverbInput);
     }
 
     return { input: airLpf, distMeters, distNorm, audible: true, delaySec };
@@ -439,6 +530,7 @@ export class SoundEngine {
     pan: number,
     distMeters: number,
     maxDist = 250,
+    occlusion = 0,
   ): {
     input: AudioNode;
     tail: AudioNode;
@@ -450,10 +542,12 @@ export class SoundEngine {
     const distNorm = clampedDist > 14 ? Math.min(1, (clampedDist - 14) / Math.max(60, maxDist - 14)) : 0;
     const distBlur = clampedDist > 26 ? Math.min(1, (clampedDist - 26) / Math.max(60, maxDist - 26)) : 0;
     const delaySec = clampedDist > 16 ? Math.min(0.42, (clampedDist - 16) / 343) : 0;
+    const occ = Math.max(0, Math.min(1, occlusion));
 
-    // Far shots lose stereo pinpoint accuracy due to terrain/foliage scattering
+    // Far or wall-occluded shots lose stereo pinpoint accuracy due to diffraction & terrain scattering
     const blurredPan =
-      pan * (1 - distBlur * 0.66) + (distBlur > 0.08 ? (Math.random() - 0.5) * distBlur * 0.22 : 0);
+      pan * (1 - distBlur * 0.66) * (1 - occ * 0.25) +
+      (distBlur > 0.08 ? (Math.random() - 0.5) * distBlur * 0.22 : 0);
 
     let outNode: AudioNode = dest;
     if (Math.abs(blurredPan) > 0.015 && typeof c.createStereoPanner === 'function') {
@@ -464,18 +558,19 @@ export class SoundEngine {
     }
 
     let head: AudioNode = outNode;
-    if (distNorm > 0.01) {
-      // Stage 2 Low-Pass (steep 24dB/oct air absorption combined with Stage 1 — makes distant fire truly muffled)
+    if (distNorm > 0.01 || occ > 0.05) {
+      // Stage 2 Low-Pass (steep 24dB/oct air absorption + wall occlusion muffling)
       const airLpf2 = c.createBiquadFilter();
       airLpf2.type = 'lowpass';
-      airLpf2.Q.value = 0.58;
-      // 17.5 kHz close -> ~520 Hz at 250m
-      const cutoffHz = Math.max(460, 17500 * Math.pow(0.028, Math.pow(distNorm, 0.88)));
+      airLpf2.Q.value = occ > 0.2 ? 0.8 : 0.58;
+      const distCutoffHz = Math.max(460, 17500 * Math.pow(0.028, Math.pow(distNorm, 0.88)));
+      const occCutoffHz = 760 + (1 - occ) * 15500;
+      const cutoffHz = Math.min(distCutoffHz, occCutoffHz);
       airLpf2.frequency.value = cutoffHz * 1.18;
       airLpf2.connect(head);
       head = airLpf2;
 
-      // Stage 1 Low-Pass (primary atmospheric high-frequency roll-off)
+      // Stage 1 Low-Pass (primary atmospheric / concrete wall roll-off)
       const airLpf1 = c.createBiquadFilter();
       airLpf1.type = 'lowpass';
       airLpf1.Q.value = 0.72;
@@ -483,7 +578,6 @@ export class SoundEngine {
       airLpf1.connect(head);
       head = airLpf1;
 
-      // Subtle low-end proximity thinning for far shots (>60m) so distant fights sit naturally in the background
       if (distNorm > 0.22) {
         const distHpf = c.createBiquadFilter();
         distHpf.type = 'highpass';
@@ -503,6 +597,7 @@ export class SoundEngine {
     volumeScale = 1,
     pan = 0,
     distMeters = 0,
+    occlusion = 0,
   ): void {
     if (!this.enabled || volumeScale <= 0.012) return;
     // Per-weapon ballistic acoustic table for ALL 18 firearms:
@@ -540,8 +635,9 @@ export class SoundEngine {
       const pitchJitter = 0.95 + Math.random() * 0.10;
       const bufOffset = Math.random() * 0.55;
 
-      // Distant Combat Acoustic Chain (24dB/oct low-pass air absorption + stereo precision blur + speed-of-sound delay)
-      const chain = this.createDistantCombatChain(c, dest, pan, distMeters, 250);
+      // Distant Combat Acoustic Chain (24dB/oct low-pass air absorption + wall occlusion + speed-of-sound delay)
+      const occ = Math.max(0, Math.min(1, occlusion));
+      const chain = this.createDistantCombatChain(c, dest, pan, distMeters, 250, occ);
       const distNorm = chain.distNorm;
       const t = c.currentTime + chain.delaySec;
 
@@ -549,8 +645,8 @@ export class SoundEngine {
       shaper.curve = this.getSaturationCurve();
       shaper.oversample = '2x';
       const masterOut = c.createGain();
-      // Slightly soften direct dry energy at far distance so reverb/muffled body dominates naturally
-      masterOut.gain.value = v * (1 - distNorm * 0.22);
+      // Slightly soften direct dry energy at far distance or behind concrete walls
+      masterOut.gain.value = v * (1 - distNorm * 0.22) * (1 - occ * 0.34);
       shaper.connect(masterOut);
       masterOut.connect(chain.input);
 
@@ -560,10 +656,9 @@ export class SoundEngine {
         if (allowEcho) {
           if (distMeters >= 18) this.lastDistantEchoAt = c.currentTime;
           const distWetBoost = 1.0 + distNorm * 1.65;
-          const echoAmount = (silenced ? 0.08 : q[11]) * distWetBoost;
+          const echoAmount = (silenced ? 0.08 : q[11]) * distWetBoost * (1 - occ * 0.28);
           const echoSend = c.createGain();
           echoSend.gain.value = Math.min(1.35, echoAmount);
-          // Distant shots feed a low-passed echo bus so valley reflections sound deep & muffled
           if (distNorm > 0.12) {
             const echoDamp = c.createBiquadFilter();
             echoDamp.type = 'lowpass';
@@ -575,6 +670,13 @@ export class SoundEngine {
           }
           echoSend.connect(this.echoInput);
         }
+      }
+      // Route close/local shots into tight Indoor Hangar/Room Reverb when inside structures
+      if (this.indoorReverbInput && this.indoorFactor > 0.06 && distMeters < 38) {
+        const roomSend = c.createGain();
+        roomSend.gain.value = Math.min(0.95, (silenced ? 0.22 : 0.72) * (1 - distMeters / 42));
+        masterOut.connect(roomSend);
+        roomSend.connect(this.indoorReverbInput);
       }
 
       // 1. High-SPL Ballistic Muzzle Transient & Supersonic Air-Split Crack (softened strongly at far distance)
@@ -888,6 +990,7 @@ export class SoundEngine {
           hearingRange,
           crouch ? 2.1 : 1.55,
           surface === 'road' || surface === 'metal' || surface === 'wood' ? 0.20 : 0.11,
+          opts.occlusion ?? 0,
         );
         if (!sp.audible) return;
         outNode = sp.input;
@@ -897,6 +1000,12 @@ export class SoundEngine {
         const microPan = c.createStereoPanner();
         microPan.pan.value = this.stepParity === 0 ? -0.075 : 0.075;
         microPan.connect(bus);
+        if (this.indoorReverbInput && this.indoorFactor > 0.08) {
+          const roomSend = c.createGain();
+          roomSend.gain.value = 0.24 * this.indoorFactor;
+          microPan.connect(roomSend);
+          roomSend.connect(this.indoorReverbInput);
+        }
         outNode = microPan;
       }
 
@@ -1182,11 +1291,21 @@ export class SoundEngine {
           opts.maxDistance ?? 28,
           1.85,
           0.16,
+          opts.occlusion ?? 0,
         );
         if (!sp.audible) return;
         outNode = sp.input;
         now += sp.delaySec;
         distScale = 0.92;
+      } else if (this.indoorReverbInput && this.indoorFactor > 0.08) {
+        const localTap = c.createGain();
+        localTap.gain.value = 1.0;
+        localTap.connect(bus);
+        const roomSend = c.createGain();
+        roomSend.gain.value = 0.22 * this.indoorFactor;
+        localTap.connect(roomSend);
+        roomSend.connect(this.indoorReverbInput);
+        outNode = localTap;
       }
 
       const durScale = Math.max(0.55, Math.min(1.65, (opts.reloadDuration ?? 1.65) / 1.65));
@@ -1518,6 +1637,9 @@ export class SoundEngine {
     }
   }
 
+  /**
+   * 2-stage Supersonic Ballistic Crack (N-wave whip) + Directional Doppler Air-Wake Whiz
+   */
   public playBulletWhiz(pan = 0, intensity = 0.75): void {
     if (!this.enabled) return;
     try {
@@ -1526,33 +1648,297 @@ export class SoundEngine {
       const buf = this.getNoiseBuffer();
       if (!c || !dest || !buf) return;
       const t = c.currentTime;
-      const vol = Math.min(0.42, Math.max(0.08, intensity * 0.34));
+      const clampedInt = Math.min(1.0, Math.max(0.2, intensity));
+      const vol = Math.min(0.46, Math.max(0.1, clampedInt * 0.36));
 
+      let outNode: AudioNode = dest;
+      if (typeof c.createStereoPanner === 'function') {
+        const p = c.createStereoPanner();
+        p.pan.value = Math.max(-0.96, Math.min(0.96, pan));
+        p.connect(dest);
+        outNode = p;
+      }
+
+      // Stage 1: Supersonic Mach shockwave N-wave CRACK (sharp whip right as projectile passes ear)
+      if (clampedInt > 0.38) {
+        const crackSrc = c.createBufferSource();
+        crackSrc.buffer = buf;
+        crackSrc.playbackRate.value = 1.85 + Math.random() * 0.3;
+        const crackHp = c.createBiquadFilter();
+        crackHp.type = 'bandpass';
+        crackHp.Q.value = 1.35;
+        crackHp.frequency.setValueAtTime(5600, t);
+        crackHp.frequency.exponentialRampToValueAtTime(1650, t + 0.024);
+        const crackG = c.createGain();
+        crackG.gain.setValueAtTime(vol * 1.15, t);
+        crackG.gain.exponentialRampToValueAtTime(0.001, t + 0.028);
+        crackSrc.connect(crackHp);
+        crackHp.connect(crackG);
+        crackG.connect(outNode);
+        crackSrc.start(t, Math.random() * 0.3, 0.036);
+      }
+
+      // Stage 2: Supersonic Doppler pitch-drop air wake whistle
       const src = c.createBufferSource();
       src.buffer = buf;
       src.playbackRate.value = 1.45 + Math.random() * 0.25;
       const bp = c.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.Q.value = 3.6;
-      // Supersonic Doppler pitch drop across the ear
-      bp.frequency.setValueAtTime(4800, t);
-      bp.frequency.exponentialRampToValueAtTime(820, t + 0.14);
+      bp.Q.value = 3.8;
+      bp.frequency.setValueAtTime(4900, t + 0.01);
+      bp.frequency.exponentialRampToValueAtTime(740, t + 0.16);
       const g = c.createGain();
-      g.gain.setValueAtTime(0.01, t);
+      g.gain.setValueAtTime(0.008, t);
       g.gain.linearRampToValueAtTime(vol, t + 0.022);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.165);
 
       src.connect(bp);
       bp.connect(g);
+      g.connect(outNode);
+      src.start(t, Math.random() * 0.3, 0.18);
+    } catch {
+      // ignore
+    }
+  }
+
+  /**
+   * Realistic speed-of-sound delayed thunderstorm (crack + multi-band rolling sub-bass thunder)
+   */
+  public playThunder(distanceMeters = 380, pan = 0): void {
+    if (!this.enabled) return;
+    try {
+      const c = this.getCtx();
+      const dest = this.getDest();
+      const buf = this.getNoiseBuffer();
+      if (!c || !dest || !buf) return;
+      const dist = Math.max(90, Math.min(1400, distanceMeters));
+      const delaySec = Math.min(3.2, dist / 343);
+      const closeFactor = Math.max(0.18, 1 - (dist - 90) / 1310);
+      const t = c.currentTime + delaySec;
+
+      let outNode: AudioNode = dest;
       if (typeof c.createStereoPanner === 'function') {
         const p = c.createStereoPanner();
-        p.pan.value = Math.max(-0.95, Math.min(0.95, pan));
+        p.pan.value = Math.max(-0.85, Math.min(0.85, pan));
+        p.connect(dest);
+        outNode = p;
+      }
+
+      // Initial lightning plasma crack (prominent for close strikes)
+      if (closeFactor > 0.42) {
+        const snapSrc = c.createBufferSource();
+        snapSrc.buffer = buf;
+        snapSrc.playbackRate.value = 0.72;
+        const snapBp = c.createBiquadFilter();
+        snapBp.type = 'bandpass';
+        snapBp.Q.value = 0.85;
+        snapBp.frequency.setValueAtTime(920 * closeFactor + 260, t);
+        snapBp.frequency.exponentialRampToValueAtTime(110, t + 0.34);
+        const snapG = c.createGain();
+        snapG.gain.setValueAtTime(0.32 * closeFactor, t);
+        snapG.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+        snapSrc.connect(snapBp);
+        snapBp.connect(snapG);
+        snapG.connect(outNode);
+        snapSrc.start(t, 0.1, 0.42);
+      }
+
+      // Deep rolling sub-bass cloud reverberation (2 staggered low-pass noise waves)
+      for (let w = 0; w < 2; w++) {
+        const wt = t + w * 0.46;
+        const dur = (w === 0 ? 1.55 : 2.15) * (0.85 + closeFactor * 0.35);
+        const rumble = c.createBufferSource();
+        rumble.buffer = buf;
+        rumble.loop = true;
+        rumble.playbackRate.value = w === 0 ? 0.24 : 0.18;
+        const lpf = c.createBiquadFilter();
+        lpf.type = 'lowpass';
+        lpf.Q.value = 1.1;
+        lpf.frequency.setValueAtTime(w === 0 ? 155 : 98, wt);
+        lpf.frequency.exponentialRampToValueAtTime(38, wt + dur);
+        const rg = c.createGain();
+        rg.gain.setValueAtTime(0.001, wt);
+        rg.gain.linearRampToValueAtTime((w === 0 ? 0.34 : 0.26) * closeFactor, wt + 0.14);
+        rg.gain.exponentialRampToValueAtTime(0.001, wt + dur);
+        rumble.connect(lpf);
+        lpf.connect(rg);
+        rg.connect(outNode);
+        if (this.echoInput) {
+          const send = c.createGain();
+          send.gain.value = 0.32;
+          rg.connect(send);
+          send.connect(this.echoInput);
+        }
+        rumble.start(wt, Math.random() * 0.5, dur + 0.08);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  /**
+   * Crisp metallic brass shell casing ground bounce clink tailored to surface material
+   */
+  public playShellBounce(surface: FootstepSurface = 'road', volume = 0.12, pan = 0.18): void {
+    if (!this.enabled || volume <= 0.01) return;
+    try {
+      const c = this.getCtx();
+      const dest = this.getCategoryBus('weapons');
+      if (!c || !dest) return;
+      const t = c.currentTime;
+      const hard = surface === 'road' || surface === 'metal' || surface === 'wood';
+      const baseHz = surface === 'metal' ? 4600 : surface === 'road' ? 3950 : surface === 'wood' ? 2850 : 1950;
+      const v = Math.min(0.14, volume * (hard ? 1.0 : 0.36));
+
+      const osc = c.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(baseHz * (0.94 + Math.random() * 0.14), t);
+      osc.frequency.exponentialRampToValueAtTime(baseHz * 0.78, t + 0.042);
+
+      const g = c.createGain();
+      g.gain.setValueAtTime(v, t);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + (hard ? 0.048 : 0.022));
+
+      osc.connect(g);
+      if (typeof c.createStereoPanner === 'function') {
+        const p = c.createStereoPanner();
+        p.pan.value = Math.max(-0.85, Math.min(0.85, pan));
         g.connect(p);
         p.connect(dest);
       } else {
         g.connect(dest);
       }
-      src.start(t, Math.random() * 0.3, 0.17);
+      osc.start(t);
+      osc.stop(t + 0.055);
+    } catch {
+      // ignore
+    }
+  }
+
+  /**
+   * Destructible wooden crate/cover shattering sound
+   */
+  public playWoodCrateBreak(volume = 0.72, pan = 0): void {
+    if (!this.enabled || volume <= 0.02) return;
+    try {
+      const c = this.getCtx();
+      const dest = this.getDest();
+      const buf = this.getNoiseBuffer();
+      if (!c || !dest || !buf) return;
+      const t = c.currentTime;
+      const vol = Math.min(0.85, volume);
+
+      let outNode: AudioNode = dest;
+      if (typeof c.createStereoPanner === 'function') {
+        const p = c.createStereoPanner();
+        p.pan.value = Math.max(-0.92, Math.min(0.92, pan));
+        p.connect(dest);
+        outNode = p;
+      }
+
+      // Plank snap crack + hollow wood resonance + falling splinters
+      for (let i = 0; i < 3; i++) {
+        const at = t + i * 0.032;
+        const src = c.createBufferSource();
+        src.buffer = buf;
+        src.playbackRate.value = 0.85 + i * 0.25;
+        const bp = c.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.Q.value = 2.4;
+        bp.frequency.setValueAtTime(680 + i * 420, at);
+        bp.frequency.exponentialRampToValueAtTime(190, at + 0.14);
+        const g = c.createGain();
+        g.gain.setValueAtTime(vol * (0.48 - i * 0.11), at);
+        g.gain.exponentialRampToValueAtTime(0.001, at + 0.16);
+        src.connect(bp);
+        bp.connect(g);
+        g.connect(outNode);
+        src.start(at, Math.random() * 0.4, 0.18);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  /**
+   * Metallic vehicle chassis bullet impact & ricochet ping
+   */
+  public playVehicleImpact(volume = 0.42, pan = 0): void {
+    if (!this.enabled || volume <= 0.02) return;
+    try {
+      const c = this.getCtx();
+      const dest = this.getCategoryBus('weapons');
+      const buf = this.getNoiseBuffer();
+      if (!c || !dest || !buf) return;
+      const t = c.currentTime;
+
+      let outNode: AudioNode = dest;
+      if (typeof c.createStereoPanner === 'function') {
+        const p = c.createStereoPanner();
+        p.pan.value = Math.max(-0.92, Math.min(0.92, pan));
+        p.connect(dest);
+        outNode = p;
+      }
+
+      const clang = c.createOscillator();
+      clang.type = 'triangle';
+      clang.frequency.setValueAtTime(1180 + Math.random() * 440, t);
+      clang.frequency.exponentialRampToValueAtTime(340, t + 0.12);
+      const cg = c.createGain();
+      cg.gain.setValueAtTime(volume * 0.32, t);
+      cg.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+      clang.connect(cg);
+      cg.connect(outNode);
+      clang.start(t);
+      clang.stop(t + 0.14);
+
+      const impactSrc = c.createBufferSource();
+      impactSrc.buffer = buf;
+      impactSrc.playbackRate.value = 1.3;
+      const bp = c.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.8;
+      bp.frequency.setValueAtTime(1650, t);
+      const ig = c.createGain();
+      ig.gain.setValueAtTime(volume * 0.42, t);
+      ig.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
+      impactSrc.connect(bp);
+      bp.connect(ig);
+      ig.connect(outNode);
+      impactSrc.start(t, Math.random() * 0.3, 0.1);
+    } catch {
+      // ignore
+    }
+  }
+
+  /**
+   * Subtle sniper tactical breath hold (inhale) / release (exhale) cue
+   */
+  public playBreathHold(inhale: boolean): void {
+    if (!this.enabled) return;
+    try {
+      const c = this.getCtx();
+      const dest = this.getDest();
+      const buf = this.getNoiseBuffer();
+      if (!c || !dest || !buf) return;
+      const t = c.currentTime;
+      const dur = inhale ? 0.28 : 0.38;
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      src.playbackRate.value = inhale ? 0.82 : 0.66;
+      const bp = c.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 2.6;
+      bp.frequency.setValueAtTime(inhale ? 620 : 920, t);
+      bp.frequency.exponentialRampToValueAtTime(inhale ? 1050 : 420, t + dur);
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(inhale ? 0.075 : 0.095, t + dur * 0.35);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(dest);
+      src.start(t, Math.random() * 0.3, dur + 0.04);
     } catch {
       // ignore
     }

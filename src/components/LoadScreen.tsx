@@ -1017,7 +1017,7 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
       <main className="relative z-10 flex-1 flex flex-col items-center justify-center text-center px-5">
         <div className="max-w-xl w-full flex flex-col items-center">
           <div className="text-[11px] sm:text-xs font-bold tracking-[0.22em] text-amber-300 uppercase mb-3">
-            {APP_VERSION} · Engine 6.0 Unificada · HDRP AgX · Sombras 2K · Mobile &amp; PC 120 FPS
+            {APP_VERSION} · Engine 7.0 Ultra-Realismo · Balística &amp; Áudio 3D · Mobile &amp; PC 120 FPS
           </div>
 
           <AnimatedGameLogo

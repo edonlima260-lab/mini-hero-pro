@@ -204,7 +204,7 @@ let roomSeq = 1;
 let presenceBroadcastTimer: ReturnType<typeof setTimeout> | null = null;
 const SERVER_START_MS = Date.now();
 const SERVER_UPDATED_AT = new Date(SERVER_START_MS).toISOString();
-const APP_RELEASE_VERSION = 'v6.0.0';
+const APP_RELEASE_VERSION = 'v7.0.0';
 
 function parseBuildCodeFromVersion(ver: string, fallback = 5000): number {
   const m = ver.match(/(\d+)\.(\d+)\.(\d+)/);

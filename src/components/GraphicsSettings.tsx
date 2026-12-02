@@ -290,16 +290,16 @@ export const GraphicsSettings: React.FC<GraphicsSettingsProps> = ({
           </button>
         </div>
 
-        {/* Engine 6.0 Unificada — HDRP 17 · AgX Filmic · Lobby + Partida */}
+        {/* Engine 7.0 Ultra-Realismo — HDRP 17 · Balística · Clima & Áudio 3D */}
         <div className="sm:col-span-2 bg-slate-950/80 border border-cyan-400/35 rounded-lg p-3 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-xs font-semibold text-white flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                <span>Engine 6.0 Unificada (HDRP 17 · Lobby + Partida)</span>
+                <span>Engine 7.0 Ultra-Realismo (HDRP 17 · Lobby + Partida)</span>
               </div>
               <div className="text-[10px] font-mono-num text-cyan-300/90 mt-0.5">
-                AgX Filmic · Água Reflexiva · Folhagem SSS · Raios &amp; Clima · Auto-FPS Mobile
+                Balística Real · Água &amp; Folhagem Física · Chuva na Lente · Áudio 3D · Auto-FPS
               </div>
             </div>
             <button

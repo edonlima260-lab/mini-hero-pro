@@ -2414,6 +2414,8 @@ export default function App() {
       buyClashItem: (itemId: string) => engineRef.current?.buyClashItem(itemId),
       skipClashBuy: () => engineRef.current?.skipClashBuyPhase(),
       toggleSprint: () => engineRef.current?.toggleSprint(),
+      peek: (dir: -1 | 0 | 1) => engineRef.current?.setPeek(dir),
+      holdBreath: (active: boolean) => engineRef.current?.setHoldBreath(active),
       vehicleBoost: (active: boolean) => engineRef.current?.setVehicleBoost(active),
       vehicleHorn: () => engineRef.current?.honkVehicleHorn(),
       inventoryOpenChange: (open: boolean) => engineRef.current?.setInventoryOpen(open),
@@ -2748,6 +2750,8 @@ export default function App() {
             onSpectateLike={handleSpectateLike}
             onSpectateFinish={engineActions.spectateFinish}
             onToggleClashShop={engineActions.toggleClashShop}
+            onPeek={engineActions.peek}
+            onHoldBreath={engineActions.holdBreath}
             onBuyClashItem={engineActions.buyClashItem}
             onSkipClashBuy={engineActions.skipClashBuy}
             onToggleSprint={engineActions.toggleSprint}

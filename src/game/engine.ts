@@ -118,6 +118,7 @@ import {
   MultiplayerShootEvent,
 } from './multiplayer';
 import { ParticleSystem } from './particles';
+import { RealismEffectsSystem } from './realismEffects';
 import { ProximityVoiceManager } from './voice';
 import { getEmoteDef } from './emotes';
 import {
@@ -823,6 +824,18 @@ export class GameEngine {
   private readonly nearbyVehicleAudioFrame: NearbyVehicleAudioSnapshot[] = [];
   private grenades: GrenadeObj[] = [];
   private particleSystem!: ParticleSystem;
+  private realismFx!: RealismEffectsSystem;
+  private weaponHeat = 0;
+  private barrelSmokeTimer = 0;
+  private peekDir: -1 | 0 | 1 = 0;
+  private peekBlend = 0;
+  private breathStamina = 1.0;
+  private breathHolding = false;
+  private touchHoldBreath = false;
+  private breathExhausted = false;
+  private indoorReverbBlend = 0;
+  private bodycamRoll = 0;
+  private bodycamLandDip = 0;
   private tracers: TracerObj[] = [];
   private gunfirePings: GunfirePing[] = [];
   private enemyPings: EnemyPing[] = [];
@@ -1081,6 +1094,7 @@ export class GameEngine {
     this.vehicleSpotLight.target = this.vehicleSpotTarget;
     this.scene.add(this.vehicleSpotLight, this.vehicleSpotTarget);
     this.particleSystem = new ParticleSystem(this.scene);
+    this.realismFx = new RealismEffectsSystem(this.scene, this.isCoarse);
 
     this.world = buildWorld(
       this.scene,
@@ -1720,7 +1734,7 @@ export class GameEngine {
       this.world.towerMaterials.forEach((m) => (m.emissiveIntensity = night * 0.42));
       this.world.towerLod1Materials.forEach((m) => (m.emissiveIntensity = night * 0.18));
     }
-    const headlightsOn = night > 0.25;
+    const headlightsOn = night > 0.25 || rainAlpha > 0.28 || fogFarBase < 160;
     if (forceCanvas || headlightsOn !== this.lastHeadlightsOn) {
       this.lastHeadlightsOn = headlightsOn;
       this.updateVehicleLights(headlightsOn);
@@ -1757,6 +1771,170 @@ export class GameEngine {
     this.spatialScratch.pan = Math.max(-0.95, Math.min(0.95, pan));
     this.spatialScratch.dist = dist;
     return this.spatialScratch;
+  }
+
+  /**
+   * Computes acoustic wall occlusion (0 = open line of sight, 0.85 = blocked behind solid wall/structure)
+   * using the world's fast 2D DDA spatial raycast.
+   */
+  private computeAudioOcclusion(sx: number, sy: number, sz: number): number {
+    if (!this.world || !this.camera) return 0;
+    const cx = this.camera.position.x;
+    const cy = this.camera.position.y;
+    const cz = this.camera.position.z;
+    const dx = sx - cx;
+    const dy = sy - cy;
+    const dz = sz - cz;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist < 2.2) return 0;
+    const inv = 1 / dist;
+    const hit = this.world.raycastWorldSegment(cx, cy, cz, dx * inv, dy * inv, dz * inv, dist - 0.65);
+    if (!hit.hit) return 0;
+    // Wooden doors/crates muffle slightly less than solid concrete/brick walls
+    if (hit.box?.penetrable) return 0.45;
+    return 0.85;
+  }
+
+  private estimateImpactNormal(
+    px: number,
+    py: number,
+    pz: number,
+    dir: THREE.Vector3,
+    box?: ColliderBox,
+  ): [number, number, number] {
+    if (!box) return [0, 1, 0];
+    const minY = box.minY ?? 0;
+    const maxY = box[4];
+    const dX1 = Math.abs(px - box[0]);
+    const dX2 = Math.abs(px - box[2]);
+    const dZ1 = Math.abs(pz - box[1]);
+    const dZ2 = Math.abs(pz - box[3]);
+    const dY2 = Math.abs(py - maxY);
+    const dY1 = Math.abs(py - minY);
+    const m = Math.min(dX1, dX2, dZ1, dZ2, dY2, dY1);
+    if (m === dY2) return [0, 1, 0];
+    if (m === dY1) return [0, -1, 0];
+    if (m === dX1) return [-1, 0, 0];
+    if (m === dX2) return [1, 0, 0];
+    if (m === dZ1) return [0, 0, -1];
+    if (m === dZ2) return [0, 0, 1];
+    return [-dir.x, -dir.y, -dir.z];
+  }
+
+  /**
+   * Checks gunfire against active world vehicles, applying hull damage, metallic clang, sparks, and explosion at 0 HP.
+   */
+  private hitVehicleAlongRay(
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    maxT: number,
+    dmg: number,
+    ignoreVeh: VehicleObject | null,
+  ): { hit: boolean; t: number; v: VehicleObject } | null {
+    let bestT = maxT;
+    let bestV: VehicleObject | null = null;
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      if (v === ignoreVeh || v.hp <= 0) continue;
+      const vx = v.x;
+      const vy = v.y + (v.car === 2 ? 1.55 : v.car === 1 ? 1.05 : 0.85);
+      const vz = v.z;
+      const rad = v.car === 2 ? 2.4 : v.car === 1 ? 1.85 : 1.15;
+      const ocX = origin.x - vx;
+      const ocY = origin.y - vy;
+      const ocZ = origin.z - vz;
+      const b = ocX * dir.x + ocY * dir.y + ocZ * dir.z;
+      const c = ocX * ocX + ocY * ocY + ocZ * ocZ - rad * rad;
+      const disc = b * b - c;
+      if (disc < 0) continue;
+      const t = -b - Math.sqrt(disc);
+      if (t > 0.6 && t < bestT) {
+        bestT = t;
+        bestV = v;
+      }
+    }
+    if (!bestV) return null;
+    const hitX = origin.x + dir.x * bestT;
+    const hitY = origin.y + dir.y * bestT;
+    const hitZ = origin.z + dir.z * bestT;
+    bestV.hp = Math.max(0, bestV.hp - dmg);
+    const sp = this.computeSpatialAudio(hitX, hitZ);
+    if (sp.dist < 110) {
+      this.sound.playVehicleImpact(Math.max(0.12, 1 - sp.dist / 110) * 0.65, sp.pan);
+    }
+    this.realismFx.spawnBulletDecal(hitX, hitY, hitZ, -dir.x, -dir.y, -dir.z, 0.85);
+    if (bestV.hp <= 0) {
+      // Vehicle engine catastrophic explosion on 0 HP
+      this.triggerExplosionShockwave(bestV.x, bestV.z, 1.15);
+      _v5.set(bestV.x, bestV.y + 1.2, bestV.z);
+      this.particleSystem.spawnBurst(_v5, 0xff6b1a, 24, 15, this.loadout.particleDensity);
+      this.particleSystem.spawnBurst(_v5, 0xfacc15, 14, 11, this.loadout.particleDensity);
+      this.realismFx.spawnVehicleDamageSmoke(bestV.x, bestV.y + 1.35, bestV.z, 1);
+      this.realismFx.spawnVehicleDamageSmoke(bestV.x + 0.5, bestV.y + 1.5, bestV.z - 0.4, 1);
+      if (this.player?.veh === bestV) {
+        this.exitVehicle();
+        this.hurtActor(this.player, 36, null);
+      }
+      bestV.fuel = 0;
+      bestV.sp = 0;
+    }
+    return { hit: true, t: bestT, v: bestV };
+  }
+
+  /**
+   * Gravity-driven long-range ballistic raycast (parabolic bullet drop beyond 36m calibrated by caliber).
+   */
+  private raycastBallisticShot(
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    ignore: Actor,
+    maxDist: number,
+    weaponIdx: number,
+  ): {
+    p: THREE.Vector3;
+    b?: ColliderBox;
+    e?: Actor;
+    z?: ZombieEntity;
+    hs?: boolean;
+  } {
+    if (maxDist <= 42) {
+      return this.raycastShot(origin, dir, ignore, maxDist);
+    }
+    // Calibrated ballistic drop coefficient (snipers shoot flattest; SMGs/pistols/shotguns drop faster)
+    const dropPerMeter = isSniperWeapon(weaponIdx)
+      ? 0.00018
+      : isShotgunWeapon(weaponIdx) || isSidearmPistolWeapon(weaponIdx)
+        ? 0.00072
+        : 0.00038;
+
+    const segLengths = [38, Math.min(72, Math.max(0, maxDist - 38)), Math.max(0, maxDist - 110)];
+    let curX = origin.x;
+    let curY = origin.y;
+    let curZ = origin.z;
+    let dX = dir.x;
+    let dY = dir.y;
+    let dZ = dir.z;
+    let lastRes: { p: THREE.Vector3; b?: ColliderBox; e?: Actor; z?: ZombieEntity; hs?: boolean } = {
+      p: _vRay.copy(origin),
+    };
+
+    for (let s = 0; s < segLengths.length; s++) {
+      const segLen = segLengths[s];
+      if (segLen <= 0.1) break;
+      const segOrigin = _v1.set(curX, curY, curZ);
+      const segDir = _v2.set(dX, dY, dZ).normalize();
+      lastRes = this.raycastShot(segOrigin, segDir, ignore, segLen);
+      const hitDist = Math.hypot(lastRes.p.x - curX, lastRes.p.y - curY, lastRes.p.z - curZ);
+      if (lastRes.e || lastRes.z || lastRes.b || hitDist < segLen - 0.15) {
+        return lastRes;
+      }
+      curX = lastRes.p.x;
+      curY = lastRes.p.y;
+      curZ = lastRes.p.z;
+      // Apply downward gravitational velocity deflection for next long-range arc segment
+      dY -= dropPerMeter * segLen;
+    }
+    return lastRes;
   }
 
   private checkBulletWhiz(ox: number, oy: number, oz: number, tx: number, ty: number, tz: number): void {
@@ -2585,6 +2763,13 @@ export class GameEngine {
       }
     }
     this.world.resetAllGlassWindows();
+    this.world.resetAllBreakableCrates();
+    this.weaponHeat = 0;
+    this.peekDir = 0;
+    this.peekBlend = 0;
+    this.breathStamina = 1.0;
+    this.breathHolding = false;
+    this.breathExhausted = false;
     this.streakMessage = '';
     this.gunfirePings = [];
     this.allyPingCooldown = 4;
@@ -3534,6 +3719,10 @@ export class GameEngine {
     }
     for (const g of this.grenades) this.scene.remove(g.m);
     this.particleSystem.clear();
+    this.realismFx?.clear();
+    this.weaponHeat = 0;
+    this.peekDir = 0;
+    this.peekBlend = 0;
     for (const t of this.tracers) {
       this.scene.remove(t.mesh);
     }
@@ -4126,6 +4315,8 @@ export class GameEngine {
       }
     }
     this.world.resetAllGlassWindows();
+    this.world.resetAllBreakableCrates();
+    this.realismFx?.clear();
     for (let i = this.world.dynamicColliders.length - 1; i >= 0; i--) {
       const c = this.world.dynamicColliders[i];
       if (c.ice && c.m) {
@@ -5787,8 +5978,22 @@ export class GameEngine {
       silOn,
       this.loadout.particleDensity,
     );
+    // Physical bouncing brass shell casing + hot barrel heat buildup
+    this.realismFx.spawnBrassShell(
+      _vEjectPos.x,
+      _vEjectPos.y,
+      _vEjectPos.z,
+      _vMuzzleRight.x,
+      _vMuzzleRight.z,
+      d0.x,
+      d0.z,
+      isShotgunWeapon(p.w),
+      isSniperWeapon(p.w),
+    );
+    this.weaponHeat = Math.min(1, this.weaponHeat + (isSniperWeapon(p.w) ? 0.34 : isShotgunWeapon(p.w) ? 0.28 : 0.12));
 
     const camOffsetSq = (o.x - chestX) * (o.x - chestX) + (o.y - chestY) * (o.y - chestY) + (o.z - chestZ) * (o.z - chestZ);
+    const canPenetrateWood = w.dmg >= 26 || isSniperWeapon(p.w) || isShotgunWeapon(p.w);
 
     for (let i = 0; i < w.pel; i++) {
       const d = _v3.copy(d0);
@@ -5796,11 +6001,12 @@ export class GameEngine {
       d.y += rnd(-sp, sp);
       d.z += rnd(-sp, sp);
       d.normalize();
-      let res = this.raycastShot(o, d, p, w.rng);
+      let dmgScale = 1.0;
+      let res = this.raycastBallisticShot(o, d, p, w.rng, p.w);
       // Breakable glass windows shatter on impact and let the bullet pierce straight through!
       for (let gPass = 0; gPass < 2 && res.b && res.b.glassWindowId !== undefined; gPass++) {
         this.breakGlassWindow(res.b.glassWindowId, res.p);
-        res = this.raycastShot(o, d, p, w.rng);
+        res = this.raycastBallisticShot(o, d, p, w.rng, p.w);
       }
       // In 3rd-person (or when camera is offset from character chest), verify physical bullet line
       // from player's chest/weapon to impact so bullets NEVER shoot through walls around corners.
@@ -5849,6 +6055,53 @@ export class GameEngine {
           }
         }
       }
+
+      // Destructible wooden cover crates & high-caliber wood/door bullet penetration!
+      if (res.b && (res.b.woodCrateId !== undefined || res.b.penetrable)) {
+        const entryX = res.p.x;
+        const entryY = res.p.y;
+        const entryZ = res.p.z;
+        const [nx, ny, nz] = this.estimateImpactNormal(entryX, entryY, entryZ, d, res.b);
+        this.realismFx.spawnBulletDecal(entryX, entryY, entryZ, nx, ny, nz, isSniperWeapon(p.w) ? 1.35 : 0.95);
+        if (res.b.woodCrateId !== undefined) {
+          const crRes = this.world.damageBreakableCrate(res.b.woodCrateId, w.dmg);
+          if (crRes) {
+            this.realismFx.spawnWoodSplinters(entryX, entryY, entryZ, crRes.brokenNow ? 12 : 4, crRes.brokenNow ? 4.8 : 2.6);
+            const spAudio = this.computeSpatialAudio(crRes.x, crRes.z);
+            if (spAudio.dist < 85) {
+              this.sound.playWoodCrateBreak((crRes.brokenNow ? 0.78 : 0.34) * Math.max(0.15, 1 - spAudio.dist / 85), spAudio.pan);
+            }
+          }
+        } else {
+          this.realismFx.spawnWoodSplinters(entryX, entryY, entryZ, 4, 2.8);
+        }
+        // Penetrate thin wood doors/crates at reduced ballistic energy
+        if (canPenetrateWood) {
+          const prevDisabled = res.b.disabled;
+          res.b.disabled = true;
+          const penStart = _v1.set(entryX + d.x * 0.25, entryY + d.y * 0.25, entryZ + d.z * 0.25);
+          const remDist = Math.max(8, w.rng - Math.hypot(entryX - o.x, entryY - o.y, entryZ - o.z));
+          const penRes = this.raycastShot(penStart, d, p, remDist);
+          res.b.disabled = prevDisabled;
+          if (penRes.e || penRes.z || penRes.b) {
+            res = penRes;
+            dmgScale = isSniperWeapon(p.w) ? 0.72 : 0.58;
+          }
+        }
+      }
+
+      // Check vehicle chassis bullet impact along shot path
+      const shotDist = Math.hypot(res.p.x - muzzle.x, res.p.y - muzzle.y, res.p.z - muzzle.z);
+      if (shotDist > 0.8 && !res.e && !res.z) {
+        const vehHit = this.hitVehicleAlongRay(muzzle, d, shotDist, w.dmg * dmgScale, p.veh);
+        if (vehHit) {
+          res = {
+            p: _vRay.set(muzzle.x + d.x * vehHit.t, muzzle.y + d.y * vehHit.t, muzzle.z + d.z * vehHit.t),
+          };
+          this.particleSystem.spawnImpactBurst(res.p, false, false, this.loadout.particleDensity);
+        }
+      }
+
       this.spawnTracer(muzzle, res.p, tracerHex);
       if (i === 0 && isRoyaleFireShot) {
         this.particleSystem.spawnLegendaryShotVfx(
@@ -5873,7 +6126,7 @@ export class GameEngine {
       }
       // Se acertou uma Parede de Gelo: aplica dano, exibe número flutuante e bloqueia o tiro de atravessar!
       if (res.b?.ice) {
-        const glooDmg = Math.max(25, Math.round(w.dmg * (w.id === 11 ? 2.6 : 1)));
+        const glooDmg = Math.max(25, Math.round(w.dmg * dmgScale * (w.id === 11 ? 2.6 : 1)));
         this.iceHit(res.b, glooDmg, res.p, true);
         continue;
       }
@@ -5883,12 +6136,16 @@ export class GameEngine {
         this.hitMarker = res.hs ? 'head' : 'body';
         this.hitMarkerTimer = 0.16;
         this.particleSystem.spawnImpactBurst(res.p, true, Boolean(res.hs), this.loadout.particleDensity);
-        this.hurtActor(res.e, w.dmg * (res.hs ? 1.85 : 1), p, res.p);
+        this.hurtActor(res.e, w.dmg * dmgScale * (res.hs ? 1.85 : 1), p, res.p);
       } else if (res.z) {
         this.particleSystem.spawnImpactBurst(res.p, true, Boolean(res.hs), this.loadout.particleDensity);
-        this.hurtZombie(res.z, w.dmg, p, Boolean(res.hs));
-      } else if (res.b) {
+        this.hurtZombie(res.z, w.dmg * dmgScale, p, Boolean(res.hs));
+      } else if (res.b || shotDist < w.rng - 0.5) {
         this.particleSystem.spawnImpactBurst(res.p, false, false, this.loadout.particleDensity);
+        if (i === 0 || i % 2 === 0) {
+          const [nx, ny, nz] = this.estimateImpactNormal(res.p.x, res.p.y, res.p.z, d, res.b);
+          this.realismFx.spawnBulletDecal(res.p.x, res.p.y, res.p.z, nx, ny, nz, isSniperWeapon(p.w) ? 1.3 : 1.0);
+        }
       }
     }
 
@@ -7432,6 +7689,18 @@ export class GameEngine {
     this.sound.playVehicleHorn(hv.car, { x: hv.x, y: hv.y + 1.0, z: hv.z });
   }
 
+  public setPeek(dir: -1 | 0 | 1): void {
+    if (!this.inMatch || !this.player || this.player.veh || this.player.air > 0) {
+      this.peekDir = 0;
+      return;
+    }
+    this.peekDir = this.peekDir === dir ? 0 : dir;
+  }
+
+  public setHoldBreath(active: boolean): void {
+    this.touchHoldBreath = active;
+  }
+
   public playPassPurchaseChime(): void {
     this.sound.playPassPurchaseChime();
   }
@@ -7991,12 +8260,36 @@ export class GameEngine {
       const stepPeriod = p.cr ? 0.52 : sprint ? 0.27 : 0.39;
       if (this.matchTime - p.fs > stepPeriod) {
         p.fs = this.matchTime;
+        const surf = this.detectSurfaceAt(p.x, p.y, p.z);
         this.sound.playFootstep({
           sprint: sprint && !p.cr,
           crouch: Boolean(p.cr),
-          surface: this.detectSurfaceAt(p.x, p.y, p.z),
+          surface: surf,
           isLocal: true,
         });
+        if (surf === 'water') {
+          this.realismFx.spawnWaterSplash(p.x, p.y, p.z, sprint ? 1.1 : 0.72);
+        } else if (surf === 'sand' || (surf === 'grass' && this.currentRainAlpha > 0.22)) {
+          this.realismFx.spawnFootprint(p.x, p.y, p.z, p.yaw);
+        }
+      }
+    }
+    // Hot barrel gunsmoke wisps rising from muzzle after sustained gunfire
+    if (this.weaponHeat > 0.005) {
+      this.weaponHeat = Math.max(0, this.weaponHeat - dt * 0.24);
+      if (this.weaponHeat > 0.26 && !p.veh && !p.air && p.w >= 0 && p.hp > 0) {
+        this.barrelSmokeTimer -= dt;
+        if (this.barrelSmokeTimer <= 0) {
+          this.barrelSmokeTimer = 0.08 + (1 - this.weaponHeat) * 0.14;
+          const fx = -Math.sin(p.yaw);
+          const fz = -Math.cos(p.yaw);
+          this.realismFx.spawnBarrelSmoke(
+            p.x + fx * 0.78,
+            p.y + (p.cr ? 0.98 : 1.44),
+            p.z + fz * 0.78,
+            this.world.weatherUniforms.uWindX.value,
+          );
+        }
       }
     }
     if (!this.clashActive) {
@@ -8307,7 +8600,12 @@ export class GameEngine {
           p.y = this.world.surfaceHeight(p.x, p.z, p.y + 0.8);
           this.landingGraceTimer = 2.2;
           this.updateSky(this.currentHour, false);
-          this.sound.playLanding(true, this.detectSurfaceAt(p.x, p.y, p.z));
+          const landSurf = this.detectSurfaceAt(p.x, p.y, p.z);
+          this.sound.playLanding(true, landSurf);
+          this.bodycamLandDip = Math.max(this.bodycamLandDip, 0.24);
+          if (landSurf === 'water') {
+            this.realismFx.spawnWaterSplash(p.x, p.y, p.z, 1.8);
+          }
           if (this.loadout.particleDensity > 0) {
             _vAirFx.set(p.x, p.y + 0.15, p.z);
             this.particleSystem.spawnBurst(_vAirFx, 0xd6c7a9, 8, 3.8, this.loadout.particleDensity);
@@ -8431,6 +8729,78 @@ export class GameEngine {
       v.g.position.set(v.x, v.y, v.z);
       v.g.rotation.y = v.yaw;
 
+      // Realistic vehicle suspension pitch/roll kinematics (cars lean outward, sportbikes lean inward, helis pitch into flight)
+      const vehAccel = (v.sp - v.prevSp) / Math.max(dt, 0.008);
+      v.prevSp = v.sp;
+      const targetPitch =
+        v.car === 2
+          ? Math.max(-0.26, Math.min(0.24, -v.sp * 0.011))
+          : Math.max(-0.11, Math.min(0.11, vehAccel * 0.0055 + (this.vehicleBoostingNow ? 0.045 : 0)));
+      const speedTurnFrac = Math.min(1, Math.abs(v.sp) / Math.max(6, v.m * 0.65));
+      const targetRoll =
+        v.car === 0
+          ? -mx * 0.42 * speedTurnFrac
+          : v.car === 2
+            ? -mx * 0.26
+            : mx * 0.14 * speedTurnFrac;
+      v.pitchTilt = THREE.MathUtils.damp(v.pitchTilt, targetPitch, 9.5, dt);
+      v.rollTilt = THREE.MathUtils.damp(v.rollTilt, targetRoll, 9.0, dt);
+      v.lod0Group.rotation.x = v.pitchTilt;
+      v.lod0Group.rotation.z = v.rollTilt;
+      v.lod1Group.rotation.x = v.pitchTilt;
+      v.lod1Group.rotation.z = v.rollTilt;
+
+      const vehSurf = v.car === 2 ? 'road' : this.detectSurfaceAt(v.x, v.y, v.z);
+      // Vehicle tire tracks, off-road dust, wet road spray & water ripples
+      if (v.car !== 2 && Math.abs(v.sp) > 1.8) {
+        v.trackTimer -= dt;
+        const hardCorner = Math.abs(mx) > 0.32 && Math.abs(v.sp) > 5.5;
+        const hardBrake = vehAccel < -6.5 || (driveInput > 0.2 && v.sp > 3.0);
+        const offRoad = vehSurf !== 'road';
+        if (v.trackTimer <= 0) {
+          v.trackTimer = Math.max(0.045, 0.14 - Math.min(0.09, Math.abs(v.sp) * 0.003));
+          const rCos = Math.cos(v.yaw);
+          const rSin = Math.sin(v.yaw);
+          const backX = v.x + rSin * (v.car === 0 ? 0.9 : 1.55);
+          const backZ = v.z + rCos * (v.car === 0 ? 0.9 : 1.55);
+          const axleHalf = v.car === 0 ? 0 : 0.78;
+          if (hardCorner || hardBrake || offRoad || this.vehicleBoostingNow) {
+            if (v.car === 0) {
+              this.realismFx.spawnTireTrack(backX, v.y, backZ, v.yaw, 0.65);
+            } else {
+              this.realismFx.spawnTireTrack(backX + rCos * axleHalf, v.y, backZ - rSin * axleHalf, v.yaw, 0.92);
+              this.realismFx.spawnTireTrack(backX - rCos * axleHalf, v.y, backZ + rSin * axleHalf, v.yaw, 0.92);
+            }
+          }
+          if (vehSurf === 'water') {
+            this.realismFx.spawnWaterSplash(backX, v.y, backZ, Math.min(1.6, Math.abs(v.sp) * 0.1));
+          } else if (offRoad || this.currentRainAlpha > 0.25 || hardBrake || this.vehicleBoostingNow) {
+            this.realismFx.spawnTireSpray(
+              backX,
+              v.y,
+              backZ,
+              -rSin * v.sp,
+              -rCos * v.sp,
+              vehSurf,
+              this.currentRainAlpha > 0.25,
+            );
+          }
+        }
+      }
+      // Progressive hood damage smoke & embers when vehicle hull < 62% HP
+      const vehHpRatio = v.hp / Math.max(1, v.maxHp);
+      if (vehHpRatio < 0.62) {
+        v.smokeTimer -= dt;
+        if (v.smokeTimer <= 0) {
+          v.smokeTimer = vehHpRatio < 0.32 ? 0.09 : 0.18;
+          const hoodX = v.x - Math.sin(v.yaw) * (v.car === 0 ? 0.5 : 1.55);
+          const hoodZ = v.z - Math.cos(v.yaw) * (v.car === 0 ? 0.5 : 1.55);
+          this.realismFx.spawnVehicleDamageSmoke(hoodX, v.y + (v.car === 2 ? 1.5 : 1.1), hoodZ, vehHpRatio);
+        }
+      }
+      // Push vehicle world footprint into GPU grass/bush flattening uniform
+      this.world.foliageUniforms.uVehiclePos.value.set(v.x, v.y, v.z, v.car === 0 ? 2.4 : 3.6);
+
       // Compute realistic transmission Gear & RPM % for Moto (6-speed), Car (5-speed), or Heli
       const absSpd = Math.abs(v.sp);
       const maxGears = v.car === 0 ? 6 : 5;
@@ -8476,7 +8846,7 @@ export class GameEngine {
         boost: this.vehicleBoostingNow,
         gear: this.vehicleGearNum,
         rpmPct: this.vehicleRpmPct,
-        surface: v.car === 2 ? 'road' : this.detectSurfaceAt(v.x, v.y, v.z),
+        surface: vehSurf,
       });
 
       p.x = v.x;
@@ -8497,6 +8867,7 @@ export class GameEngine {
     } else {
       this.vehicleSpotLight.intensity = 0;
       this.vehicleBoostingNow = false;
+      this.world.foliageUniforms.uVehiclePos.value.w = 0;
       if (p.landSquash && p.landSquash > 0) p.landSquash = Math.max(0, p.landSquash - dt);
       if (p.lootAnim && p.lootAnim > 0) p.lootAnim = Math.max(0, p.lootAnim - dt);
       if (p.equipAnim && p.equipAnim > 0) p.equipAnim = Math.max(0, p.equipAnim - dt);
@@ -8637,7 +9008,12 @@ export class GameEngine {
         nowAir = p.y > g0 + 0.14;
         if (p.wasAir && !nowAir) {
           p.landSquash = 0.28;
-          this.sound.playLanding(false, this.detectSurfaceAt(p.x, p.y, p.z));
+          this.bodycamLandDip = Math.max(this.bodycamLandDip, 0.14);
+          const surfL = this.detectSurfaceAt(p.x, p.y, p.z);
+          this.sound.playLanding(false, surfL);
+          if (surfL === 'water') {
+            this.realismFx.spawnWaterSplash(p.x, p.y, p.z, 1.35);
+          }
         }
         p.wasAir = nowAir;
         this.pushOut(p, 0.62);
@@ -8900,6 +9276,25 @@ export class GameEngine {
               v.headlightBeams[bi].visible = showBeam;
             }
           }
+          // Damp suspension back to neutral & emit progressive engine damage smoke when unmanned
+          if (Math.abs(v.pitchTilt) > 0.002 || Math.abs(v.rollTilt) > 0.002) {
+            v.pitchTilt = THREE.MathUtils.damp(v.pitchTilt, 0, 7, dt);
+            v.rollTilt = THREE.MathUtils.damp(v.rollTilt, 0, 7, dt);
+            v.lod0Group.rotation.x = v.pitchTilt;
+            v.lod0Group.rotation.z = v.rollTilt;
+            v.lod1Group.rotation.x = v.pitchTilt;
+            v.lod1Group.rotation.z = v.rollTilt;
+          }
+          const hpR = v.hp / Math.max(1, v.maxHp);
+          if (hpR < 0.62 && vdSq < 7225) {
+            v.smokeTimer -= dt;
+            if (v.smokeTimer <= 0) {
+              v.smokeTimer = hpR < 0.32 ? 0.12 : 0.24;
+              const hoodX = v.x - Math.sin(v.yaw) * (v.car === 0 ? 0.5 : 1.5);
+              const hoodZ = v.z - Math.cos(v.yaw) * (v.car === 0 ? 0.5 : 1.5);
+              this.realismFx.spawnVehicleDamageSmoke(hoodX, v.y + (v.car === 2 ? 1.5 : 1.1), hoodZ, hpR);
+            }
+          }
         }
 
         const audioActive = idleLeft > 0 || Math.abs(v.sp) > 0.35;
@@ -8995,13 +9390,18 @@ export class GameEngine {
           const remotePeriod = e.remoteCr ? 0.52 : remoteSprint ? 0.29 : 0.40;
           if (distPlayerSq < 1764 && this.matchTime - e.fs > remotePeriod) {
             e.fs = this.matchTime;
+            const rSurf = this.detectSurfaceAt(e.x, e.y, e.z);
             this.sound.playFootstep({
               sprint: remoteSprint,
               crouch: Boolean(e.remoteCr),
-              surface: this.detectSurfaceAt(e.x, e.y, e.z),
+              surface: rSurf,
               position: { x: e.x, y: e.y, z: e.z },
               isLocal: false,
+              occlusion: this.computeAudioOcclusion(e.x, e.y + 1.1, e.z),
             });
+            if (rSurf === 'water') {
+              this.realismFx.spawnWaterSplash(e.x, e.y, e.z, remoteSprint ? 1.0 : 0.68);
+            }
           }
         }
         const prevRemoteAir = e.air;
@@ -9646,12 +10046,17 @@ export class GameEngine {
         }
         if (actuallyMoved && distPlayerSq < 1764 && this.matchTime - e.fs > 0.34) {
           e.fs = this.matchTime;
+          const bSurf = this.detectSurfaceAt(e.x, e.y, e.z);
           this.sound.playFootstep({
             sprint: bSpeed > 5.4,
-            surface: this.detectSurfaceAt(e.x, e.y, e.z),
+            surface: bSurf,
             position: { x: e.x, y: e.y, z: e.z },
             isLocal: false,
+            occlusion: this.computeAudioOcclusion(e.x, e.y + 1.1, e.z),
           });
+          if (bSurf === 'water') {
+            this.realismFx.spawnWaterSplash(e.x, e.y, e.z, 0.85);
+          }
         }
         continue;
       }
@@ -9941,6 +10346,7 @@ export class GameEngine {
               reloadDuration: e.cd,
               position: { x: e.x, y: e.y + 1.35, z: e.z },
               isLocal: false,
+              occlusion: this.computeAudioOcclusion(e.x, e.y + 1.35, e.z),
             });
           }
         } else {
@@ -9990,7 +10396,8 @@ export class GameEngine {
             const spAudio = this.computeSpatialAudio(e.x, e.z);
             const distVol = Math.pow(Math.max(0, 1 - spAudio.dist / 250), 1.35) * 0.78;
             if (distVol > 0.015) {
-              this.sound.gunshot(e.w, false, distVol, spAudio.pan, spAudio.dist);
+              const occ = distPlayerSq < 14400 ? this.computeAudioOcclusion(e.x, e.y + 1.5, e.z) : 0;
+              this.sound.gunshot(e.w, false, distVol, spAudio.pan, spAudio.dist, occ);
             }
             if (spAudio.dist < 110) this.gunfirePings.push({ x: e.x, z: e.z, t: 1.8 });
           }
@@ -10121,13 +10528,18 @@ export class GameEngine {
       }
       if (actuallyMovedA && distPlayerSq < 1764 && this.matchTime - e.fs > (botTacticalCrouch ? 0.52 : botSprintA ? 0.32 : 0.42)) {
         e.fs = this.matchTime;
+        const bSurfA = this.detectSurfaceAt(e.x, e.y, e.z);
         this.sound.playFootstep({
           sprint: botSprintA,
           crouch: botTacticalCrouch,
-          surface: this.detectSurfaceAt(e.x, e.y, e.z),
+          surface: bSurfA,
           position: { x: e.x, y: e.y, z: e.z },
           isLocal: false,
+          occlusion: this.computeAudioOcclusion(e.x, e.y + 1.1, e.z),
         });
+        if (bSurfA === 'water') {
+          this.realismFx.spawnWaterSplash(e.x, e.y, e.z, botSprintA ? 1.0 : 0.7);
+        }
       }
     }
 
@@ -10223,8 +10635,18 @@ export class GameEngine {
       sc.g.mat.opacity = sc.ttl < 2.5 ? Math.max(0.05, (sc.ttl / 2.5) * 0.82) : 0.82;
     }
 
-    // Particles & Tracers
+    // Particles, Physical Realism Effects & Tracers
     this.particleSystem.update(dt);
+    this.realismFx.update(
+      dt,
+      (x, z, refY) => this.world.surfaceHeight(x, z, refY),
+      (sx, sy, sz) => {
+        const spA = this.computeSpatialAudio(sx, sz);
+        if (spA.dist < 14) {
+          this.sound.playShellBounce(this.detectSurfaceAt(sx, sy, sz), Math.max(0.03, (1 - spA.dist / 14) * 0.12), spA.pan);
+        }
+      },
+    );
     for (let i = this.tracers.length - 1; i >= 0; i--) {
       const tr = this.tracers[i];
       tr.life -= dt;
@@ -11054,6 +11476,50 @@ export class GameEngine {
       p.air === 3 ? 2.05 : p.air === 2 ? 1.15 : p.veh ? 1.85 : p.cr ? 1.15 : 1.65;
     const h = _vCamHead.set(p.x, p.y + headYOffset, p.z);
 
+    // Tactical Peek (Left/Right lean) + Sniper Scope Breathing & Hold Breath + Bodycam micro-sway
+    if (p.veh || p.air > 0 || p.hp <= 0) {
+      this.peekDir = 0;
+    }
+    const targetPeek = this.peekDir;
+    this.peekBlend = THREE.MathUtils.damp(this.peekBlend, targetPeek, 11.5, dt);
+    const scopedNow = this.isScoped();
+    const wantHoldBreath =
+      scopedNow && (Boolean(this.keys.shift) || this.touchHoldBreath) && !this.breathExhausted && this.breathStamina > 0.04;
+    if (wantHoldBreath && !this.breathHolding) {
+      this.breathHolding = true;
+      this.sound.playBreathHold(true);
+    } else if (!wantHoldBreath && this.breathHolding) {
+      this.breathHolding = false;
+      this.sound.playBreathHold(false);
+    }
+    if (this.breathHolding) {
+      this.breathStamina = Math.max(0, this.breathStamina - dt * 0.24);
+      if (this.breathStamina <= 0.01) {
+        this.breathExhausted = true;
+        this.breathHolding = false;
+        this.sound.playBreathHold(false);
+      }
+    } else {
+      this.breathStamina = Math.min(1, this.breathStamina + dt * (this.breathExhausted ? 0.19 : 0.28));
+      if (this.breathExhausted && this.breathStamina >= 0.42) {
+        this.breathExhausted = false;
+      }
+    }
+    if (Math.abs(this.peekBlend) > 0.01 && p.air === 0 && !p.veh) {
+      const peekOff = this.peekBlend * 0.56;
+      const pkX = h.x + r.x * peekOff;
+      const pkY = h.y - Math.abs(this.peekBlend) * 0.07;
+      const pkZ = h.z + r.z * peekOff;
+      if (!this.world.pointBlocked(pkX, pkY, pkZ, 0.34)) {
+        h.set(pkX, pkY, pkZ);
+      }
+    }
+    this.bodycamLandDip = THREE.MathUtils.damp(this.bodycamLandDip, 0, 11, dt);
+    if (p.air === 0 && !p.veh) {
+      const strideBob = p.L && !p.ads ? Math.sin(this.matchTime * ((this.keys.shift || this.joyRun) && !p.cr ? 13.4 : 9.6)) * ((this.keys.shift || this.joyRun) && !p.cr ? 0.042 : 0.018) : 0;
+      h.y += strideBob - this.bodycamLandDip;
+    }
+
     if (p.air === 1) {
       // Wide, elevated chase camera behind & above the large Bat-Jet with commanding downward view of the map
       const planeDist = -32.0;
@@ -11119,6 +11585,19 @@ export class GameEngine {
     const shakeX = traumaSq > 0.0005 ? Math.sin(this.matchTime * 61.3) * traumaSq * 0.42 : 0;
     const shakeY = traumaSq > 0.0005 ? Math.cos(this.matchTime * 73.7) * traumaSq * 0.36 : 0;
 
+    // Scoped breathing sway (stabilizes ~88% while holding breath; heavier when exhausted)
+    const breathAmp = scopedNow
+      ? this.breathHolding
+        ? 0.022
+        : this.breathExhausted
+          ? 0.28
+          : p.cr
+            ? 0.095
+            : 0.165
+      : 0;
+    const swayLookX = breathAmp > 0 ? Math.sin(this.matchTime * (this.breathExhausted ? 3.2 : 1.35)) * breathAmp : 0;
+    const swayLookY = breathAmp > 0 ? Math.cos(this.matchTime * (this.breathExhausted ? 4.4 : 2.15)) * breathAmp * 0.85 : 0;
+
     if (p.air === 1) {
       // Aim slightly below the Bat-Jet toward the island terrain so the aircraft & ground panorama both read crisply
       this.camera.lookAt(
@@ -11141,13 +11620,18 @@ export class GameEngine {
     } else {
       const o = m === 1 ? 0.9 : 0;
       this.camera.lookAt(
-        h.x + d.x * 30 + r.x * (o + shakeX),
-        h.y + d.y * 30 + shakeY,
-        h.z + d.z * 30 + r.z * (o + shakeX),
+        h.x + d.x * 30 + r.x * (o + shakeX + swayLookX),
+        h.y + d.y * 30 + shakeY + swayLookY,
+        h.z + d.z * 30 + r.z * (o + shakeX + swayLookX),
       );
     }
-    if (traumaSq > 0.0005) {
-      this.camera.rotation.z += Math.sin(this.matchTime * 53.1) * traumaSq * 0.032;
+    const strafeVel = p.air === 0 && !p.veh ? this.playerVelX * r.x + this.playerVelZ * r.z : 0;
+    const targetBodyRoll =
+      -this.peekBlend * 0.135 - Math.max(-0.026, Math.min(0.026, strafeVel * 0.0028));
+    this.bodycamRoll = THREE.MathUtils.damp(this.bodycamRoll, targetBodyRoll, 11, dt);
+    if (Math.abs(this.bodycamRoll) > 0.0004 || traumaSq > 0.0005) {
+      this.camera.rotation.z +=
+        this.bodycamRoll + (traumaSq > 0.0005 ? Math.sin(this.matchTime * 53.1) * traumaSq * 0.032 : 0);
     }
 
     const isSprinting = Boolean((this.keys.shift || this.joyRun) && p.L && !p.cr && !p.ads && !p.veh && p.air === 0);
@@ -13192,6 +13676,9 @@ export class GameEngine {
       ads: Boolean(p.ads),
       scoped,
       scopeZoomLabel,
+      peekDir: this.peekDir,
+      breathPct: Math.round(this.breathStamina * 100),
+      breathHolding: this.breathHolding,
       thermalActive,
       thermalTargets: this.thermalTargetsScratch.slice(),
       zombiesAlive: this.zombies.length,
@@ -13207,6 +13694,7 @@ export class GameEngine {
       vehicleSpeedKmh: p.veh ? Math.abs(Math.round(p.veh.sp * 3.6)) : 0,
       vehicleMaxSpeedKmh: p.veh ? Math.round(p.veh.m * 3.6) : 100,
       vehicleFuelPct: p.veh ? Math.round((p.veh.fuel / p.veh.maxFuel) * 100) : 100,
+      vehicleHpPct: p.veh ? Math.round((p.veh.hp / Math.max(1, p.veh.maxHp)) * 100) : 100,
       vehicleRpmPct: p.veh ? this.vehicleRpmPct : 0,
       vehicleGear: p.veh ? this.vehicleGearLabel : 'N',
       vehicleNitroPct: p.veh ? Math.round(this.vehicleNitro) : 100,
@@ -13708,6 +14196,14 @@ export class GameEngine {
       const kb = this.loadout.keybinds;
       if (k === 'b' && this.clashActive) {
         this.toggleClashShop();
+      } else if (this.player?.ads && !this.player.veh && k === 'q') {
+        this.setPeek(-1);
+      } else if (this.player?.ads && !this.player.veh && k === 'e') {
+        this.setPeek(1);
+      } else if ((k === '[' || k === 'arrowleft') && !this.player?.veh) {
+        this.setPeek(-1);
+      } else if ((k === ']' || k === 'arrowright') && !this.player?.veh) {
+        this.setPeek(1);
       } else if (k === kb.reload) this.triggerReload();
       else if (k === kb.ads) this.toggleAds();
       else if (k === kb.crouch) this.toggleCrouch();
@@ -14042,10 +14538,20 @@ export class GameEngine {
         const bolt = stepStormLightning(this.stormLightning, this.currentRainAlpha, dt);
         this.world.skyUniforms.uLightning.value = bolt.intensity;
         if (bolt.justStruck) {
-          this.sound.tone(58, 0.38, 'triangle', 0.09);
+          // Authentic speed-of-sound delayed thunderstorm rolling across the sky
+          this.sound.playThunder(190 + Math.random() * 720, (Math.random() - 0.5) * 1.4);
         }
       } else if (this.world.skyUniforms.uLightning.value > 0.001) {
         this.world.skyUniforms.uLightning.value = Math.max(0, this.world.skyUniforms.uLightning.value - dt * 5.0);
+      }
+      // Smooth indoor room acoustics detection (reverb boost inside houses/hangars + dries camera lens indoors)
+      if (this.inMatch && this.world) {
+        const camIndoors = this.world.isIndoors(this.camera.position.x, this.camera.position.y, this.camera.position.z);
+        this.indoorReverbBlend = THREE.MathUtils.damp(this.indoorReverbBlend, camIndoors ? 1 : 0, 5.5, dt);
+        this.sound.setEnvironmentAcoustics(this.indoorReverbBlend);
+      } else if (this.indoorReverbBlend > 0.01) {
+        this.indoorReverbBlend = 0;
+        this.sound.setEnvironmentAcoustics(0);
       }
 
       if (this.inMatch || this.introDropActive) {
@@ -14286,7 +14792,7 @@ export class GameEngine {
         u.uLowHp.value = this.lowHpBlend;
         u.uThermal.value = this.thermalBlend;
         u.uImpactPulse.value = inCombatLive ? this.impactPulse : 0;
-        u.uRainLens.value = this.inMatch ? this.currentRainAlpha : 0;
+        u.uRainLens.value = this.inMatch ? this.currentRainAlpha * (1 - this.indoorReverbBlend * 0.92) : 0;
         u.uWarmth.value = this.inMatch
           ? computeTimeOfDayWarmth(this.currentHour, this.currentNight)
           : 0.14;
@@ -14447,6 +14953,7 @@ export class GameEngine {
     }
     this.lobbyHangar?.dispose(this.scene);
     this.particleSystem.dispose();
+    this.realismFx?.dispose();
     if (this.ssaoPass) {
       this.ssaoPass.dispose();
       this.ssaoPass = null;

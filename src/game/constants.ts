@@ -2904,19 +2904,19 @@ export function saveFriends(friends: FriendItem[]): void {
   }
 }
 
-export const APP_VERSION = 'v6.0.0';
+export const APP_VERSION = 'v7.0.0';
 export const LATEST_GAME_UPDATE = {
   version: APP_VERSION,
-  kicker: 'ATUALIZAÇÃO OFICIAL · ENGINE 6.0 UNIFICADA',
-  title: 'Engine 6.0 Super Real — Gráficos PBR, Climas, Água, Folhagem & +FPS Mobile/PC',
+  kicker: 'ATUALIZAÇÃO OFICIAL · ENGINE 7.0 ULTRA-REALISMO',
+  title: 'Engine 7.0 Ultra-Realismo — Balística Real, Suspensão, Clima Vivo & Áudio 3D',
   summary:
-    'Toda a estrutura gráfica e de performance foi atualizada para a Engine 6.0: céu volumétrico com raios e tempestades, água com reflexo solar realista, grama e árvores com luz translúcida sem pop-in, hangar 3D PBR com texturas reais e otimização pesada de GPU para rodar liso em qualquer celular e PC.',
+    'O jogo inteiro foi atualizado para a versão v7.0.0 com física balística real, marcas de tiro, cápsulas e fumaça no cano, suspensão e dano real em veículos, grama e caixas interativas, inclinação tática (Peek) com fôlego de sniper, chuva na lente da câmera e acústica 3D com reverberação interna e oclusão de som atrás de paredes.',
   highlights: [
-    'Céu volumétrico 4-oitavas com disco solar, lua, estrelas, chuva inclinada pelo vento e relâmpagos reais em tempestades',
-    'Água PBR com brilho especular do sol nas ondas e folhagem/gramas com iluminação translúcida e transição suave de distância',
-    'Hangar 3D do Lobby reconstruído com asfalto PBR, paredes de aço industrial, caixas táticas, sombras de contato e câmera suave',
-    'Otimização avançada Mobile & PC: eliminação de passe redundante de GPU no celular, pool de partículas O(1) e zero vazamento de memória',
-    'Correção geral de bugs: áudio da tela inicial sem sobreposição, recuperação automática de contexto WebGL e entrega instantânea de Dimas',
+    'Balística & Impacto Real: queda de bala por gravidade, perfuração de madeira/portas, marcas de tiro persistentes, cápsulas quicando com som metálico e fumaça no cano quente',
+    'Física Realista de Veículos: inclinação dinâmica de suspensão, rastros de pneu no solo, poeira/spray de chuva, faróis automáticos no escuro/chuva e motor com fumaça e explosão ao zerar o chassi',
+    'Interação Física com o Cenário: grama, matos e juncos dobrando sob jogadores e veículos, pegadas na areia/lama, ondas concêntricas na água e caixas de madeira destrutíveis em estilhaços',
+    'Câmera Tática & Sniper: inclinação lateral Peek (Q/E mirando ou botões na tela), respiração de sniper com prender fôlego (Shift ou toque) e balanço orgânico da câmera',
+    'Clima Dinâmico & Acústica 3D Real: gotas de chuva escorrendo na lente da câmera (secando em abrigos), trovões com atraso pela velocidade do som, reverberação interna, oclusão atrás de paredes e estalo supersônico de balas',
   ],
 } as const;
 export const GAME_SLUG = 'mini-hero-pro';

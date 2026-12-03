@@ -727,3 +727,228 @@ export async function deleteRegionChatMessage(
   }
 }
 
+// ============================================================================
+// CLANS / GUILDAS (Firestore /clans/{clanId} + /clans/{clanId}/messages)
+// ============================================================================
+export interface CloudClan {
+  id: string;
+  name: string;
+  tag: string;
+  motto: string;
+  leaderUid: string;
+  leaderNick: string;
+  memberUids: string[];
+  memberCount: number;
+  totalPoints: number;
+  isPublic: boolean;
+}
+
+export interface CloudClanMessage {
+  id: string;
+  clanId: string;
+  senderUid: string;
+  senderNick: string;
+  text: string;
+  createdAtMs: number;
+}
+
+export function sanitizeClanTag(raw: string): string {
+  return String(raw || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 5);
+}
+
+export function subscribePublicClans(
+  onData: (clans: CloudClan[]) => void,
+  onErrorCallback?: (error: unknown) => void,
+): Unsubscribe {
+  const path = 'clans';
+  const q = query(collection(db, 'clans'), where('isPublic', '==', true), limit(40));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: CloudClan[] = [];
+      snapshot.forEach((docSnap) => {
+        const d = docSnap.data();
+        const members = Array.isArray(d.memberUids) ? d.memberUids.map((u: unknown) => String(u)).slice(0, 30) : [];
+        list.push({
+          id: String(d.id || docSnap.id),
+          name: String(d.name || 'Guilda'),
+          tag: sanitizeClanTag(String(d.tag || 'MHP')),
+          motto: String(d.motto || ''),
+          leaderUid: String(d.leaderUid || ''),
+          leaderNick: String(d.leaderNick || 'Líder'),
+          memberUids: members,
+          memberCount: members.length,
+          totalPoints: clampInt(d.totalPoints, 0, 5_000_000, 0),
+          isPublic: Boolean(d.isPublic),
+        });
+      });
+      list.sort((a, b) => b.totalPoints - a.totalPoints || b.memberCount - a.memberCount);
+      onData(list);
+    },
+    (error) => {
+      if (onErrorCallback) onErrorCallback(error);
+      handleFirestoreError(error, OperationType.LIST, path);
+    },
+  );
+}
+
+export async function createCloudClan(params: {
+  name: string;
+  tag: string;
+  motto: string;
+  leaderNick: string;
+  initialPoints: number;
+}): Promise<CloudClan> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Faça login para criar um Clã.');
+  const safeName = String(params.name || '').trim().slice(0, 32);
+  const safeTag = sanitizeClanTag(params.tag);
+  if (safeName.length < 2) throw new Error('Nome do clã deve ter pelo menos 2 letras.');
+  if (safeTag.length < 2) throw new Error('A TAG do clã deve ter entre 2 e 5 letras/números.');
+  const safeMotto = String(params.motto || 'Unidos rumo ao Booyah!').trim().slice(0, 120);
+  const clanId = `clan_${safeTag.toLowerCase()}_${Date.now().toString(36)}`;
+  const path = `clans/${clanId}`;
+  const pts = clampInt(params.initialPoints, 0, 5_000_000, 300);
+  const safeLeaderNick = sanitizeNick(params.leaderNick);
+  try {
+    await setDoc(doc(db, 'clans', clanId), {
+      id: clanId,
+      name: safeName,
+      tag: safeTag,
+      motto: safeMotto,
+      leaderUid: user.uid,
+      leaderNick: safeLeaderNick,
+      memberUids: [user.uid],
+      memberCount: 1,
+      totalPoints: pts,
+      isPublic: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      id: clanId,
+      name: safeName,
+      tag: safeTag,
+      motto: safeMotto,
+      leaderUid: user.uid,
+      leaderNick: safeLeaderNick,
+      memberUids: [user.uid],
+      memberCount: 1,
+      totalPoints: pts,
+      isPublic: true,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function joinCloudClan(clan: CloudClan, playerPoints: number): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Faça login para entrar em um Clã.');
+  if (clan.memberUids.includes(user.uid)) return;
+  if (clan.memberUids.length >= 30) throw new Error('Este clã já atingiu o limite de 30 membros.');
+  const path = `clans/${clan.id}`;
+  const nextMembers = [...clan.memberUids, user.uid];
+  try {
+    await updateDoc(doc(db, 'clans', clan.id), {
+      memberUids: nextMembers,
+      memberCount: nextMembers.length,
+      totalPoints: clampInt(clan.totalPoints + Math.max(0, playerPoints), 0, 5_000_000, clan.totalPoints),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function leaveCloudClan(clan: CloudClan): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+  const path = `clans/${clan.id}`;
+  if (clan.leaderUid === user.uid) {
+    try {
+      await deleteDoc(doc(db, 'clans', clan.id));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, path);
+    }
+    return;
+  }
+  const nextMembers = clan.memberUids.filter((u) => u !== user.uid);
+  try {
+    await updateDoc(doc(db, 'clans', clan.id), {
+      memberUids: nextMembers,
+      memberCount: nextMembers.length,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export function subscribeClanMessages(
+  clanId: string,
+  onData: (messages: CloudClanMessage[]) => void,
+): Unsubscribe {
+  const safeId = String(clanId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  const path = `clans/${safeId}/messages`;
+  const q = query(collection(db, 'clans', safeId, 'messages'), where('clanId', '==', safeId), limit(50));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: CloudClanMessage[] = [];
+      snapshot.forEach((docSnap) => {
+        const d = docSnap.data();
+        const ts = d.createdAt as Timestamp | undefined;
+        let createdAtMs = Date.now();
+        if (ts && typeof ts.toMillis === 'function') {
+          createdAtMs = ts.toMillis();
+        } else {
+          const prefix = Number(docSnap.id.split('_')[0]);
+          if (Number.isFinite(prefix) && prefix > 0 && prefix < MAX_REVERSE_TS) {
+            createdAtMs = MAX_REVERSE_TS - prefix;
+          }
+        }
+        list.push({
+          id: docSnap.id,
+          clanId: safeId,
+          senderUid: String(d.senderUid || ''),
+          senderNick: String(d.senderNick || 'Membro').slice(0, 32),
+          text: String(d.text || '').slice(0, 200),
+          createdAtMs,
+        });
+      });
+      list.sort((a, b) => a.createdAtMs - b.createdAtMs || b.id.localeCompare(a.id));
+      onData(list);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    },
+  );
+}
+
+export async function sendClanChatMessage(clanId: string, senderNick: string, text: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Faça login para conversar no clã.');
+  const safeText = String(text || '').trim().slice(0, 200);
+  if (!safeText) return;
+  const invTs = String(Math.max(1, MAX_REVERSE_TS - Date.now())).padStart(13, '0');
+  const rand = Math.random().toString(36).replace(/[^a-z0-9]/g, '').slice(0, 6).padEnd(6, '0');
+  const msgId = `${invTs}_${rand}`;
+  const path = `clans/${clanId}/messages/${msgId}`;
+  try {
+    await setDoc(doc(db, 'clans', clanId, 'messages', msgId), {
+      clanId,
+      senderUid: user.uid,
+      senderNick: sanitizeNick(senderNick),
+      text: safeText,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+

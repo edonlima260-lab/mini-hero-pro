@@ -1344,21 +1344,23 @@ export default function App() {
           }, lifeMs);
         },
         onMatchEnd: (matchSummary) => {
-          applyMatchRewards(matchSummary);
-          void logCompletedMatchRef.current({
-            matchId: `m_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-            mapId: loadoutRef.current.mapId || 'bermuda',
-            mode: loadoutRef.current.gameFormat || 'br',
-            matchMode: matchSummary.matchMode === 'ranked' ? 'ranked' : 'classic',
-            placement: matchSummary.placement,
-            totalPlayers: matchSummary.totalPlayers,
-            kills: matchSummary.kills,
-            headshots: matchSummary.headshots,
-            damageDealt: matchSummary.damageDealt,
-            survivalSeconds: Math.round(matchSummary.survivalSeconds),
-            victory: matchSummary.victory,
-            rankedDelta: matchSummary.rpDelta ?? 0,
-          });
+          if (loadoutRef.current.gameFormat !== 'training') {
+            applyMatchRewards(matchSummary);
+            void logCompletedMatchRef.current({
+              matchId: `m_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+              mapId: loadoutRef.current.mapId || 'bermuda',
+              mode: loadoutRef.current.gameFormat || 'br',
+              matchMode: matchSummary.matchMode === 'ranked' ? 'ranked' : 'classic',
+              placement: matchSummary.placement,
+              totalPlayers: matchSummary.totalPlayers,
+              kills: matchSummary.kills,
+              headshots: matchSummary.headshots,
+              damageDealt: matchSummary.damageDealt,
+              survivalSeconds: Math.round(matchSummary.survivalSeconds),
+              victory: matchSummary.victory,
+              rankedDelta: matchSummary.rpDelta ?? 0,
+            });
+          }
           setSummary(matchSummary);
           setPhase('match_ending');
         },
@@ -2394,6 +2396,10 @@ export default function App() {
         amount?: number,
       ) => engineRef.current?.dropPlayerSupply(kind, ammoCaliber, amount),
       pickupNearbyLoot: (uid: string) => engineRef.current?.pickupNearbyGroundLoot(uid),
+      throwFlashbang: () => engineRef.current?.throwFlashbang(),
+      throwMolotov: () => engineRef.current?.throwMolotov(),
+      triggerSlide: () => engineRef.current?.triggerSlide(),
+      switchTrainingWeapon: (weaponIndex: number) => engineRef.current?.switchTrainingWeapon(weaponIndex),
       setLobbyCameraMode: (mode: 'lobby' | 'armory_hero' | 'armory_weapon') =>
         engineRef.current?.setLobbyCameraMode(mode),
     }),
@@ -2413,8 +2419,39 @@ export default function App() {
   }, []);
 
   const handleStartMatchClick = useCallback(() => {
+    engineRef.current?.setCustomRoomRules(null);
+    if (loadoutRef.current.gameFormat === 'training') {
+      const ok = engineRef.current?.startMatch([], null);
+      if (ok) setPhase('playing');
+      return;
+    }
     startMatchFlow();
   }, [startMatchFlow]);
+
+  const handleStartTraining = useCallback(() => {
+    const nextLoadout = { ...loadoutRef.current, gameFormat: 'training' as const, mapId: 'bermuda' as const };
+    handleUpdateLoadout(nextLoadout);
+    engineRef.current?.updateLoadout(nextLoadout);
+    engineRef.current?.setCustomRoomRules(null);
+    const ok = engineRef.current?.startMatch([], null);
+    if (ok) setPhase('playing');
+  }, [handleUpdateLoadout]);
+
+  const handleLaunchCustomRoom = useCallback(
+    (
+      rules: import('./game/types').CustomRoomRules,
+      mapId: import('./game/types').MapId,
+      format: import('./game/types').GameFormat,
+    ) => {
+      const nextLoadout = { ...loadoutRef.current, mapId, gameFormat: format };
+      handleUpdateLoadout(nextLoadout);
+      engineRef.current?.updateLoadout(nextLoadout);
+      engineRef.current?.setCustomRoomRules(rules);
+      const ok = engineRef.current?.startMatch(squadFriends, null);
+      if (ok) setPhase('playing');
+    },
+    [handleUpdateLoadout, squadFriends],
+  );
 
   const handleForceUpdateClick = useCallback(() => {
     if (appUpdateState.updateAvailable) {
@@ -2605,6 +2642,8 @@ export default function App() {
             onOpenFriends={handleOpenFriends}
             onKickSquadMember={handleKickSquadMember}
             onStartMatch={handleStartMatchClick}
+            onStartTraining={handleStartTraining}
+            onLaunchCustomRoom={handleLaunchCustomRoom}
             onTriggerHeroPose={engineActions.triggerHeroPose}
             onPreviewEvoWeapon={engineActions.previewEvoWeapon}
             onPreviewHero={engineActions.previewHero}
@@ -2701,6 +2740,10 @@ export default function App() {
             onCycleCamera={engineActions.cycleCamera}
             onThrowGrenade={engineActions.throwGrenade}
             onThrowSmokeGrenade={engineActions.throwSmokeGrenade}
+            onThrowFlashbang={engineActions.throwFlashbang}
+            onThrowMolotov={engineActions.throwMolotov}
+            onTriggerSlide={engineActions.triggerSlide}
+            onSwitchTrainingWeapon={engineActions.switchTrainingWeapon}
             onToggleSilencer={engineActions.toggleSilencer}
             onCycleScope={engineActions.cycleScope}
             onUseMedkit={engineActions.useMedkit}

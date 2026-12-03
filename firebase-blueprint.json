@@ -355,6 +355,52 @@
         "isPublic",
         "createdAt"
       ]
+    },
+    "Clan": {
+      "title": "Clan",
+      "description": "Public competitive clan/guild document storing tag, motto, roster UIDs, and points.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "tag": { "type": "string", "minLength": 2, "maxLength": 5, "pattern": "^[A-Z0-9]{2,5}$" },
+        "motto": { "type": "string", "maxLength": 120 },
+        "leaderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "leaderNick": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "memberUids": { "type": "array", "description": "Bounded list (1..30) of member Auth UIDs." },
+        "memberCount": { "type": "integer" },
+        "totalPoints": { "type": "integer" },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "tag",
+        "motto",
+        "leaderUid",
+        "leaderNick",
+        "memberUids",
+        "memberCount",
+        "totalPoints",
+        "isPublic",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClanMessage": {
+      "title": "ClanMessage",
+      "description": "Private guild chat message accessible only to clan members.",
+      "type": "object",
+      "properties": {
+        "clanId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderNick": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clanId", "senderUid", "senderNick", "text", "createdAt"]
     }
   },
   "firestore": {
@@ -377,6 +423,14 @@
     "/chatChannels/{channelId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
       "description": "Regional lobby chat messages scoped by region channel (BR, LATAM, NA, EU, GLOBAL)."
+    },
+    "/clans/{clanId}": {
+      "schema": { "$ref": "#/entities/Clan" },
+      "description": "Public guild/clan directory and roster."
+    },
+    "/clans/{clanId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ClanMessage" },
+      "description": "Member-only guild chat subcollection gated by parent clan membership."
     }
   }
 }

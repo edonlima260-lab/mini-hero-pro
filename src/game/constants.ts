@@ -2340,6 +2340,21 @@ export const DEFAULT_LOADOUT: LoadoutConfig = {
   sens: 1,
   sensFirstPerson: 1,
   sensThirdPerson: 1,
+  scopeSens: {
+    redDot: 1.0,
+    scope2x: 0.85,
+    scope4x: 0.65,
+    scope8x: 0.48,
+  },
+  gyroMode: 'off',
+  gyroSens: 1.0,
+  gyroInvertY: false,
+  aimAssistStrength: 65,
+  dynamicTimeOfDay: true,
+  autoFpsOptimize: true,
+  clanId: null,
+  clanTag: '',
+  clanName: '',
   keybinds: { ...DEFAULT_KEYBINDS },
   touchHud: isCoarsePointer,
   gameFormat: 'br',
@@ -2904,18 +2919,18 @@ export function saveFriends(friends: FriendItem[]): void {
   }
 }
 
-export const APP_VERSION = 'v7.1.0';
+export const APP_VERSION = 'v7.2.0';
 export const LATEST_GAME_UPDATE = {
   version: APP_VERSION,
-  kicker: 'ATUALIZAÇÃO OFICIAL · BETA ABERTO & ATUALIZADOR AO VIVO',
-  title: 'Beta Aberto v7.1.0 — Atualização no App Instalado, Login Gmail & Cadastro de Conta',
+  kicker: 'ATUALIZAÇÃO MASSIVA · ENGINE 7.2 COMBATE TOTAL & CLÃS',
+  title: 'Mini Hero Pro v7.2.0 — Slide, Escalada, Flashbang/Molotov, Reviver, Treino, Salas X1 & Clãs',
   summary:
-    'Todos os jogadores com o aplicativo baixado recebem atualizações automáticas com permissão e carregamento verificado dos arquivos novos ao entrar no jogo, além de login com Google (Gmail) ou criação de conta por Email e Senha direto na entrada.',
+    'Atualização completa de jogabilidade e competitivo: deslizar tático (Slide), escalada automática de muros (Vaulting), Flashbang + Molotov, sistema de Derrubado/Reviver + Killcam, Ilha de Treinamento com alvos móveis e DPS, Salas Personalizadas com código/senha, Clãs/Guildas com chat no Firestore, Giroscópio real, sensibilidade por mira, ciclo dinâmico Dia→Noite e otimizador automático de FPS.',
   highlights: [
-    'Atualizador Ao Vivo no App Baixado: avisa ao entrar no jogo, pede permissão ao jogador e baixa/carrega os arquivos novos sem perder progresso',
-    'Login com Google (Gmail) e Cadastro de Conta (Email, Senha e Nickname) direto na tela de entrada com sincronização na nuvem Firebase',
-    'Beta Aberto 100% Funcional: instalação PWA em tela cheia permanente no Android, iOS e PC + acesso rápido como convidado',
-    'Engine 7.0 Ultra-Realismo completa: balística real, áudio 3D multi-camada com atenuação de distância e suporte total a skins mod .GLB',
+    'Combate Tático: Slide correndo, escalada automática de obstáculos (Vaulting), Flashbang cegante, Molotov incendiária, Derrubado/Reviver em equipe, Killcam e quedas físicas (Ragdoll)',
+    'Salas Personalizadas (X1 & Campeonatos): crie sala com código, senha, mapa, vida (100/200/500), munição infinita e parede de gelo infinita',
+    'Ilha de Treinamento Livre: estande com 11 alvos móveis/fixos de 15m a 120m, troca rápida de armas e medidor de DPS e precisão',
+    'Clãs/Guildas + Giroscópio & Auto-FPS: crie ou entre em guildas com tag [CLÃ] e chat ao vivo, mira por giroscópio, sensibilidade por escopo, ciclo Dia→Pôr do Sol→Noite e resolução dinâmica automática',
   ],
 } as const;
 export const GAME_SLUG = 'mini-hero-pro';

@@ -169,6 +169,10 @@ interface MatchHudProps {
   onCycleScope?: () => void;
   onThrowGrenade: () => void;
   onThrowSmokeGrenade: () => void;
+  onThrowFlashbang?: () => void;
+  onThrowMolotov?: () => void;
+  onTriggerSlide?: () => void;
+  onSwitchTrainingWeapon?: (weaponIndex: number) => void;
   onToggleSilencer: () => void;
   onUseMedkit: () => void;
   onDeployIceWall: () => void;
@@ -246,6 +250,10 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
   onCycleScope,
   onThrowGrenade,
   onThrowSmokeGrenade,
+  onThrowFlashbang,
+  onThrowMolotov,
+  onTriggerSlide,
+  onSwitchTrainingWeapon,
   onToggleSilencer,
   onUseMedkit,
   onDeployIceWall,
@@ -3194,6 +3202,30 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                         <span>{hud.smokeGrenades}</span>
                       </button>
 
+                      {onThrowFlashbang && (
+                        <button
+                          data-hud-interactive="true"
+                          onClick={onThrowFlashbang}
+                          className="pointer-events-auto hover:text-cyan-200 cursor-pointer flex items-center justify-center gap-0.5"
+                          title="Granada de Luz / Flashbang [Y]"
+                        >
+                          <Zap className="w-3.5 h-3.5 text-cyan-300" />
+                          <span>{hud.flashbangs ?? 0}</span>
+                        </button>
+                      )}
+
+                      {onThrowMolotov && (
+                        <button
+                          data-hud-interactive="true"
+                          onClick={onThrowMolotov}
+                          className="pointer-events-auto hover:text-orange-200 cursor-pointer flex items-center justify-center gap-0.5"
+                          title="Coquetel Molotov Incendiário [U]"
+                        >
+                          <Flame className="w-3.5 h-3.5 text-orange-500" />
+                          <span>{hud.molotovs ?? 0}</span>
+                        </button>
+                      )}
+
                       <button
                         data-hud-interactive="true"
                         onClick={onToggleDrone}
@@ -4258,6 +4290,154 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                   Sair para o Lobby
                 </button>
               </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Flashbang White-Out Screen Blind Overlay */}
+      {(hud.flashBlindAlpha ?? 0) > 0.01 && (
+        <div
+          className="fixed inset-0 z-[48] pointer-events-none bg-white transition-opacity duration-75"
+          style={{ opacity: Math.min(0.98, hud.flashBlindAlpha ?? 0) }}
+        />
+      )}
+
+      {/* Tactical Slide / Vault / Custom Room / Auto-FPS Compact Badges */}
+      {!isSpectating && (hud.sliding || hud.vaulting || hud.customRoomCode) && (
+        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[26] pointer-events-none flex items-center gap-2">
+          {hud.sliding && (
+            <span className="px-2.5 py-0.5 rounded bg-cyan-500/25 border border-cyan-300/60 text-[11px] font-black uppercase tracking-wider text-cyan-100">
+              DESLIZANDO (SLIDE)
+            </span>
+          )}
+          {hud.vaulting && (
+            <span className="px-2.5 py-0.5 rounded bg-emerald-500/25 border border-emerald-300/60 text-[11px] font-black uppercase tracking-wider text-emerald-100">
+              ESCALANDO (VAULT)
+            </span>
+          )}
+          {hud.customRoomCode && (
+            <span className="px-2.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-[10px] font-mono-num font-black text-amber-200">
+              SALA #{hud.customRoomCode}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Mobile / Quick Tactical Slide Trigger when sprinting */}
+      {!isSpectating && !hud.paused && hud.sprinting && !hud.inVehicle && !hud.downed?.isDowned && onTriggerSlide && (
+        <button
+          type="button"
+          data-hud-interactive="true"
+          onClick={onTriggerSlide}
+          className="fixed right-4 bottom-40 z-[28] pointer-events-auto px-3 py-1.5 rounded-lg bg-cyan-500/25 hover:bg-cyan-500/40 border border-cyan-300/60 text-[11px] font-black text-cyan-100 shadow-lg cursor-pointer"
+        >
+          SLIDE [C]
+        </button>
+      )}
+
+      {/* Downed (Knocked) Bleed-Out & Ally Revive Overlay */}
+      {hud.downed?.isDowned && !isSpectating && (
+        <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-[35] pointer-events-none w-72 max-w-[90vw] rounded-xl border border-rose-400/60 bg-slate-950/90 p-3 shadow-2xl">
+          <div className="flex items-center justify-between text-xs font-black text-rose-300 mb-1.5">
+            <span>
+              {hud.downed.beingRevivedBy
+                ? `💚 ${hud.downed.beingRevivedBy} reanimando você...`
+                : '🩸 DERRUBADO — Rasteje para cobertura!'}
+            </span>
+            <span className="font-mono-num">{hud.downed.bleedoutPct}%</span>
+          </div>
+          <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+            <div
+              className={`h-full transition-all duration-100 ${
+                hud.downed.beingRevivedBy ? 'bg-emerald-400' : 'bg-rose-500'
+              }`}
+              style={{
+                width: `${Math.round(
+                  hud.downed.beingRevivedBy ? hud.downed.reviveProgressPct : hud.downed.bleedoutPct,
+                )}%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Instant Killcam Recap Card (Shown on Elimination / Spectator Mode) */}
+      {isSpectating && hud.killcam && (
+        <div className="fixed top-16 right-4 z-[36] pointer-events-none w-72 max-w-[88vw] rounded-xl border border-rose-500/50 bg-slate-950/92 p-3.5 shadow-2xl">
+          <div className="text-[10px] font-black uppercase tracking-widest text-rose-400 mb-1">
+            RECAP DA ELIMINAÇÃO · KILLCAM
+          </div>
+          <div className="text-sm font-black text-white flex items-center justify-between gap-2">
+            <span className="truncate">{hud.killcam.killerNick}</span>
+            {hud.killcam.isHeadshot && (
+              <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-black">
+                CAPA HS
+              </span>
+            )}
+          </div>
+          <div className="mt-2 grid grid-cols-3 gap-1.5 text-[11px] font-mono-num">
+            <div className="rounded bg-slate-900 px-2 py-1 border border-white/10">
+              <div className="text-[9px] text-slate-400">ARMA</div>
+              <div className="font-bold text-amber-300 truncate">{hud.killcam.weaponName}</div>
+            </div>
+            <div className="rounded bg-slate-900 px-2 py-1 border border-white/10">
+              <div className="text-[9px] text-slate-400">DISTÂNCIA</div>
+              <div className="font-bold text-sky-300">{hud.killcam.distanceM}m</div>
+            </div>
+            <div className="rounded bg-slate-900 px-2 py-1 border border-white/10">
+              <div className="text-[9px] text-slate-400">HP INIMIGO</div>
+              <div className="font-bold text-emerald-300">{hud.killcam.killerHpRemaining}</div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Ilha de Treinamento Livre: DPS Telemetry & Instant Weapon Switcher */}
+      {hud.training?.active && !hud.paused && (
+        <div
+          data-hud-interactive="true"
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-[28] pointer-events-auto max-w-[95vw] rounded-xl border border-emerald-400/45 bg-slate-950/88 backdrop-blur-md px-3.5 py-2 shadow-xl space-y-1.5"
+        >
+          <div className="flex flex-wrap items-center justify-center gap-3 text-[11px] font-mono-num">
+            <span className="font-black text-emerald-300 uppercase tracking-wider">🎯 ILHA DE TREINO</span>
+            <span className="text-white">
+              DPS <strong className="text-amber-300">{hud.training.dps}</strong>
+            </span>
+            <span className="text-white">
+              PRECISÃO <strong className="text-sky-300">{hud.training.accuracyPct}%</strong>
+            </span>
+            <span className="text-white">
+              CAPAS <strong className="text-rose-300">{hud.training.headshots}</strong>
+            </span>
+            <span className="text-white">
+              ALVOS <strong className="text-emerald-300">{hud.training.targetsKnocked}</strong>
+            </span>
+            {hud.training.lastHitDistanceM > 0 && (
+              <span className="text-slate-300">ULT: {hud.training.lastHitDistanceM}m</span>
+            )}
+          </div>
+          {onSwitchTrainingWeapon && (
+            <div className="flex flex-wrap items-center justify-center gap-1">
+              {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((wIdx) => {
+                const w = WEAPONS[wIdx];
+                if (!w) return null;
+                const active = hud.weaponIndex === wIdx;
+                return (
+                  <button
+                    key={wIdx}
+                    type="button"
+                    onClick={() => onSwitchTrainingWeapon(wIdx)}
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer transition ${
+                      active
+                        ? 'bg-emerald-400 border-emerald-200 text-slate-950'
+                        : 'bg-slate-900 border-white/15 text-slate-300 hover:border-emerald-400/60'
+                    }`}
+                  >
+                    {w.n}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>

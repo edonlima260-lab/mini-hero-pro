@@ -41,9 +41,10 @@ function normalizeServerMapId(raw: unknown): ServerMapId {
   }
 }
 
-type ServerGameFormat = 'br' | 'clash1v1' | 'clash2v2' | 'clash4v4';
+type ServerGameFormat = 'br' | 'clash1v1' | 'clash2v2' | 'clash4v4' | 'training';
 
 function normalizeServerGameFormat(raw: unknown, mapId: ServerMapId): ServerGameFormat {
+  if (raw === 'training') return 'training';
   if (raw === 'clash1v1') return 'clash1v1';
   if (raw === 'clash2v2') return 'clash2v2';
   if (raw === 'clash4v4') return 'clash4v4';
@@ -52,6 +53,7 @@ function normalizeServerGameFormat(raw: unknown, mapId: ServerMapId): ServerGame
 }
 
 function getRoomMaxPlayers(mapId: ServerMapId, gameFormat: ServerGameFormat = 'br'): number {
+  if (gameFormat === 'training') return 1;
   if (gameFormat === 'clash1v1') return 2;
   if (gameFormat === 'clash2v2') return 4;
   if (gameFormat === 'clash4v4' || mapId.startsWith('cs_')) return 8;
@@ -200,11 +202,27 @@ const knownPlayers = new Map<string, KnownPlayerRecord>();
 const pendingFriendRequests = new Map<string, PendingFriendRequestRecord[]>();
 const squads = new Map<string, SquadRecord>();
 const matchRooms = new Map<string, MatchRoomRecord>();
+interface CustomRoomRecord {
+  code: string;
+  name: string;
+  hostNick: string;
+  password: string;
+  mapId: ServerMapId;
+  gameFormat: ServerGameFormat;
+  maxHp: 100 | 200 | 500;
+  infiniteAmmo: boolean;
+  infiniteGloo: boolean;
+  headshotOnly: boolean;
+  dynamicDayNight: boolean;
+  players: { id: string; nick: string; isHost: boolean }[];
+  createdAt: number;
+}
+const customRooms = new Map<string, CustomRoomRecord>();
 let roomSeq = 1;
 let presenceBroadcastTimer: ReturnType<typeof setTimeout> | null = null;
 const SERVER_START_MS = Date.now();
 const SERVER_UPDATED_AT = new Date(SERVER_START_MS).toISOString();
-const APP_RELEASE_VERSION = 'v7.1.0';
+const APP_RELEASE_VERSION = 'v7.2.0';
 
 function parseBuildCodeFromVersion(ver: string, fallback = 5000): number {
   const m = ver.match(/(\d+)\.(\d+)\.(\d+)/);
@@ -808,9 +826,116 @@ async function startServer(): Promise<void> {
       knownPlayers: knownPlayers.size,
       squads: squads.size,
       matchRooms: matchRooms.size,
+      customRooms: customRooms.size,
       activeVoiceRooms: voiceRooms.size,
       memoryMb: Math.round(process.memoryUsage().rss / 1048576),
     });
+  });
+
+  // Custom Rooms (Salas Personalizadas X1 / 2v2 / 4v4 / BR)
+  const sanitizeCustomRoomPublic = (r: CustomRoomRecord) => ({
+    code: r.code,
+    name: r.name,
+    hostNick: r.hostNick,
+    hasPassword: r.password.length > 0,
+    mapId: r.mapId,
+    gameFormat: r.gameFormat,
+    maxHp: r.maxHp,
+    infiniteAmmo: r.infiniteAmmo,
+    infiniteGloo: r.infiniteGloo,
+    headshotOnly: r.headshotOnly,
+    dynamicDayNight: r.dynamicDayNight,
+    players: r.players,
+    maxPlayers: getRoomMaxPlayers(r.mapId, r.gameFormat),
+    createdAt: r.createdAt,
+  });
+
+  app.get('/api/custom-rooms', (_req, res) => {
+    const now = Date.now();
+    for (const [code, room] of customRooms.entries()) {
+      if (now - room.createdAt > 2 * 60 * 60 * 1000 || room.players.length === 0) {
+        customRooms.delete(code);
+      }
+    }
+    const list = Array.from(customRooms.values())
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, 30)
+      .map(sanitizeCustomRoomPublic);
+    res.json({ ok: true, rooms: list });
+  });
+
+  app.post('/api/custom-rooms/create', (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const hostNick = String(body.hostNick || 'Jogador').trim().slice(0, 20) || 'Jogador';
+    const hostId = String(body.playerId || crypto.randomBytes(4).toString('hex')).slice(0, 32);
+    const name = String(body.name || `Sala de ${hostNick}`).trim().slice(0, 32) || `Sala de ${hostNick}`;
+    const password = String(body.password || '').trim().slice(0, 16);
+    const mapId = normalizeServerMapId(body.mapId);
+    const gameFormat = normalizeServerGameFormat(body.gameFormat, mapId);
+    const rawHp = Number(body.maxHp);
+    const maxHp: 100 | 200 | 500 = rawHp === 500 ? 500 : rawHp === 200 ? 200 : 100;
+    const code = crypto.randomBytes(3).toString('hex').toUpperCase();
+    const rec: CustomRoomRecord = {
+      code,
+      name,
+      hostNick,
+      password,
+      mapId,
+      gameFormat,
+      maxHp,
+      infiniteAmmo: Boolean(body.infiniteAmmo),
+      infiniteGloo: Boolean(body.infiniteGloo),
+      headshotOnly: Boolean(body.headshotOnly),
+      dynamicDayNight: body.dynamicDayNight !== false,
+      players: [{ id: hostId, nick: hostNick, isHost: true }],
+      createdAt: Date.now(),
+    };
+    customRooms.set(code, rec);
+    res.json({ ok: true, room: sanitizeCustomRoomPublic(rec) });
+  });
+
+  app.post('/api/custom-rooms/join', (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const code = String(body.code || '').trim().toUpperCase();
+    const password = String(body.password || '').trim();
+    const nick = String(body.nick || 'Jogador').trim().slice(0, 20) || 'Jogador';
+    const playerId = String(body.playerId || crypto.randomBytes(4).toString('hex')).slice(0, 32);
+    const room = customRooms.get(code);
+    if (!room) {
+      res.status(404).json({ ok: false, error: 'Sala não encontrada. Verifique o código de 6 dígitos.' });
+      return;
+    }
+    if (room.password && room.password !== password) {
+      res.status(403).json({ ok: false, error: 'Senha incorreta para esta sala.' });
+      return;
+    }
+    const maxP = getRoomMaxPlayers(room.mapId, room.gameFormat);
+    const existing = room.players.find((pl) => pl.id === playerId || pl.nick === nick);
+    if (!existing) {
+      if (room.players.length >= maxP) {
+        res.status(409).json({ ok: false, error: 'Esta sala personalizada já está lotada.' });
+        return;
+      }
+      room.players.push({ id: playerId, nick, isHost: false });
+    }
+    res.json({ ok: true, room: sanitizeCustomRoomPublic(room) });
+  });
+
+  app.post('/api/custom-rooms/leave', (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const code = String(body.code || '').trim().toUpperCase();
+    const playerId = String(body.playerId || '').slice(0, 32);
+    const room = customRooms.get(code);
+    if (room) {
+      room.players = room.players.filter((pl) => pl.id !== playerId);
+      if (room.players.length === 0) {
+        customRooms.delete(code);
+      } else if (!room.players.some((pl) => pl.isHost)) {
+        room.players[0].isHost = true;
+        room.hostNick = room.players[0].nick;
+      }
+    }
+    res.json({ ok: true });
   });
 
   const buildUpdateManifestPayload = () => {

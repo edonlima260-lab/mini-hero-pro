@@ -121,6 +121,8 @@ import { ParticleSystem } from './particles';
 import { RealismEffectsSystem } from './realismEffects';
 import { ProximityVoiceManager } from './voice';
 import { getEmoteDef } from './emotes';
+import { CombatUpgradesManager, computeFlashbangBlindIntensity } from './combatUpgrades';
+import { GyroController } from './gyroControls';
 import {
   AttachmentTier,
   BackpackLevel,
@@ -128,7 +130,9 @@ import {
   CharacterLook,
   ClashHudState,
   ClashRoundPhase,
+  CustomRoomRules,
   DamageNumberItem,
+  DownedHudState,
   DropInspectorHud,
   DropLootItemHud,
   EmoteId,
@@ -139,6 +143,7 @@ import {
   HoloScopeType,
   HudSnapshot,
   KillFeedItem,
+  KillcamRecap,
   LoadoutConfig,
   LobbyCameraMode,
   MapId,
@@ -199,6 +204,14 @@ interface Actor {
   lo: [number, number, number];
   gr: number;
   smokeGr: number;
+  flashGr?: number;
+  molotovGr?: number;
+  downed?: boolean;
+  bleedHp?: number;
+  flinchTimer?: number;
+  flinchDirX?: number;
+  flinchDirZ?: number;
+  maxHp?: number;
   med: number;
   ar: number;
   ads: number;
@@ -438,7 +451,7 @@ interface GrenadeObj {
   m: THREE.Mesh;
   v: THREE.Vector3;
   t: number;
-  kind: 'frag' | 'smoke';
+  kind: 'frag' | 'smoke' | 'flash' | 'molotov';
 }
 
 interface TracerObj {
@@ -641,6 +654,8 @@ function getTracerMat(colorHex = 0xffee58): THREE.MeshBasicMaterial {
 const _sharedGrenadeGeo = new THREE.SphereGeometry(0.18, 10, 8);
 const _sharedGrenadeMat = new THREE.MeshStandardMaterial({ color: 0x2e3b2e, roughness: 0.5, metalness: 0.3 });
 const _sharedSmokeGrenadeMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.45, metalness: 0.5 });
+const _sharedFlashGrenadeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0x38bdf8, emissiveIntensity: 0.35, roughness: 0.3, metalness: 0.65 });
+const _sharedMolotovMat = new THREE.MeshStandardMaterial({ color: 0xd97706, emissive: 0xf97316, emissiveIntensity: 0.65, roughness: 0.25, metalness: 0.2 });
 const _sharedExplodeGeo = new THREE.SphereGeometry(7, 10, 8);
 const _sharedExplodeMat = new THREE.MeshBasicMaterial({ color: 0xff9800, transparent: true, opacity: 0.55 });
 
@@ -827,6 +842,24 @@ export class GameEngine {
   private grenades: GrenadeObj[] = [];
   private particleSystem!: ParticleSystem;
   private realismFx!: RealismEffectsSystem;
+  private combatUpgrades!: CombatUpgradesManager;
+  private gyro = new GyroController();
+  private activeCustomRules: CustomRoomRules | null = null;
+  private trainingMode = false;
+  private slideTimer = 0;
+  private slideCooldown = 0;
+  private slideDirX = 0;
+  private slideDirZ = 0;
+  private vaultTimer = 0;
+  private vaultStartY = 0;
+  private vaultTargetY = 0;
+  private vaultDirX = 0;
+  private vaultDirZ = 0;
+  private flashBlindAlpha = 0;
+  private lastKillcamRecap: KillcamRecap | null = null;
+  private reviveProgress = 0;
+  private reviverName: string | undefined = undefined;
+  private dynamicDayTick = 0;
   private weaponHeat = 0;
   private barrelSmokeTimer = 0;
   private peekDir: -1 | 0 | 1 = 0;
@@ -1097,6 +1130,10 @@ export class GameEngine {
     this.scene.add(this.vehicleSpotLight, this.vehicleSpotTarget);
     this.particleSystem = new ParticleSystem(this.scene);
     this.realismFx = new RealismEffectsSystem(this.scene, this.isCoarse);
+    this.combatUpgrades = new CombatUpgradesManager(this.scene);
+    if (this.loadout.gyroMode && this.loadout.gyroMode !== 'off') {
+      this.gyro.start();
+    }
 
     this.world = buildWorld(
       this.scene,
@@ -1330,6 +1367,13 @@ export class GameEngine {
 
     if (prev.mu !== next.mu || prev.sd !== next.sd) {
       this.sound.setLobbyMusic(!this.inMatch && next.mu && next.sd);
+    }
+    if (prev.gyroMode !== next.gyroMode) {
+      if (next.gyroMode && next.gyroMode !== 'off') {
+        this.gyro.start();
+      } else {
+        this.gyro.stop();
+      }
     }
 
     const targetMap = normalizeMapId(next.mapId);
@@ -2729,8 +2773,27 @@ export class GameEngine {
       this.matchLikes = 0;
       this.botLikeTimer = 14;
       const activeMapId = normalizeMapId(this.loadout.mapId);
-      const isClash = isClashFormat(this.loadout.gameFormat) || isClashMapId(activeMapId);
+      this.trainingMode = this.loadout.gameFormat === 'training';
+      const isClash = !this.trainingMode && (isClashFormat(this.loadout.gameFormat) || isClashMapId(activeMapId));
       this.clashActive = isClash;
+      this.slideTimer = 0;
+      this.slideCooldown = 0;
+      this.vaultTimer = 0;
+      this.flashBlindAlpha = 0;
+      this.lastKillcamRecap = null;
+      this.reviveProgress = 0;
+      this.reviverName = undefined;
+      this.dynamicDayTick = 0;
+      const customMaxHp = this.activeCustomRules?.maxHp ?? 100;
+      if (this.loadout.gyroMode && this.loadout.gyroMode !== 'off') {
+        this.gyro.start();
+      } else {
+        this.gyro.stop();
+      }
+      if (!this.trainingMode && (this.activeCustomRules?.dynamicDayNight ?? this.loadout.dynamicTimeOfDay !== false) && this.loadout.tm === 0) {
+        this.currentHour = 15.8;
+        this.applyTimeAndWeather();
+      }
       this.clashFormat =
         this.loadout.gameFormat === 'clash1v1'
           ? 'clash1v1'
@@ -2780,16 +2843,131 @@ export class GameEngine {
     this.gunfirePings = [];
     this.allyPingCooldown = 4;
     this.lastAppliedGunState = '';
-    this.playerHasSilencer = false;
+    this.playerHasSilencer = this.trainingMode;
     this.playerSilencerActive = false;
-    this.playerScopeVariant = isClash ? 1 : 0;
-    this.unlockedScopes = isClash ? [0, 1, 2, 3] : [0];
-    this.playerStockLevel = isClash ? 1 : 0;
-    this.playerMagLevel = isClash ? 1 : 0;
+    this.playerScopeVariant = isClash || this.trainingMode ? 1 : 0;
+    this.unlockedScopes = isClash || this.trainingMode ? [0, 1, 2, 3, 4, 5] : [0];
+    this.playerStockLevel = isClash || this.trainingMode ? 2 : 0;
+    this.playerMagLevel = isClash || this.trainingMode ? 2 : 0;
 
     const playerLook = resolveLook(this.loadout);
     const hr = this.loadout.hr ? HEROES[this.loadout.hr - 1] : null;
     const isRankedMatch = this.loadout.matchMode === 'ranked';
+
+    if (this.trainingMode) {
+      this.plane = null;
+      this.planeMesh = null;
+      const px0 = 0;
+      const pz0 = 42;
+      const py0 = this.world.surfaceHeight(px0, pz0, 4);
+      const pGroup = buildCharacter(playerLook);
+      pGroup.position.set(px0, py0, pz0);
+      pGroup.gun.visible = true;
+      pGroup.visible = true;
+      this.scene.add(pGroup);
+      this.dynamicObjs.push(pGroup);
+
+      const fullReserve = emptyAmmoReserve();
+      for (const cal of AMMO_CALIBERS) fullReserve[cal] = 999;
+
+      this.player = {
+        g: pGroup,
+        bot: false,
+        team: 0,
+        botKills: 0,
+        heroLabel: hr?.n || '',
+        n: this.loadout.nick || BASE_CHARACTERS[this.loadout.sel]?.n || 'Você',
+        x: px0,
+        y: py0,
+        z: pz0,
+        yaw: 0,
+        pitch: 0,
+        hp: customMaxHp,
+        maxHp: customMaxHp,
+        cd: 0,
+        dt: 0,
+        vy: 0,
+        veh: null,
+        zip: null,
+        hid: false,
+        hh: 2.1,
+        hit: 0,
+        w: -1,
+        am: WEAPONS.map(() => 0),
+        rs: WEAPONS.map(() => 0),
+        lo: [-1, -1, -1],
+        gr: 9,
+        smokeGr: 9,
+        flashGr: 9,
+        molotovGr: 9,
+        med: 9,
+        ar: 100,
+        ads: 0,
+        cr: 0,
+        rl: 0,
+        hl: 0,
+        fh: 0,
+        L: false,
+        air: 0,
+        ic: 99,
+        icd: -9,
+        spd: hr?.spd || 1,
+        regen: 10,
+        ux: 0,
+        uz: 0,
+        apt: 0,
+        fgo: 0,
+        ls: -9,
+        zb: 0,
+        hb: 0,
+        pe: 0,
+        fs: 0,
+        kt: -9,
+        ks: 0,
+        kt2: -99,
+        kick: 0,
+        nw: null,
+        nd: null,
+        nDeathLoot: null,
+        nDoor: null,
+        backpackLevel: 5,
+        dir: 0,
+        strafeSign: 1,
+        strafeTimer: 1,
+        jumpTime: 99,
+        landTargetX: 0,
+        landTargetZ: 0,
+        ammoReserve: fullReserve,
+        wasAir: false,
+        landSquash: 0,
+        lootAnim: 0,
+        equipAnim: 0,
+      };
+      this.setHeroBodyYawImmediate(this.player.yaw);
+      this.playerPrevYaw = this.player.yaw;
+      this.player.g.quaternion.copy(this.playerBodyQuat);
+      this.playerTurnRate = 0;
+      this.playerVelX = 0;
+      this.playerVelZ = 0;
+      this.playerPivotBlend = 0;
+      this.playerPivotDir = 0;
+      this.playerAnimFwd = 0;
+      this.playerAnimStrafe = 0;
+      this.playerAnimSpeed = 0;
+      this.giveActorWeapon(this.player, 1, true);
+      this.giveActorWeapon(this.player, 2, false);
+      this.giveActorWeapon(this.player, 3, false);
+
+      this.actors = [this.player];
+      this.cameraMode = 1;
+      this.zoneCenter = { x: 0, z: 0 };
+      this.zoneRadius = half * 2;
+      this.combatUpgrades.setupTrainingRange(px0, pz0, (tx, tz) => this.world.groundHeight(tx, tz));
+      this.inMatch = true;
+      this.setBanner('🎯 Ilha de Treinamento Livre — Troque de arma a qualquer momento e treine seu capa!');
+      this.emitHud();
+      return true;
+    }
 
     if (isClash) {
       this.plane = null;
@@ -2819,7 +2997,8 @@ export class GameEngine {
         z: pz0,
         yaw: this.localTeamId === 'clash_b' ? Math.PI : 0,
         pitch: 0,
-        hp: 100,
+        hp: customMaxHp,
+        maxHp: customMaxHp,
         cd: 0,
         dt: 0,
         vy: 0,
@@ -2832,8 +3011,10 @@ export class GameEngine {
         am: WEAPONS.map(() => 0),
         rs: WEAPONS.map(() => 0),
         lo: [-1, -1, -1],
-        gr: 0,
-        smokeGr: 0,
+        gr: 1,
+        smokeGr: 1,
+        flashGr: 2,
+        molotovGr: 2,
         med: 1,
         ar: hr?.arm || 0,
         ads: 0,
@@ -2843,7 +3024,7 @@ export class GameEngine {
         fh: 0,
         L: false,
         air: 0,
-        ic: this.clashFormat === 'clash1v1' ? 5 : 1 + (hr?.ice || 0),
+        ic: this.activeCustomRules?.infiniteGloo ? 99 : this.clashFormat === 'clash1v1' ? 5 : 1 + (hr?.ice || 0),
         icd: -9,
         spd: hr?.spd || 1,
         regen: hr?.regen || 0,
@@ -3238,7 +3419,8 @@ export class GameEngine {
       z: this.plane.z,
       yaw: this.plane.yaw,
       pitch: -0.58,
-      hp: 100,
+      hp: customMaxHp,
+      maxHp: customMaxHp,
       cd: 0,
       dt: 0,
       vy: 0,
@@ -3251,8 +3433,10 @@ export class GameEngine {
       am: WEAPONS.map(() => 0),
       rs: WEAPONS.map(() => 0),
       lo: [-1, -1, -1],
-      gr: 0,
-      smokeGr: 0,
+      gr: 1,
+      smokeGr: 1,
+      flashGr: 2,
+      molotovGr: 2,
       med: 0,
       ar: hr?.arm || 0,
       ads: 0,
@@ -3262,7 +3446,7 @@ export class GameEngine {
       fh: 0,
       L: false,
       air: 1,
-      ic: 2 + (hr?.ice || 0),
+      ic: this.activeCustomRules?.infiniteGloo ? 99 : 2 + (hr?.ice || 0),
       icd: -9,
       spd: hr?.spd || 1,
       regen: hr?.regen || 0,
@@ -3726,6 +3910,10 @@ export class GameEngine {
     for (const g of this.grenades) this.scene.remove(g.m);
     this.particleSystem.clear();
     this.realismFx?.clear();
+    this.combatUpgrades?.clear();
+    this.flashBlindAlpha = 0;
+    this.slideTimer = 0;
+    this.vaultTimer = 0;
     this.weaponHeat = 0;
     this.peekDir = 0;
     this.peekBlend = 0;
@@ -5504,11 +5692,29 @@ export class GameEngine {
 
   private hurtActor(e: Actor, dmg: number, by: Actor | null, hitPoint?: THREE.Vector3): void {
     if (e.hp <= 0) return;
+    if (this.trainingMode && e === this.player) {
+      this.player.hp = Math.max(25, this.player.hp);
+      return;
+    }
+    if (this.activeCustomRules?.headshotOnly && by && !this.lastHeadshotFlag && dmg >= 1) {
+      if (by === this.player) {
+        this.setBanner('🎯 Sala Só Capa — Apenas tiros na cabeça causam dano!');
+      }
+      return;
+    }
     if (this.clashActive && this.clashPhase !== 'combat') return;
     if (e.team === 0 && this.player.air > 0) return;
     if (by && e !== by && e.team === by.team) return;
     if (e === this.player && dmg >= 2 && this.matchEmoteId) {
       this.stopEmote();
+    }
+    if (e !== this.player && by && dmg >= 1) {
+      e.flinchTimer = 0.16;
+      const fdx = e.x - by.x;
+      const fdz = e.z - by.z;
+      const flen = Math.max(0.01, Math.hypot(fdx, fdz));
+      e.flinchDirX = fdx / flen;
+      e.flinchDirZ = fdz / flen;
     }
 
     // Remote real human player targets are server-authoritative via match:hit
@@ -5626,6 +5832,35 @@ export class GameEngine {
 
     e.hp -= dmg;
     if (e.hp <= 0) {
+      // Downed (Knocked) state for player if alive ally exists in Squad/Clash
+      if (e === this.player && !e.downed && !this.trainingMode) {
+        const hasAliveAlly = this.actors.some((a) => a !== this.player && a.team === 0 && a.hp > 0);
+        if (hasAliveAlly) {
+          e.downed = true;
+          e.hp = 1;
+          e.bleedHp = 100;
+          e.ads = 0;
+          e.cr = 1;
+          this.reviveProgress = 0;
+          this.reviverName = undefined;
+          this.setBanner('🩸 Você foi derrubado! Rasteje para cobertura enquanto seu aliado te reanima!');
+          this.sound.tone(180, 0.28, 'sawtooth', 0.18);
+          return;
+        }
+      }
+      if (e === this.player) {
+        const distM = by ? Math.round(Math.hypot(by.x - e.x, by.z - e.z)) : 0;
+        const killerWeaponIdx = by && by.w >= 0 ? by.w : null;
+        this.lastKillcamRecap = {
+          killerNick: by ? by.n : 'Zona Segura',
+          killerHero: by ? by.heroLabel || by.n : 'Zona Segura',
+          weaponName: killerWeaponIdx !== null ? WEAPONS[killerWeaponIdx]?.n || 'Fuzil' : 'Zona',
+          distanceM: distM,
+          isHeadshot: Boolean(this.lastHeadshotFlag),
+          killerHpRemaining: by ? Math.max(0, Math.round(by.hp)) : 0,
+          damageFatal: Math.round(dmg),
+        };
+      }
       const killerSkin =
         by === this.player && by.w >= 0 ? WEAPON_SKINS[this.resolvePlayerWeaponSkin(by.w)] : undefined;
       const isRoyaleLegendaryKill = Boolean(
@@ -5682,8 +5917,20 @@ export class GameEngine {
       if (e !== this.player) {
         if (e.marker) e.marker.visible = false;
         if (e.canopy) e.canopy.visible = false;
-        e.g.rotation.x = -1.5;
-        e.g.position.y += 0.3;
+        e.g.visible = false;
+        const rdx = by ? e.x - by.x : Math.sin(e.yaw);
+        const rdz = by ? e.z - by.z : Math.cos(e.yaw);
+        const rLen = Math.max(0.01, Math.hypot(rdx, rdz));
+        this.combatUpgrades.spawnRagdollCorpse(
+          e.x,
+          e.y,
+          e.z,
+          e.yaw,
+          rdx / rLen,
+          rdz / rLen,
+          e.team === 0 ? 0x2563eb : 0x334155,
+          0x1e293b,
+        );
         this.spawnDeathLootFromActor(e);
       }
 
@@ -5930,7 +6177,12 @@ export class GameEngine {
     }
     const silOn = this.playerHasSilencer && this.playerSilencerActive && canWeaponUseSilencer(p.w);
     this.sound.gunshot(p.w, silOn, 1, 0, 0);
-    amArr[p.w]--;
+    if (!this.trainingMode && !this.activeCustomRules?.infiniteAmmo) {
+      amArr[p.w]--;
+    }
+    if (this.trainingMode) {
+      this.combatUpgrades.recordTrainingShot();
+    }
     p.ls = this.matchTime;
 
     if (!silOn) {
@@ -6147,11 +6399,25 @@ export class GameEngine {
       } else if (res.z) {
         this.particleSystem.spawnImpactBurst(res.p, true, Boolean(res.hs), this.loadout.particleDensity);
         this.hurtZombie(res.z, w.dmg * dmgScale, p, Boolean(res.hs));
-      } else if (res.b || shotDist < w.rng - 0.5) {
-        this.particleSystem.spawnImpactBurst(res.p, false, false, this.loadout.particleDensity);
-        if (i === 0 || i % 2 === 0) {
-          const [nx, ny, nz] = this.estimateImpactNormal(res.p.x, res.p.y, res.p.z, d, res.b);
-          this.realismFx.spawnBulletDecal(res.p.x, res.p.y, res.p.z, nx, ny, nz, isSniperWeapon(p.w) ? 1.3 : 1.0);
+      } else {
+        const trainingHit = this.trainingMode
+          ? this.combatUpgrades.checkTrainingTargetHit(o, d, w.rng, w.dmg * dmgScale)
+          : null;
+        if (trainingHit) {
+          this.sound.playTargetSteelPing(trainingHit.headshot);
+          this.hitMarker = trainingHit.headshot ? 'head' : 'body';
+          this.hitMarkerTimer = 0.18;
+          this.particleSystem.spawnImpactBurst(trainingHit.hitPoint, false, trainingHit.headshot, this.loadout.particleDensity);
+          this.spawnFloatingDamage(trainingHit.hitPoint, trainingHit.effectiveDamage, trainingHit.headshot, {
+            kind: trainingHit.headshot ? 'crit' : 'normal',
+            isLethal: trainingHit.knocked,
+          });
+        } else if (res.b || shotDist < w.rng - 0.5) {
+          this.particleSystem.spawnImpactBurst(res.p, false, false, this.loadout.particleDensity);
+          if (i === 0 || i % 2 === 0) {
+            const [nx, ny, nz] = this.estimateImpactNormal(res.p.x, res.p.y, res.p.z, d, res.b);
+            this.realismFx.spawnBulletDecal(res.p.x, res.p.y, res.p.z, nx, ny, nz, isSniperWeapon(p.w) ? 1.3 : 1.0);
+          }
         }
       }
     }
@@ -6209,8 +6475,62 @@ export class GameEngine {
   }
 
   public toggleCrouch(): void {
-    if (!this.inMatch || !this.player) return;
-    this.player.cr = this.player.cr ? 0 : 1;
+    if (!this.inMatch || !this.player || this.player.downed) return;
+    const p = this.player;
+    if (!p.cr && !p.veh && !p.zip && p.air === 0 && this.sprintingNow && this.slideCooldown <= 0) {
+      this.triggerSlide();
+      return;
+    }
+    p.cr = p.cr ? 0 : 1;
+  }
+
+  public triggerSlide(): void {
+    if (!this.inMatch || !this.player || this.player.downed || this.player.veh || this.player.zip || this.player.air > 0) return;
+    if (this.slideTimer > 0 || this.slideCooldown > 0) return;
+    const p = this.player;
+    const vx = this.playerVelX;
+    const vz = this.playerVelZ;
+    const vLen = Math.hypot(vx, vz);
+    if (vLen > 1.5) {
+      this.slideDirX = vx / vLen;
+      this.slideDirZ = vz / vLen;
+    } else {
+      this.slideDirX = -Math.sin(p.yaw);
+      this.slideDirZ = -Math.cos(p.yaw);
+    }
+    this.slideTimer = 0.62;
+    this.slideCooldown = 1.25;
+    p.cr = 1;
+    this.sound.playSlide();
+    this.spawnParticles(_v2.set(p.x, p.y + 0.15, p.z), 0xcbd5e1, 9, 4.2);
+    this.emitHud();
+  }
+
+  public setCustomRoomRules(rules: CustomRoomRules | null): void {
+    this.activeCustomRules = rules;
+  }
+
+  public async requestGyroPermission(): Promise<boolean> {
+    const ok = await this.gyro.requestPermission();
+    if (ok && this.loadout.gyroMode && this.loadout.gyroMode !== 'off') {
+      this.gyro.start();
+    }
+    return ok;
+  }
+
+  public switchTrainingWeapon(weaponIndex: number): void {
+    if (!this.inMatch || !this.trainingMode || !this.player) return;
+    if (weaponIndex < 0 || weaponIndex >= WEAPONS.length) return;
+    const p = this.player;
+    p.lo[0] = weaponIndex;
+    const amArr = p.am as number[];
+    amArr[weaponIndex] = this.getEffectiveMagCap(weaponIndex);
+    const cal = getWeaponCaliber(weaponIndex);
+    p.ammoReserve[cal] = 999;
+    this.switchWeapon(weaponIndex);
+    this.sound.uiClick();
+    this.setBanner(`🎯 Arma equipada no Treino: ${WEAPONS[weaponIndex].n}`);
+    this.emitHud();
   }
 
   public cycleCamera(): void {
@@ -6218,8 +6538,8 @@ export class GameEngine {
   }
 
   public throwGrenade(): void {
-    if (!this.inMatch || !this.player || this.player.gr <= 0 || this.player.veh || this.player.zip) return;
-    this.player.gr--;
+    if (!this.inMatch || !this.player || this.player.downed || this.player.gr <= 0 || this.player.veh || this.player.zip) return;
+    if (!this.trainingMode) this.player.gr--;
     this.camera.getWorldDirection(_vGrenadeDir);
     const m = new THREE.Mesh(_sharedGrenadeGeo, _sharedGrenadeMat);
     const sx = this.player.x;
@@ -6233,8 +6553,8 @@ export class GameEngine {
   }
 
   public throwSmokeGrenade(): void {
-    if (!this.inMatch || !this.player || this.player.smokeGr <= 0 || this.player.veh || this.player.zip) return;
-    this.player.smokeGr--;
+    if (!this.inMatch || !this.player || this.player.downed || this.player.smokeGr <= 0 || this.player.veh || this.player.zip) return;
+    if (!this.trainingMode) this.player.smokeGr--;
     this.camera.getWorldDirection(_vGrenadeDir);
     const m = new THREE.Mesh(_sharedGrenadeGeo, _sharedSmokeGrenadeMat);
     const sx = this.player.x;
@@ -6246,6 +6566,32 @@ export class GameEngine {
     this.grenades.push({ m, v: vel, t: 0, kind: 'smoke' });
     this.mpClient?.sendGrenade({ kind: 'smoke', x: sx, y: sy, z: sz, vx: vel.x, vy: vel.y, vz: vel.z });
     this.sound.playGrenadeBounce();
+  }
+
+  public throwFlashbang(): void {
+    if (!this.inMatch || !this.player || this.player.downed || (this.player.flashGr ?? 0) <= 0 || this.player.veh || this.player.zip) return;
+    if (!this.trainingMode) this.player.flashGr = Math.max(0, (this.player.flashGr ?? 0) - 1);
+    this.camera.getWorldDirection(_vGrenadeDir);
+    const m = new THREE.Mesh(_sharedGrenadeGeo, _sharedFlashGrenadeMat);
+    m.position.set(this.player.x, this.player.y + 1.5, this.player.z);
+    this.scene.add(m);
+    const vel = new THREE.Vector3().copy(_vGrenadeDir).multiplyScalar(19).add(_vGrenadeBoost);
+    this.grenades.push({ m, v: vel, t: 0, kind: 'flash' });
+    this.sound.playGrenadeBounce();
+    this.emitHud();
+  }
+
+  public throwMolotov(): void {
+    if (!this.inMatch || !this.player || this.player.downed || (this.player.molotovGr ?? 0) <= 0 || this.player.veh || this.player.zip) return;
+    if (!this.trainingMode) this.player.molotovGr = Math.max(0, (this.player.molotovGr ?? 0) - 1);
+    this.camera.getWorldDirection(_vGrenadeDir);
+    const m = new THREE.Mesh(_sharedGrenadeGeo, _sharedMolotovMat);
+    m.position.set(this.player.x, this.player.y + 1.5, this.player.z);
+    this.scene.add(m);
+    const vel = new THREE.Vector3().copy(_vGrenadeDir).multiplyScalar(16.5).add(_vGrenadeBoost);
+    this.grenades.push({ m, v: vel, t: 0, kind: 'molotov' });
+    this.sound.playGrenadeBounce();
+    this.emitHud();
   }
 
   public toggleSilencer(): void {
@@ -6371,7 +6717,9 @@ export class GameEngine {
     if (p.veh || p.zip || p.ic <= 0 || this.matchTime - p.icd < 0.55) return;
     const tr = this.computeGlooPlacement();
     if (!tr) return;
-    p.ic--;
+    if (!this.trainingMode && !this.activeCustomRules?.infiniteGloo) {
+      p.ic--;
+    }
     p.icd = this.matchTime;
     this.cancelIceWallPreview();
     const { cx, y0, cz, sx, sz } = tr;
@@ -7537,7 +7885,15 @@ export class GameEngine {
   }
 
   private getActiveLookSensitivity(): number {
-    return this.effectiveMode() === 0 ? this.loadout.sensFirstPerson : this.loadout.sensThirdPerson;
+    const base = this.effectiveMode() === 0 ? this.loadout.sensFirstPerson : this.loadout.sensThirdPerson;
+    if (!this.player?.ads) return base;
+    const ss = this.loadout.scopeSens;
+    if (!ss) return base;
+    const sv = this.playerScopeVariant;
+    if (sv === 5 || this.loadout.sc === 2) return base * ss.scope8x;
+    if (sv === 4 || this.loadout.sc === 1 || isSniperWeapon(this.player.w)) return base * ss.scope4x;
+    if (sv === 2 || sv === 3) return base * ss.scope2x;
+    return base * ss.redDot;
   }
 
   public addTouchLook(dx: number, dy: number): void {
@@ -8962,11 +9318,128 @@ export class GameEngine {
         this.playerVelZ = 0;
         if (z.t >= 1) p.zip = null;
       } else {
-        const baseSp = p.spd * (sprint && !p.cr ? 10.2 : 6.2) * (p.cr ? 0.55 : 1) * (p.ads ? 0.6 : 1);
+        // Cooldowns & flashbang decay
+        if (this.slideCooldown > 0) this.slideCooldown = Math.max(0, this.slideCooldown - dt);
+        if (this.flashBlindAlpha > 0) this.flashBlindAlpha = Math.max(0, this.flashBlindAlpha - dt * 0.42);
+
+        // Gyroscope real device orientation aim input
+        const gyroMode = this.loadout.gyroMode ?? 'off';
+        const gDelta = this.gyro.consumeDeltas(
+          {
+            mode: gyroMode,
+            sensitivity: this.loadout.gyroSens ?? 1.0,
+            invertY: Boolean(this.loadout.gyroInvertY),
+          },
+          Boolean(p.ads),
+        );
+        if (Math.abs(gDelta.dyaw) > 1e-5 || Math.abs(gDelta.dpitch) > 1e-5) {
+          const gScale = p.ads ? 0.55 : 1.0;
+          p.yaw += gDelta.dyaw * gScale;
+          p.pitch = clampPitch(p.pitch + gDelta.dpitch * gScale);
+        }
+
+        // Gentle Aim Assist pull when ADS or firing on mobile/controller-assisted play
+        const assistPct = this.loadout.aimAssistStrength ?? 55;
+        if (assistPct > 0 && (p.ads || this.fireHeld) && !p.downed && !p.veh && p.w >= 0) {
+          const assistStrength = (assistPct / 100) * 0.14;
+          let bestTarget: Actor | null = null;
+          let bestAngle = 0.13; // ~7.5 degree cone
+          for (let ai = 0; ai < this.actors.length; ai++) {
+            const cand = this.actors[ai];
+            if (cand === p || cand.team === p.team || cand.hp <= 0 || cand.air > 0) continue;
+            const adx = cand.x - p.x;
+            const adz = cand.z - p.z;
+            const adist = Math.hypot(adx, adz);
+            if (adist < 2 || adist > 75) continue;
+            const targetYaw = Math.atan2(-adx, -adz);
+            let dYaw = targetYaw - p.yaw;
+            while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+            while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+            const absAng = Math.abs(dYaw);
+            if (absAng < bestAngle) {
+              bestAngle = absAng;
+              bestTarget = cand;
+            }
+          }
+          if (bestTarget) {
+            const adx = bestTarget.x - p.x;
+            const ady = bestTarget.y + 1.32 - (p.y + (p.cr ? 1.05 : 1.55));
+            const adz = bestTarget.z - p.z;
+            const hDist = Math.max(0.5, Math.hypot(adx, adz));
+            const targetYaw = Math.atan2(-adx, -adz);
+            let dYaw = targetYaw - p.yaw;
+            while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+            while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+            const targetPitch = Math.atan2(ady, hDist);
+            p.yaw += dYaw * Math.min(0.45, assistStrength * dt * 16);
+            p.pitch = clampPitch(p.pitch + (targetPitch - p.pitch) * Math.min(0.35, assistStrength * dt * 12));
+          }
+        }
+
+        // Downed (Knocked) bleed-out & automatic ally rescue
+        if (p.downed) {
+          p.cr = 1;
+          p.ads = 0;
+          let nearestAlly: Actor | null = null;
+          let nearestAllyDist = Infinity;
+          for (let ai = 0; ai < this.actors.length; ai++) {
+            const ally = this.actors[ai];
+            if (ally === p || ally.team !== 0 || ally.hp <= 0) continue;
+            const d = Math.hypot(ally.x - p.x, ally.z - p.z);
+            if (d < nearestAllyDist) {
+              nearestAllyDist = d;
+              nearestAlly = ally;
+            }
+          }
+          if (nearestAlly && nearestAllyDist < 18) {
+            // Ally moves toward downed player & revives automatically when close
+            if (nearestAllyDist > 2.4 && nearestAlly.bot) {
+              const rdx = (p.x - nearestAlly.x) / nearestAllyDist;
+              const rdz = (p.z - nearestAlly.z) / nearestAllyDist;
+              nearestAlly.x += rdx * 5.6 * dt;
+              nearestAlly.z += rdz * 5.6 * dt;
+              nearestAlly.y = this.world.surfaceHeight(nearestAlly.x, nearestAlly.z, nearestAlly.y);
+            }
+            if (nearestAllyDist <= 3.8) {
+              this.reviverName = nearestAlly.n;
+              this.reviveProgress = Math.min(1, this.reviveProgress + dt / 3.4);
+              if (this.reviveProgress >= 1) {
+                p.downed = false;
+                p.hp = Math.round((p.maxHp ?? 100) * 0.45);
+                p.bleedHp = 100;
+                p.cr = 0;
+                this.reviveProgress = 0;
+                this.reviverName = undefined;
+                this.sound.playReviveComplete();
+                this.setBanner(`💚 ${nearestAlly.n} te reanimou! Volte ao combate!`);
+              }
+            }
+          } else {
+            this.reviverName = undefined;
+            this.reviveProgress = Math.max(0, this.reviveProgress - dt * 0.4);
+            p.bleedHp = Math.max(0, (p.bleedHp ?? 100) - dt * 4.8);
+            if ((p.bleedHp ?? 0) <= 0) {
+              p.downed = false;
+              p.hp = 0;
+            }
+          }
+        }
+
+        const baseSp = p.downed
+          ? 2.1
+          : p.spd * (sprint && !p.cr ? 10.2 : 6.2) * (p.cr ? 0.55 : 1) * (p.ads ? 0.6 : 1);
         let targetVx = 0;
         let targetVz = 0;
-        if (hasInput) {
-          if (isCombatAlign) {
+        if (this.slideTimer > 0 && !p.downed) {
+          this.slideTimer = Math.max(0, this.slideTimer - dt);
+          const slidePower = 8.4 + 5.6 * (this.slideTimer / 0.62);
+          targetVx = this.slideDirX * slidePower;
+          targetVz = this.slideDirZ * slidePower;
+          if (this.slideTimer <= 0) {
+            p.cr = 0;
+          }
+        } else if (hasInput) {
+          if (isCombatAlign || p.downed) {
             targetVx = normDx * baseSp * stickMag;
             targetVz = normDz * baseSp * stickMag;
           } else {
@@ -8985,7 +9458,7 @@ export class GameEngine {
             targetVz = driveZ * driveSpeed;
           }
         }
-        const velDamp = !hasInput ? 16 : this.playerPivotBlend > 0.24 ? 19 : 13;
+        const velDamp = this.slideTimer > 0 ? 18 : !hasInput ? 16 : this.playerPivotBlend > 0.24 ? 19 : 13;
         this.playerVelX = THREE.MathUtils.damp(this.playerVelX, targetVx, velDamp, dt);
         this.playerVelZ = THREE.MathUtils.damp(this.playerVelZ, targetVz, velDamp, dt);
 
@@ -8994,23 +9467,54 @@ export class GameEngine {
         const moveDx = this.playerVelX * dt;
         const moveDz = this.playerVelZ * dt;
         // Sub-step horizontal movement & push out BEFORE querying surfaceHeight so walls/mountains cannot be phased through
-        this.moveWithCollision(p, moveDx, moveDz, 0.62);
+        if (this.vaultTimer > 0) {
+          this.vaultTimer = Math.max(0, this.vaultTimer - dt);
+          const vT = 1 - this.vaultTimer / 0.36;
+          p.x += this.vaultDirX * 3.8 * dt;
+          p.z += this.vaultDirZ * 3.8 * dt;
+          p.y = THREE.MathUtils.lerp(this.vaultStartY, this.vaultTargetY, vT) + Math.sin(vT * Math.PI) * 0.45;
+          p.vy = 0;
+        } else {
+          this.moveWithCollision(p, moveDx, moveDz, 0.62);
+        }
         let g0 = this.world.surfaceHeight(p.x, p.z, p.y);
         // Steep vertical cliff/wall step guard (stairs & hills rise gradually < 0.7m; sheer walls & cliffs stay blocked)
-        if (p.vy <= 0.1 && g0 > p.y + 1.15) {
+        if (this.vaultTimer <= 0 && p.vy <= 0.1 && g0 > p.y + 1.15) {
           p.x = prevPx;
           p.z = prevPz;
           g0 = this.world.surfaceHeight(p.x, p.z, p.y);
         }
-        if (this.keys[' '] && p.y <= g0 + 0.08 && !p.cr) {
-          p.vy = sprint ? 8.8 : 8.4;
-          this.sound.playJump(sprint);
+        if (this.keys[' '] && p.y <= g0 + 0.08 && !p.downed && this.vaultTimer <= 0) {
+          // Automatic Vault / Mantle check for waist-high obstacles (0.55m - 1.85m ahead)
+          const fX = -Math.sin(p.yaw);
+          const fZ = -Math.cos(p.yaw);
+          const aheadX = p.x + fX * 1.15;
+          const aheadZ = p.z + fZ * 1.15;
+          const aheadH = this.world.surfaceHeight(aheadX, aheadZ, p.y + 1.9);
+          const stepDelta = aheadH - p.y;
+          if (stepDelta >= 0.55 && stepDelta <= 1.85) {
+            this.vaultTimer = 0.36;
+            this.vaultStartY = p.y;
+            this.vaultTargetY = aheadH + 0.05;
+            this.vaultDirX = fX;
+            this.vaultDirZ = fZ;
+            p.cr = 0;
+            this.slideTimer = 0;
+            this.sound.playVault();
+          } else if (!p.cr || this.slideTimer > 0) {
+            p.cr = 0;
+            this.slideTimer = 0;
+            p.vy = sprint ? 8.8 : 8.4;
+            this.sound.playJump(sprint);
+          }
         }
-        p.vy -= 25 * dt;
-        p.y += p.vy * dt;
-        if ((p.vy <= 0 && p.y < g0 + 0.4) || p.y < g0) {
-          p.y = g0;
-          p.vy = 0;
+        if (this.vaultTimer <= 0) {
+          p.vy -= 25 * dt;
+          p.y += p.vy * dt;
+          if ((p.vy <= 0 && p.y < g0 + 0.4) || p.y < g0) {
+            p.y = g0;
+            p.vy = 0;
+          }
         }
         nowAir = p.y > g0 + 0.14;
         if (p.wasAir && !nowAir) {
@@ -9023,7 +9527,9 @@ export class GameEngine {
           }
         }
         p.wasAir = nowAir;
-        this.pushOut(p, 0.62);
+        if (this.vaultTimer <= 0) {
+          this.pushOut(p, 0.62);
+        }
         p.x = Math.max(5 - half, Math.min(half - 5, p.x));
         p.z = Math.max(5 - half, Math.min(half - 5, p.z));
         const actualDx = p.x - prevPx;
@@ -9036,6 +9542,7 @@ export class GameEngine {
         p.L = hasInput;
         if (
           this.fireHeld &&
+          !p.downed &&
           !this.clashShopOpen &&
           (!this.clashActive || this.clashPhase === 'combat') &&
           p.w >= 0 &&
@@ -9048,7 +9555,7 @@ export class GameEngine {
           p.fh = 1;
         }
       }
-      p.hh = p.cr ? 1.4 : 2.1;
+      p.hh = this.slideTimer > 0 ? 1.05 : p.downed ? 0.92 : p.cr ? 1.4 : 2.1;
       p.g.visible = this.effectiveMode() > 0;
       p.g.scale.y = p.cr ? (p.g.glbController ? 1 : 0.88) : 1;
       if (p.w >= 0) {
@@ -10581,8 +11088,9 @@ export class GameEngine {
         g.v.x *= -0.5;
         g.v.z *= -0.5;
       }
-      const fuseTime = g.kind === 'smoke' ? 1.55 : 2.0;
-      if (g.t > fuseTime) {
+      const fuseTime = g.kind === 'molotov' ? 0.55 : g.kind === 'flash' ? 1.25 : g.kind === 'smoke' ? 1.55 : 2.0;
+      const molotovImpact = g.kind === 'molotov' && gp.y <= gy + 0.08;
+      if (g.t > fuseTime || molotovImpact) {
         if (g.kind === 'smoke') {
           this.sound.playSmokeDeploy();
           this.spawnParticles(gp, 0xe2e8f0, 14, 7);
@@ -10600,6 +11108,25 @@ export class GameEngine {
             maxTtl: 13.0,
             radius: 9.5,
           });
+        } else if (g.kind === 'flash') {
+          this.camera.getWorldDirection(_vGrenadeDir);
+          const blind = computeFlashbangBlindIntensity(gp, this.camera.position, _vGrenadeDir);
+          this.flashBlindAlpha = Math.max(this.flashBlindAlpha, blind);
+          this.sound.playFlashbang(blind);
+          this.spawnParticles(gp, 0xffffff, 18, 9);
+          for (const e of this.actors) {
+            if (e === p || e.hp <= 0) continue;
+            const d = Math.hypot(e.x - gp.x, e.y + 1 - gp.y, e.z - gp.z);
+            if (d < 16) {
+              e.dt = Math.max(e.dt, 2.8);
+              e.cd = Math.max(e.cd, 2.2);
+            }
+          }
+        } else if (g.kind === 'molotov') {
+          const groundY = this.world.groundHeight(gp.x, gp.z);
+          this.sound.playMolotovShatter();
+          this.spawnParticles(gp, 0xf97316, 16, 8);
+          this.combatUpgrades.spawnMolotovZone(gp.x, groundY, gp.z, p.team, true);
         } else {
           this.triggerExplosionShockwave(gp.x, gp.z, 1.0);
           this.spawnParticles(gp, 0xff9800, 18, 12);
@@ -10625,6 +11152,32 @@ export class GameEngine {
         }
         this.scene.remove(g.m);
         this.grenades.splice(i, 1);
+      }
+    }
+
+    // Combat upgrades update: Molotov fire zones, Ragdoll physics, Training targets & directional enemy hit flinch
+    this.combatUpgrades.update(
+      dt,
+      (x, z) => this.world.groundHeight(x, z),
+      (fx, _fy, fz, radius, ownerIsPlayer, ownerTeam) => {
+        for (const e of this.actors) {
+          if (e.hp <= 0 || e.air > 0) continue;
+          if (e !== p && e.team === ownerTeam) continue;
+          const d = Math.hypot(e.x - fx, e.z - fz);
+          if (d <= radius) {
+            this.lastHeadshotFlag = false;
+            this.hurtActor(e, 11, ownerIsPlayer ? this.player : null);
+          }
+        }
+      },
+    );
+    for (let ai = 0; ai < this.actors.length; ai++) {
+      const a = this.actors[ai];
+      if (a !== p && a.hp > 0 && a.flinchTimer && a.flinchTimer > 0) {
+        a.flinchTimer = Math.max(0, a.flinchTimer - dt);
+        const kickAmt = (a.flinchTimer / 0.16) * 0.28;
+        a.g.rotation.x = -kickAmt;
+        if (a.flinchTimer <= 0) a.g.rotation.x = 0;
       }
     }
 
@@ -10735,7 +11288,7 @@ export class GameEngine {
     this.voice.updateProximity(p.x, p.y, p.z, p.yaw, performance.now());
     this.sendLocalMultiplayerState(false);
 
-    if (this.clashActive) return;
+    if (this.clashActive || this.trainingMode) return;
 
     // Zero-GC match end & Spectator Mode transition check (Battle Royale)
     let aliveCount = 0;
@@ -13818,10 +14371,29 @@ export class GameEngine {
       squadTeammates,
       voice: this.voice.getHudSnapshot(),
       matchMode: this.loadout.matchMode,
-      gameFormat: (this.clashActive ? this.clashFormat : 'br') as GameFormat,
+      gameFormat: (this.trainingMode ? 'training' : this.clashActive ? this.clashFormat : 'br') as GameFormat,
       mapId: this.world.mapId,
       mapHalfSize: this.world.halfSize,
       roomId: this.activeRoomId || undefined,
+      flashbangs: p.flashGr ?? 0,
+      molotovs: p.molotovGr ?? 0,
+      flashBlindAlpha: this.flashBlindAlpha,
+      sliding: this.slideTimer > 0,
+      vaulting: this.vaultTimer > 0,
+      downed: p.downed
+        ? {
+            isDowned: true,
+            bleedoutPct: Math.max(0, Math.round(p.bleedHp ?? 100)),
+            beingRevivedBy: this.reviverName ?? null,
+            reviveProgressPct: Math.round(this.reviveProgress * 100),
+            nearbyDownedAllyNick: null,
+            revivingAllyPct: 0,
+          }
+        : null,
+      killcam: this.spectating ? this.lastKillcamRecap : null,
+      training: this.trainingMode ? this.combatUpgrades.getTrainingMetrics() : null,
+      customRoomCode: this.activeCustomRules?.roomCode,
+      autoFpsScalePct: Math.round(this.drs * 100),
       realPlayersCount: 1 + this.actors.filter((a) => Boolean(a.remoteId) && a.hp > 0).length,
       spectatorsCount: this.spectatorsCount,
       matchLikes: this.matchLikes,
@@ -14221,6 +14793,8 @@ export class GameEngine {
       else if (k === kb.crouch) this.toggleCrouch();
       else if (k === kb.grenade) this.throwGrenade();
       else if (k === kb.smokeGrenade) this.throwSmokeGrenade();
+      else if (k === 'y') this.throwFlashbang();
+      else if (k === 'u') this.throwMolotov();
       else if (k === kb.medkit) this.useMedkit();
       else if (k === kb.camera) this.cycleCamera();
       else if (k === kb.interact) this.interact();
@@ -14491,7 +15065,7 @@ export class GameEngine {
           if (this.drsCooldown > 0) {
             this.drsCooldown = Math.max(0, this.drsCooldown - this.fpsAccum);
           }
-          if (this.loadout.dynamicRes === false) {
+          if (this.loadout.dynamicRes === false && this.loadout.autoFpsOptimize === false) {
             if (this.drs !== 1) {
               this.drs = 1;
               this.applyDynamicScale();
@@ -14531,11 +15105,19 @@ export class GameEngine {
         this.workMsAccum = 0;
       }
 
-      if (this.inMatch && this.loadout.tm === 5 && !this.paused) {
-        this.currentHour = (this.currentHour + (dt * 24) / 480) % 24;
-        if ((this.skyTick += dt) > 1) {
+      const dynamicDayEnabled =
+        this.loadout.tm === 5 ||
+        (!this.trainingMode && (this.activeCustomRules?.dynamicDayNight ?? this.loadout.dynamicTimeOfDay !== false));
+      if (this.inMatch && dynamicDayEnabled && !this.paused) {
+        const rate = this.loadout.tm === 5 ? 24 / 480 : 0.016;
+        this.currentHour = (this.currentHour + dt * rate) % 24;
+        if ((this.skyTick += dt) > 1.2) {
           this.skyTick = 0;
           this.updateSky(this.currentHour);
+          this.dynamicDayTick += 1;
+          if (this.dynamicDayTick % 3 === 0) {
+            this.updateVehicleLights(this.currentHour >= 18.4 || this.currentHour < 5.8);
+          }
         }
       }
 
@@ -14966,6 +15548,8 @@ export class GameEngine {
     this.lobbyHangar?.dispose(this.scene);
     this.particleSystem.dispose();
     this.realismFx?.dispose();
+    this.combatUpgrades?.dispose();
+    this.gyro.dispose();
     if (this.ssaoPass) {
       this.ssaoPass.dispose();
       this.ssaoPass = null;

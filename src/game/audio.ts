@@ -949,6 +949,144 @@ export class SoundEngine {
     }
   }
 
+  public playSlide(): void {
+    if (!this.enabled) return;
+    try {
+      const c = this.getCtx();
+      const dest = this.getDest();
+      const buf = this.getNoiseBuffer();
+      if (!c || !dest || !buf) return;
+      const t = c.currentTime;
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const flt = c.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.Q.value = 0.9;
+      flt.frequency.setValueAtTime(1450, t);
+      flt.frequency.exponentialRampToValueAtTime(340, t + 0.42);
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.01, t);
+      g.gain.linearRampToValueAtTime(0.24, t + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.46);
+      src.connect(flt);
+      flt.connect(g);
+      g.connect(dest);
+      src.start(t);
+      src.stop(t + 0.48);
+    } catch {
+      // ignore
+    }
+  }
+
+  public playVault(): void {
+    if (!this.enabled) return;
+    this.tone(180, 0.09, 'triangle', 0.14);
+    setTimeout(() => this.tone(310, 0.08, 'sine', 0.11), 65);
+  }
+
+  public playFlashbang(blindIntensity = 0.8): void {
+    if (!this.enabled) return;
+    try {
+      const c = this.getCtx();
+      const dest = this.getDest();
+      const buf = this.getNoiseBuffer();
+      if (!c || !dest || !buf) return;
+      const t = c.currentTime;
+      // Sharp concussive pop
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      const hp = c.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 650;
+      const ng = c.createGain();
+      ng.gain.setValueAtTime(0.38, t);
+      ng.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      src.connect(hp);
+      hp.connect(ng);
+      ng.connect(dest);
+      src.start(t);
+      src.stop(t + 0.2);
+
+      // High-pitched ear-ringing tinnitus fade proportional to flash intensity
+      if (blindIntensity > 0.18) {
+        const ring = c.createOscillator();
+        const rg = c.createGain();
+        ring.type = 'sine';
+        ring.frequency.setValueAtTime(5180, t);
+        ring.frequency.exponentialRampToValueAtTime(4620, t + 2.4 * blindIntensity);
+        rg.gain.setValueAtTime(0.001, t);
+        rg.gain.linearRampToValueAtTime(0.11 * Math.min(1, blindIntensity), t + 0.05);
+        rg.gain.exponentialRampToValueAtTime(0.0008, t + 2.6 * blindIntensity);
+        ring.connect(rg);
+        rg.connect(dest);
+        ring.start(t);
+        ring.stop(t + 2.7 * blindIntensity);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  public playMolotovShatter(): void {
+    if (!this.enabled) return;
+    try {
+      const c = this.getCtx();
+      const dest = this.getDest();
+      const buf = this.getNoiseBuffer();
+      if (!c || !dest || !buf) return;
+      const t = c.currentTime;
+      // Glass shatter metallic pings
+      [2650, 3480, 4190, 2940].forEach((freq, idx) => {
+        const osc = c.createOscillator();
+        const g = c.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, t + idx * 0.015);
+        g.gain.setValueAtTime(0.09, t + idx * 0.015);
+        g.gain.exponentialRampToValueAtTime(0.001, t + idx * 0.015 + 0.09);
+        osc.connect(g);
+        g.connect(dest);
+        osc.start(t + idx * 0.015);
+        osc.stop(t + idx * 0.015 + 0.1);
+      });
+      // Fire whoosh ignition
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const lp = c.createBiquadFilter();
+      lp.type = 'bandpass';
+      lp.frequency.setValueAtTime(540, t);
+      lp.frequency.exponentialRampToValueAtTime(1650, t + 0.25);
+      lp.frequency.exponentialRampToValueAtTime(420, t + 0.85);
+      const fg = c.createGain();
+      fg.gain.setValueAtTime(0.02, t);
+      fg.gain.linearRampToValueAtTime(0.28, t + 0.08);
+      fg.gain.exponentialRampToValueAtTime(0.001, t + 0.88);
+      src.connect(lp);
+      lp.connect(fg);
+      fg.connect(dest);
+      src.start(t);
+      src.stop(t + 0.9);
+    } catch {
+      // ignore
+    }
+  }
+
+  public playReviveComplete(): void {
+    if (!this.enabled) return;
+    this.tone(523.25, 0.11, 'triangle', 0.13);
+    setTimeout(() => this.tone(659.25, 0.11, 'triangle', 0.13), 85);
+    setTimeout(() => this.tone(783.99, 0.18, 'triangle', 0.16), 170);
+  }
+
+  public playTargetSteelPing(headshot: boolean): void {
+    if (!this.enabled) return;
+    this.tone(headshot ? 1980 : 1220, headshot ? 0.14 : 0.09, 'triangle', headshot ? 0.18 : 0.12);
+    if (headshot) {
+      setTimeout(() => this.tone(2640, 0.11, 'sine', 0.12), 30);
+    }
+  }
+
   /**
    * Multi-Layer 3D Spatial Footstep Synthesizer (Web Audio API):
    * - Layer 1: Low-frequency heel impact & surface body resonance

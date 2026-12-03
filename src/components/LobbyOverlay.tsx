@@ -114,6 +114,9 @@ import storeEventTacticalPassImg from '../assets/images/store_event_tactical_pas
 import lobbyNewsUpdateImg from '../assets/images/lobby_news_update_villa_1795876482860.jpg';
 import lobbyNewsPassImg from '../assets/images/lobby_news_tactical_pass_1795876485295.jpg';
 import lobbyNewsOutfitsImg from '../assets/images/lobby_news_new_outfits_1795876484709.jpg';
+import { CustomRoomModal } from './CustomRoomModal';
+import { ClanModal } from './ClanModal';
+import type { CustomRoomRules } from '../game/types';
 
 interface LobbyOverlayProps {
   loadout: LoadoutConfig;
@@ -142,6 +145,8 @@ interface LobbyOverlayProps {
   onOpenFriends: () => void;
   onKickSquadMember: (id: string) => void;
   onStartMatch: () => void;
+  onStartTraining?: () => void;
+  onLaunchCustomRoom?: (rules: CustomRoomRules, mapId: MapId, format: GameFormat) => void;
   onTriggerHeroPose?: () => void;
   onPreviewEvoWeapon?: (skinIndex: number | null, evoLevel: number) => void;
   onPreviewHero?: (heroIdx: number | null) => void;
@@ -173,6 +178,7 @@ const HANGAR_MODES: { format: GameFormat; label: string; shortMeta: string }[] =
   { format: 'clash2v2', label: '2v2 BERMUDA', shortMeta: '4 Jogadores · 7 Rounds' },
   { format: 'clash4v4', label: '4v4 CONTRA SQUAD', shortMeta: '8 Jogadores · 7 Rounds' },
   { format: 'br', label: 'BATTLE ROYALE', shortMeta: '50 Jogadores · Bermuda' },
+  { format: 'training', label: 'ILHA DE TREINO', shortMeta: 'Alvos 15m–120m · Munição ∞' },
 ];
 
 const REALISTIC_WEAPON_SKIN_INDICES = [8, 9, 10, 11, 12, 32, 33, 34, 35, 36, 37, 38, 39];
@@ -204,6 +210,8 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   onOpenFriends,
   onKickSquadMember,
   onStartMatch,
+  onStartTraining,
+  onLaunchCustomRoom,
   onTriggerHeroPose,
   onPreviewEvoWeapon,
   onPreviewHero,
@@ -227,6 +235,8 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
     signInWithGoogle,
   } = useFirebase();
   const [cloudModalOpen, setCloudModalOpen] = useState(false);
+  const [customRoomOpen, setCustomRoomOpen] = useState(false);
+  const [clanModalOpen, setClanModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<LobbyTab>('lobby');
   const [passSubTab, setPassSubTab] = useState<'elite' | 'partnership'>('elite');
   const [shopSection, setShopSection] = useState<
@@ -3346,9 +3356,50 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
               </button>
             )}
 
+            {onStartTraining && (
+              <button
+                type="button"
+                onClick={() => {
+                  onUiClick();
+                  onStartTraining();
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-[#0f141e]/94 hover:bg-[#192336] border border-emerald-400/35 hover:border-emerald-400 text-emerald-300 text-xs font-bold transition-colors cursor-pointer"
+                title="Entrar direto na Ilha de Treinamento Livre (Alvos 15m–120m + Munição Infinita)"
+              >
+                <Compass className="w-3.5 h-3.5" />
+                <span>Treino</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                onUiClick();
+                setCustomRoomOpen(true);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-[#0f141e]/94 hover:bg-[#192336] border border-amber-400/35 hover:border-amber-400 text-amber-300 text-xs font-bold transition-colors cursor-pointer"
+              title="Criar ou entrar em Salas Personalizadas (X1, Gel Infinito, Só Capa)"
+            >
+              <Swords className="w-3.5 h-3.5" />
+              <span>Sala X1</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onUiClick();
+                setClanModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-[#0f141e]/94 hover:bg-[#192336] border border-indigo-400/35 hover:border-indigo-400 text-indigo-200 text-xs font-bold transition-colors cursor-pointer"
+              title="Clãs e Guildas com TAG e chat privado"
+            >
+              <Shield className="w-3.5 h-3.5 text-indigo-300" />
+              <span>{loadout.clanTag ? `[${loadout.clanTag}]` : 'Clã'}</span>
+            </button>
+
             <LobbyGlobalChat
               playerId={_localPlayerId || 'MHP-PLAYER'}
-              playerNick={displayNick}
+              playerNick={loadout.clanTag ? `[${loadout.clanTag}] ${displayNick}` : displayNick}
               playerLevel={passLevel}
               playerRankPoints={currentRp}
               playerVerified={Boolean(loadout.vf)}
@@ -3690,6 +3741,39 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
         onManualSync={async () => {
           if (onManualCloudSync) await onManualCloudSync();
         }}
+      />
+
+      <CustomRoomModal
+        open={customRoomOpen}
+        onClose={() => setCustomRoomOpen(false)}
+        playerId={_localPlayerId || 'MHP-PLAYER'}
+        playerNick={displayNick}
+        onLaunchCustomRoom={(rules, mapId, format) => {
+          if (onLaunchCustomRoom) {
+            onLaunchCustomRoom(rules, mapId, format);
+          } else {
+            update({ mapId, gameFormat: format });
+            onStartMatch();
+          }
+        }}
+        onUiClick={onUiClick}
+      />
+
+      <ClanModal
+        open={clanModalOpen}
+        onClose={() => setClanModalOpen(false)}
+        playerNick={displayNick}
+        rankedPoints={currentRp}
+        currentClanId={loadout.clanId ?? undefined}
+        onClanChanged={(clanInfo) => {
+          update({
+            clanId: clanInfo.clanId,
+            clanTag: clanInfo.clanTag,
+            clanName: clanInfo.clanName,
+          });
+        }}
+        onOpenCloudAuth={() => setCloudModalOpen(true)}
+        onUiClick={onUiClick}
       />
     </div>
   );

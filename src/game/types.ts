@@ -9,9 +9,60 @@ export type ClashMapId =
   | 'cs_floresta'
   | 'cs_arena';
 export type MapId = 'bermuda' | 'ilha_tropical' | 'novo_recomeco' | ClashMapId;
-export type GameFormat = 'br' | 'clash1v1' | 'clash2v2' | 'clash4v4';
+export type GameFormat = 'br' | 'clash1v1' | 'clash2v2' | 'clash4v4' | 'training';
 export type ClashRoundPhase = 'buy' | 'combat' | 'round_end';
 export type EmoteId = 'booyah' | 'samba' | 'moonwalk' | 'pushup' | 'salute' | 'dab';
+export type GyroMode = 'off' | 'scope_only' | 'always';
+
+export interface ScopeSensitivityMap {
+  redDot: number;
+  scope2x: number;
+  scope4x: number;
+  scope8x: number;
+}
+
+export interface CustomRoomRules {
+  roomCode: string;
+  roomName: string;
+  hostNick: string;
+  mapId: MapId;
+  gameFormat: GameFormat;
+  maxHp: 100 | 200 | 500;
+  infiniteAmmo: boolean;
+  infiniteGloo: boolean;
+  headshotOnly?: boolean;
+  dynamicDayNight?: boolean;
+}
+
+export interface KillcamRecap {
+  killerNick: string;
+  killerHero: string;
+  weaponName: string;
+  distanceM: number;
+  isHeadshot: boolean;
+  killerHpRemaining: number;
+  damageFatal: number;
+}
+
+export interface DownedHudState {
+  isDowned: boolean;
+  bleedoutPct: number;
+  beingRevivedBy: string | null;
+  reviveProgressPct: number;
+  nearbyDownedAllyNick: string | null;
+  revivingAllyPct: number;
+}
+
+export interface TrainingRangeHudState {
+  active: boolean;
+  shotsFired: number;
+  hits: number;
+  headshots: number;
+  targetsKnocked: number;
+  dps: number;
+  accuracyPct: number;
+  lastHitDistanceM: number;
+}
 
 export interface MapPoiDef {
   name: string;
@@ -334,6 +385,16 @@ export interface LoadoutConfig {
   sens: number;
   sensFirstPerson: number;
   sensThirdPerson: number;
+  scopeSens?: ScopeSensitivityMap;
+  gyroMode?: GyroMode;
+  gyroSens?: number;
+  gyroInvertY?: boolean;
+  aimAssistStrength?: number; // 0..100
+  dynamicTimeOfDay?: boolean;
+  autoFpsOptimize?: boolean;
+  clanId?: string | null;
+  clanTag?: string;
+  clanName?: string;
   keybinds: KeybindMap;
   touchHud: boolean;
   gameFormat: GameFormat;
@@ -771,6 +832,9 @@ export interface HudSnapshot {
   healing: number; // 0..1
   grenades: number;
   smokeGrenades: number;
+  flashbangs?: number;
+  molotovs?: number;
+  flashBlindAlpha?: number;
   medkits: number;
   iceWalls: number;
   drones: number;
@@ -779,6 +843,8 @@ export interface HudSnapshot {
   droneMarkedCount: number;
   droneAltitude: number;
   crouching: boolean;
+  sliding?: boolean;
+  vaulting?: boolean;
   sprinting: boolean;
   autoSprint: boolean;
   ads: boolean;
@@ -874,6 +940,11 @@ export interface HudSnapshot {
   spectatorsCount: number;
   matchLikes: number;
   spectator: SpectatorHudState | null;
+  downed?: DownedHudState | null;
+  killcam?: KillcamRecap | null;
+  training?: TrainingRangeHudState | null;
+  customRoomCode?: string | null;
+  autoFpsScalePct?: number;
   clash?: ClashHudState;
   nearbyLoot?: NearbyGroundLootHud[];
   activeEmoteId?: EmoteId | null;

@@ -258,6 +258,8 @@ export interface WorldData {
   pointBlocked: (x: number, y: number, z: number, pad?: number) => boolean;
   groundHeight: (x: number, z: number) => number;
   surfaceHeight: (x: number, z: number, feetY?: number) => number;
+  waterLevel: number;
+  getWaterDepth: (x: number, z: number) => number;
   isFreeGround: (x: number, z: number, margin: number) => boolean;
   inHill: (x: number, z: number, r: number) => boolean;
 }
@@ -833,35 +835,6 @@ function createWildWeedTexture(maxAniso: number): THREE.CanvasTexture {
   return tex;
 }
 
-function createLakebedTexture(maxAniso: number): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const g = c.getContext('2d')!;
-  const rg = g.createRadialGradient(128, 128, 12, 128, 128, 126);
-  rg.addColorStop(0, '#072a3b');
-  rg.addColorStop(0.55, '#0f5466');
-  rg.addColorStop(0.84, '#3c857d');
-  rg.addColorStop(0.95, '#9d956a');
-  rg.addColorStop(1, '#cbb986');
-  g.fillStyle = rg;
-  g.fillRect(0, 0, 256, 256);
-
-  // Subtle submerged stones & sand ripples
-  for (let i = 0; i < 240; i++) {
-    g.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.09)';
-    const ang = i * 1.7;
-    const rad = 18 + ((i * 37) % 102);
-    g.beginPath();
-    g.arc(128 + Math.cos(ang) * rad, 128 + Math.sin(ang) * rad, 1.5 + (i % 3), 0, Math.PI * 2);
-    g.fill();
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.min(4, maxAniso);
-  return tex;
-}
-
 function createAsphaltTexture(maxAniso: number): THREE.CanvasTexture {
   const sz = 512;
   const c = document.createElement('canvas');
@@ -1080,6 +1053,41 @@ export function buildWorld(
   const isNovoRecomeco = mapId === 'novo_recomeco';
   const isLargeMap = isBermuda || isTropical || isNovoRecomeco;
 
+  // Inland Water Surface Level (lakes & rivers carve real underwater beds down to -2.3m beneath this level)
+  const WATER_LEVEL = -0.18;
+
+  // Helper to smoothly Catmull-Rom / linear-subdivide scenic river control points
+  const buildSmoothRiverPath = (
+    ctrl: [number, number, number][],
+    subdivsPerSeg = 4,
+  ): { x: number; z: number; w: number }[] => {
+    const out: { x: number; z: number; w: number }[] = [];
+    for (let i = 0; i < ctrl.length - 1; i++) {
+      const p0 = ctrl[Math.max(0, i - 1)];
+      const p1 = ctrl[i];
+      const p2 = ctrl[i + 1];
+      const p3 = ctrl[Math.min(ctrl.length - 1, i + 2)];
+      const steps = i === ctrl.length - 2 ? subdivsPerSeg + 1 : subdivsPerSeg;
+      for (let s = 0; s < steps; s++) {
+        const t = s / subdivsPerSeg;
+        const t2 = t * t;
+        const t3 = t2 * t;
+        const cr = (v0: number, v1: number, v2: number, v3: number) =>
+          0.5 *
+          (2 * v1 +
+            (-v0 + v2) * t +
+            (2 * v0 - 5 * v1 + 4 * v2 - v3) * t2 +
+            (-v0 + 3 * v1 - 3 * v2 + v3) * t3);
+        out.push({
+          x: cr(p0[0], p1[0], p2[0], p3[0]),
+          z: cr(p0[1], p1[1], p2[1], p3[1]),
+          w: p1[2] + (p2[2] - p1[2]) * t,
+        });
+      }
+    }
+    return out;
+  };
+
   // Tropical Island sinuous central river path (headwaters in northern mountains -> southern ocean mouth)
   const tropicalRiverCenterX = (z: number) => Math.sin(z * 0.0046) * 44 + Math.sin(z * 0.0108 + 0.8) * 16;
   const tropicalRiverHalfW = (z: number) => {
@@ -1087,16 +1095,134 @@ export function buildWorld(
     const sourceNarrow = z < -340 ? Math.max(0, (-340 - z) / 210) * 7 : 0;
     return 19 + mouthBoost - sourceNarrow;
   };
+
+  // Real scenic rivers across all BR maps (clear of buildings & spanning underneath bridges!)
   const riverPath: { x: number; z: number; w: number }[] | undefined = isTropical
     ? Array.from({ length: 62 }, (_, idx) => {
         const z = -515 + idx * 20;
         return { x: tropicalRiverCenterX(z), z, w: tropicalRiverHalfW(z) * 2 };
       })
-    : undefined;
-  const inTropicalRiver = (x: number, z: number, pad = 0): boolean => {
-    if (!isTropical || z < -525) return false;
-    return Math.abs(x - tropicalRiverCenterX(z)) < tropicalRiverHalfW(z) + pad;
+    : isBermuda
+      ? buildSmoothRiverPath(
+          [
+            [58, -640, 42],
+            [10, -518, 34], // Passes under Bullseye <-> Shipyard Bridge
+            [-24, -412, 30],
+            [-46, -310, 28],
+            [-58, -230, 36], // Flows into Lago do Vale
+            [42, -258, 28],
+            [168, -296, 30],
+            [282, -334, 32],
+            [374, -354, 34], // Passes under Mill <-> Riverside Bridge & Cachoeira da Serra
+            [478, -372, 38],
+            [620, -350, 46], // Flows into East Ocean
+          ],
+          4,
+        )
+      : isNovoRecomeco
+        ? buildSmoothRiverPath(
+            [
+              [340, -640, 40],
+              [332, -480, 34],
+              [344, -350, 30],
+              [378, -245, 28], // Clear west of Mirante Leste & east of Bairro Norte
+              [442, -135, 30],
+              [472, -12, 32],
+              [470, 118, 32],
+              [485, 226, 34], // Passes under Estrada Praia Dourada Leste Bridge
+              [508, 345, 42], // Feeds Lagoa Praia Leste
+              [462, 480, 38],
+              [418, 640, 46], // Flows into South Ocean
+            ],
+            4,
+          )
+        : undefined;
+
+  // Precomputed river segment bounds for ultra-fast O(1) early-out in groundHeight / physics / spawning
+  interface RiverSegCache {
+    ax: number;
+    az: number;
+    bx: number;
+    bz: number;
+    abx: number;
+    abz: number;
+    invLenSq: number;
+    wa: number;
+    wb: number;
+    minX: number;
+    maxX: number;
+    minZ: number;
+    maxZ: number;
+  }
+  const riverSegs: RiverSegCache[] = [];
+  let riverMinX = 1e9;
+  let riverMaxX = -1e9;
+  let riverMinZ = 1e9;
+  let riverMaxZ = -1e9;
+  if (riverPath && riverPath.length >= 2) {
+    for (let i = 0; i < riverPath.length - 1; i++) {
+      const a = riverPath[i];
+      const b = riverPath[i + 1];
+      const abx = b.x - a.x;
+      const abz = b.z - a.z;
+      const lenSq = abx * abx + abz * abz;
+      const segMaxHW = Math.max(a.w, b.w) * 0.5 + 32;
+      const sMinX = Math.min(a.x, b.x) - segMaxHW;
+      const sMaxX = Math.max(a.x, b.x) + segMaxHW;
+      const sMinZ = Math.min(a.z, b.z) - segMaxHW;
+      const sMaxZ = Math.max(a.z, b.z) + segMaxHW;
+      if (sMinX < riverMinX) riverMinX = sMinX;
+      if (sMaxX > riverMaxX) riverMaxX = sMaxX;
+      if (sMinZ < riverMinZ) riverMinZ = sMinZ;
+      if (sMaxZ > riverMaxZ) riverMaxZ = sMaxZ;
+      riverSegs.push({
+        ax: a.x,
+        az: a.z,
+        bx: b.x,
+        bz: b.z,
+        abx,
+        abz,
+        invLenSq: lenSq > 1e-4 ? 1 / lenSq : 0,
+        wa: a.w * 0.5,
+        wb: b.w * 0.5,
+        minX: sMinX,
+        maxX: sMaxX,
+        minZ: sMinZ,
+        maxZ: sMaxZ,
+      });
+    }
+  }
+
+  const riverDistInfo = (x: number, z: number): { dist: number; halfW: number } | null => {
+    if (riverSegs.length === 0 || x < riverMinX || x > riverMaxX || z < riverMinZ || z > riverMaxZ) return null;
+    let bestD = 1e9;
+    let bestHW = 0;
+    for (let i = 0; i < riverSegs.length; i++) {
+      const sg = riverSegs[i];
+      if (x < sg.minX || x > sg.maxX || z < sg.minZ || z > sg.maxZ) continue;
+      let t = ((x - sg.ax) * sg.abx + (z - sg.az) * sg.abz) * sg.invLenSq;
+      if (t < 0) t = 0;
+      else if (t > 1) t = 1;
+      const dx = x - (sg.ax + sg.abx * t);
+      const dz = z - (sg.az + sg.abz * t);
+      const d = Math.hypot(dx, dz);
+      if (d < bestD) {
+        bestD = d;
+        bestHW = sg.wa + (sg.wb - sg.wa) * t;
+      }
+    }
+    return bestD < 1e8 ? { dist: bestD, halfW: bestHW } : null;
   };
+
+  const inRiver = (x: number, z: number, pad = 0): boolean => {
+    if (isTropical) {
+      if (z < -525) return false;
+      return Math.abs(x - tropicalRiverCenterX(z)) < tropicalRiverHalfW(z) + pad;
+    }
+    const info = riverDistInfo(x, z);
+    return info !== null && info.dist < info.halfW + pad;
+  };
+  const inTropicalRiver = inRiver;
 
   // Playable scenic highland hills (morros) topped with giant landmark towers (clear of roads, lakes, airbase & river)
   interface GiantHillTowerSpec {
@@ -1128,11 +1254,38 @@ export function buildWorld(
             { x: 365, z: 315, r: 55, h: 19, flatR: 17, towerH: 54, name: 'MORRO TITAN' },
           ];
   const hills: [number, number, number, number, number?][] = giantHillTowers.map((g) => [g.x, g.z, g.r, g.h, g.flatR]);
-  if (isNovoRecomeco) {
+  // Natural playable rolling hills, ridges & climbable slopes ("subidas e ladeiras") clear of roads, lakes & rivers
+  if (isBermuda) {
+    hills.push(
+      [95, 22, 42, 8.8, 10],     // Colina do Peak
+      [185, 185, 42, 8.2, 10],   // Ladeira Central (Bimasakti / Kotatua)
+      [-45, 455, 46, 9.2, 12],   // Subida Sul (Mars Electric / Factory)
+      [-440, -155, 46, 10.5, 12],// Ladeira Oeste (acima Base Aérea)
+      [-415, 365, 46, 9.8, 12],  // Morro Rim Nam Sul
+      [-325, -412, 42, 8.5, 10], // Colina Norte (Observatory / Bullseye)
+    );
+  } else if (isTropical) {
+    hills.push(
+      [-255, -90, 40, 8.2, 10],  // Ladeira Vila Oeste Norte
+      [255, -95, 40, 8.2, 10],   // Ladeira Vila Leste Norte
+      [-255, 120, 40, 7.6, 10],  // Subida Sul-Oeste
+      [255, 120, 40, 7.6, 10],   // Subida Sul-Leste
+      [-115, 365, 42, 8.6, 10],  // Morro da Praia Oeste
+      [115, 365, 42, 8.6, 10],   // Morro da Praia Leste
+    );
+  } else if (isNovoRecomeco) {
     // Morro Oeste (Favela do Morro — towering 24m hillside overlooking Cidade Central)
     hills.push([-295, 25, 165, 24, 48]);
     // Morro Norte (Fazendas & Terras Altas — lush 16m elevated highland plateau)
     hills.push([35, -355, 165, 16, 66]);
+    // Additional tactical rolling slopes & ridges ("subidas e ladeiras")
+    hills.push(
+      [262, -245, 42, 8.8, 10],  // Ladeira Leste-Norte
+      [-245, -355, 44, 9.2, 11], // Colina Enseada
+      [262, 335, 42, 8.4, 10],   // Ladeira Porto Leste
+      [-375, 225, 44, 9.5, 11],  // Subida do Farol
+      [105, 318, 36, 6.4, 9],    // Colina do Porto Sul
+    );
   }
 
   // Military Air Base ("Base Aérea" / Delegacia Central Helipontos) where helicopters are stationed
@@ -1648,18 +1801,112 @@ export function buildWorld(
     return false;
   };
 
+  // Natural Lakes & Coastal Channels (defined before groundHeight so real underwater lakebeds carve smoothly!)
+  const lakes: LakeDef[] = isBermuda
+    ? [
+        { x: 350, z: 365, rx: 148, rz: 42, rot: -0.68 }, // Sentosa Channel
+        { x: 245, z: -310, rx: 120, rz: 28, rot: 0.25 }, // Riverside Canal
+        { x: -565, z: 255, rx: 64, rz: 46, rot: 0.3 }, // Rim Nam Bay
+        { x: 110, z: -615, rx: 110, rz: 36, rot: 0.04 }, // Shipyard Cove
+        { x: -75, z: -225, rx: 38, rz: 26, rot: 0.4 }, // Lago do Vale
+      ]
+    : isNovoRecomeco
+      ? [
+          { x: -335, z: -465, rx: 68, rz: 36, rot: 0.22 }, // Enseada Norte
+          { x: 510, z: 345, rx: 56, rz: 34, rot: -0.42 }, // Lagoa Praia Leste
+          { x: -210, z: 475, rx: 58, rz: 30, rot: 0.16 }, // Baía do Porto Oeste
+          { x: 255, z: -375, rx: 44, rz: 28, rot: -0.25 }, // Lagoa das Palmeiras
+        ]
+      : isTropical
+        ? [
+            { x: tropicalRiverCenterX(-485), z: -485, rx: 38, rz: 30, rot: 0.1 }, // Lago da Nascente
+            { x: -390, z: 340, rx: 44, rz: 28, rot: -0.35 }, // Lagoa Oeste
+            { x: 410, z: 310, rx: 46, rz: 30, rot: 0.42 }, // Lagoa Leste
+          ]
+        : [];
+
+  // Precomputed lake trig & bounds for zero-overhead groundHeight carving
+  const lakeCaches = lakes.map((lk) => ({
+    lk,
+    cos: Math.cos(-lk.rot),
+    sin: Math.sin(-lk.rot),
+    maxBound: Math.max(lk.rx, lk.rz) * 1.24 + 8,
+  }));
+
   const groundHeight = (x: number, z: number): number => {
     let y = 0;
-    for (const h of hills) {
-      const d = Math.hypot(x - h[0], z - h[1]);
+    for (let i = 0; i < hills.length; i++) {
+      const h = hills[i];
+      const dx = x - h[0];
+      const dz = z - h[1];
+      const r = h[2];
+      if (Math.abs(dx) >= r || Math.abs(dz) >= r) continue;
+      const dSq = dx * dx + dz * dz;
+      if (dSq >= r * r) continue;
+      const d = Math.sqrt(dSq);
       const flatR = h[4] || 0;
       if (d <= flatR) {
-        y = Math.max(y, h[3]);
-      } else if (d < h[2]) {
-        y = Math.max(y, h[3] * 0.5 * (1 + Math.cos((Math.PI * (d - flatR)) / (h[2] - flatR))));
+        if (h[3] > y) y = h[3];
+      } else {
+        const hy = h[3] * 0.5 * (1 + Math.cos((Math.PI * (d - flatR)) / (r - flatR)));
+        if (hy > y) y = hy;
       }
     }
-    return y;
+    if (y > 0.01) return y;
+
+    // Carve real sculpted underwater lakebeds (down to -2.35m)
+    let bedY = 0;
+    for (let i = 0; i < lakeCaches.length; i++) {
+      const lc = lakeCaches[i];
+      const dx = x - lc.lk.x;
+      const dz = z - lc.lk.z;
+      if (Math.abs(dx) > lc.maxBound || Math.abs(dz) > lc.maxBound) continue;
+      const lx = dx * lc.cos - dz * lc.sin;
+      const lz = dx * lc.sin + dz * lc.cos;
+      const eDist = Math.hypot(lx / lc.lk.rx, lz / lc.lk.rz);
+      if (eDist < 1.18) {
+        // Gentle sandy bank from 1.18 -> 0.45, flat-ish natural deep basin in center
+        const t = Math.max(0, Math.min(1, (1.18 - eDist) / 0.78));
+        const smooth = t * t * (3 - 2 * t);
+        const ripple = Math.sin(x * 0.19) * Math.cos(z * 0.21) * 0.08 * smooth;
+        const ly = -2.35 * smooth + ripple;
+        if (ly < bedY) bedY = ly;
+      }
+    }
+
+    // Carve real sculpted underwater riverbeds (down to -2.05m) on ALL maps with a river
+    if (isTropical && z >= -528) {
+      const rx = tropicalRiverCenterX(z);
+      const hw = tropicalRiverHalfW(z);
+      const dist = Math.abs(x - rx);
+      const bankOuter = hw + 9.5;
+      if (dist < bankOuter) {
+        const t = Math.max(0, Math.min(1, (bankOuter - dist) / (hw * 0.72 + 9.5)));
+        const smooth = t * t * (3 - 2 * t);
+        const ripple = Math.sin(x * 0.22 + z * 0.08) * 0.07 * smooth;
+        const ry = -2.10 * smooth + ripple;
+        if (ry < bedY) bedY = ry;
+      }
+    } else if (riverSegs.length > 0) {
+      const info = riverDistInfo(x, z);
+      if (info) {
+        const bankOuter = info.halfW + 9.0;
+        if (info.dist < bankOuter) {
+          const t = Math.max(0, Math.min(1, (bankOuter - info.dist) / (info.halfW * 0.75 + 9.0)));
+          const smooth = t * t * (3 - 2 * t);
+          const ripple = Math.sin(x * 0.21 - z * 0.17) * 0.07 * smooth;
+          const ry = -1.95 * smooth + ripple;
+          if (ry < bedY) bedY = ry;
+        }
+      }
+    }
+
+    return bedY;
+  };
+
+  const getWaterDepth = (x: number, z: number): number => {
+    const gh = groundHeight(x, z);
+    return gh < WATER_LEVEL ? WATER_LEVEL - gh : 0;
   };
 
   const surfaceHeight = (x: number, z: number, feetY = 9999): number => {
@@ -1790,39 +2037,16 @@ export function buildWorld(
           ]
         : [];
 
-  // Natural Lakes & Coastal Channels
-  const lakes: LakeDef[] = isBermuda
-    ? [
-        { x: 350, z: 365, rx: 148, rz: 42, rot: -0.68 }, // Sentosa Channel
-        { x: 245, z: -310, rx: 120, rz: 28, rot: 0.25 }, // Riverside Canal
-        { x: -565, z: 255, rx: 64, rz: 46, rot: 0.3 }, // Rim Nam Bay
-        { x: 110, z: -615, rx: 110, rz: 36, rot: 0.04 }, // Shipyard Cove
-        { x: -80, z: -225, rx: 32, rz: 24, rot: 0.4 }, // Valley Pond
-      ]
-    : isNovoRecomeco
-      ? [
-          { x: -335, z: -465, rx: 68, rz: 36, rot: 0.22 }, // Enseada Norte
-          { x: 510, z: 345, rx: 56, rz: 34, rot: -0.42 }, // Lagoa Praia Leste
-          { x: -210, z: 475, rx: 58, rz: 30, rot: 0.16 }, // Baía do Porto Oeste
-        ]
-      : isTropical
-        ? [
-            { x: tropicalRiverCenterX(-485), z: -485, rx: 38, rz: 30, rot: 0.1 }, // Lago da Nascente
-            { x: -390, z: 340, rx: 44, rz: 28, rot: -0.35 }, // Lagoa Oeste
-            { x: 410, z: 310, rx: 46, rz: 30, rot: 0.42 }, // Lagoa Leste
-          ]
-        : [];
-
   const nearLake = (x: number, z: number, margin = 4): boolean =>
-    lakes.some((lk) => {
-      const dx = x - lk.x;
-      const dz = z - lk.z;
-      const c = Math.cos(-lk.rot);
-      const s = Math.sin(-lk.rot);
-      const lx = dx * c - dz * s;
-      const lz = dx * s + dz * c;
-      const nx = lx / (lk.rx + margin);
-      const nz = lz / (lk.rz + margin);
+    lakeCaches.some((lc) => {
+      const dx = x - lc.lk.x;
+      const dz = z - lc.lk.z;
+      const maxR = Math.max(lc.lk.rx, lc.lk.rz) + margin;
+      if (Math.abs(dx) > maxR || Math.abs(dz) > maxR) return false;
+      const lx = dx * lc.cos - dz * lc.sin;
+      const lz = dx * lc.sin + dz * lc.cos;
+      const nx = lx / (lc.lk.rx + margin);
+      const nz = lz / (lc.lk.rz + margin);
       return nx * nx + nz * nz < 1;
     });
 
@@ -1968,98 +2192,89 @@ export function buildWorld(
   worldGroup.add(seaMesh);
   worldGroup.add(groundMesh);
 
-  // Build Realistic Natural Lakes with generous vertical separation & polygonOffset (Zero Z-fighting from any altitude!)
-  const lakebedTex = createLakebedTexture(maxAniso);
-  const lakeShoreMat = new THREE.MeshStandardMaterial({
-    color: 0xd8c28c,
-    roughness: 0.96,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  });
-  const lakebedMat = new THREE.MeshStandardMaterial({
-    map: lakebedTex,
-    roughness: 0.9,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
-  const lakeWaterMat = createRealWaterMaterial(0x1ca3be, 0.78, 0.024, false);
+  // Crystal-clear semi-transparent lake & river water surfaces floating cleanly at WATER_LEVEL (-0.18)
+  // over the real sculpted underwater beds baked into UnifiedSplatTerrain (eliminates 2x extra disc draw calls!)
+  const lakeWaterMat = createRealWaterMaterial(0x16a4be, 0.64, 0.022, false);
   lakeWaterMat.depthWrite = false;
-  lakeWaterMat.polygonOffset = true;
-  lakeWaterMat.polygonOffsetFactor = -3;
-  lakeWaterMat.polygonOffsetUnits = -3;
   const lakeReedGeoParts: THREE.BufferGeometry[] = [];
   const lakeReedTransforms: [number, number, number][] = [];
   const lakeRockTransforms: number[][] = [];
 
   for (const lk of lakes) {
-    const shoreGeo = new THREE.CircleGeometry(1, 36);
-    shoreGeo.rotateX(-Math.PI / 2);
-    const shoreMesh = new THREE.Mesh(shoreGeo, lakeShoreMat);
-    shoreMesh.position.set(lk.x, 0.10, lk.z);
-    shoreMesh.rotation.y = lk.rot;
-    shoreMesh.scale.set(lk.rx * 1.18, 1, lk.rz * 1.18);
-    shoreMesh.receiveShadow = true;
-    shoreMesh.renderOrder = 1;
-    worldGroup.add(shoreMesh);
-
-    const bedGeo = new THREE.CircleGeometry(1, 36);
-    bedGeo.rotateX(-Math.PI / 2);
-    const bedMesh = new THREE.Mesh(bedGeo, lakebedMat);
-    bedMesh.position.set(lk.x, 0.22, lk.z);
-    bedMesh.rotation.y = lk.rot;
-    bedMesh.scale.set(lk.rx * 1.02, 1, lk.rz * 1.02);
-    bedMesh.receiveShadow = true;
-    bedMesh.renderOrder = 2;
-    worldGroup.add(bedMesh);
-
     const waterGeo = new THREE.CircleGeometry(1, 44);
     waterGeo.rotateX(-Math.PI / 2);
     const waterMesh = new THREE.Mesh(waterGeo, lakeWaterMat);
-    waterMesh.position.set(lk.x, 0.38, lk.z);
+    waterMesh.position.set(lk.x, WATER_LEVEL, lk.z);
     waterMesh.rotation.y = lk.rot;
-    waterMesh.scale.set(lk.rx, 1, lk.rz);
-    waterMesh.receiveShadow = true;
+    waterMesh.scale.set(lk.rx * 1.12, 1, lk.rz * 1.12);
+    waterMesh.castShadow = false;
+    waterMesh.receiveShadow = false;
     waterMesh.renderOrder = 3;
+    waterMesh.updateMatrix();
+    waterMesh.matrixAutoUpdate = false;
     worldGroup.add(waterMesh);
 
-    // Shoreline reeds & lakeside boulders around each lake perimeter
+    // Shoreline reeds, lakeside boulders & submerged underwater lakebed rocks!
     const c = Math.cos(lk.rot);
     const s = Math.sin(lk.rot);
     for (let k = 0; k < 28; k++) {
       const ang = (k / 28) * Math.PI * 2 + rnd(-0.08, 0.08);
-      const rScale = rnd(0.96, 1.12);
+      const rScale = rnd(0.98, 1.16);
       const lx = Math.cos(ang) * lk.rx * rScale;
       const lz = Math.sin(ang) * lk.rz * rScale;
       const wx = lk.x + lx * c - lz * s;
       const wz = lk.z + lx * s + lz * c;
+      const gy = groundHeight(wx, wz);
       if (k % 3 === 0) {
         const rs = rnd(0.55, 1.35);
-        lakeRockTransforms.push([wx, 0.35 * rs, wz, rs * 1.2, rs * 0.72, rs, rnd(0, 6.28), 0x7b8288]);
-      } else {
+        lakeRockTransforms.push([wx, gy + 0.30 * rs, wz, rs * 1.2, rs * 0.72, rs, rnd(0, 6.28), 0x7b8288]);
+      } else if (gy > WATER_LEVEL - 0.15) {
         lakeReedTransforms.push([wx, wz, rnd(0.85, 1.4)]);
+      }
+    }
+    // Submerged lakebed stones resting on the true underwater floor
+    for (let k = 0; k < 10; k++) {
+      const ang = rnd(0, Math.PI * 2);
+      const radF = rnd(0.2, 0.82);
+      const lx = Math.cos(ang) * lk.rx * radF;
+      const lz = Math.sin(ang) * lk.rz * radF;
+      const wx = lk.x + lx * c - lz * s;
+      const wz = lk.z + lx * s + lz * c;
+      const gy = groundHeight(wx, wz);
+      if (gy < WATER_LEVEL - 0.35) {
+        const rs = rnd(0.65, 1.45);
+        lakeRockTransforms.push([wx, gy + 0.25 * rs, wz, rs * 1.35, rs * 0.55, rs * 1.1, rnd(0, 6.28), 0x5c6b70]);
       }
     }
   }
 
-  // Wide Crystalline River Ribbon cutting Ilha Tropical from Northern Mountains to Southern Ocean
-  if (isTropical && riverPath && riverPath.length >= 2) {
-    const buildRiverRibbon = (extraHalfW: number, yPos: number) => {
+  // Wide Crystalline River Surface Ribbon (works seamlessly for ANY curve/orientation on Bermuda, Novo Recomeço & Ilha Tropical!)
+  if (riverPath && riverPath.length >= 2) {
+    const buildOrientedRiverRibbon = (extraHalfW: number, yPos: number) => {
       const nPts = riverPath.length;
       const pos = new Float32Array(nPts * 2 * 3);
       const uvs = new Float32Array(nPts * 2 * 2);
       const idx: number[] = [];
       for (let i = 0; i < nPts; i++) {
+        const prev = riverPath[Math.max(0, i - 1)];
         const pt = riverPath[i];
+        const next = riverPath[Math.min(nPts - 1, i + 1)];
+        let tx = next.x - prev.x;
+        let tz = next.z - prev.z;
+        const tLen = Math.hypot(tx, tz) || 1;
+        tx /= tLen;
+        tz /= tLen;
+        // Perpendicular bank normal in XZ plane
+        const nx = -tz;
+        const nz = tx;
         const hw = pt.w * 0.5 + extraHalfW;
         const vBase = i * 2;
-        pos[vBase * 3] = pt.x - hw;
+        pos[vBase * 3] = pt.x - nx * hw;
         pos[vBase * 3 + 1] = yPos;
-        pos[vBase * 3 + 2] = pt.z;
-        pos[(vBase + 1) * 3] = pt.x + hw;
+        pos[vBase * 3 + 2] = pt.z - nz * hw;
+        pos[(vBase + 1) * 3] = pt.x + nx * hw;
         pos[(vBase + 1) * 3 + 1] = yPos;
-        pos[(vBase + 1) * 3 + 2] = pt.z;
+        pos[(vBase + 1) * 3 + 2] = pt.z + nz * hw;
         uvs[vBase * 2] = 0;
         uvs[vBase * 2 + 1] = i * 0.5;
         uvs[(vBase + 1) * 2] = 1;
@@ -2080,38 +2295,50 @@ export function buildWorld(
       return g;
     };
 
-    const riverShoreMesh = new THREE.Mesh(buildRiverRibbon(7.5, 0.09), lakeShoreMat);
-    riverShoreMesh.receiveShadow = true;
-    riverShoreMesh.renderOrder = 1;
-    worldGroup.add(riverShoreMesh);
-
-    const riverBedMesh = new THREE.Mesh(buildRiverRibbon(1.2, 0.21), lakebedMat);
-    riverBedMesh.receiveShadow = true;
-    riverBedMesh.renderOrder = 2;
-    worldGroup.add(riverBedMesh);
-
-    const riverWaterMat = createRealWaterMaterial(0x1ec2d6, 0.78, 0.022, false);
+    const riverWaterMat = createRealWaterMaterial(isTropical ? 0x1ac0d4 : 0x179cc0, 0.62, 0.020, false);
     riverWaterMat.depthWrite = false;
-    riverWaterMat.polygonOffset = true;
-    riverWaterMat.polygonOffsetFactor = -3;
-    riverWaterMat.polygonOffsetUnits = -3;
-    const riverWaterMesh = new THREE.Mesh(buildRiverRibbon(0, 0.39), riverWaterMat);
-    riverWaterMesh.receiveShadow = true;
+    const riverWaterMesh = new THREE.Mesh(buildOrientedRiverRibbon(5.5, WATER_LEVEL), riverWaterMat);
+    riverWaterMesh.castShadow = false;
+    riverWaterMesh.receiveShadow = false;
     riverWaterMesh.renderOrder = 3;
+    riverWaterMesh.updateMatrix();
+    riverWaterMesh.matrixAutoUpdate = false;
     worldGroup.add(riverWaterMesh);
 
-    // Riverbank reeds & smooth river boulders along both banks
+    // Riverbank reeds, shoreline rocks & submerged riverbed stones along the real sculpted trough
     for (let i = 2; i < riverPath.length - 3; i++) {
+      const prev = riverPath[i - 1];
       const pt = riverPath[i];
-      if (Math.abs(pt.z - -185) < 22 || Math.abs(pt.z - 18) < 22 || Math.abs(pt.z - 225) < 22) continue;
+      const next = riverPath[i + 1];
+      if (isTropical && (Math.abs(pt.z - -185) < 22 || Math.abs(pt.z - 18) < 22 || Math.abs(pt.z - 225) < 22)) continue;
+      let tx = next.x - prev.x;
+      let tz = next.z - prev.z;
+      const tLen = Math.hypot(tx, tz) || 1;
+      tx /= tLen;
+      tz /= tLen;
+      const nx = -tz;
+      const nz = tx;
       for (const side of [-1, 1]) {
-        const bankX = pt.x + side * (pt.w * 0.5 + rnd(1.5, 5.2));
-        const bankZ = pt.z + rnd(-6, 6);
+        const distBank = pt.w * 0.5 + rnd(3.2, 8.2);
+        const bankX = pt.x + side * nx * distBank + rnd(-3, 3);
+        const bankZ = pt.z + side * nz * distBank + rnd(-3, 3);
+        const gy = groundHeight(bankX, bankZ);
         if (i % 3 === 0) {
           const rs = rnd(0.65, 1.55);
-          lakeRockTransforms.push([bankX, 0.34 * rs, bankZ, rs * 1.25, rs * 0.72, rs, rnd(0, 6.28), 0x828b92]);
-        } else {
+          lakeRockTransforms.push([bankX, gy + 0.30 * rs, bankZ, rs * 1.25, rs * 0.72, rs, rnd(0, 6.28), 0x828b92]);
+        } else if (gy > WATER_LEVEL - 0.15) {
           lakeReedTransforms.push([bankX, bankZ, rnd(0.9, 1.45)]);
+        }
+      }
+      // Submerged riverbed boulders resting on the real channel floor
+      if (i % 4 === 0) {
+        const subOff = rnd(-0.45, 0.45) * pt.w;
+        const sx = pt.x + nx * subOff;
+        const sz = pt.z + nz * subOff;
+        const gy = groundHeight(sx, sz);
+        if (gy < WATER_LEVEL - 0.4) {
+          const rs = rnd(0.6, 1.35);
+          lakeRockTransforms.push([sx, gy + 0.22 * rs, sz, rs * 1.3, rs * 0.52, rs, rnd(0, 6.28), 0x5c6d74]);
         }
       }
     }
@@ -2486,7 +2713,9 @@ export function buildWorld(
     const halfMax = Math.max(x2 - x1, z2 - z1) * 0.5;
     if (Math.abs(cx) > H - 46 - halfMax || Math.abs(cz) > H - 46 - halfMax) return true;
     if (nearAirBase(cx, cz, halfMax + pad + 4)) return true;
-    if (nearLake(cx, cz, halfMax + pad + 3)) return true;
+    if (nearLake(cx, cz, halfMax + pad + 4)) return true;
+    if (inRiver(cx, cz, halfMax + pad + 6)) return true;
+    if (inHill(cx, cz, halfMax + 2)) return true;
     for (let i = 0; i < houses.length; i++) {
       const h = houses[i];
       if (x2 + pad > h[0] - 2.6 && x1 - pad < h[2] + 2.6 && z2 + pad > h[1] - 2.6 && z1 - pad < h[3] + 5.2) {
@@ -2534,7 +2763,8 @@ export function buildWorld(
     !onRoad(x, z, m + 3.8) &&
     !nearZipline(x, z, 6) &&
     !nearAirBase(x, z, m + 4) &&
-    !nearLake(x, z, m + 3) &&
+    !nearLake(x, z, m + 4) &&
+    !inRiver(x, z, m + 5) &&
     !colliders.some((b) => x > b[0] - m && x < b[2] + m && z > b[1] - m && z < b[3] + m);
 
   const makeOriented = (cx: number, cz: number, ang: number, halfW: number, halfL: number): OrientedRect => ({
@@ -2955,7 +3185,7 @@ export function buildWorld(
     // Coastal & Tactical Connector Arterials
     addRoadSegment(35, 395, -95, 425, 10.0, 0.04, false, false);    // Acesso Cais dos Contêineres
     addRoadSegment(35, 395, 175, 395, 10.0, 0.04, false, false);    // Acesso Heliponto do Porto
-    addRoadSegment(345, 245, 495, 225, 9.2, 0.04, false, false);    // Estrada Praia Dourada Leste
+    addRoadSegment(345, 245, 495, 225, 9.6, 0.04, true, false);    // Ponte Estrada Praia Dourada Leste sobre o Rio
     addRoadSegment(-115, 245, -265, 365, 9.2, 0.04, false, false);  // Estrada Praia Sul & Farol
     addRoadSegment(-115, -155, -255, -275, 9.0, 0.04, false, false);// Estrada Enseada Norte
 
@@ -6607,7 +6837,7 @@ void main(){
     const movedSq = (camX - lastLodX) * (camX - lastLodX) + (camZ - lastLodZ) * (camZ - lastLodZ);
     const fwdDot = fwdX * lastFwdX + fwdY * lastFwdY + fwdZ * lastFwdZ;
     const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
-    const minCadenceMs = mobileTier >= 1 ? 95 : 65;
+    const minCadenceMs = mobileTier >= 1 ? 145 : 105;
     const settingsChanged =
       Math.abs(lodMult - lastLodMult) >= 0.08 ||
       Math.abs(maxVisDist - lastLodDist) >= 22 ||
@@ -6616,16 +6846,16 @@ void main(){
       mobileTier !== lastMobileTier;
 
     // Throttle non-urgent GPU bufferSubData re-packs during fast camera panning to prevent WebGL pipeline stalls!
-    if (!force && !settingsChanged && movedSq < 144 && nowMs - lastLodAtMs < minCadenceMs) {
+    if (!force && !settingsChanged && movedSq < 196 && nowMs - lastLodAtMs < minCadenceMs) {
       return;
     }
 
-    // Re-cull smoothly on >= 7m translation OR >= ~19deg 3D camera yaw/pitch turn (24deg cone safety margin prevents pop-in)
+    // Re-cull smoothly on >= 8m translation OR >= ~21deg 3D camera yaw/pitch turn (24deg cone safety margin prevents pop-in)
     const needsTrigger =
       force ||
       settingsChanged ||
-      movedSq >= 49 ||
-      (hasFrustum && (!lastHasFrustum || fwdDot < 0.945));
+      movedSq >= 64 ||
+      (hasFrustum && (!lastHasFrustum || fwdDot < 0.935));
 
     if (!needsTrigger) return;
 
@@ -7352,6 +7582,8 @@ void main(){
     pointBlocked,
     groundHeight,
     surfaceHeight,
+    waterLevel: WATER_LEVEL,
+    getWaterDepth,
     isFreeGround,
     inHill,
   };

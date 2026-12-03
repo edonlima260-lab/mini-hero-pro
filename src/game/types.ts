@@ -819,7 +819,11 @@ export interface HudSnapshot {
   headshots: number;
   damageDealt: number;
   hp: number;
+  maxHp?: number;
   armor: number;
+  armorMax?: number;
+  vestTier?: 0 | 1 | 2 | 3 | 4;
+  vestDurabilityPct?: number;
   backpackLevel: BackpackLevel;
   backpackName: string;
   weaponIndex: number; // -1 when unarmed before looting

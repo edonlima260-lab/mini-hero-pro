@@ -89,8 +89,6 @@ import {
 import { BannerPlate } from './BannerPlate';
 import { FloatingDamageLayer } from './FloatingDamageLayer';
 import {
-  BallisticVestHudSvg,
-  BiometricHealthCrestSvg,
   GameNotificationEmblem,
   GoldenSkullBadgeSvg,
   MiniHeroProOfficialLogo,
@@ -100,6 +98,7 @@ import { HudCustomizer } from './HudCustomizer';
 import { HudActionIcon } from './HudIcons';
 import { LootItemSvg } from './LootIcons';
 import { MatchInventoryModal } from './MatchInventoryModal';
+import { TacticalCombatVitalsHud } from './TacticalCombatVitalsHud';
 import { WeaponSvg } from './WeaponIcons';
 import dropAk47Url from '../assets/images/drop_item_ak47_1794675884354.jpg';
 import dropM1887Url from '../assets/images/drop_item_m1887_1794675885102.jpg';
@@ -315,23 +314,6 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
   const [medkitBadgeBroken, setMedkitBadgeBroken] = useState(false);
   const [gearBadgeBroken, setGearBadgeBroken] = useState(false);
   const [modeEmblemBroken, setModeEmblemBroken] = useState(false);
-  const [damageTrailHp, setDamageTrailHp] = useState(() => hud.hp);
-  const prevHpRef = useRef(hud.hp);
-
-  useEffect(() => {
-    if (hud.hp < prevHpRef.current) {
-      const prev = prevHpRef.current;
-      prevHpRef.current = hud.hp;
-      setDamageTrailHp((cur) => Math.max(cur, prev));
-      const t = window.setTimeout(() => {
-        setDamageTrailHp(hud.hp);
-      }, 420);
-      return () => window.clearTimeout(t);
-    }
-    prevHpRef.current = hud.hp;
-    setDamageTrailHp(hud.hp);
-    return undefined;
-  }, [hud.hp]);
 
   const ownedEmotes = useMemo(
     () => EMOTES.filter((em) => isEmoteOwned(em, ownedItems)),
@@ -552,7 +534,6 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
   const modeEmblemUrl = isRanked ? getRankEmblemImage(rankInfo.badgeTier) : CLASSIC_MODE_EMBLEM_URL;
 
   const alivePct = Math.round((hud.alive / Math.max(1, hud.total)) * 100);
-  const hpColor = hud.hp < 30 ? '#ef4444' : hud.hp < 60 ? '#fbbf24' : '#10b981';
   const progVal = hud.reloading > 0 ? hud.reloading : hud.healing > 0 ? hud.healing : 0;
   const visibleNotifications = notifications.slice(-1);
 
@@ -2954,6 +2935,24 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                     </div>
                   </div>
                 </div>
+
+                {/* Compact Tactical Vitals (HP + Colete Durability) visible while piloting in 1ª & 3ª Pessoa */}
+                {hudLayout.status.visible && (
+                  <div className="mt-1.5 pt-1.5 border-t border-white/10">
+                    <TacticalCombatVitalsHud
+                      hp={hud.hp}
+                      maxHp={hud.maxHp}
+                      armor={hud.armor}
+                      armorMax={hud.armorMax}
+                      vestTier={hud.vestTier}
+                      vestDurabilityPct={hud.vestDurabilityPct}
+                      healing={hud.healing}
+                      cameraMode={hud.cameraMode}
+                      compact
+                      onCycleCamera={onCycleCamera}
+                    />
+                  </div>
+                )}
               </div>
             );
           })()}
@@ -2966,7 +2965,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                 const mod = getGridModStyle('status', 'bottom center', 112, 46);
                 return (
                   <div
-                    className={`${mod.isFreeform ? 'fixed z-20 w-52 sm:w-64' : 'relative w-full max-w-[272px] sm:max-w-[290px]'} p-2 sm:p-2.5 space-y-1 sm:space-y-1.5 hud-contain ${panelShapeClass}`}
+                    className={`${mod.isFreeform ? 'fixed z-20 w-60 sm:w-72' : 'relative w-full max-w-[296px] sm:max-w-[324px]'} p-2 sm:p-2.5 space-y-1 sm:space-y-1.5 hud-contain ${panelShapeClass}`}
                     style={{ ...mod.style, ...plateStyle(false) }}
                   >
                     <BannerPlate
@@ -2987,128 +2986,19 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                       </div>
                     </BannerPlate>
 
-                    {/* Realistic Tactical Ballistic Plate Carrier Vest + Biometric Trauma HP Module */}
-                    {(() => {
-                      const hpRounded = Math.max(0, Math.min(100, Math.round(hud.hp)));
-                      const armorRounded = Math.max(0, Math.min(100, Math.round(hud.armor)));
-                      const trailPct = Math.max(hpRounded, Math.min(100, Math.round(damageTrailHp)));
-                      const isLowHp = hpRounded <= 30;
-                      const vestTierLabel =
-                        armorRounded >= 75
-                          ? 'NV.4'
-                          : armorRounded >= 50
-                            ? 'NV.3'
-                            : armorRounded >= 25
-                              ? 'NV.2'
-                              : armorRounded > 0
-                                ? 'NV.1'
-                                : 'QUEBRADO';
-                      const vestTierTextClass =
-                        armorRounded >= 75
-                          ? 'text-sky-300'
-                          : armorRounded >= 50
-                            ? 'text-cyan-300'
-                            : armorRounded >= 25
-                              ? 'text-amber-300'
-                              : armorRounded > 0
-                                ? 'text-orange-300'
-                                : 'text-slate-500';
-                      const hpBarGradient =
-                        hpRounded > 60
-                          ? 'linear-gradient(90deg, #059669 0%, #10b981 55%, #34d399 100%)'
-                          : hpRounded > 30
-                            ? 'linear-gradient(90deg, #b45309 0%, #f59e0b 60%, #fcd34d 100%)'
-                            : 'linear-gradient(90deg, #991b1b 0%, #e11d48 60%, #fb7185 100%)';
-
-                      return (
-                        <div
-                          className={`grid grid-cols-[44px_minmax(0,1fr)] items-center gap-2 p-1.5 rounded bg-[#070c17]/95 border transition-colors ${
-                            isLowHp ? 'border-rose-500/75' : 'border-white/12'
-                          }`}
-                        >
-                          {/* Left: Realistic 4-Plate Ceramic Ballistic Vest Schematic */}
-                          <div className="flex flex-col items-center justify-center bg-[#0c1424] rounded border border-white/10 py-1 px-0.5">
-                            <BallisticVestHudSvg armor={armorRounded} className="w-9 h-9" />
-                            <span className={`font-mono-num text-[8px] font-extrabold tracking-wider leading-none mt-0.5 ${vestTierTextClass}`}>
-                              {vestTierLabel}
-                            </span>
-                          </div>
-
-                          {/* Right: 4 Ceramic Plate Cells + Biometric Trauma Health Bar */}
-                          <div className="min-w-0 space-y-1.5">
-                            {/* Ballistic Ceramic Plate Carrier Durability */}
-                            <div className="space-y-0.5">
-                              <div className="flex items-center justify-between gap-1 text-[9px] font-mono-num font-bold leading-none">
-                                <span className={`uppercase tracking-wider ${vestTierTextClass}`}>
-                                  COLETE BALÍSTICO
-                                </span>
-                                <span className="text-cyan-200 tabular-nums">
-                                  {armorRounded}<span className="text-slate-400 font-normal">%</span>
-                                </span>
-                              </div>
-                              <div className="grid grid-cols-4 gap-1 h-2">
-                                {[0, 1, 2, 3].map((plateIdx) => {
-                                  const segFill = Math.max(0, Math.min(100, ((armorRounded - plateIdx * 25) / 25) * 100));
-                                  const segBg =
-                                    armorRounded >= 75
-                                      ? 'linear-gradient(90deg, #0284c7, #38bdf8)'
-                                      : armorRounded >= 50
-                                        ? 'linear-gradient(90deg, #0891b2, #22d3ee)'
-                                        : armorRounded >= 25
-                                          ? 'linear-gradient(90deg, #d97706, #fbbf24)'
-                                          : 'linear-gradient(90deg, #c2410c, #fb923c)';
-                                  return (
-                                    <div
-                                      key={plateIdx}
-                                      className="relative h-full rounded-[2px] bg-slate-950 border border-white/12 overflow-hidden"
-                                    >
-                                      <div
-                                        className="h-full transition-all duration-150"
-                                        style={{ width: `${segFill}%`, background: segBg }}
-                                      />
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            </div>
-
-                            {/* Biometric Vital HP Bar with Crimson Trailing Damage Ghost */}
-                            <div className="space-y-0.5">
-                              <div className="flex items-center justify-between gap-1 leading-none">
-                                <span className="inline-flex items-center gap-1 text-[9px] font-mono-num font-bold uppercase tracking-wider text-slate-200">
-                                  <BiometricHealthCrestSvg hp={hpRounded} className="w-3.5 h-3.5 shrink-0" />
-                                  <span style={{ color: isLowHp ? '#fb7185' : hpColor }}>SAÚDE</span>
-                                </span>
-                                <span className="font-mono-num text-[11px] font-extrabold text-white tabular-nums">
-                                  {hpRounded}
-                                  <span className="text-[9px] font-semibold text-slate-400">/100</span>
-                                </span>
-                              </div>
-                              <div className="relative h-3 rounded-[2px] bg-slate-950 border border-white/15 overflow-hidden">
-                                {/* Crimson Trauma Damage Trail */}
-                                <div
-                                  className="absolute inset-y-0 left-0 bg-rose-500/85 transition-all duration-500 ease-out"
-                                  style={{ width: `${trailPct}%` }}
-                                />
-                                {/* Live Health Fill */}
-                                <div
-                                  className="relative h-full transition-all duration-150"
-                                  style={{ width: `${hpRounded}%`, background: hpBarGradient }}
-                                />
-                                {/* Calibrated 10-Unit Tactical Ticks */}
-                                <div
-                                  className="absolute inset-0 pointer-events-none"
-                                  style={{
-                                    backgroundImage:
-                                      'repeating-linear-gradient(to right, transparent, transparent 10%, rgba(5,10,18,0.6) 10%, rgba(5,10,18,0.6) calc(10% + 1px))',
-                                  }}
-                                />
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })()}
+                    <TacticalCombatVitalsHud
+                      hp={hud.hp}
+                      maxHp={hud.maxHp}
+                      armor={hud.armor}
+                      armorMax={hud.armorMax}
+                      vestTier={hud.vestTier}
+                      vestDurabilityPct={hud.vestDurabilityPct}
+                      healing={hud.healing}
+                      cameraMode={hud.cameraMode}
+                      onCycleCamera={onCycleCamera}
+                      onUseMedkit={onUseMedkit}
+                      medkits={hud.medkits}
+                    />
 
                     <button
                       type="button"

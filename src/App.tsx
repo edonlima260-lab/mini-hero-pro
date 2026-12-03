@@ -2,6 +2,7 @@ import { Component, ErrorInfo, ReactNode, useCallback, useEffect, useMemo, useRe
 import { AppUpdatePromptModal } from './components/AppUpdatePromptModal';
 import { BetaSitePage } from './components/BetaSitePage';
 import { ChristmasLoadingVideo } from './components/ChristmasLoadingVideo';
+import { ChristmasProgressBar, ChristmasSunsetBackdrop } from './components/ChristmasSunsetBackdrop';
 import { FriendsPanel } from './components/FriendsPanel';
 import { IntroDropOverlay } from './components/IntroDropOverlay';
 import { LoadScreen } from './components/LoadScreen';
@@ -2246,7 +2247,7 @@ export default function App() {
       const targetTotalPlayers = getModeTotalPlayers(effectiveFormat, effectiveMap);
       let count = startCount;
       matchmakingIntervalRef.current = window.setInterval(() => {
-        const step = targetTotalPlayers <= 8 ? 2 : Math.ceil(Math.random() * 5) + 4;
+        const step = targetTotalPlayers <= 8 ? 3 : Math.ceil(Math.random() * 6) + 6;
         count = Math.min(targetTotalPlayers, count + step);
         setMatchmakingCount(count);
         if (count >= targetTotalPlayers) {
@@ -2260,9 +2261,12 @@ export default function App() {
               if (pendingJoinPromiseRef.current && !activeOnlineRoomRef.current) {
                 await Promise.race([
                   pendingJoinPromiseRef.current,
-                  new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 2000)),
+                  new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1400)),
                 ]);
               }
+              if (phaseRef.current !== 'matchmaking') return;
+              // Yield one paint frame so the 100% progress bar renders cleanly before match spawn
+              await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
               if (phaseRef.current !== 'matchmaking') return;
               const eng = engineRef.current;
               if (!eng) {
@@ -2278,9 +2282,9 @@ export default function App() {
                 pushToast('Não foi possível iniciar a partida. Tente novamente.');
               }
             })();
-          }, 420);
+          }, 180);
         }
-      }, 180);
+      }, 115);
     },
     [activeSquadId, clearMatchmakingTimers, inventory.prem, localPlayerId, pushToast, squadFriends, squadIds, squadLeaderId],
   );
@@ -2793,18 +2797,33 @@ export default function App() {
       )}
 
       {phase === 'playing' && !hud && (
-        <div className="fixed inset-0 z-40 bg-slate-950/90 flex flex-col items-center justify-center gap-3 p-6 text-center">
-          <div className="font-display text-lg font-bold text-amber-400">Sincronizando partida...</div>
-          <p className="text-xs text-slate-300 max-w-xs">
-            Preparando mapa e controles. Se a arena não aparecer em instantes, retorne ao lobby.
-          </p>
-          <button
-            type="button"
-            onClick={handleReturnLobby}
-            className="px-4 py-2 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-bold text-xs cursor-pointer"
-          >
-            Voltar ao Lobby
-          </button>
+        <div className="fixed inset-0 z-40 bg-[#050a14] text-white flex flex-col justify-end overflow-hidden select-none">
+          <ChristmasSunsetBackdrop
+            intensity="full"
+            showStringLights
+            showGiftDrops
+            scrimStrength="light"
+          />
+          <footer className="relative z-10 mhp-safe-x mhp-safe-bottom pb-6 sm:px-10 sm:pb-8">
+            <div className="max-w-2xl mx-auto rounded-2xl bg-[#070d1a]/90 backdrop-blur-md border border-amber-400/40 p-4 sm:p-5 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 shadow-2xl">
+              <div className="flex-1 min-w-0">
+                <ChristmasProgressBar
+                  progress={72}
+                  indeterminate
+                  label="SINCRONIZANDO PARTIDA…"
+                  sublabel="Preparando mapa 3D, controles e equipamentos na arena…"
+                  rightText="CARREGANDO"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleReturnLobby}
+                className="px-4 py-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-bold text-xs whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Voltar ao Lobby
+              </button>
+            </div>
+          </footer>
         </div>
       )}
 

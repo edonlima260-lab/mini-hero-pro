@@ -90,7 +90,14 @@ function makePrng(seed: number): () => number {
  *   Layer 2: Sunlit Coastal / Inland Sand Ripples
  *   Layer 3: Weathered Hillside Limestone / Rock Strata
  */
+// Module-level cache so procedural terrain layers bake ONCE per session (instant map switching!)
+const _terrainLayerCache = new Map<string, Uint8Array[]>();
+
 function generateTerrainLayerPixels(size: number, isBermuda: boolean): Uint8Array[] {
+  const cacheKey = `${size}_${isBermuda ? 1 : 0}`;
+  const cached = _terrainLayerCache.get(cacheKey);
+  if (cached) return cached;
+
   const makeCanvasPair = () => {
     const c = document.createElement('canvas');
     c.width = c.height = size;
@@ -174,7 +181,7 @@ function generateTerrainLayerPixels(size: number, isBermuda: boolean): Uint8Arra
     }
 
     // Fine underlying soil specks
-    const speckCount = Math.max(600, Math.round(2400 * densityScale));
+    const speckCount = Math.max(420, Math.round(1600 * densityScale));
     for (let i = 0; i < speckCount; i++) {
       const sx = rng() * size;
       const sy = rng() * size;
@@ -183,7 +190,7 @@ function generateTerrainLayerPixels(size: number, isBermuda: boolean): Uint8Arra
     }
 
     // Crisp wrapped olive & dry-straw grass blades with high-relief alpha tips
-    const bladeCount = Math.max(3200, Math.round(14500 * densityScale));
+    const bladeCount = Math.max(1800, Math.round(7800 * densityScale));
     for (let i = 0; i < bladeCount; i++) {
       const bx = rng() * size;
       const by = rng() * size;
@@ -232,11 +239,12 @@ function generateTerrainLayerPixels(size: number, isBermuda: boolean): Uint8Arra
     hg.fillRect(0, 0, size, size);
 
     // Seamless soil tonal clods & damp humus patches
-    for (let i = 0; i < 210; i++) {
+    const clodCount = Math.max(55, Math.round(150 * densityScale));
+    for (let i = 0; i < clodCount; i++) {
       const px = rng() * size;
       const py = rng() * size;
-      const rx = 12 + rng() * 44;
-      const ry = 9 + rng() * 32;
+      const rx = (12 + rng() * 44) * texScale;
+      const ry = (9 + rng() * 32) * texScale;
       const rot = rng() * Math.PI;
       const col =
         i % 3 === 0
@@ -250,21 +258,22 @@ function generateTerrainLayerPixels(size: number, isBermuda: boolean): Uint8Arra
     }
 
     // Subtle sun-baked soil crevices / root fissures
-    for (let i = 0; i < 75; i++) {
+    const fissureCount = Math.max(24, Math.round(58 * densityScale));
+    for (let i = 0; i < fissureCount; i++) {
       let cx = rng() * size;
       let cy = rng() * size;
       const ang = rng() * Math.PI * 2;
       g.strokeStyle = 'rgba(52, 38, 24, 0.34)';
-      g.lineWidth = 1.2 + rng() * 1.4;
+      g.lineWidth = Math.max(0.8, (1.2 + rng() * 1.4) * texScale);
       hg.strokeStyle = 'rgba(32, 32, 32, 0.52)';
-      hg.lineWidth = 1.8;
+      hg.lineWidth = Math.max(1.0, 1.8 * texScale);
       g.beginPath();
       hg.beginPath();
       g.moveTo(cx, cy);
       hg.moveTo(cx, cy);
       for (let s = 0; s < 5; s++) {
-        cx += Math.cos(ang + (rng() - 0.5) * 1.1) * (8 + rng() * 12);
-        cy += Math.sin(ang + (rng() - 0.5) * 1.1) * (8 + rng() * 12);
+        cx += Math.cos(ang + (rng() - 0.5) * 1.1) * (8 + rng() * 12) * texScale;
+        cy += Math.sin(ang + (rng() - 0.5) * 1.1) * (8 + rng() * 12) * texScale;
         g.lineTo(cx, cy);
         hg.lineTo(cx, cy);
       }
@@ -273,7 +282,7 @@ function generateTerrainLayerPixels(size: number, isBermuda: boolean): Uint8Arra
     }
 
     // Natural packed gravel & embedded pebbles (raised height pops through transitions)
-    const pebbleCount = Math.max(350, Math.round(1400 * densityScale));
+    const pebbleCount = Math.max(260, Math.round(980 * densityScale));
     for (let i = 0; i < pebbleCount; i++) {
       const px = rng() * size;
       const py = rng() * size;
@@ -286,7 +295,7 @@ function generateTerrainLayerPixels(size: number, isBermuda: boolean): Uint8Arra
     }
 
     // Micro silt grit
-    const siltCount = Math.max(1600, Math.round(6500 * densityScale));
+    const siltCount = Math.max(950, Math.round(3800 * densityScale));
     for (let i = 0; i < siltCount; i++) {
       const sx = rng() * size;
       const sy = rng() * size;
@@ -344,7 +353,7 @@ function generateTerrainLayerPixels(size: number, isBermuda: boolean): Uint8Arra
     }
 
     // Granular quartz, mineral & tiny coastal shell grains
-    const sandGrainCount = Math.max(2600, Math.round(10500 * densityScale));
+    const sandGrainCount = Math.max(1400, Math.round(5800 * densityScale));
     for (let i = 0; i < sandGrainCount; i++) {
       const sx = rng() * size;
       const sy = rng() * size;
@@ -373,11 +382,12 @@ function generateTerrainLayerPixels(size: number, isBermuda: boolean): Uint8Arra
     hg.fillRect(0, 0, size, size);
 
     // Layered mineral strata & weathered limestone slabs
-    for (let i = 0; i < 190; i++) {
+    const slabCount = Math.max(60, Math.round(145 * densityScale));
+    for (let i = 0; i < slabCount; i++) {
       const px = rng() * size;
       const py = rng() * size;
-      const rx = 18 + rng() * 52;
-      const ry = 8 + rng() * 24;
+      const rx = (18 + rng() * 52) * texScale;
+      const ry = (8 + rng() * 24) * texScale;
       const rot = (rng() - 0.5) * 0.45;
       const shade = 86 + ((rng() * 68) | 0);
       const warm = i % 3 === 0 ? 8 : 0;
@@ -388,16 +398,17 @@ function generateTerrainLayerPixels(size: number, isBermuda: boolean): Uint8Arra
     }
 
     // Crisp geological strata cracks & shadow fractures
-    for (let i = 0; i < 56; i++) {
-      const baseY = (i / 56) * size;
+    const crackCount = Math.max(24, Math.round(44 * texScale));
+    for (let i = 0; i < crackCount; i++) {
+      const baseY = (i / crackCount) * size;
       g.strokeStyle = 'rgba(34, 32, 28, 0.48)';
-      g.lineWidth = 1.6 + rng() * 1.8;
+      g.lineWidth = Math.max(1.0, (1.6 + rng() * 1.8) * texScale);
       hg.strokeStyle = 'rgba(20, 20, 20, 0.72)';
-      hg.lineWidth = 2.4;
+      hg.lineWidth = Math.max(1.4, 2.4 * texScale);
       g.beginPath();
       hg.beginPath();
       for (let x = 0; x <= size; x += 24) {
-        const y = baseY + Math.sin((x / size) * Math.PI * 2 + i * 0.9) * 8 + (rng() - 0.5) * 4;
+        const y = baseY + Math.sin((x / size) * Math.PI * 2 + i * 0.9) * 8 * texScale + (rng() - 0.5) * 4;
         if (x === 0) {
           g.moveTo(x, y);
           hg.moveTo(x, y);
@@ -411,7 +422,7 @@ function generateTerrainLayerPixels(size: number, isBermuda: boolean): Uint8Arra
     }
 
     // Subtle olive lichen/moss dust & angular scree chips
-    const screeCount = Math.max(1400, Math.round(5500 * densityScale));
+    const screeCount = Math.max(900, Math.round(3200 * densityScale));
     for (let i = 0; i < screeCount; i++) {
       const sx = rng() * size;
       const sy = rng() * size;
@@ -427,12 +438,14 @@ function generateTerrainLayerPixels(size: number, isBermuda: boolean): Uint8Arra
     }
   }
 
-  return [
+  const result = [
     packRgba(grass.c, grass.h),
     packRgba(dirt.c, dirt.h),
     packRgba(sand.c, sand.h),
     packRgba(rock.c, rock.h),
   ];
+  _terrainLayerCache.set(cacheKey, result);
+  return result;
 }
 
 /**
@@ -449,9 +462,25 @@ function buildWorldSplatMap(params: {
   riverPath?: TerrainRiverPoint[];
   groundHeight: (x: number, z: number) => number;
 }): THREE.DataTexture {
-  const { size, terrainHalf, halfGround, isClash, isTropical, lakes, riverPath, groundHeight } = params;
+  const { size, terrainHalf, halfGround, isClash, lakes, riverPath, groundHeight } = params;
   const data = new Uint8Array(size * size * 4);
   const fullSpan = terrainHalf * 2;
+
+  // Precompute river bounding box for ultra-fast early rejection during splat baking
+  let rMinX = 1e9;
+  let rMaxX = -1e9;
+  let rMinZ = 1e9;
+  let rMaxZ = -1e9;
+  if (riverPath && riverPath.length >= 2) {
+    for (let i = 0; i < riverPath.length; i++) {
+      const rp = riverPath[i];
+      const pad = rp.w * 0.5 + 26;
+      if (rp.x - pad < rMinX) rMinX = rp.x - pad;
+      if (rp.x + pad > rMaxX) rMaxX = rp.x + pad;
+      if (rp.z - pad < rMinZ) rMinZ = rp.z - pad;
+      if (rp.z + pad > rMaxZ) rMaxZ = rp.z + pad;
+    }
+  }
 
   for (let py = 0; py < size; py++) {
     const vz = ((py + 0.5) / size - 0.5) * fullSpan;
@@ -467,40 +496,52 @@ function buildWorldSplatMap(params: {
       const shoreWobble = (nMed - 0.5) * (isClash ? 8 : 26);
       let sandW = smoothstep(halfGround - (isClash ? 10 : 38), halfGround - 1.5, edgeDist + shoreWobble);
 
-      // 2. Sandy shorelines around natural lakes
+      // 2. Sandy shorelines & submerged beds around natural lakes
       for (let i = 0; i < lakes.length; i++) {
         const lk = lakes[i];
         const dx = vx - lk.x;
         const dz = vz - lk.z;
-        const maxR = Math.max(lk.rx, lk.rz) + 32;
+        const maxR = Math.max(lk.rx, lk.rz) + 28;
         if (Math.abs(dx) > maxR || Math.abs(dz) > maxR) continue;
         const c = Math.cos(-lk.rot);
         const s = Math.sin(-lk.rot);
         const lx = dx * c - dz * s;
         const lz = dx * s + dz * c;
-        const eDist = Math.hypot(lx / (lk.rx + 18), lz / (lk.rz + 18));
+        const eDist = Math.hypot(lx / (lk.rx + 16), lz / (lk.rz + 16));
         if (eDist < 1.18) {
-          const lakeSand = 1.0 - smoothstep(0.74, 1.16, eDist + (nMed - 0.5) * 0.18);
+          const lakeSand = 1.0 - smoothstep(0.72, 1.16, eDist + (nMed - 0.5) * 0.16);
           if (lakeSand > sandW) sandW = lakeSand;
         }
       }
 
-      // 3. Sandy riverbanks on tropical river map
-      if (isTropical && riverPath && riverPath.length > 0) {
+      // 3. Sandy riverbanks & submerged riverbeds on ALL maps that feature a riverPath
+      if (riverPath && riverPath.length >= 2 && vx >= rMinX && vx <= rMaxX && vz >= rMinZ && vz <= rMaxZ) {
         let minRiverD = 1e9;
-        let riverHalfW = 24;
-        for (let i = 0; i < riverPath.length; i += 2) {
-          const rp = riverPath[i];
-          const dz = Math.abs(vz - rp.z);
-          if (dz > 44) continue;
-          const d = Math.hypot(vx - rp.x, vz - rp.z);
+        let riverHalfW = 20;
+        for (let i = 0; i < riverPath.length - 1; i++) {
+          const a = riverPath[i];
+          const b = riverPath[i + 1];
+          const segPad = Math.max(a.w, b.w) * 0.5 + 26;
+          if (
+            vx < Math.min(a.x, b.x) - segPad ||
+            vx > Math.max(a.x, b.x) + segPad ||
+            vz < Math.min(a.z, b.z) - segPad ||
+            vz > Math.max(a.z, b.z) + segPad
+          ) {
+            continue;
+          }
+          const abx = b.x - a.x;
+          const abz = b.z - a.z;
+          const lenSq = abx * abx + abz * abz;
+          const t = lenSq > 1e-4 ? Math.max(0, Math.min(1, ((vx - a.x) * abx + (vz - a.z) * abz) / lenSq)) : 0;
+          const d = Math.hypot(vx - (a.x + abx * t), vz - (a.z + abz * t));
           if (d < minRiverD) {
             minRiverD = d;
-            riverHalfW = rp.w * 0.5;
+            riverHalfW = (a.w + (b.w - a.w) * t) * 0.5;
           }
         }
-        if (minRiverD < riverHalfW + 24) {
-          const bankSand = 1.0 - smoothstep(riverHalfW + 2, riverHalfW + 22, minRiverD + (nMed - 0.5) * 8);
+        if (minRiverD < riverHalfW + 20) {
+          const bankSand = 1.0 - smoothstep(riverHalfW + 1.5, riverHalfW + 19, minRiverD + (nMed - 0.5) * 7);
           if (bankSand > sandW) sandW = bankSand;
         }
       }
@@ -512,7 +553,7 @@ function buildWorldSplatMap(params: {
 
       let dirtW = smoothstep(0.49, 0.70, biomeField) * (1.0 - sandW * 0.55) * (isClash ? 0.78 : 0.88);
 
-      // 5. Terrain elevation & slope -> rocky hillside cliffs + dirt foothills
+      // 5. Terrain elevation & slope -> rocky hillside cliffs, dirt foothills & pebbly underwater beds
       const hC = groundHeight(vx, vz);
       let rockW = 0;
       if (hC > 0.05) {
@@ -525,6 +566,12 @@ function buildWorldSplatMap(params: {
         dirtW = Math.max(dirtW, foothillDirt * (1.0 - rockW * 0.65));
         // Keep high rocky slopes dry & non-sandy
         sandW *= 1.0 - rockW * 0.85;
+      } else if (hC < -0.14) {
+        // Real submerged riverbed & lakebed: golden sand shallows transitioning into dark pebble/silt depths
+        const deepBed = smoothstep(-0.22, -1.65, hC);
+        sandW = Math.max(sandW, 0.78 - deepBed * 0.32);
+        dirtW = Math.max(dirtW, 0.25 + deepBed * 0.42);
+        rockW = Math.max(rockW, deepBed * (0.28 + nMed * 0.34));
       }
 
       // 6. Natural olive meadow grass fills the remaining terrain organically
@@ -577,8 +624,8 @@ function buildUnifiedTerrainGeometry(params: {
   const beachHalf = beachOuter * 0.5;
   const beachWidth = Math.max(8, beachHalf - halfGround);
 
-  // 1. Continuous base island + coastal beach slope geometry (replaces groundMesh + 4 beach strips!)
-  const baseSegs = isClash ? 20 : 76;
+  // 1. Continuous base island + coastal beach slopes + sculpted underwater river/lake basins (1 mesh!)
+  const baseSegs = isClash ? 24 : 124;
   const baseGeo = new THREE.PlaneGeometry(beachOuter, beachOuter, baseSegs, baseSegs);
   baseGeo.rotateX(-Math.PI / 2);
 
@@ -587,11 +634,14 @@ function buildUnifiedTerrainGeometry(params: {
     const vx = bPos.getX(i);
     const vz = bPos.getZ(i);
     const edgeDist = Math.max(Math.abs(vx), Math.abs(vz));
-    let vy = 0;
+    // Carve real negative underwater lake/river beds directly into the seamless base mesh
+    const gh = groundHeight(vx, vz);
+    let vy = gh < 0 ? gh : 0;
     if (edgeDist > halfGround) {
       // Smooth parabolic coastal beach slope dipping gracefully toward the sea (y = -1.35)
       const t = Math.min(1, (edgeDist - halfGround) / beachWidth);
-      vy = -t * t * 0.62;
+      const beachY = -t * t * 0.92;
+      vy = Math.min(vy, beachY);
     }
     bPos.setY(i, vy);
   }
@@ -626,12 +676,13 @@ function buildUnifiedTerrainGeometry(params: {
     baseGeo.setIndex(kept);
   }
 
-  // 2. High-resolution playable hills (morros) matching groundHeight(x, z)
+  // 2. High-resolution playable hills & climbable slopes (morros e ladeiras) matching groundHeight(x, z)
   const geoms: THREE.BufferGeometry[] = [baseGeo];
   for (let hi = 0; hi < hills.length; hi++) {
     const [hx, hz, hr] = hills[hi];
     const span = hr * 2.06;
-    const hGeo = new THREE.PlaneGeometry(span, span, 24, 24);
+    const hillSegs = hr >= 52 ? 22 : 16;
+    const hGeo = new THREE.PlaneGeometry(span, span, hillSegs, hillSegs);
     hGeo.rotateX(-Math.PI / 2);
     const pos = hGeo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
@@ -708,9 +759,9 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
     typeof window !== 'undefined' &&
     (Boolean(window.matchMedia?.('(pointer:coarse)').matches) ||
       /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
-  const LAYER_SZ = isMobileTerrain ? 256 : 512;
+  const LAYER_SZ = isMobileTerrain ? 256 : 384;
   const layerPixels = generateTerrainLayerPixels(LAYER_SZ, isBermuda);
-  const clampedAniso = Math.min(isMobileTerrain ? 4 : 16, Math.max(1, maxAniso));
+  const clampedAniso = Math.min(isMobileTerrain ? 4 : 8, Math.max(1, maxAniso));
 
   let textureArray: THREE.DataArrayTexture | null = null;
   const fallbackTextures: THREE.DataTexture[] = [];
@@ -748,7 +799,7 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
   }
 
   const splatMap = buildWorldSplatMap({
-    size: isMobileTerrain ? 256 : 512,
+    size: 256,
     terrainHalf,
     halfGround,
     isClash,
@@ -890,13 +941,15 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
         // Per-biome physical roughness (Grass 0.94, Dirt 0.90, Sand 0.87, Rock 0.83)
         tSplatRough = b.r * 0.94 + b.g * 0.90 + b.b * 0.87 + b.a * 0.83;
 
-        // Wet coastal shoreline sand darkening & glistening specular sheen near ocean edge
-        float shoreWet = smoothstep(-0.08, -0.46, vTerrainWPos.y) * b.b;
+        // Wet shoreline sand + deep submerged riverbed/lakebed attenuation & aqua-teal color absorption
+        float shoreWet = smoothstep(-0.02, -0.36, vTerrainWPos.y) * (b.b + b.g * 0.65 + b.a * 0.55);
+        float submergeDepth = smoothstep(-0.18, -2.15, vTerrainWPos.y);
         float rainWet = clamp(uRainWetness, 0.0, 1.0);
         float totalWet = clamp(max(shoreWet, rainWet * (0.45 + 0.35 * (b.g + b.a))), 0.0, 0.92);
 
-        blendedCol *= mix(1.0, 0.72, shoreWet * 0.85 + rainWet * 0.16);
-        tSplatRough = mix(tSplatRough, 0.36, totalWet * 0.78);
+        blendedCol *= mix(1.0, 0.70, shoreWet * 0.80 + rainWet * 0.16);
+        blendedCol = mix(blendedCol, blendedCol * vec3(0.46, 0.72, 0.78), submergeDepth * 0.78);
+        tSplatRough = mix(tSplatRough, 0.34, totalWet * 0.78);
 
         diffuseColor.rgb = blendedCol;
       }

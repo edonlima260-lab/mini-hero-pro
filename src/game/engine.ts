@@ -829,6 +829,7 @@ export class GameEngine {
   private unlockedScopes: HoloScopeType[] = [0];
   private playerStockLevel: AttachmentTier = 0;
   private playerMagLevel: AttachmentTier = 0;
+  private playerVestMax = 0;
   private drops: SupplyDrop[] = [];
   private deathLootBoxes: DeathLootBox[] = [];
   private dropIdCounter = 1;
@@ -871,6 +872,11 @@ export class GameEngine {
   private indoorReverbBlend = 0;
   private bodycamRoll = 0;
   private bodycamLandDip = 0;
+  private fpBobPhase = 0;
+  private fpSprintWeight = 0;
+  private fpWalkWeight = 0;
+  private fpBobOffsetX = 0;
+  private fpBobOffsetY = 0;
   private tracers: TracerObj[] = [];
   private gunfirePings: GunfirePing[] = [];
   private enemyPings: EnemyPing[] = [];
@@ -935,7 +941,9 @@ export class GameEngine {
   private weatherBlend = 1;
   private weatherHoldTimer = 26;
   private weatherTransitioning = false;
+  private weatherSyncTimer = 0;
   private weatherGustTimer = 0;
+  private transientFlashes: { mesh: THREE.Mesh; ttl: number }[] = [];
   private currentAiSightScale = 1;
   private currentVisibilityPct = 100;
   private currentRenderDistMeters = 260;
@@ -1566,20 +1574,21 @@ export class GameEngine {
       this.ssaoPass.maxDistance = 120;
     }
     if (this.bloomPass) {
-      // Bloom adds 11 full-screen blur passes: keep disabled in Lobby and 120fps non-Ultra modes for locked frame pacing
+      // Bloom adds 11 full-screen blur passes: keep enabled ONLY on Ultra 60fps desktop matches for stutter-free frame pacing
       this.bloomPass.enabled =
         allowPost &&
         !this.lobbyHangar?.isActive &&
-        (!is120 || q >= 3) &&
+        !is120 &&
+        q >= 3 &&
         Boolean(this.loadout.unityBloom ?? true);
       // Higher threshold prevents weapon glare & text smear while keeping real fire/muzzle accents crisp
       this.bloomPass.threshold = 1.36;
-      this.bloomPass.strength = q === 3 ? 0.16 : q === 2 ? 0.12 : 0.08;
+      this.bloomPass.strength = q === 3 ? 0.16 : 0.10;
       this.bloomPass.radius = q === 3 ? 0.24 : 0.18;
     }
     if (this.tacticalPostPass) {
       this.tacticalPostPass.enabled =
-        allowPost && !this.lobbyHangar?.isActive && Boolean(this.loadout.unityPostProcess ?? true);
+        allowPost && q >= 2 && !this.lobbyHangar?.isActive && Boolean(this.loadout.unityPostProcess ?? true);
       this.tacticalPostPass.uniforms.uSharpness.value = q === 3 ? 0.42 : q === 2 ? 0.34 : 0.24;
       this.tacticalPostPass.uniforms.uSaturation.value = q === 3 ? 1.06 : q === 2 ? 1.03 : 1.0;
       this.tacticalPostPass.uniforms.uHdrBoost.value = q === 3 ? 1.08 : q === 2 ? 1.02 : 0.94;
@@ -2053,7 +2062,7 @@ export class GameEngine {
     const oz = this.spectating || p.air > 0 || this.droneState ? this.camera.position.z : p.z;
 
     this.cullParity = (this.cullParity + 1) & 1;
-    const cullPickupsNow = true;
+    const cullPickupsNow = this.cullParity === 0;
     this.lastCullCamX = this.camera.position.x;
     this.lastCullCamZ = this.camera.position.z;
     this.lastCullCamYaw = this.player.yaw;
@@ -2784,6 +2793,7 @@ export class GameEngine {
       this.reviveProgress = 0;
       this.reviverName = undefined;
       this.dynamicDayTick = 0;
+      this.playerVestMax = 0;
       const customMaxHp = this.activeCustomRules?.maxHp ?? 100;
       if (this.loadout.gyroMode && this.loadout.gyroMode !== 'off') {
         this.gyro.start();
@@ -3800,7 +3810,7 @@ export class GameEngine {
         if (!this.world.isFreeGround(x, z, 2) || this.world.inHill(x, z, 0)) continue;
         const m = new THREE.Mesh(_sharedCrateGeo, crateMats[t]);
         m.position.set(x, this.world.groundHeight(x, z) + 0.6, z);
-        m.castShadow = true;
+        m.castShadow = false;
         this.scene.add(m);
         this.dynamicObjs.push(m);
         this.crates.push({ m, x, z, t });
@@ -3917,9 +3927,18 @@ export class GameEngine {
     this.weaponHeat = 0;
     this.peekDir = 0;
     this.peekBlend = 0;
+    this.fpBobPhase = 0;
+    this.fpSprintWeight = 0;
+    this.fpWalkWeight = 0;
+    this.fpBobOffsetX = 0;
+    this.fpBobOffsetY = 0;
     for (const t of this.tracers) {
       this.scene.remove(t.mesh);
     }
+    for (const fl of this.transientFlashes) {
+      this.scene.remove(fl.mesh);
+    }
+    this.transientFlashes = [];
     for (const ep of this.enemyPings) {
       this.scene.remove(ep.mesh);
     }
@@ -8082,29 +8101,34 @@ export class GameEngine {
     const p = this.player;
     this.matchTime += dt;
     this.skyCanvasTimer += dt;
-    if (p.regen && p.hp > 0) p.hp = Math.min(100, p.hp + p.regen * dt);
+    if (p.regen && p.hp > 0) p.hp = Math.min(p.maxHp ?? 100, p.hp + p.regen * dt);
 
-    // Procedural dynamic weather cycle progression
+    // Procedural dynamic weather cycle progression (throttled sky rebuilds to avoid per-frame CPU/GPU stalls)
     if (this.loadout.dynamicWeather) {
       if (this.weatherTransitioning) {
         this.weatherBlend = Math.min(1, this.weatherBlend + dt / 10);
-        this.updateSky(this.currentHour);
+        this.weatherSyncTimer += dt;
         if (this.weatherBlend >= 1) {
           this.weatherFrom = this.weatherTo;
           this.weatherTransitioning = false;
+          this.weatherSyncTimer = 0;
           this.weatherHoldTimer = 28 + Math.random() * 14;
           this.updateSky(this.currentHour, true);
+        } else if (this.weatherSyncTimer >= 0.16) {
+          this.weatherSyncTimer = 0;
+          this.updateSky(this.currentHour);
         }
       } else {
         this.weatherHoldTimer -= dt;
         if (this.weatherHoldTimer <= 0) {
           this.weatherTo = this.pickNextWeather(this.weatherFrom);
           this.weatherBlend = 0;
+          this.weatherSyncTimer = 0;
           this.weatherTransitioning = true;
           this.announceWeatherShift(this.weatherTo);
         } else {
           this.weatherGustTimer += dt;
-          if (this.weatherGustTimer >= 0.35) {
+          if (this.weatherGustTimer >= 0.45) {
             this.weatherGustTimer = 0;
             this.updateSky(this.currentHour);
           }
@@ -8292,7 +8316,7 @@ export class GameEngine {
         p.hl -= dt;
         if (p.hl <= 0) {
           p.hl = 0;
-          p.hp = Math.min(100, p.hp + 50);
+          p.hp = Math.min(p.maxHp ?? 100, p.hp + 50);
           p.med--;
         }
       }
@@ -8606,18 +8630,28 @@ export class GameEngine {
           const flash = new THREE.Mesh(_sharedExplodeGeo, _sharedExplodeMat);
           flash.position.set(sh.tx, sh.ty + 0.8, sh.tz);
           this.scene.add(flash);
-          setTimeout(() => this.scene.remove(flash), 220);
+          this.transientFlashes.push({ mesh: flash, ttl: 0.22 });
           this.scene.remove(sh.g);
           this.scene.remove(sh.ring);
           this.dangerShells.splice(i, 1);
         }
       }
     }
+    for (let fi = this.transientFlashes.length - 1; fi >= 0; fi--) {
+      const fl = this.transientFlashes[fi];
+      fl.ttl -= dt;
+      if (fl.ttl <= 0) {
+        this.scene.remove(fl.mesh);
+        this.transientFlashes.splice(fi, 1);
+      }
+    }
 
     if (p.hp < 30 && p.hp > 0 && this.matchTime - p.hb > 0.9) {
       p.hb = this.matchTime;
       this.sound.tone(70, 0.15, 'sine', 0.22);
-      setTimeout(() => this.sound.tone(60, 0.15, 'sine', 0.18), 180);
+      setTimeout(() => {
+        if (this.inMatch && !this.disposed) this.sound.tone(60, 0.15, 'sine', 0.18);
+      }, 180);
     }
     if (!p.air && !p.veh && !p.zip && p.L) {
       const stepPeriod = p.cr ? 0.52 : sprint ? 0.27 : 0.39;
@@ -9079,7 +9113,13 @@ export class GameEngine {
           this.sound.tone(150, 0.06, 'sawtooth', 0.09);
         }
       } else {
-        const targetVehY = this.world.surfaceHeight(v.x, v.z, v.y + 1.85);
+        const rawVehY = this.world.surfaceHeight(v.x, v.z, v.y + 1.85);
+        // Realistic shallow-water driving resistance & floor clearance in rivers/lakes
+        const vehWaterDepth = rawVehY < this.world.waterLevel ? this.world.waterLevel - rawVehY : 0;
+        if (vehWaterDepth > 0.15) {
+          v.sp *= Math.max(0.55, 1 - dt * Math.min(2.2, vehWaterDepth * 1.1));
+        }
+        const targetVehY = Math.max(this.world.waterLevel - 0.75, rawVehY);
         if (targetVehY >= v.y - 0.65) {
           v.y = targetVehY;
         } else {
@@ -9425,9 +9465,16 @@ export class GameEngine {
           }
         }
 
+        const rawWaterDepth = this.world.getWaterDepth(p.x, p.z);
+        const curSurfY = this.world.surfaceHeight(p.x, p.z, p.y);
+        const onBridgeOrRoof = curSurfY > this.world.waterLevel + 0.12;
+        const inDeepWater = !onBridgeOrRoof && rawWaterDepth > 1.05;
+        const inShallowWater = !onBridgeOrRoof && rawWaterDepth > 0.12 && !inDeepWater;
+        const waterSpeedMult = inDeepWater ? 0.72 : inShallowWater ? 0.86 : 1.0;
+
         const baseSp = p.downed
           ? 2.1
-          : p.spd * (sprint && !p.cr ? 10.2 : 6.2) * (p.cr ? 0.55 : 1) * (p.ads ? 0.6 : 1);
+          : p.spd * (sprint && !p.cr ? 10.2 : 6.2) * (p.cr ? 0.55 : 1) * (p.ads ? 0.6 : 1) * waterSpeedMult;
         let targetVx = 0;
         let targetVz = 0;
         if (this.slideTimer > 0 && !p.downed) {
@@ -9484,7 +9531,11 @@ export class GameEngine {
           p.z = prevPz;
           g0 = this.world.surfaceHeight(p.x, p.z, p.y);
         }
-        if (this.keys[' '] && p.y <= g0 + 0.08 && !p.downed && this.vaultTimer <= 0) {
+        // In deep river/lake channels, float smoothly at chest/shoulder swim height (head cleanly above WATER_LEVEL)
+        const swimFloorY = this.world.waterLevel - 1.05;
+        const isSwimmingNow = g0 < swimFloorY;
+        const effectiveFloorY = isSwimmingNow ? swimFloorY : g0;
+        if (this.keys[' '] && p.y <= effectiveFloorY + 0.12 && !p.downed && this.vaultTimer <= 0) {
           // Automatic Vault / Mantle check for waist-high obstacles (0.55m - 1.85m ahead)
           const fX = -Math.sin(p.yaw);
           const fZ = -Math.cos(p.yaw);
@@ -9504,26 +9555,33 @@ export class GameEngine {
           } else if (!p.cr || this.slideTimer > 0) {
             p.cr = 0;
             this.slideTimer = 0;
-            p.vy = sprint ? 8.8 : 8.4;
+            p.vy = isSwimmingNow ? 5.6 : sprint ? 8.8 : 8.4;
             this.sound.playJump(sprint);
           }
         }
         if (this.vaultTimer <= 0) {
-          p.vy -= 25 * dt;
-          p.y += p.vy * dt;
-          if ((p.vy <= 0 && p.y < g0 + 0.4) || p.y < g0) {
-            p.y = g0;
+          if (isSwimmingNow && p.y <= swimFloorY + 0.06 && p.vy <= 0) {
+            // Buoyant gentle swim bobbing at water surface
+            const swimBob = Math.sin(this.matchTime * 4.2) * 0.045;
+            p.y = THREE.MathUtils.damp(p.y, swimFloorY + swimBob, 10, dt);
             p.vy = 0;
+          } else {
+            p.vy -= (isSwimmingNow ? 16 : 25) * dt;
+            p.y += p.vy * dt;
+            if ((p.vy <= 0 && p.y < effectiveFloorY + 0.4) || p.y < effectiveFloorY) {
+              p.y = effectiveFloorY;
+              p.vy = 0;
+            }
           }
         }
-        nowAir = p.y > g0 + 0.14;
+        nowAir = !isSwimmingNow && p.y > effectiveFloorY + 0.14;
         if (p.wasAir && !nowAir) {
           p.landSquash = 0.28;
           this.bodycamLandDip = Math.max(this.bodycamLandDip, 0.14);
           const surfL = this.detectSurfaceAt(p.x, p.y, p.z);
           this.sound.playLanding(false, surfL);
           if (surfL === 'water') {
-            this.realismFx.spawnWaterSplash(p.x, p.y, p.z, 1.35);
+            this.realismFx.spawnWaterSplash(p.x, this.world.waterLevel, p.z, 1.35);
           }
         }
         p.wasAir = nowAir;
@@ -10164,10 +10222,10 @@ export class GameEngine {
 
       const isFarBot = distPlayerSq > 8100;
       const runHeavyScan = isVeryFarBot
-        ? (ai + this.aiTick) % 6 === 0
+        ? (ai + this.aiTick) % 12 === 0
         : isFarBot
-          ? (ai + this.aiTick) % 4 === 0
-          : ((ai + this.aiTick) & 1) === 0;
+          ? (ai + this.aiTick) % 7 === 0
+          : (ai + this.aiTick) % 4 === 0;
 
       // Full opportunistic map looting for ALL grounded bots (backpacks, consumables, crates, death boxes, drops, weapon upgrades)
       if (runHeavyScan) {
@@ -10524,7 +10582,7 @@ export class GameEngine {
         e.x = Math.max(5 - half, Math.min(half - 5, e.x));
         e.z = Math.max(5 - half, Math.min(half - 5, e.z));
         const prevByBefore = e.y;
-        const finalBy = this.world.surfaceHeight(e.x, e.z, e.y + 0.45);
+        const finalBy = Math.max(this.world.waterLevel - 1.05, this.world.surfaceHeight(e.x, e.z, e.y + 0.45));
         if (finalBy <= e.y + 1.15) {
           if (prevByBefore - finalBy > 0.55) {
             e.landSquash = 0.28;
@@ -10591,21 +10649,29 @@ export class GameEngine {
       if (runHeavyScan) {
         let bestScoreSq = sightRange * sightRange;
         let bestRealDistSq = sightRange * sightRange;
+        let losBudget = isVeryFarBot ? 1 : isFarBot ? 2 : 4;
         for (let oi = 0; oi < this.actors.length; oi++) {
           const o = this.actors[oi];
           if (o !== e && o.team !== e.team && o.hp > 0 && o.air === 0) {
             const odx = o.x - e.x;
             const odz = o.z - e.z;
             const dSq = odx * odx + odz * odz;
+            // Mathematically impossible to beat bestScoreSq even with visible LOS bonus -> skip raycast!
+            if (dSq * 0.42 >= bestScoreSq) continue;
             const revealedByDrone = e.team === 0 && this.droneMarks.has(o);
             const effectiveLimitSq = revealedByDrone ? Math.max(bestScoreSq, droneSightRange * droneSightRange) : sightRange * sightRange;
+            if (dSq >= effectiveLimitSq) continue;
             const concealedSmoke =
               !revealedByDrone &&
               dSq > 20.25 &&
               (this.isConcealedBySmoke(o.x, o.z) || this.isConcealedBySmoke(e.x, e.z));
-            if (dSq < effectiveLimitSq && !concealedSmoke && (revealedByDrone || !(o === p && p.hid && dSq > 81))) {
-              // Strongly prefer targets with clear Line-of-Sight so bots engage visible enemies immediately
-              const visibleNow = this.hasLineOfSight(e.x, e.y + 1.55, e.z, o.x, o.y + 1.18, o.z);
+            if (!concealedSmoke && (revealedByDrone || !(o === p && p.hid && dSq > 81))) {
+              // Cap expensive 2D DDA + terrain raymarch checks per scan to prevent O(N^2) firefight freezes
+              let visibleNow = false;
+              if (losBudget > 0) {
+                losBudget--;
+                visibleNow = this.hasLineOfSight(e.x, e.y + 1.55, e.z, o.x, o.y + 1.18, o.z);
+              }
               const scoreSq = visibleNow ? dSq * 0.42 : dSq * 1.45;
               if (scoreSq < bestScoreSq) {
                 bestScoreSq = scoreSq;
@@ -10989,7 +11055,7 @@ export class GameEngine {
         }
       }
       const prevAyBefore = e.y;
-      const finalAy = this.world.surfaceHeight(e.x, e.z, e.y + 0.45);
+      const finalAy = Math.max(this.world.waterLevel - 1.05, this.world.surfaceHeight(e.x, e.z, e.y + 0.45));
       if (finalAy <= e.y + 1.15) {
         if (prevAyBefore - finalAy > 0.55) {
           e.landSquash = 0.28;
@@ -11148,7 +11214,7 @@ export class GameEngine {
           const flash = new THREE.Mesh(_sharedExplodeGeo, _sharedExplodeMat);
           flash.position.copy(gp);
           this.scene.add(flash);
-          setTimeout(() => this.scene.remove(flash), 220);
+          this.transientFlashes.push({ mesh: flash, ttl: 0.22 });
         }
         this.scene.remove(g.m);
         this.grenades.splice(i, 1);
@@ -11223,14 +11289,15 @@ export class GameEngine {
       }
     }
 
-    // Crates pickup (distance-culled visibility/rotation & squared-distance check for 120 FPS)
+    // Crates pickup (preserve AssetManager frustum culling instead of overwriting visibility every frame!)
     for (let i = this.crates.length - 1; i >= 0; i--) {
       const k = this.crates[i];
       const dx = k.x - p.x;
       const dz = k.z - p.z;
       const dSq = dx * dx + dz * dz;
-      k.m.visible = dSq <= crateVisSq;
-      if (k.m.visible && dSq < 4624) {
+      if (dSq > crateVisSq) {
+        if (k.m.visible) k.m.visible = false;
+      } else if (k.m.visible && dSq < 4624) {
         k.m.rotation.y += dt * 2;
       }
       if (!p.air && dSq < 4.0) {
@@ -11263,9 +11330,9 @@ export class GameEngine {
       const sdx = p.x - this.lastShadowX;
       const sdz = p.z - this.lastShadowZ;
       const moveSq = sdx * sdx + sdz * sdz;
-      const moveThresholdSq = this.isCoarse ? 120 : 81;
-      const minMoveFrames = this.isCoarse ? 24 : 18;
-      const cadence = this.isCoarse ? 72 : (this.loadout.targetFps ?? 120) >= 120 ? 60 : 48;
+      const moveThresholdSq = this.isCoarse ? 160 : 121;
+      const minMoveFrames = this.isCoarse ? 30 : 24;
+      const cadence = this.isCoarse ? 96 : (this.loadout.targetFps ?? 120) >= 120 ? 84 : 68;
       this.shadowTick++;
       if (moveSq > moveThresholdSq && this.shadowTick >= minMoveFrames) {
         this.shadowTick = 0;
@@ -12078,9 +12145,51 @@ export class GameEngine {
       }
     }
     this.bodycamLandDip = THREE.MathUtils.damp(this.bodycamLandDip, 0, 11, dt);
+    const isSprintingOnFoot = Boolean(
+      (this.sprintingNow || this.keys.shift || this.joyRun || this.autoSprint) &&
+        p.L &&
+        !p.cr &&
+        !p.ads &&
+        !p.veh &&
+        p.air === 0 &&
+        !p.downed &&
+        this.slideTimer <= 0 &&
+        this.vaultTimer <= 0,
+    );
+    const isMovingOnFoot = Boolean(
+      p.air === 0 &&
+        !p.veh &&
+        p.L &&
+        !p.ads &&
+        !p.downed &&
+        this.slideTimer <= 0 &&
+        this.vaultTimer <= 0,
+    );
+    const fpSprintTarget = m === 0 && isSprintingOnFoot ? 1 : 0;
+    this.fpSprintWeight = THREE.MathUtils.damp(this.fpSprintWeight, fpSprintTarget, 8.5, dt);
+    this.fpWalkWeight = THREE.MathUtils.damp(this.fpWalkWeight, isMovingOnFoot ? 1 : 0, 9.0, dt);
+
+    if (this.fpWalkWeight > 0.005 || this.fpSprintWeight > 0.005) {
+      const cadence = THREE.MathUtils.lerp(5.0, 7.1, this.fpSprintWeight);
+      this.fpBobPhase = (this.fpBobPhase + dt * cadence) % (Math.PI * 200);
+    }
+
+    const vertAmp =
+      m === 0
+        ? THREE.MathUtils.lerp(0.02, 0.064, this.fpSprintWeight) * this.fpWalkWeight
+        : (isSprintingOnFoot ? 0.036 : 0.016) * this.fpWalkWeight;
+    const targetBobY = Math.sin(this.fpBobPhase * 2) * vertAmp;
+    const targetBobX = m === 0 ? Math.cos(this.fpBobPhase) * 0.044 * this.fpSprintWeight : 0;
+
+    this.fpBobOffsetY = THREE.MathUtils.damp(this.fpBobOffsetY, targetBobY, 14, dt);
+    this.fpBobOffsetX = THREE.MathUtils.damp(this.fpBobOffsetX, targetBobX, 14, dt);
+
     if (p.air === 0 && !p.veh) {
-      const strideBob = p.L && !p.ads ? Math.sin(this.matchTime * ((this.keys.shift || this.joyRun) && !p.cr ? 13.4 : 9.6)) * ((this.keys.shift || this.joyRun) && !p.cr ? 0.042 : 0.018) : 0;
-      h.y += strideBob - this.bodycamLandDip;
+      h.y += this.fpBobOffsetY - this.bodycamLandDip;
+      if (m === 0 && Math.abs(this.fpBobOffsetX) > 0.0002) {
+        h.x += r.x * this.fpBobOffsetX;
+        h.z += r.z * this.fpBobOffsetX;
+      }
     }
 
     if (p.air === 1) {
@@ -12182,22 +12291,25 @@ export class GameEngine {
       );
     } else {
       const o = m === 1 ? 0.9 : 0;
+      const fpSprintLookX = m === 0 && this.fpSprintWeight > 0.005 ? Math.cos(this.fpBobPhase) * 0.16 * this.fpSprintWeight : 0;
+      const fpSprintLookY = m === 0 && this.fpSprintWeight > 0.005 ? Math.sin(this.fpBobPhase * 2 - 0.55) * 0.28 * this.fpSprintWeight : 0;
       this.camera.lookAt(
-        h.x + d.x * 30 + r.x * (o + shakeX + swayLookX),
-        h.y + d.y * 30 + shakeY + swayLookY,
-        h.z + d.z * 30 + r.z * (o + shakeX + swayLookX),
+        h.x + d.x * 30 + r.x * (o + shakeX + swayLookX + fpSprintLookX),
+        h.y + d.y * 30 + shakeY + swayLookY + fpSprintLookY,
+        h.z + d.z * 30 + r.z * (o + shakeX + swayLookX + fpSprintLookX),
       );
     }
     const strafeVel = p.air === 0 && !p.veh ? this.playerVelX * r.x + this.playerVelZ * r.z : 0;
+    const fpSprintRoll = m === 0 && this.fpSprintWeight > 0.005 ? Math.cos(this.fpBobPhase) * 0.022 * this.fpSprintWeight : 0;
     const targetBodyRoll =
-      -this.peekBlend * 0.135 - Math.max(-0.026, Math.min(0.026, strafeVel * 0.0028));
+      -this.peekBlend * 0.135 - Math.max(-0.026, Math.min(0.026, strafeVel * 0.0028)) + fpSprintRoll;
     this.bodycamRoll = THREE.MathUtils.damp(this.bodycamRoll, targetBodyRoll, 11, dt);
     if (Math.abs(this.bodycamRoll) > 0.0004 || traumaSq > 0.0005) {
       this.camera.rotation.z +=
         this.bodycamRoll + (traumaSq > 0.0005 ? Math.sin(this.matchTime * 53.1) * traumaSq * 0.032 : 0);
     }
 
-    const isSprinting = Boolean((this.keys.shift || this.joyRun) && p.L && !p.cr && !p.ads && !p.veh && p.air === 0);
+    const isSprinting = isSprintingOnFoot;
     const holoScale = HOLO_SCOPES[this.playerScopeVariant]?.fovScale ?? 1.0;
     const isFastDiveFov = p.air === 2 && this.playerAirSteerZ < -0.25;
     const tf =
@@ -12281,7 +12393,7 @@ export class GameEngine {
       this.vmPrevYaw = p.yaw;
       this.vmPrevPitch = p.pitch;
 
-      const isSprint = Boolean((this.keys.shift || this.joyRun) && p.L && !p.cr && !p.ads);
+      const isSprint = isSprintingOnFoot;
       this.vmAdsBlend = THREE.MathUtils.damp(this.vmAdsBlend, p.ads ? 1 : 0, 16, dt);
       this.vmSprintBlend = THREE.MathUtils.damp(this.vmSprintBlend, isSprint ? 1 : 0, 11, dt);
 
@@ -13902,25 +14014,16 @@ export class GameEngine {
   private readonly _procLeftQuat = new THREE.Quaternion();
 
   private detectSurfaceAt(x: number, y: number, z: number): FootstepSurface {
-    const lakes = this.world.lakes;
-    for (let i = 0; i < lakes.length; i++) {
-      const lk = lakes[i];
-      const dx = x - lk.x;
-      const dz = z - lk.z;
-      const cosR = Math.cos(lk.rot);
-      const sinR = Math.sin(lk.rot);
-      const lx = dx * cosR - dz * sinR;
-      const lz = dx * sinR + dz * cosR;
-      if ((lx * lx) / Math.max(1, lk.rx * lk.rx) + (lz * lz) / Math.max(1, lk.rz * lk.rz) <= 1.04) {
-        return 'water';
-      }
-    }
     const groundY = this.world.groundHeight(x, z);
-    if (y > groundY + 4.2) {
+    if (y > Math.max(0, groundY) + 4.2) {
       return 'metal';
     }
-    if (y > groundY + 0.35) {
+    if (y > Math.max(this.world.waterLevel + 0.15, groundY) + 0.32) {
       return 'wood';
+    }
+    // Detects BOTH lakes and rivers across all maps using real carved underwater basin depth!
+    if (groundY < this.world.waterLevel - 0.03) {
+      return 'water';
     }
     const roads = this.world.roadSegments;
     for (let i = 0; i < roads.length; i++) {
@@ -14206,6 +14309,26 @@ export class GameEngine {
           }
         : null;
 
+    const curArmor = Math.max(0, p.ar);
+    if (curArmor > this.playerVestMax) {
+      this.playerVestMax = curArmor >= 75 ? 100 : curArmor >= 50 ? 75 : curArmor >= 25 ? 50 : 25;
+    } else if (curArmor <= 0) {
+      this.playerVestMax = 0;
+    }
+    const effectiveArmorMax = this.playerVestMax > 0 ? this.playerVestMax : 100;
+    const vestTier: 0 | 1 | 2 | 3 | 4 =
+      curArmor <= 0
+        ? 0
+        : this.playerVestMax >= 100
+          ? 4
+          : this.playerVestMax >= 75
+            ? 3
+            : this.playerVestMax >= 50
+              ? 2
+              : 1;
+    const vestDurabilityPct =
+      curArmor <= 0 ? 0 : Math.max(1, Math.min(100, Math.round((curArmor / effectiveArmorMax) * 100)));
+
     this.callbacks.onHudUpdate({
       alive,
       total: this.actors.length,
@@ -14213,7 +14336,11 @@ export class GameEngine {
       headshots: this.headshots,
       damageDealt: Math.round(this.damageDealt),
       hp: Math.max(0, p.hp),
-      armor: Math.max(0, p.ar),
+      maxHp: p.maxHp ?? this.activeCustomRules?.maxHp ?? 100,
+      armor: curArmor,
+      armorMax: effectiveArmorMax,
+      vestTier,
+      vestDurabilityPct,
       backpackLevel: p.backpackLevel,
       backpackName: BACKPACK_CONFIGS[p.backpackLevel].name,
       weaponIndex: p.w,
@@ -15435,11 +15562,12 @@ export class GameEngine {
       if (this.bloomPass) {
         const wantBloom =
           !inLobbyNow &&
+          !is120Now &&
           !this.isSoftwareGl &&
           !this.isAndroid &&
           !this.isIos &&
           this.perfAutoTier === 0 &&
-          (!is120Now || this.loadout.q >= 3) &&
+          this.loadout.q >= 3 &&
           Boolean(this.loadout.unityBloom ?? true);
         if (this.bloomPass.enabled !== wantBloom) {
           this.bloomPass.enabled = wantBloom;
@@ -15452,6 +15580,7 @@ export class GameEngine {
           !this.isAndroid &&
           !this.isIos &&
           this.perfAutoTier === 0 &&
+          this.loadout.q >= 2 &&
           Boolean(this.loadout.unityPostProcess ?? true);
         if (this.tacticalPostPass.enabled !== wantPost) {
           this.tacticalPostPass.enabled = wantPost;

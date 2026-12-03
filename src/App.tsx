@@ -1,4 +1,5 @@
 import { Component, ErrorInfo, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppUpdatePromptModal } from './components/AppUpdatePromptModal';
 import { BetaSitePage } from './components/BetaSitePage';
 import { ChristmasLoadingVideo } from './components/ChristmasLoadingVideo';
 import { FriendsPanel } from './components/FriendsPanel';
@@ -13,6 +14,13 @@ import { NotificationCenter } from './components/NotificationCenter';
 import { ReturnLoadScreen } from './components/ReturnLoadScreen';
 import { isClientVersionOutdated } from './components/UpdateBanner';
 import { useFirebase } from './contexts/FirebaseContext';
+import {
+  type AppUpdateState,
+  getAppUpdateState,
+  notifyServerVersionDetected,
+  reopenAppUpdatePrompt,
+  subscribeAppUpdateState,
+} from './game/pwaUpdater';
 import {
   APP_VERSION,
   BASE_CHARACTERS,
@@ -611,17 +619,25 @@ export default function App() {
 
   const [serverAppVersion, setServerAppVersion] = useState<string | null>(null);
   const [autoUpdatingLabel, setAutoUpdatingLabel] = useState<string | null>(null);
+  const [appUpdateState, setAppUpdateState] = useState<AppUpdateState>(() => getAppUpdateState());
   const [serverRestartCountdown, setServerRestartCountdown] = useState<{
     version: string;
     secondsLeft: number;
   } | null>(null);
 
+  useEffect(() => {
+    return subscribeAppUpdateState((next) => {
+      setAppUpdateState(next);
+      if (next.latestVersion) {
+        setServerAppVersion(next.latestVersion);
+      }
+    });
+  }, []);
+
   // Instant SSE live-updates + WebSocket server:restart-update + /api/version polling.
-  // Automatically restarts & reloads clients on every update — INCLUDING players actively in-match with a 3s countdown!
+  // Prompts players with the installed app or web client for permission before downloading & loading new files!
   useEffect(() => {
     let active = true;
-    let reloadTimer: number | null = null;
-    let countdownInterval: number | null = null;
     let sse: EventSource | null = null;
 
     const triggerServerUpdateReload = (data: {
@@ -643,10 +659,6 @@ export default function App() {
       if (nextEpoch !== null && initialServerEpochRef.current === null) {
         initialServerEpochRef.current = nextEpoch;
       }
-      const epochBumped =
-        nextEpoch !== null &&
-        initialServerEpochRef.current !== null &&
-        nextEpoch > initialServerEpochRef.current;
 
       const buildId = typeof data.buildId === 'string' && data.buildId ? data.buildId : '';
       const clientOutdated = isClientVersionOutdated(APP_VERSION, nextVersion);
@@ -654,26 +666,14 @@ export default function App() {
         initialBuildIdRef.current = buildId;
       }
 
-      // Only reload the game when an actual newer game version (APP_VERSION) is published.
-      if (!clientOutdated) return;
+      // Notify centralized PWA updater — opens the Permission & Asset Patch Loader modal when an update is ready
+      notifyServerVersionDetected({
+        appVersion: nextVersion,
+        buildId: buildId || null,
+        forcePrompt: clientOutdated,
+      });
 
-      const reloadStamp = `ver_${nextVersion || buildId || Date.now()}`;
-      let recentlyApplied = false;
-      try {
-        const lastStamp = sessionStorage.getItem('mhp_auto_applied_build');
-        const lastTs = Number(sessionStorage.getItem('mhp_auto_applied_ts') || '0');
-        const elapsedMs = Date.now() - lastTs;
-        // If the exact same build already reloaded: skip unless client is STILL running an older semver
-        // (e.g. sticky Instagram/iOS proxy cache) and at least 18s have elapsed.
-        if (lastStamp === reloadStamp) {
-          recentlyApplied = !clientOutdated || elapsedMs < 18_000;
-        } else if (elapsedMs < 8_000) {
-          recentlyApplied = true;
-        }
-      } catch {
-        recentlyApplied = false;
-      }
-      if (recentlyApplied) return;
+      if (!clientOutdated) return;
 
       const label = nextVersion || 'nova versão';
       const inActiveMatch =
@@ -682,45 +682,12 @@ export default function App() {
         phaseRef.current === 'matchmaking';
 
       if (inActiveMatch) {
-        // Server is restarting with a live update while playing: show 3s countdown, save progress & auto-reload cleanly!
-        let secs = Math.max(2, Math.min(5, Math.round(data.countdownSec ?? 3)));
-        setServerRestartCountdown({ version: label, secondsLeft: secs });
-        setAutoUpdatingLabel(label);
-        if (countdownInterval !== null) window.clearInterval(countdownInterval);
-        if (reloadTimer !== null) window.clearTimeout(reloadTimer);
-
-        countdownInterval = window.setInterval(() => {
-          secs -= 1;
-          if (secs > 0) {
-            setServerRestartCountdown({ version: label, secondsLeft: secs });
-          } else if (countdownInterval !== null) {
-            window.clearInterval(countdownInterval);
-            countdownInterval = null;
-          }
-        }, 1000);
-
-        reloadTimer = window.setTimeout(() => {
-          if (countdownInterval !== null) {
-            window.clearInterval(countdownInterval);
-            countdownInterval = null;
-          }
-          try {
-            saveLoadout(loadoutRef.current);
-            engineRef.current?.returnToLobby();
-          } catch {
-            // ignore cleanup race before reload
-          }
-          handleForceUpdate(reloadStamp, buildId || undefined);
-        }, secs * 1000);
+        pendingUpdateReloadRef.current = true;
+        pendingBuildIdRef.current = buildId || null;
         return;
       }
 
-      // On site, loading screen, or lobby: apply the new update immediately!
       setAutoUpdatingLabel(label);
-      if (reloadTimer !== null) window.clearTimeout(reloadTimer);
-      reloadTimer = window.setTimeout(() => {
-        handleForceUpdate(reloadStamp, buildId || undefined);
-      }, 450);
     };
 
     restartTriggerRef.current = triggerServerUpdateReload;
@@ -785,8 +752,6 @@ export default function App() {
     return () => {
       active = false;
       restartTriggerRef.current = null;
-      if (reloadTimer !== null) window.clearTimeout(reloadTimer);
-      if (countdownInterval !== null) window.clearInterval(countdownInterval);
       sse?.close();
       window.clearInterval(timer);
       window.removeEventListener('focus', onFocusOrVisible);
@@ -794,14 +759,14 @@ export default function App() {
       window.removeEventListener('online', onFocusOrVisible);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
     };
-  }, [handleForceUpdate]);
+  }, []);
 
   useEffect(() => {
-    if (pendingUpdateReloadRef.current && phase !== 'playing' && phase !== 'intro_drop') {
+    if (pendingUpdateReloadRef.current && phase !== 'playing' && phase !== 'intro_drop' && phase !== 'matchmaking') {
       pendingUpdateReloadRef.current = false;
-      handleForceUpdate(pendingBuildIdRef.current ?? undefined);
+      reopenAppUpdatePrompt();
     }
-  }, [phase, handleForceUpdate]);
+  }, [phase]);
 
   const clearMatchmakingTimers = useCallback(() => {
     if (matchmakingIntervalRef.current !== null) {
@@ -2452,8 +2417,12 @@ export default function App() {
   }, [startMatchFlow]);
 
   const handleForceUpdateClick = useCallback(() => {
+    if (appUpdateState.updateAvailable) {
+      reopenAppUpdatePrompt();
+      return;
+    }
     handleForceUpdate();
-  }, [handleForceUpdate]);
+  }, [appUpdateState.updateAvailable, handleForceUpdate]);
 
   const handleTogglePause = useCallback(() => {
     engineRef.current?.setPaused(!(hud?.paused ?? false));
@@ -2557,6 +2526,11 @@ export default function App() {
         />
       )}
 
+      <AppUpdatePromptModal
+        updateState={appUpdateState}
+        inActiveMatch={phase === 'playing' || phase === 'intro_drop' || phase === 'matchmaking'}
+      />
+
       {phase === 'loading' && christmasVideoDone && (
         <LoadScreen
           engineReady={engineReady}
@@ -2565,6 +2539,12 @@ export default function App() {
           onlineCount={Math.max(1, onlinePlayers.length)}
           mpConnected={mpConnected}
           hasElitePass={inventory.prem}
+          appUpdateState={appUpdateState}
+          onApplyNickname={(nextNick) => {
+            const cleaned = nextNick.trim().slice(0, 20);
+            if (!cleaned) return;
+            handleUpdateLoadout({ ...loadoutRef.current, nick: cleaned });
+          }}
           onOpenWebsite={() => {
             engineRef.current?.sound.setLobbyMusic(false);
             setPhase('website');

@@ -70,9 +70,12 @@ const PRIMARY_WEAPON_IDS = WEAPONS.map((w) => w.id).filter((id) => !SECONDARY_WE
 const RIG_TYPE_LABELS: Record<CustomGlbModMeta['rigType'], string> = {
   mixamo: 'Mixamo Rig',
   rpm: 'Ready Player Me',
+  vrm: 'VRM Humanoide',
+  unreal: 'Unreal Rig',
+  biped: 'Biped 3D',
   mhp: 'Rig Nativo',
   generic: 'Rig Humanoide',
-  static: 'Malha 3D',
+  static: 'Malha 3D Animada',
 };
 
 function computeWeaponBars(weaponIndex: number) {
@@ -168,7 +171,7 @@ export const SplitScreenArmory: React.FC<SplitScreenArmoryProps> = ({
       onTriggerHeroPose?.();
       setGlbFeedback({
         kind: 'ok',
-        text: `"${meta.name}" importado (${RIG_TYPE_LABELS[meta.rigType]}, ${meta.boneCount} ossos) e equipado.`,
+        text: `"${meta.name}" importado (${RIG_TYPE_LABELS[meta.rigType]}, ${meta.boneCount} ossos) com animações, empunhadura de armas e permissão total em todas as partidas.`,
       });
     } catch (err) {
       setGlbFeedback({
@@ -965,10 +968,10 @@ export const SplitScreenArmory: React.FC<SplitScreenArmoryProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <div className="text-xs font-bold uppercase tracking-wider text-sky-300">
-                      Importar Mod Personagem (.GLB)
+                      Importar Mod Personagem (.GLB / .GLTF / .VRM)
                     </div>
                     <div className="text-[11px] text-slate-400">
-                      Mixamo, Ready Player Me ou Blender com auto-rig 1.78m
+                      Mixamo, VRM, Unreal, Blender ou RPM · Animações, armas e permissão total no jogo
                     </div>
                   </div>
                 </div>
@@ -976,7 +979,7 @@ export const SplitScreenArmory: React.FC<SplitScreenArmoryProps> = ({
                 <input
                   ref={glbFileInputRef}
                   type="file"
-                  accept=".glb,.gltf"
+                  accept=".glb,.gltf,.vrm"
                   onChange={handleGlbUpload}
                   className="hidden"
                 />
@@ -991,7 +994,7 @@ export const SplitScreenArmory: React.FC<SplitScreenArmoryProps> = ({
                   className="w-full py-2.5 px-3 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-100 text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
                 >
                   <Upload className="w-4 h-4 shrink-0" />
-                  <span>{glbImporting ? 'Processando esqueleto .GLB...' : 'Carregar Arquivo .GLB do Dispositivo'}</span>
+                  <span>{glbImporting ? 'Processando esqueleto e animações...' : 'Carregar Skin Mod (.GLB / .GLTF / .VRM)'}</span>
                 </button>
 
                 {glbFeedback && (
@@ -1024,6 +1027,9 @@ export const SplitScreenArmory: React.FC<SplitScreenArmoryProps> = ({
                             <div className="text-xs font-bold truncate">{mod.name}</div>
                             <div className="text-[10px] font-mono-num text-slate-400">
                               {RIG_TYPE_LABELS[mod.rigType]} · {mod.boneCount} ossos · {kb} KB
+                            </div>
+                            <div className="text-[9px] font-bold uppercase tracking-wider text-emerald-300 mt-0.5 truncate">
+                              Permissão Total · Armas · Animações · Emotes · Veículos
                             </div>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">

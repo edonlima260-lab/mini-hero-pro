@@ -471,7 +471,11 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
     return null;
   };
 
-  const activeHeroName = loadout.hr ? HEROES[loadout.hr - 1]?.n || 'Operador' : 'Operador Tático';
+  const activeHeroName = loadout.customGlbId
+    ? `${loadout.customGlbName || 'Mod Personagem'} · MOD 3D`
+    : loadout.hr
+      ? HEROES[loadout.hr - 1]?.n || 'Operador'
+      : 'Operador Tático';
 
   return (
     <div className="fixed inset-0 z-20 w-full max-w-full overflow-hidden pointer-events-none flex flex-col justify-between pt-[var(--sat)] pb-[var(--sab)] pl-[var(--sal)] pr-[var(--sar)]">

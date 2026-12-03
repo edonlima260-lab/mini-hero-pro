@@ -163,7 +163,11 @@ export const PlayerProfile: React.FC<PlayerProfileProps> = ({
                 </h3>
               </div>
               <div className="text-xs text-white/90 font-medium drop-shadow mt-0.5">
-                {activeHero ? `${activeHero.n} · ${activeHero.ab}` : BASE_CHARACTERS[loadout.sel]?.n}
+                {loadout.customGlbId
+                  ? `${loadout.customGlbName || 'Mod Personagem 3D'} · Permissão Total${activeHero ? ` · ${activeHero.ab}` : ''}`
+                  : activeHero
+                    ? `${activeHero.n} · ${activeHero.ab}`
+                    : BASE_CHARACTERS[loadout.sel]?.n}
               </div>
             </div>
           </div>

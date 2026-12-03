@@ -5,17 +5,31 @@ interface FloatingDamageLayerProps {
   damageNumbers: DamageNumberItem[];
 }
 
-const HEADSHOT_STROKE =
-  '-1.5px -1.5px 0 #1c1002, 1.5px -1.5px 0 #1c1002, -1.5px 1.5px 0 #1c1002, 1.5px 1.5px 0 #1c1002, 0 2px 10px rgba(250, 204, 21, 0.65)';
-
-const NORMAL_STROKE =
-  '-1.5px -1.5px 0 #1a0406, 1.5px -1.5px 0 #1a0406, -1.5px 1.5px 0 #1a0406, 1.5px 1.5px 0 #1a0406, 0 2px 8px rgba(239, 68, 68, 0.55)';
-
-const CYAN_STROKE =
-  '-1.5px -1.5px 0 #041522, 1.5px -1.5px 0 #041522, -1.5px 1.5px 0 #041522, 1.5px 1.5px 0 #041522, 0 2px 8px rgba(56, 189, 248, 0.55)';
-
-const INCOMING_STROKE =
-  '-1.2px -1.2px 0 #1f0408, 1.2px -1.2px 0 #1f0408, -1.2px 1.2px 0 #1f0408, 1.2px 1.2px 0 #1f0408, 0 2px 6px rgba(0, 0, 0, 0.85)';
+function buildDynamicCritShadow(
+  outlineHex: string,
+  coreRgba: string,
+  outerRgba: string,
+  critRimRgba: string,
+  proximityPow: number,
+  isCrit: boolean,
+  isLethal: boolean,
+): string {
+  const boost = (isCrit ? 1.32 : 1.0) * (isLethal ? 1.18 : 1.0);
+  const rInner = Math.round((4 + proximityPow * 8) * boost);
+  const rMid = Math.round((10 + proximityPow * 16) * boost);
+  const rOuter = Math.round((18 + proximityPow * 24) * boost);
+  const o = isCrit ? 1.8 : 1.65;
+  return [
+    `${-o}px ${-o}px 0 ${outlineHex}`,
+    `${o}px ${-o}px 0 ${outlineHex}`,
+    `${-o}px ${o}px 0 ${outlineHex}`,
+    `${o}px ${o}px 0 ${outlineHex}`,
+    `0 2px 4px rgba(0, 0, 0, 0.96)`,
+    `0 0 ${rInner}px ${coreRgba}`,
+    `0 0 ${rMid}px ${critRimRgba}`,
+    `0 0 ${rOuter}px ${outerRgba}`,
+  ].join(', ');
+}
 
 function CritCrosshairIcon({ className = 'w-4 h-4' }: { className?: string }) {
   return (
@@ -119,7 +133,7 @@ export const FloatingDamageLayer: React.FC<FloatingDamageLayerProps> = ({ damage
 
   return (
     <div className="fixed inset-0 pointer-events-none z-20 overflow-hidden select-none" aria-hidden="true">
-      {/* Individual Tactical Floating Damage Numbers */}
+      {/* Individual Tactical Floating Damage Numbers with Distance-Dynamic Crit Glow */}
       {damageNumbers.map((d) => {
         const resolvedKind =
           d.kind ?? (d.isIncoming ? 'incoming' : d.isHeadshot ? 'crit' : 'normal');
@@ -128,43 +142,106 @@ export const FloatingDamageLayer: React.FC<FloatingDamageLayerProps> = ({ damage
         const isArmorBreak = resolvedKind === 'armor_break';
         const isGloo = resolvedKind === 'gloo';
 
+        // Continuous proximity intensity: 1.0 at point-blank (<= 6m) -> 0.0 at long range (>= 68m)
+        const dist = d.distanceM ?? 24;
+        const proximity = Math.max(0, Math.min(1, 1 - (dist - 6) / 62));
+        const proximityPow = Math.pow(proximity, 1.3);
+        const isCloseRangeHot = !isIncoming && proximity >= 0.55;
+
         const animClass = isIncoming
           ? 'animate-dmg-incoming'
-          : isCrit || d.isLethal
+          : isCrit || d.isLethal || isCloseRangeHot
             ? 'animate-dmg-crit'
             : 'animate-dmg-float';
 
         const textColor = isIncoming
           ? '#fda4af'
           : isCrit
-            ? '#fde047'
+            ? proximity > 0.65
+              ? '#fef9c3'
+              : '#fde047'
             : isArmorBreak || isGloo
-              ? '#38bdf8'
-              : '#ff3b30';
+              ? proximity > 0.65
+                ? '#bae6fd'
+                : '#38bdf8'
+              : proximity > 0.7
+                ? '#ffedd5'
+                : '#ff453a';
 
-        const textShadow = isIncoming
-          ? INCOMING_STROKE
+        // Dynamic 'crit'-style glow that intensifies as target distance decreases
+        const coreAlpha = (isCrit ? 0.58 : 0.34) + proximityPow * (isCrit ? 0.4 : 0.56);
+        const rimAlpha = (isCrit ? 0.55 : 0.24) + proximityPow * (isCrit ? 0.42 : 0.62);
+        const outerAlpha = (isCrit ? 0.38 : 0.18) + proximityPow * (isCrit ? 0.52 : 0.58);
+
+        const outlineHex = isIncoming
+          ? '#1f0408'
           : isCrit
-            ? HEADSHOT_STROKE
+            ? '#1c1002'
             : isArmorBreak || isGloo
-              ? CYAN_STROKE
-              : NORMAL_STROKE;
+              ? '#041522'
+              : '#1a0406';
 
-        // Subtle distance-aware typography size (close combat feels punchy, long-range remains crisp)
-        const dist = d.distanceM ?? 22;
-        const distScale = dist < 14 ? 1.08 : dist > 55 ? 0.9 : 1;
+        const coreRgba = isIncoming
+          ? `rgba(251, 113, 133, ${(0.35 + proximityPow * 0.45).toFixed(2)})`
+          : isCrit
+            ? `rgba(254, 249, 195, ${Math.min(1, coreAlpha).toFixed(2)})`
+            : isArmorBreak || isGloo
+              ? `rgba(186, 230, 253, ${Math.min(1, coreAlpha).toFixed(2)})`
+              : `rgba(253, 224, 71, ${Math.min(1, coreAlpha).toFixed(2)})`;
+
+        const critRimRgba = isIncoming
+          ? `rgba(244, 63, 94, ${(0.32 + proximityPow * 0.45).toFixed(2)})`
+          : isCrit
+            ? `rgba(250, 204, 21, ${Math.min(1, rimAlpha).toFixed(2)})`
+            : isArmorBreak || isGloo
+              ? `rgba(56, 189, 248, ${Math.min(1, rimAlpha).toFixed(2)})`
+              : `rgba(251, 146, 60, ${Math.min(1, rimAlpha).toFixed(2)})`;
+
+        const outerRgba = isIncoming
+          ? `rgba(190, 18, 60, ${(0.25 + proximityPow * 0.4).toFixed(2)})`
+          : isCrit
+            ? `rgba(245, 158, 11, ${Math.min(1, outerAlpha).toFixed(2)})`
+            : isArmorBreak || isGloo
+              ? `rgba(14, 165, 233, ${Math.min(1, outerAlpha).toFixed(2)})`
+              : `rgba(239, 68, 68, ${Math.min(1, outerAlpha).toFixed(2)})`;
+
+        const textShadow = buildDynamicCritShadow(
+          outlineHex,
+          coreRgba,
+          outerRgba,
+          critRimRgba,
+          proximityPow,
+          isCrit,
+          Boolean(d.isLethal),
+        );
+
+        // Smooth distance-aware typography scale (close combat pops larger & brighter, long-range stays crisp)
+        const distScale = 0.92 + proximityPow * 0.28;
         const sizeClass = isIncoming
           ? 'text-base sm:text-lg'
           : isCrit
             ? d.isLethal
-              ? 'text-2xl sm:text-[30px]'
-              : 'text-xl sm:text-[26px]'
+              ? 'text-2xl sm:text-[31px]'
+              : 'text-xl sm:text-[27px]'
             : d.isLethal
               ? 'text-xl sm:text-2xl'
               : isGloo
                 ? 'text-sm sm:text-base'
-                : 'text-lg sm:text-[21px]';
+                : 'text-lg sm:text-[22px]';
 
+        // Dynamic radial crit flare behind close-range / critical hits for instant readability over bright/dark terrain
+        const flareOpacity = isIncoming
+          ? proximityPow * 0.28
+          : Math.min(0.85, (isCrit ? 0.34 : 0.08) + proximityPow * (isCrit ? 0.52 : 0.48));
+        const flareColor = isIncoming
+          ? 'rgba(244, 63, 94, 0.55)'
+          : isCrit
+            ? 'rgba(250, 204, 21, 0.65)'
+            : isArmorBreak || isGloo
+              ? 'rgba(56, 189, 248, 0.58)'
+              : 'rgba(251, 146, 60, 0.58)';
+
+        const dropBlur = Math.round((4 + proximityPow * 12) * (isCrit ? 1.25 : 1));
         const styleVars = {
           left: `${Math.round(d.x)}px`,
           top: `${Math.round(d.y)}px`,
@@ -175,6 +252,8 @@ export const FloatingDamageLayer: React.FC<FloatingDamageLayerProps> = ({ damage
           '--dmg-end-y': `${Math.round(d.driftY ?? (isCrit ? -58 : -38))}px`,
           '--dmg-tilt': `${(d.tiltDeg ?? 0).toFixed(1)}deg`,
           '--dmg-scale': ((d.scalePeak ?? (isCrit ? 1.48 : 1.24)) * distScale).toFixed(2),
+          '--dmg-glow-drop': `drop-shadow(0 0 ${dropBlur}px ${critRimRgba})`,
+          '--dmg-glow-peak': `drop-shadow(0 0 ${Math.round(dropBlur * 1.45)}px ${coreRgba}) drop-shadow(0 0 ${Math.round(dropBlur * 1.9)}px ${critRimRgba})`,
         } as React.CSSProperties;
 
         return (
@@ -183,18 +262,29 @@ export const FloatingDamageLayer: React.FC<FloatingDamageLayerProps> = ({ damage
             className={`fixed font-display font-black tabular-nums leading-none tracking-tight inline-flex flex-col items-center ${animClass}`}
             style={styleVars}
           >
+            {flareOpacity > 0.12 && (
+              <span
+                className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full -z-10"
+                style={{
+                  width: `${Math.round(44 + proximityPow * 34 + (isCrit ? 14 : 0))}px`,
+                  height: `${Math.round(26 + proximityPow * 20 + (isCrit ? 8 : 0))}px`,
+                  opacity: flareOpacity,
+                  background: `radial-gradient(ellipse at center, ${flareColor} 0%, transparent 72%)`,
+                }}
+              />
+            )}
             {isCrit && (
               <span
-                className="text-[9px] sm:text-[10px] font-mono-num font-extrabold uppercase tracking-[0.14em] text-amber-200 mb-0.5"
-                style={{ textShadow: '0 1px 3px rgba(0,0,0,0.95)' }}
+                className="text-[9px] sm:text-[10px] font-mono-num font-extrabold uppercase tracking-[0.14em] text-amber-100 mb-0.5"
+                style={{ textShadow: `0 1px 3px rgba(0,0,0,0.98), 0 0 ${Math.round(6 + proximityPow * 10)}px rgba(250,204,21,0.85)` }}
               >
                 {d.isLethal ? 'HS · ABATE' : 'CRÍTICO'}
               </span>
             )}
             {isArmorBreak && !isCrit && (
               <span
-                className="text-[8px] sm:text-[9px] font-mono-num font-extrabold uppercase tracking-[0.12em] text-cyan-200 mb-0.5"
-                style={{ textShadow: '0 1px 3px rgba(0,0,0,0.95)' }}
+                className="text-[8px] sm:text-[9px] font-mono-num font-extrabold uppercase tracking-[0.12em] text-cyan-100 mb-0.5"
+                style={{ textShadow: `0 1px 3px rgba(0,0,0,0.98), 0 0 ${Math.round(6 + proximityPow * 8)}px rgba(56,189,248,0.85)` }}
               >
                 COLETE QUEBRADO
               </span>
@@ -215,7 +305,11 @@ export const FloatingDamageLayer: React.FC<FloatingDamageLayerProps> = ({ damage
       {burstTotal && burstTotal.hits >= 2 && (
         <div
           className="fixed left-[calc(50%+68px)] sm:left-[calc(50%+92px)] top-[calc(50%-46px)] sm:top-[calc(50%-54px)] flex items-baseline gap-1.5 font-mono-num tabular-nums"
-          style={{ textShadow: '0 1px 4px rgba(0,0,0,0.95)' }}
+          style={{
+            textShadow: burstTotal.hasCrit
+              ? '0 1px 4px rgba(0,0,0,0.98), 0 0 12px rgba(250,204,21,0.75)'
+              : '0 1px 4px rgba(0,0,0,0.98), 0 0 10px rgba(251,113,133,0.65)',
+          }}
         >
           <span
             className={`text-sm sm:text-base font-black ${

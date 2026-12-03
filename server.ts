@@ -204,7 +204,7 @@ let roomSeq = 1;
 let presenceBroadcastTimer: ReturnType<typeof setTimeout> | null = null;
 const SERVER_START_MS = Date.now();
 const SERVER_UPDATED_AT = new Date(SERVER_START_MS).toISOString();
-const APP_RELEASE_VERSION = 'v7.0.0';
+const APP_RELEASE_VERSION = 'v7.1.0';
 
 function parseBuildCodeFromVersion(ver: string, fallback = 5000): number {
   const m = ver.match(/(\d+)\.(\d+)\.(\d+)/);
@@ -813,6 +813,108 @@ async function startServer(): Promise<void> {
     });
   });
 
+  const buildUpdateManifestPayload = () => {
+    refreshLiveBuildState(false);
+    const files: { path: string; label: string; sizeBytes: number; category: 'core' | 'engine' | 'assets' | 'manifest' }[] = [];
+    const pushFileIfExists = (
+      diskRelPath: string,
+      urlPath: string,
+      label: string,
+      category: 'core' | 'engine' | 'assets' | 'manifest',
+      fallbackSize = 32768,
+    ) => {
+      try {
+        const full = path.resolve(__dirname, diskRelPath);
+        if (fs.existsSync(full)) {
+          const st = fs.statSync(full);
+          files.push({ path: urlPath, label, sizeBytes: Math.max(1024, st.size), category });
+          return true;
+        }
+      } catch {
+        // ignore stat errors
+      }
+      files.push({ path: urlPath, label, sizeBytes: fallbackSize, category });
+      return false;
+    };
+
+    pushFileIfExists('public/pwa-192x192.png', '/pwa-192x192.png', 'Ícone Oficial HD (192x192)', 'assets', 42000);
+    pushFileIfExists('public/pwa-512x512.png', '/pwa-512x512.png', 'Ícone Oficial Ultra HD (512x512)', 'assets', 160000);
+    pushFileIfExists('public/apple-touch-icon.png', '/apple-touch-icon.png', 'Ícone iOS Tela Inicial', 'assets', 42000);
+
+    const distAssetsDir = path.resolve(__dirname, 'dist', 'assets');
+    if (IS_PROD && fs.existsSync(distAssetsDir)) {
+      pushFileIfExists('dist/manifest.webmanifest', '/manifest.webmanifest', 'Manifesto PWA Atualizado', 'manifest', 2048);
+      pushFileIfExists('dist/index.html', '/mini-hero-pro/jogar', 'Entrada Principal do App', 'core', 8192);
+      try {
+        const entries = fs.readdirSync(distAssetsDir, { withFileTypes: true });
+        for (const ent of entries) {
+          if (!ent.isFile()) continue;
+          if (!/\.(js|css)$/i.test(ent.name)) continue;
+          const full = path.join(distAssetsDir, ent.name);
+          const st = fs.statSync(full);
+          const isCss = ent.name.endsWith('.css');
+          files.push({
+            path: `/assets/${ent.name}`,
+            label: isCss ? `Estilos & HUD (${ent.name})` : `Pacote Engine 3D (${ent.name})`,
+            sizeBytes: Math.max(2048, st.size),
+            category: isCss ? 'core' : 'engine',
+          });
+        }
+      } catch {
+        // ignore dist asset scan failure
+      }
+    } else {
+      files.push({ path: '/manifest.webmanifest', label: 'Manifesto PWA Oficial', sizeBytes: 2048, category: 'manifest' });
+      files.push({ path: '/mini-hero-pro/jogar', label: 'Núcleo do Aplicativo & Tela de Entrada', sizeBytes: 48000, category: 'core' });
+      files.push({ path: '/src/game/constants.ts', label: 'Catálogo de Armas, Mapas & Versão', sizeBytes: 120000, category: 'engine' });
+      files.push({ path: '/src/game/engine.ts', label: 'Motor 3D Ultra-Realismo & Física', sizeBytes: 340000, category: 'engine' });
+      files.push({ path: '/src/game/audio.ts', label: 'Sistema de Áudio Espacial 3D', sizeBytes: 95000, category: 'engine' });
+    }
+
+    // Read release title/summary/highlights dynamically from constants.ts
+    let releaseTitle = `Mini Hero Pro ${liveAppVersion} — Beta Aberto & Atualização ao Vivo`;
+    let releaseSummary =
+      'Novos arquivos do jogo disponíveis: sistema de atualização interativa no app instalado, login com Gmail ou criação de conta por Email e Senha, e melhorias completas para o Beta Aberto.';
+    let highlights: string[] = [
+      'Atualização oficial ao vivo para apps baixados com carregamento verificado dos arquivos novos',
+      'Login com Google (Gmail) e Cadastro de Conta (Email, Senha e Nickname) direto na entrada do jogo',
+      'Sincronização automática de progresso, skins, Dimas, ranking e histórico na nuvem Firebase',
+      'Engine 7.0 Ultra-Realismo com balística real, áudio 3D multi-camada e suporte total a mods .GLB',
+    ];
+    try {
+      const constPath = path.resolve(__dirname, 'src', 'game', 'constants.ts');
+      if (fs.existsSync(constPath)) {
+        const raw = fs.readFileSync(constPath, 'utf8');
+        const tMatch = raw.match(/LATEST_GAME_UPDATE\s*=\s*\{[\s\S]*?title:\s*'([^']+)'/);
+        if (tMatch?.[1]) releaseTitle = tMatch[1];
+        const sMatch = raw.match(/LATEST_GAME_UPDATE\s*=\s*\{[\s\S]*?summary:\s*\n?\s*'([^']+)'/);
+        if (sMatch?.[1]) releaseSummary = sMatch[1];
+        const hBlock = raw.match(/highlights:\s*\[([\s\S]*?)\]/);
+        if (hBlock?.[1]) {
+          const parsed = Array.from(hBlock[1].matchAll(/'([^']+)'/g)).map((m) => m[1]);
+          if (parsed.length > 0) highlights = parsed;
+        }
+      }
+    } catch {
+      // keep fallback notes
+    }
+
+    const totalBytes = files.reduce((acc, f) => acc + f.sizeBytes, 0);
+    return {
+      ok: true,
+      appVersion: liveAppVersion,
+      buildId: liveBuildId,
+      buildCode: liveBuildCode,
+      serverEpoch,
+      updatedAt: liveUpdatedAt,
+      releaseTitle,
+      releaseSummary,
+      highlights,
+      totalBytes,
+      files: files.slice(0, 24),
+    };
+  };
+
   app.get('/api/version', (_req, res) => {
     refreshLiveBuildState(false);
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
@@ -828,8 +930,18 @@ async function startServer(): Promise<void> {
       serverEpoch,
       updatedAt: liveUpdatedAt,
       autoUpdate: true,
-      autoRestart: true,
+      autoRestart: false,
+      requiresPermission: true,
     });
+  });
+
+  app.get('/api/update-manifest', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
+    res.setHeader('CDN-Cache-Control', 'no-store');
+    res.setHeader('Surrogate-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.json(buildUpdateManifestPayload());
   });
 
   app.get('/api/live-updates', (req, res) => {

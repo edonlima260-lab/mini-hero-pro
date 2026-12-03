@@ -154,16 +154,19 @@
 
 .animate-dmg-float {
   animation: dmgTacticalArc 0.82s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  filter: var(--dmg-glow-drop, none);
   will-change: transform, opacity;
 }
 
 .animate-dmg-crit {
   animation: dmgCritArc 0.94s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  filter: var(--dmg-glow-peak, var(--dmg-glow-drop, none));
   will-change: transform, opacity;
 }
 
 .animate-dmg-incoming {
   animation: dmgIncomingDrop 0.78s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  filter: var(--dmg-glow-drop, none);
   will-change: transform, opacity;
 }
 

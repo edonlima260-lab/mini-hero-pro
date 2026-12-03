@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronRight, Globe, Shield, Users, Volume2, VolumeX, Wifi } from 'lucide-react';
+import { Download, Globe, RefreshCw, Shield, Smartphone, Users, Volume2, VolumeX, Wifi } from 'lucide-react';
 import natalGuerraLobbyImg from '../assets/images/loadscreen_natal_guerra_lobby_1796175383347.jpg';
 import natalPapaiNoelDropImg from '../assets/images/loadscreen_natal_papai_noel_guerra_1796175383519.jpg';
 import natalNeveBatalhaImg from '../assets/images/loadscreen_natal_neve_batalha_1796175384654.jpg';
@@ -13,7 +13,14 @@ import mhpHeroHangarImg from '../assets/images/loadscreen_mhp_hero_hangar_179601
 import mhpSniperRidgeImg from '../assets/images/loadscreen_mhp_sniper_ridge_1796010038613.jpg';
 import mhpTacticalClashImg from '../assets/images/loadscreen_mhp_tactical_clash_1796010038429.jpg';
 import { APP_VERSION, TOTAL_MATCH_PLAYERS } from '../game/constants';
+import {
+  type AppUpdateState,
+  checkForAppUpdate,
+  reopenAppUpdatePrompt,
+} from '../game/pwaUpdater';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 import { AnimatedGameLogo } from './AnimatedGameLogo';
+import { EntryAuthCard } from './EntryAuthCard';
 import { createChristmas5DState, renderChristmas5DLayer } from '../utils/christmas5dCanvas';
 import {
   getOptimalCanvasDpr,
@@ -29,8 +36,10 @@ interface LoadScreenProps {
   onlineCount?: number;
   mpConnected?: boolean;
   hasElitePass?: boolean;
+  appUpdateState?: AppUpdateState;
   onEnterLobby: () => void;
   onOpenWebsite?: () => void;
+  onApplyNickname?: (nick: string) => void;
 }
 
 interface JetEntity {
@@ -112,9 +121,12 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
   onlineCount = 1,
   mpConnected = false,
   hasElitePass = false,
+  appUpdateState,
   onEnterLobby,
   onOpenWebsite,
+  onApplyNickname,
 }) => {
+  const { isInstallable, isInstalled, install } = usePWAInstall();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const masterGainRef = useRef<GainNode | null>(null);
@@ -966,11 +978,45 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
           <AnimatedGameLogo variant="header" subtitle={activeChapter.title} />
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3 text-xs sm:text-sm text-slate-200 font-semibold shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 text-xs sm:text-sm text-slate-200 font-semibold shrink-0">
+          {appUpdateState?.updateAvailable ? (
+            <button
+              type="button"
+              onClick={reopenAppUpdatePrompt}
+              className="h-9 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-[0_0_20px_rgba(251,191,36,0.5)] transition-colors"
+              title="Permitir atualização e carregar novos arquivos"
+            >
+              <Download className="w-4 h-4" />
+              <span>Atualizar {appUpdateState.latestVersion || 'App'}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void checkForAppUpdate({ openPromptIfAvailable: true })}
+              className="h-9 px-2.5 rounded-lg bg-slate-950/85 border border-white/15 hover:border-sky-400/60 text-xs font-bold text-slate-200 hover:text-white flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+              title="Verificar novas atualizações do jogo"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${appUpdateState?.checking ? 'animate-spin' : ''}`} />
+              <span className="hidden lg:inline">Atualizações</span>
+            </button>
+          )}
+
+          {isInstallable && !isInstalled && (
+            <button
+              type="button"
+              onClick={() => void install()}
+              className="h-9 px-3 rounded-lg bg-emerald-500/20 border border-emerald-400/55 hover:bg-emerald-500/30 text-xs font-bold text-emerald-200 flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+              title="Baixar e instalar o aplicativo Mini Hero Pro no seu aparelho"
+            >
+              <Smartphone className="w-4 h-4 text-emerald-300" />
+              <span className="hidden sm:inline">Instalar App</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={toggleAudioMute}
-            className="h-9 px-3 rounded-lg bg-slate-950/85 border border-sky-400/40 hover:border-amber-400/70 text-xs font-bold text-white flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+            className="h-9 px-2.5 sm:px-3 rounded-lg bg-slate-950/85 border border-sky-400/40 hover:border-amber-400/70 text-xs font-bold text-white flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
             title={audioMuted ? 'Ativar áudio cinematográfico' : 'Silenciar vídeo'}
           >
             {audioMuted ? (
@@ -978,7 +1024,7 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
             ) : (
               <Volume2 className="w-4 h-4 text-sky-400" />
             )}
-            <span className="hidden sm:inline">
+            <span className="hidden md:inline">
               {audioMuted ? 'Áudio Off' : audioUnlocked ? 'Áudio Ativo' : 'Ativar Áudio'}
             </span>
           </button>
@@ -990,34 +1036,34 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
                 stopAudioEngine();
                 onOpenWebsite();
               }}
-              className="h-9 px-3 rounded-lg bg-slate-950/85 border border-white/15 hover:border-amber-400/70 text-xs font-bold text-slate-200 hover:text-white flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+              className="h-9 px-2.5 sm:px-3 rounded-lg bg-slate-950/85 border border-white/15 hover:border-amber-400/70 text-xs font-bold text-slate-200 hover:text-white flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
               title="Abrir site oficial e download Beta Android/iOS"
             >
               <Globe className="w-4 h-4 text-amber-400" />
-              <span className="hidden sm:inline">Baixar Beta Mobile</span>
+              <span className="hidden md:inline">Site Beta</span>
             </button>
           )}
 
-          <span className="hidden md:inline-flex items-center gap-1.5 text-emerald-300">
+          <span className="hidden lg:inline-flex items-center gap-1.5 text-emerald-300">
             <Wifi className="w-3.5 h-3.5" />
             {mpConnected ? `${onlineCount} online` : 'Modo Local'}
           </span>
 
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-950/80 border border-white/15 whitespace-nowrap">
+          <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-950/80 border border-white/15 whitespace-nowrap">
             <Shield className="w-3.5 h-3.5 text-amber-400" />
             <span className={hasElitePass ? 'elite-pass-name font-bold' : ''}>{playerName}</span>
             {playerId && (
-              <span className="hidden sm:inline font-mono-num text-[11px] text-sky-300 ml-1">{playerId}</span>
+              <span className="hidden xl:inline font-mono-num text-[11px] text-sky-300 ml-1">{playerId}</span>
             )}
           </span>
         </div>
       </header>
 
-      {/* Center Mini Hero Pro Trailer Title + Primary Action */}
-      <main className="relative z-10 flex-1 flex flex-col items-center justify-center text-center px-5">
-        <div className="max-w-xl w-full flex flex-col items-center">
-          <div className="text-[11px] sm:text-xs font-bold tracking-[0.22em] text-amber-300 uppercase mb-3">
-            {APP_VERSION} · Engine 7.0 Ultra-Realismo · Balística &amp; Áudio 3D · Mobile &amp; PC 120 FPS
+      {/* Center Mini Hero Pro Trailer Title + Entry Auth / Registration + Lobby CTA */}
+      <main className="relative z-10 flex-1 flex flex-col items-center justify-center text-center px-4 overflow-y-auto py-2">
+        <div className="max-w-xl w-full flex flex-col items-center my-auto">
+          <div className="text-[10px] sm:text-xs font-bold tracking-[0.2em] text-amber-300 uppercase mb-2">
+            {APP_VERSION} · Beta Aberto · Engine 7.0 Ultra-Realismo · Mobile &amp; PC 120 FPS
           </div>
 
           <AnimatedGameLogo
@@ -1025,24 +1071,17 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
             subtitle={`${activeChapter.sub} · Battle Royale ${TOTAL_MATCH_PLAYERS}P & Squad 4v4`}
           />
 
-          <div className="mt-7 sm:mt-8">
-            <button
-              type="button"
-              disabled={!isReady}
-              onClick={() => {
-                stopAudioEngine();
-                onEnterLobby();
-              }}
-              className={`group relative h-14 px-9 sm:px-12 rounded-lg font-display font-black text-lg sm:text-xl tracking-[0.12em] uppercase flex items-center justify-center gap-2.5 whitespace-nowrap transition-all ${
-                isReady
-                  ? 'bg-gradient-to-b from-amber-300 via-amber-400 to-amber-500 hover:from-amber-200 hover:to-amber-400 active:scale-[0.98] text-slate-950 border-2 border-amber-100/90 shadow-[0_0_42px_rgba(251,191,36,0.65)] cursor-pointer'
-                  : 'bg-slate-900/90 text-slate-300 border border-white/20 cursor-not-allowed'
-              }`}
-            >
-              <span>{isReady ? 'ENTRAR NO LOBBY' : `CARREGANDO ${progress}%`}</span>
-              {isReady && <ChevronRight className="w-6 h-6 transition-transform group-hover:translate-x-0.5" />}
-            </button>
-          </div>
+          <EntryAuthCard
+            isReady={isReady}
+            progress={progress}
+            playerName={playerName}
+            playerId={playerId}
+            onApplyNickname={onApplyNickname}
+            onEnterLobby={() => {
+              stopAudioEngine();
+              onEnterLobby();
+            }}
+          />
 
           {!audioUnlocked && !audioMuted && (
             <button
@@ -1054,14 +1093,14 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
                   playTrailerSfx('arc');
                 }
               }}
-              className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-sky-500/20 border border-sky-400/50 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/30 cursor-pointer"
+              className="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-sky-500/20 border border-sky-400/50 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/30 cursor-pointer"
             >
               <Volume2 className="w-3.5 h-3.5 text-sky-300" />
               <span>Toque para liberar áudio do trailer</span>
             </button>
           )}
 
-          <div className="mt-3 flex items-center justify-center gap-2 text-[11px] sm:text-xs text-slate-300 font-medium">
+          <div className="mt-2.5 flex items-center justify-center gap-2 text-[11px] sm:text-xs text-slate-300 font-medium">
             <Users className="w-3.5 h-3.5 text-sky-400" />
             <span>Bermuda Battle Royale &amp; 5 Arenas 4v4 · Esquadrões Reais Online</span>
           </div>

@@ -2,9 +2,13 @@ import { initializeApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
   User,
+  createUserWithEmailAndPassword,
   getAuth,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updateProfile,
 } from 'firebase/auth';
 import {
   Timestamp,
@@ -264,6 +268,38 @@ export interface CloudLeaderboardEntry {
 export async function signInWithGooglePopup(): Promise<User> {
   const result = await signInWithPopup(auth, googleProvider);
   return result.user;
+}
+
+export async function registerWithEmailPassword(
+  email: string,
+  password: string,
+  nickname: string,
+): Promise<User> {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanNick = sanitizeNick(nickname);
+  const credential = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+  if (cleanNick) {
+    try {
+      await updateProfile(credential.user, { displayName: cleanNick });
+    } catch {
+      // ignore non-fatal profile displayName race
+    }
+  }
+  return credential.user;
+}
+
+export async function signInWithEmailPassword(
+  email: string,
+  password: string,
+): Promise<User> {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const credential = await signInWithEmailAndPassword(auth, cleanEmail, password);
+  return credential.user;
+}
+
+export async function sendAccountPasswordReset(email: string): Promise<void> {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  await sendPasswordResetEmail(auth, cleanEmail);
 }
 
 export async function signOutFirebase(): Promise<void> {

@@ -560,6 +560,8 @@ interface WalkAnimCtx {
   crouching?: boolean;
   ads?: boolean;
   firing?: boolean;
+  reloading?: boolean;
+  reloadProgress?: number;
   healing?: boolean;
   looting?: number;
   equip?: number;
@@ -1171,10 +1173,14 @@ export class GameEngine {
     this.handleResize();
     this.applyQuality();
     this.applyTimeAndWeather();
-    // Only preload the player's equipped hero GLB at startup (avoids 10-hero simultaneous CPU texture-bake freezes!)
-    const activeHeroDef = HEROES[Math.max(0, Math.min(HEROES.length - 1, (this.loadout.hr || 1) - 1))];
-    if (activeHeroDef?.glbModel) {
-      preloadHeroGlb(activeHeroDef.glbModel).catch(() => {});
+    // Only preload the player's equipped hero GLB (or imported Mod GLB) at startup
+    if (this.loadout.customGlbId) {
+      preloadHeroGlb(`custom-glb://${this.loadout.customGlbId}`).catch(() => {});
+    } else {
+      const activeHeroDef = HEROES[Math.max(0, Math.min(HEROES.length - 1, (this.loadout.hr || 1) - 1))];
+      if (activeHeroDef?.glbModel) {
+        preloadHeroGlb(activeHeroDef.glbModel).catch(() => {});
+      }
     }
     this.scene.add(this.lobbySquadGroup);
     this.rebuildLobbyPreview();
@@ -5580,6 +5586,7 @@ export class GameEngine {
         isIncoming: true,
         kind: 'incoming',
         spreadX: rnd(-34, 34),
+        distanceM: Math.round(Math.hypot(by.x - e.x, by.z - e.z)),
       });
     }
 
@@ -9158,6 +9165,9 @@ export class GameEngine {
       _walkCtxPlayer.crouching = Boolean(p.cr);
       _walkCtxPlayer.ads = Boolean(p.ads);
       _walkCtxPlayer.firing = this.matchTime - p.ls < 0.22;
+      _walkCtxPlayer.reloading = p.rl > 0 && p.w >= 0;
+      _walkCtxPlayer.reloadProgress =
+        p.rl > 0 && p.w >= 0 ? Math.min(1, Math.max(0, 1 - p.rl / Math.max(0.1, this.getEffectiveReloadTime(p.w)))) : 0;
       _walkCtxPlayer.healing = p.hl > 0;
       _walkCtxPlayer.looting = p.lootAnim || 0;
       _walkCtxPlayer.equip = p.equipAnim || 0;
@@ -12610,6 +12620,8 @@ export class GameEngine {
         landingRoll: ctx?.landingRoll ?? 0,
         vy: ctx?.vy ?? 0,
         firing: Boolean(ctx?.firing),
+        reloading: Boolean(ctx?.reloading),
+        reloadProgress: ctx?.reloadProgress ?? 0,
         ads: Boolean(ctx?.ads),
         sprint: Boolean(ctx?.sprint),
         healing: Boolean(ctx?.healing),

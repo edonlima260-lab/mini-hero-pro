@@ -24,16 +24,16 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+    function isAuthenticatedAccount() {
+      return isSignedIn() && request.auth.token.email is string && request.auth.token.email.size() >= 3;
     }
 
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    function isVerifiedOwner(userId) {
-      return isVerified() && request.auth.uid == userId;
+    function isAuthenticatedOwner(userId) {
+      return isAuthenticatedAccount() && request.auth.uid == userId;
     }
 
     function isValidId(id) {
@@ -246,13 +246,13 @@ service cloud.firestore {
       allow get: if isOwner(userId) && isValidId(userId);
       allow list: if false;
 
-      allow create: if isVerifiedOwner(userId)
+      allow create: if isAuthenticatedOwner(userId)
         && isValidId(userId)
         && isValidUserAccount(incoming(), userId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isVerifiedOwner(userId)
+      allow update: if isAuthenticatedOwner(userId)
         && isValidId(userId)
         && isValidUserAccount(incoming(), userId)
         && incoming().uid == existing().uid
@@ -265,7 +265,7 @@ service cloud.firestore {
           || incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt'])
         );
 
-      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+      allow delete: if isAuthenticatedOwner(userId) && isValidId(userId);
 
       // =======================================================================
       // SUBCOLLECTION 1A: /users/{userId}/cloudSave/{slotId} (Master Gate)
@@ -279,7 +279,7 @@ service cloud.firestore {
 
         allow list: if false;
 
-        allow create: if isVerifiedOwner(userId)
+        allow create: if isAuthenticatedOwner(userId)
           && isValidId(userId)
           && isValidId(slotId)
           && slotId == 'primary'
@@ -288,7 +288,7 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && hasParentUser(userId);
 
-        allow update: if isVerifiedOwner(userId)
+        allow update: if isAuthenticatedOwner(userId)
           && isValidId(userId)
           && isValidId(slotId)
           && slotId == 'primary'
@@ -301,7 +301,7 @@ service cloud.firestore {
           ])
           && hasParentUser(userId);
 
-        allow delete: if isVerifiedOwner(userId)
+        allow delete: if isAuthenticatedOwner(userId)
           && isValidId(userId)
           && isValidId(slotId)
           && slotId == 'primary'
@@ -320,7 +320,7 @@ service cloud.firestore {
         allow list: if isOwner(userId)
           && existing().ownerUid == request.auth.uid;
 
-        allow create: if isVerifiedOwner(userId)
+        allow create: if isAuthenticatedOwner(userId)
           && isValidId(userId)
           && isValidId(matchId)
           && isValidMatchRecord(incoming(), userId)
@@ -329,7 +329,7 @@ service cloud.firestore {
 
         allow update: if false;
 
-        allow delete: if isVerifiedOwner(userId)
+        allow delete: if isAuthenticatedOwner(userId)
           && isValidId(userId)
           && isValidId(matchId)
           && hasParentUser(userId);
@@ -343,14 +343,14 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(userId) && (resource == null || existing().isPublic == true);
       allow list: if isSignedIn() && existing().isPublic == true;
 
-      allow create: if isVerifiedOwner(userId)
+      allow create: if isAuthenticatedOwner(userId)
         && isValidId(userId)
         && isValidLeaderboardEntry(incoming(), userId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && hasParentUser(userId);
 
-      allow update: if isVerifiedOwner(userId)
+      allow update: if isAuthenticatedOwner(userId)
         && isValidId(userId)
         && isValidLeaderboardEntry(incoming(), userId)
         && incoming().uid == existing().uid
@@ -361,7 +361,7 @@ service cloud.firestore {
         ])
         && hasParentUser(userId);
 
-      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+      allow delete: if isAuthenticatedOwner(userId) && isValidId(userId);
     }
 
     // =========================================================================
@@ -378,7 +378,7 @@ service cloud.firestore {
         && existing().channel == channelId
         && existing().isPublic == true;
 
-      allow create: if isVerified()
+      allow create: if isAuthenticatedAccount()
         && isValidChatChannel(channelId)
         && isValidId(messageId)
         && isValidChatMessage(incoming(), channelId)
@@ -387,7 +387,7 @@ service cloud.firestore {
 
       allow update: if false;
 
-      allow delete: if isVerified()
+      allow delete: if isAuthenticatedAccount()
         && isValidChatChannel(channelId)
         && isValidId(messageId)
         && resource != null

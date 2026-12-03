@@ -2904,19 +2904,18 @@ export function saveFriends(friends: FriendItem[]): void {
   }
 }
 
-export const APP_VERSION = 'v7.0.0';
+export const APP_VERSION = 'v7.1.0';
 export const LATEST_GAME_UPDATE = {
   version: APP_VERSION,
-  kicker: 'ATUALIZAÇÃO OFICIAL · ENGINE 7.0 ULTRA-REALISMO',
-  title: 'Engine 7.0 Ultra-Realismo — Balística Real, Suspensão, Clima Vivo & Áudio 3D',
+  kicker: 'ATUALIZAÇÃO OFICIAL · BETA ABERTO & ATUALIZADOR AO VIVO',
+  title: 'Beta Aberto v7.1.0 — Atualização no App Instalado, Login Gmail & Cadastro de Conta',
   summary:
-    'O jogo inteiro foi atualizado para a versão v7.0.0 com física balística real, marcas de tiro, cápsulas e fumaça no cano, suspensão e dano real em veículos, grama e caixas interativas, inclinação tática (Peek) com fôlego de sniper, chuva na lente da câmera e acústica 3D com reverberação interna e oclusão de som atrás de paredes.',
+    'Todos os jogadores com o aplicativo baixado recebem atualizações automáticas com permissão e carregamento verificado dos arquivos novos ao entrar no jogo, além de login com Google (Gmail) ou criação de conta por Email e Senha direto na entrada.',
   highlights: [
-    'Balística & Impacto Real: queda de bala por gravidade, perfuração de madeira/portas, marcas de tiro persistentes, cápsulas quicando com som metálico e fumaça no cano quente',
-    'Física Realista de Veículos: inclinação dinâmica de suspensão, rastros de pneu no solo, poeira/spray de chuva, faróis automáticos no escuro/chuva e motor com fumaça e explosão ao zerar o chassi',
-    'Interação Física com o Cenário: grama, matos e juncos dobrando sob jogadores e veículos, pegadas na areia/lama, ondas concêntricas na água e caixas de madeira destrutíveis em estilhaços',
-    'Câmera Tática & Sniper: inclinação lateral Peek (Q/E mirando ou botões na tela), respiração de sniper com prender fôlego (Shift ou toque) e balanço orgânico da câmera',
-    'Clima Dinâmico & Acústica 3D Real: gotas de chuva escorrendo na lente da câmera (secando em abrigos), trovões com atraso pela velocidade do som, reverberação interna, oclusão atrás de paredes e estalo supersônico de balas',
+    'Atualizador Ao Vivo no App Baixado: avisa ao entrar no jogo, pede permissão ao jogador e baixa/carrega os arquivos novos sem perder progresso',
+    'Login com Google (Gmail) e Cadastro de Conta (Email, Senha e Nickname) direto na tela de entrada com sincronização na nuvem Firebase',
+    'Beta Aberto 100% Funcional: instalação PWA em tela cheia permanente no Android, iOS e PC + acesso rápido como convidado',
+    'Engine 7.0 Ultra-Realismo completa: balística real, áudio 3D multi-camada com atenuação de distância e suporte total a skins mod .GLB',
   ],
 } as const;
 export const GAME_SLUG = 'mini-hero-pro';

@@ -1,5 +1,17 @@
-import React from 'react';
-import { CheckCircle2, Cloud, CloudOff, Loader2, LogOut, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import React, { useState } from 'react';
+import {
+  CheckCircle2,
+  Cloud,
+  CloudOff,
+  KeyRound,
+  Loader2,
+  LogOut,
+  Mail,
+  RefreshCw,
+  ShieldCheck,
+  UserPlus,
+  X,
+} from 'lucide-react';
 import { useFirebase } from '../contexts/FirebaseContext';
 
 interface CloudAccountModalProps {
@@ -42,10 +54,19 @@ export const CloudAccountModal: React.FC<CloudAccountModalProps> = ({
     syncStatus,
     lastSyncedAt,
     authError,
+    authNotice,
     signInWithGoogle,
+    registerWithEmail,
+    signInWithEmail,
+    resetPasswordWithEmail,
     signOutGoogle,
     clearAuthError,
   } = useFirebase();
+
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [nickname, setNickname] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
 
   if (!open) return null;
 
@@ -53,26 +74,35 @@ export const CloudAccountModal: React.FC<CloudAccountModalProps> = ({
     ? new Date(lastSyncedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
     : null;
 
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (mode === 'register') {
+      await registerWithEmail(email, password, nickname);
+    } else {
+      await signInWithEmail(email, password);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-4 pointer-events-auto"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-2xl bg-[#0b1220] border border-white/15 shadow-2xl overflow-hidden text-slate-100"
+        className="w-full max-w-md rounded-2xl bg-[#0b1220] border border-white/15 shadow-2xl overflow-hidden text-slate-100 max-h-[92dvh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10 bg-[#0f172a]">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10 bg-[#0f172a] shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-300">
               <Cloud className="w-4 h-4" />
             </div>
             <div>
               <h2 className="font-display text-base font-extrabold tracking-wide text-white leading-none">
-                Conta Google & Nuvem
+                Conta &amp; Progresso na Nuvem
               </h2>
               <p className="text-[11px] text-slate-400 mt-1">
-                Sincronização segura via Firebase Auth + Firestore
+                Entre com Gmail (Google) ou crie sua conta por Email
               </p>
             </div>
           </div>
@@ -86,7 +116,7 @@ export const CloudAccountModal: React.FC<CloudAccountModalProps> = ({
           </button>
         </div>
 
-        <div className="p-5 space-y-4">
+        <div className="p-5 space-y-4 overflow-y-auto">
           {authError && (
             <div className="rounded-xl bg-rose-500/15 border border-rose-400/40 px-3.5 py-2.5 text-xs text-rose-200 flex items-start justify-between gap-2">
               <span>{authError}</span>
@@ -94,6 +124,19 @@ export const CloudAccountModal: React.FC<CloudAccountModalProps> = ({
                 type="button"
                 onClick={clearAuthError}
                 className="text-rose-300 hover:text-white shrink-0 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {authNotice && (
+            <div className="rounded-xl bg-emerald-500/15 border border-emerald-400/40 px-3.5 py-2.5 text-xs text-emerald-200 flex items-start justify-between gap-2">
+              <span>{authNotice}</span>
+              <button
+                type="button"
+                onClick={clearAuthError}
+                className="text-emerald-300 hover:text-white shrink-0 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -126,7 +169,7 @@ export const CloudAccountModal: React.FC<CloudAccountModalProps> = ({
                     </span>
                     <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
                       <ShieldCheck className="w-3.5 h-3.5" />
-                      Verificada
+                      Conectada
                     </span>
                   </div>
                 </div>
@@ -157,7 +200,7 @@ export const CloudAccountModal: React.FC<CloudAccountModalProps> = ({
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-400 leading-relaxed">
-                  Dimas, moedas, skins, heróis, emotes, layouts de HUD salvos, amigos, passe e histórico de partidas são salvos automaticamente na sua conta Google.
+                  Dimas, moedas, skins, heróis, emotes, layouts de HUD salvos, amigos, passe e histórico de partidas são salvos automaticamente na sua conta.
                 </p>
               </div>
 
@@ -183,20 +226,6 @@ export const CloudAccountModal: React.FC<CloudAccountModalProps> = ({
             </>
           ) : (
             <>
-              <div className="rounded-xl bg-slate-900/80 border border-white/10 p-4 space-y-2.5">
-                <div className="font-display text-sm font-extrabold text-amber-300">
-                  Salve seu progresso para sempre
-                </div>
-                <p className="text-xs text-slate-300 leading-relaxed">
-                  Entre com sua conta Google para proteger seus Dimas, skins lendárias, heróis, emotes, HUDs personalizados, amigos e ranking global em qualquer dispositivo.
-                </p>
-                <ul className="text-[11px] text-slate-400 space-y-1 pt-1">
-                  <li>• Login seguro com Google (Firebase Authentication)</li>
-                  <li>• Backup automático no banco Firestore em tempo real</li>
-                  <li>• Seu progresso local atual será transferido automaticamente</li>
-                </ul>
-              </div>
-
               <button
                 type="button"
                 disabled={signingIn}
@@ -208,8 +237,108 @@ export const CloudAccountModal: React.FC<CloudAccountModalProps> = ({
                 ) : (
                   <GoogleLogoSvg className="w-4 h-4" />
                 )}
-                <span>{signingIn ? 'Conectando...' : 'Entrar com Google'}</span>
+                <span>{signingIn ? 'Conectando...' : 'Entrar com Google (Gmail)'}</span>
               </button>
+
+              <div className="flex items-center gap-3 text-[11px] text-slate-400">
+                <span className="h-px flex-1 bg-white/10" />
+                <span>ou use Email e Senha</span>
+                <span className="h-px flex-1 bg-white/10" />
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-900 border border-white/10">
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearAuthError();
+                    setMode('login');
+                  }}
+                  className={`h-8 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    mode === 'login'
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  Já tenho conta
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearAuthError();
+                    setMode('register');
+                  }}
+                  className={`h-8 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    mode === 'register'
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  Criar Conta
+                </button>
+              </div>
+
+              <form onSubmit={(e) => void handleSubmit(e)} className="space-y-2.5">
+                {mode === 'register' && (
+                  <input
+                    type="text"
+                    value={nickname}
+                    onChange={(e) => setNickname(e.target.value)}
+                    placeholder="Seu apelido no jogo (ex: SniperBR)"
+                    maxLength={24}
+                    required
+                    className="w-full h-10 px-3 rounded-xl bg-slate-900/90 border border-white/15 focus:border-amber-400/70 outline-none text-xs text-white placeholder:text-slate-500"
+                  />
+                )}
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="seuemail@gmail.com"
+                    required
+                    className="w-full h-10 pl-9 pr-3 rounded-xl bg-slate-900/90 border border-white/15 focus:border-amber-400/70 outline-none text-xs text-white placeholder:text-slate-500"
+                  />
+                </div>
+                <div className="relative">
+                  <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Senha (mínimo 6 caracteres)"
+                    minLength={6}
+                    required
+                    className="w-full h-10 pl-9 pr-3 rounded-xl bg-slate-900/90 border border-white/15 focus:border-amber-400/70 outline-none text-xs text-white placeholder:text-slate-500"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={signingIn}
+                  className="w-full h-10 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-60 text-slate-950 font-display font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  {signingIn ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : mode === 'register' ? (
+                    <UserPlus className="w-4 h-4" />
+                  ) : (
+                    <Mail className="w-4 h-4" />
+                  )}
+                  <span>{mode === 'register' ? 'Criar Conta e Salvar Progresso' : 'Entrar com Email'}</span>
+                </button>
+
+                {mode === 'login' && (
+                  <button
+                    type="button"
+                    disabled={signingIn}
+                    onClick={() => void resetPasswordWithEmail(email)}
+                    className="w-full text-center text-[11px] text-sky-300 hover:text-sky-200 underline underline-offset-2 cursor-pointer"
+                  >
+                    Esqueci minha senha
+                  </button>
+                )}
+              </form>
             </>
           )}
         </div>

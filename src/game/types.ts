@@ -806,7 +806,7 @@ export interface ClashHudState {
 }
 
 export interface VendingShopItemHud {
-  id: 'vest3' | 'medkit2' | 'gloo3' | 'ammo_pack' | 'frags2' | 'uav_drone';
+  id: 'vest3' | 'medkit2' | 'gloo3' | 'ammo_pack' | 'frags2' | 'uav_drone' | 'adrenaline' | 'awm_drop';
   name: string;
   detail: string;
   cost: number;

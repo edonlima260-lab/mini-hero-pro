@@ -3804,19 +3804,23 @@ export function buildCharacter(s: CharacterLook): CharacterGroup {
   g.shins = shins;
   g.feet = feet;
 
-  // Build LOD1 (~136 tris vs ~4,200 tris = ~96% polygon reduction) & LOD2 (~36 tris = ~99% reduction) proxies
+  // Build smooth anatomical LOD1 & LOD2 silhouettes (zero BoxGeometry bricks — contoured humanoids even at 120m+)
   const proxyMat = getLodProxyMat();
   const l1Parts: [THREE.BufferGeometry, number][] = [];
   const l1TorsoCol = s.nanoSpy ? 0x1e2430 : s.t;
   const l1HeadCol = s.faceplate || s.webPattern || s.nanoSpy ? s.t : s.s;
   const l1HairCol = s.h || dk(l1TorsoCol, 0.7);
-  addPart(l1Parts, new THREE.CylinderGeometry(0.28, 0.23, 0.74, 6), 0, 1.25, 0, l1TorsoCol, 1.0, 1.0, 0.72);
-  addPart(l1Parts, new THREE.SphereGeometry(0.22, 7, 5), 0, 1.88, 0, l1HeadCol, 0.96, 1.1, 1.0);
+  // Contoured upper/lower torso + shoulders + neck
+  addPart(l1Parts, new THREE.CylinderGeometry(0.27, 0.20, 0.44, 10), 0, 1.38, 0, l1TorsoCol, 1.04, 1.0, 0.72);
+  addPart(l1Parts, new THREE.CylinderGeometry(0.20, 0.23, 0.30, 10), 0, 1.04, 0, l1TorsoCol, 1.0, 1.0, 0.74);
+  addPart(l1Parts, new THREE.CylinderGeometry(0.085, 0.095, 0.14, 8), 0, 1.65, 0, l1HeadCol);
+  addPart(l1Parts, new THREE.SphereGeometry(0.18, 10, 8), 0, 1.84, 0, l1HeadCol, 0.94, 1.12, 0.98);
   if (!s.faceplate && !s.webPattern && !s.nanoSpy) {
-    addPart(l1Parts, new THREE.BoxGeometry(0.42, 0.16, 0.42), 0, 2.02, 0.02, l1HairCol);
+    addPart(l1Parts, new THREE.SphereGeometry(0.19, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.58), 0, 1.87, 0.01, l1HairCol, 1.0, 1.08, 1.04);
   }
-  addPart(l1Parts, new THREE.BoxGeometry(0.14, 0.56, 0.14), -0.35, 1.28, -0.08, s.t);
-  addPart(l1Parts, new THREE.BoxGeometry(0.14, 0.56, 0.14), 0.35, 1.28, -0.14, s.t);
+  // Rounded capsule shoulders & arms
+  addPart(l1Parts, new THREE.CapsuleGeometry(0.068, 0.42, 4, 8), -0.32, 1.30, -0.06, s.t);
+  addPart(l1Parts, new THREE.CapsuleGeometry(0.068, 0.42, 4, 8), 0.32, 1.30, -0.10, s.t);
   const lod1Body = new THREE.Mesh(mergeColorPartsRaw(l1Parts), proxyMat);
   lod1Body.castShadow = false;
   lod1Body.receiveShadow = true;
@@ -3825,7 +3829,7 @@ export function buildCharacter(s: CharacterLook): CharacterGroup {
   const legGeo = getLodSimpleLegGeo();
   const legColor = s.p;
   const lod1LegMat = new THREE.MeshStandardMaterial({ color: legColor, roughness: 0.82, metalness: 0.08 });
-  const lod1Legs: THREE.Mesh[] = [-0.155, 0.155].map((lx) => {
+  const lod1Legs: THREE.Mesh[] = [-0.145, 0.145].map((lx) => {
     const lm = new THREE.Mesh(legGeo, lod1LegMat);
     lm.position.set(lx, 0.88, 0);
     lm.castShadow = false;
@@ -3840,11 +3844,14 @@ export function buildCharacter(s: CharacterLook): CharacterGroup {
   lod1Group.add(lod1Gun);
   g.lod1Gun = lod1Gun;
 
-  // LOD2 Ultra-light 3-box silhouette (36 triangles total) for distant targets
+  // LOD2 lightweight sculpted humanoid silhouette (zero boxes — smooth capsules & sphere for distant 150m+ targets)
   const l2Parts: [THREE.BufferGeometry, number][] = [
-    [new THREE.BoxGeometry(0.42, 0.86, 0.28).translate(0, 0.43, 0), s.p],
-    [new THREE.BoxGeometry(0.54, 0.72, 0.34).translate(0, 1.24, 0), l1TorsoCol],
-    [new THREE.BoxGeometry(0.38, 0.42, 0.38).translate(0, 1.84, 0), l1HeadCol],
+    [new THREE.CapsuleGeometry(0.11, 0.62, 4, 6).translate(-0.13, 0.44, 0), s.p],
+    [new THREE.CapsuleGeometry(0.11, 0.62, 4, 6).translate(0.13, 0.44, 0), s.p],
+    [new THREE.CylinderGeometry(0.26, 0.20, 0.72, 8).scale(1.0, 1.0, 0.72).translate(0, 1.24, 0), l1TorsoCol],
+    [new THREE.CapsuleGeometry(0.06, 0.42, 3, 6).translate(-0.30, 1.28, 0), l1TorsoCol],
+    [new THREE.CapsuleGeometry(0.06, 0.42, 3, 6).translate(0.30, 1.28, 0), l1TorsoCol],
+    [new THREE.SphereGeometry(0.175, 8, 6).scale(0.95, 1.12, 1.0).translate(0, 1.82, 0), l1HeadCol],
   ];
   const lod2Mesh = new THREE.Mesh(mergeColorPartsRaw(l2Parts), proxyMat);
   lod2Mesh.castShadow = false;

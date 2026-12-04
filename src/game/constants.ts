@@ -429,10 +429,10 @@ export const CLASH_SHOP_ITEMS: ClashShopItemDef[] = [
 ];
 
 export const BASE_CHARACTERS: CharacterLook[] = [
-  { n: 'Kael', subtitle: 'Operador Vanguarda GLB', glbModel: '/models/heroes/lobo_alfa.glb?v=ff2026', glbTint: { armorHex: 0x3b82f6, clothHex: 0x334155 }, accentHex: '#38bdf8', s: 0xf1c27d, t: 0x1e88e5, p: 0x37474f, h: 0x222222 },
-  { n: 'Luna', subtitle: 'Recon Noturna GLB', glbModel: '/models/heroes/jenny_comandante.glb?v=ff2026', glbTint: { armorHex: 0xec4899, clothHex: 0x3b1d5a }, accentHex: '#ec4899', s: 0xc68642, t: 0xe91e63, p: 0x4a148c, h: 0x3e2723 },
-  { n: 'Rex', subtitle: 'Assalto Tático GLB', glbModel: '/models/heroes/sombra_urbana.glb?v=ff2026', glbTint: { armorHex: 0x4d7c0f, clothHex: 0x293326 }, accentHex: '#4ade80', s: 0x8d5524, t: 0x43a047, p: 0x263238, h: 0xffd54f },
-  { n: 'Zara', subtitle: 'Infiltradora GLB', glbModel: '/models/heroes/coelha_cyber.glb?v=ff2026', glbTint: { armorHex: 0xf97316, clothHex: 0x1e293b }, accentHex: '#fb923c', s: 0xffdbac, t: 0xff9800, p: 0x1a237e, h: 0xb71c1c },
+  { n: 'Kael', subtitle: 'Operador Vanguarda GLB', glbModel: '/models/heroes/lobo_alfa.glb?v=real2026', glbTint: { armorHex: 0x3b82f6, clothHex: 0x334155 }, accentHex: '#38bdf8', s: 0xf1c27d, t: 0x1e88e5, p: 0x37474f, h: 0x222222 },
+  { n: 'Luna', subtitle: 'Recon Noturna GLB', glbModel: '/models/heroes/jenny_comandante.glb?v=real2026', glbTint: { armorHex: 0xec4899, clothHex: 0x3b1d5a }, accentHex: '#ec4899', s: 0xc68642, t: 0xe91e63, p: 0x4a148c, h: 0x3e2723 },
+  { n: 'Rex', subtitle: 'Assalto Tático GLB', glbModel: '/models/heroes/sombra_urbana.glb?v=real2026', glbTint: { armorHex: 0x4d7c0f, clothHex: 0x293326 }, accentHex: '#4ade80', s: 0x8d5524, t: 0x43a047, p: 0x263238, h: 0xffd54f },
+  { n: 'Zara', subtitle: 'Infiltradora GLB', glbModel: '/models/heroes/coelha_cyber.glb?v=real2026', glbTint: { armorHex: 0xf97316, clothHex: 0x1e293b }, accentHex: '#fb923c', s: 0xffdbac, t: 0xff9800, p: 0x1a237e, h: 0xb71c1c },
 ];
 
 export const BOT_NAMES = [
@@ -1548,6 +1548,20 @@ export const VENDING_SHOP_ITEMS: VendingShopItemHud[] = [
     detail: '+1 Drone tático para revelar inimigos',
     cost: 250,
     accent: '#a855f7',
+  },
+  {
+    id: 'adrenaline',
+    name: 'Injeção Adrenalina MAX',
+    detail: 'Cura 100% HP instantâneo + reforço de colete',
+    cost: 160,
+    accent: '#ec4899',
+  },
+  {
+    id: 'awm_drop',
+    name: 'Sniper AWM Lendária',
+    detail: 'Equipa AWM + 25 munições .338 de alto impacto',
+    cost: 320,
+    accent: '#facc15',
   },
 ];
 

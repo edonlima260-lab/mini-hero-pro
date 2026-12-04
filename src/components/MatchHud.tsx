@@ -57,6 +57,7 @@ import {
   WEAPON_SKINS,
   formatKeyLabel,
   getMapMeta,
+  WEATHER_PRESETS,
   isClashMapId,
   mergeHudCustom,
   mergeHudLayout,
@@ -1600,11 +1601,25 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                   </span>
                   <span className="text-white/20 hidden md:inline">|</span>
                   <span className="hidden md:inline">{hud.hourText}</span>
-                  <span className="text-white/20 hidden lg:inline">|</span>
-                  <span className="hidden lg:inline text-slate-200">
-                    {hud.weatherLabel}
-                    {hud.visibilityPct < 95 ? ` · ${hud.visibilityPct}%` : ''}
-                  </span>
+                  <span className="text-white/20 hidden sm:inline">|</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUiClick?.();
+                      const nextWx = ((loadout.wx ?? 0) + 1) % WEATHER_PRESETS.length;
+                      onUpdateLoadout({ ...loadout, wx: nextWx });
+                    }}
+                    className="hidden sm:inline-flex items-center gap-1 text-sky-200 hover:text-amber-300 transition-colors cursor-pointer whitespace-nowrap"
+                    title="Toque para trocar o clima ao vivo na partida"
+                  >
+                    <span>
+                      {loadout.wx === 1 ? '🌅' : loadout.wx === 2 ? '⛈' : loadout.wx === 3 ? '🌫' : loadout.wx === 4 ? '❄' : '☀'}
+                    </span>
+                    <span>
+                      {hud.weatherLabel}
+                      {hud.visibilityPct < 95 ? ` · ${hud.visibilityPct}%` : ''}
+                    </span>
+                  </button>
                   {!hud.clash?.active && typeof hud.matchTokens === 'number' && (
                     <>
                       <span className="text-white/20">|</span>
@@ -4178,6 +4193,17 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
 
                 <div className="flex flex-wrap gap-2">
                   <button
+                    onClick={() => onUpdateLoadout({ ...loadout, maxGraphics: !(loadout.maxGraphics !== false) })}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded border text-xs font-bold cursor-pointer ${
+                      loadout.maxGraphics !== false
+                        ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                        : 'bg-slate-900 border-white/10 text-slate-300'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Gráficos MAX: {loadout.maxGraphics !== false ? 'ON' : 'OFF'}
+                  </button>
+                  <button
                     onClick={() => onUpdateLoadout({ ...loadout, sh: !loadout.sh })}
                     className={`px-3 py-1.5 rounded border text-xs font-semibold cursor-pointer ${
                       loadout.sh ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200' : 'bg-slate-900 border-white/10 text-slate-300'
@@ -4202,6 +4228,38 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                   >
                     Botões Touch: {loadout.touchHud ? 'Ligados' : 'Desligados'}
                   </button>
+                </div>
+
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                    Clima Ao Vivo (Free Fire MAX)
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {WEATHER_PRESETS.map((label, idx) => {
+                      const active = (loadout.wx ?? 0) === idx;
+                      return (
+                        <button
+                          key={label}
+                          type="button"
+                          onClick={() => {
+                            onUiClick?.();
+                            onUpdateLoadout({ ...loadout, wx: idx });
+                          }}
+                          className={`px-2 py-1.5 rounded border text-[11px] font-bold cursor-pointer transition-colors truncate ${
+                            active
+                              ? 'bg-sky-500/25 border-sky-400 text-sky-100'
+                              : 'bg-slate-900/90 border-white/10 text-slate-300 hover:border-white/25'
+                          }`}
+                        >
+                          {idx === 1 ? '🌅 ' : idx === 2 ? '⛈ ' : idx === 3 ? '🌫 ' : idx === 4 ? '❄ ' : '☀ '}
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => {

@@ -1237,13 +1237,26 @@ export class GameEngine {
     this.handleResize();
     this.applyQuality();
     this.applyTimeAndWeather();
-    // Only preload the player's equipped hero GLB (or imported Mod GLB) at startup
+    // Preload player's equipped hero GLB plus compact shared pool of 5 sculpted humanoid GLBs for bots/allies
+    const coreBotGlbs = [
+      '/models/heroes/lobo_alfa.glb?v=real2026',
+      '/models/heroes/swat_bope.glb?v=real2026',
+      '/models/heroes/jenny_comandante.glb?v=real2026',
+      '/models/heroes/sombra_urbana.glb?v=real2026',
+      '/models/heroes/coelha_cyber.glb?v=real2026',
+    ];
     if (this.loadout.customGlbId) {
       preloadHeroGlb(`custom-glb://${this.loadout.customGlbId}`).catch(() => {});
     } else {
       const activeHeroDef = HEROES[Math.max(0, Math.min(HEROES.length - 1, (this.loadout.hr || 1) - 1))];
       if (activeHeroDef?.glbModel) {
         preloadHeroGlb(activeHeroDef.glbModel).catch(() => {});
+      }
+    }
+    if (!this.isSoftwareGl) {
+      const poolLimit = this.isEntryMobile ? 3 : coreBotGlbs.length;
+      for (let i = 0; i < poolLimit; i++) {
+        preloadHeroGlb(coreBotGlbs[i]).catch(() => {});
       }
     }
     this.scene.add(this.lobbySquadGroup);
@@ -1679,6 +1692,13 @@ export class GameEngine {
     this.weatherBlend = 1;
     this.weatherTransitioning = false;
     this.weatherHoldTimer = 22 + Math.random() * 10;
+    if (this.lobbyHangar) {
+      this.lobbyHangar.setClimateMood(startWx, this.loadout.maxGraphics !== false);
+      if (this.lobbyHangar.isActive && !this.inMatch) {
+        this.scene.background = this.lobbyHangar.backgroundColor;
+        this.scene.fog = this.lobbyHangar.fog;
+      }
+    }
     this.updateSky(this.currentHour, true);
   }
 
@@ -2183,9 +2203,18 @@ export class GameEngine {
     glbs.length = 0;
     skins.length = 0;
 
-    // Always protect the player's equipped hero GLB
+    // Always protect the player's equipped hero GLB + shared bot humanoid GLBs during matches
     const playerLook = resolveLook(this.loadout);
     if (playerLook.glbModel) glbs.push(playerLook.glbModel);
+    if (this.inMatch) {
+      glbs.push(
+        '/models/heroes/lobo_alfa.glb?v=real2026',
+        '/models/heroes/swat_bope.glb?v=real2026',
+        '/models/heroes/jenny_comandante.glb?v=real2026',
+        '/models/heroes/sombra_urbana.glb?v=real2026',
+        '/models/heroes/coelha_cyber.glb?v=real2026',
+      );
+    }
 
     // Protect active lobby squad GLBs & skins when not in match
     if (!this.inMatch) {
@@ -3713,10 +3742,20 @@ export class GameEngine {
       houseTargets[j] = tmp;
     }
 
-    const allowBotGlb = !this.isCoarse && !this.isAndroid && !this.isIos && !this.isSoftwareGl && this.loadout.q >= 2;
+    const allowBotGlb = !this.isSoftwareGl;
+    const sharedBotGlbPool = [
+      '/models/heroes/lobo_alfa.glb?v=real2026',
+      '/models/heroes/swat_bope.glb?v=real2026',
+      '/models/heroes/jenny_comandante.glb?v=real2026',
+      '/models/heroes/sombra_urbana.glb?v=real2026',
+      '/models/heroes/coelha_cyber.glb?v=real2026',
+    ];
     for (let i = 0; i < enemyCount; i++) {
       const botHero = HEROES[(Math.random() * HEROES.length) | 0];
-      const useBotGlb = allowBotGlb && botHero?.glbModel && getCachedHeroGlb(botHero.glbModel) ? botHero.glbModel : undefined;
+      const poolUrl = sharedBotGlbPool[i % (this.isEntryMobile ? 3 : sharedBotGlbPool.length)];
+      const useBotGlb = allowBotGlb
+        ? (botHero?.glbModel && getCachedHeroGlb(botHero.glbModel) ? botHero.glbModel : poolUrl)
+        : undefined;
       const botLook: CharacterLook = {
         ...BASE_CHARACTERS[(Math.random() * 4) | 0],
         ...botHero,
@@ -7207,6 +7246,20 @@ export class GameEngine {
     } else if (itemId === 'uav_drone') {
       this.playerDrones = Math.min(caps.maxDrones, this.playerDrones + 1);
       this.setBanner('🛸 +1 Drone Scanner UAV pronto para lançamento!');
+    } else if (itemId === 'adrenaline') {
+      p.hp = 100;
+      p.ar = Math.min(120, Math.max(p.ar + 40, 80));
+      this.impactPulse = Math.max(this.impactPulse, 0.55);
+      this.setBanner('⚡ Injeção Adrenalina MAX · HP 100% + Blindagem reforçada!');
+    } else if (itemId === 'awm_drop') {
+      const awmId = 6;
+      const awmSlot = WEAPONS[awmId]?.slot ?? 2;
+      p.lo[awmSlot] = awmId;
+      (p.am as number[])[awmId] = WEAPONS[awmId]?.mag ?? 5;
+      p.ammoReserve['.338'] = Math.min(caps.maxAmmoPerCaliber, (p.ammoReserve['.338'] ?? 0) + 25);
+      this.switchWeapon(awmSlot);
+      this.impactPulse = Math.max(this.impactPulse, 0.72);
+      this.setBanner('🎯 Sniper AWM Lendária + 25 munições .338 equipada!');
     }
     this.sound.tone(740, 0.09, 'triangle', 0.12);
     this.sound.tone(980, 0.14, 'triangle', 0.11);
@@ -10106,9 +10159,9 @@ export class GameEngine {
     this.aiTick = (this.aiTick + 1) & 1023;
     const isRankedMatch = this.loadout.matchMode === 'ranked';
     const zoneRadiusSq = this.zoneRadius * this.zoneRadius;
-    const charLod1Dist = (this.isEntryMobile ? 16 : this.isCoarse ? 20 : 28) * effLod;
+    const charLod1Dist = (this.isEntryMobile ? 42 : this.isCoarse ? 58 : 88) * effLod;
     const charLod1Sq = charLod1Dist * charLod1Dist;
-    const charLod2Dist = (this.isEntryMobile ? 48 : this.isCoarse ? 58 : 82) * effLod;
+    const charLod2Dist = (this.isEntryMobile ? 95 : this.isCoarse ? 125 : 175) * effLod;
     const charLod2Sq = charLod2Dist * charLod2Dist;
 
     for (let ai = 0; ai < this.actors.length; ai++) {
@@ -15779,6 +15832,8 @@ export class GameEngine {
 
       if (this.tacticalPostPass && this.tacticalPostPass.enabled) {
         const u = this.tacticalPostPass.uniforms;
+        const maxGfxOn = this.loadout.maxGraphics !== false;
+        const activeWx = this.weatherBlend >= 0.5 ? this.weatherTo : this.weatherFrom;
         u.uTime.value = now * 0.001;
         u.uChroma.value = inCombatLive ? this.chromaImpulse : 0;
         u.uSpeedFocus.value = this.speedFocusBlend;
@@ -15786,14 +15841,21 @@ export class GameEngine {
         u.uThermal.value = this.thermalBlend;
         u.uImpactPulse.value = inCombatLive ? this.impactPulse : 0;
         u.uRainLens.value = this.inMatch ? this.currentRainAlpha * (1 - this.indoorReverbBlend * 0.92) : 0;
+        const climateWarmBias =
+          activeWx === 1 ? 0.36 : activeWx === 0 ? 0.08 : activeWx === 4 ? -0.26 : activeWx === 2 ? -0.14 : -0.06;
         u.uWarmth.value = this.inMatch
-          ? computeTimeOfDayWarmth(this.currentHour, this.currentNight)
-          : 0.14;
+          ? computeTimeOfDayWarmth(this.currentHour, this.currentNight) + climateWarmBias
+          : 0.14 + climateWarmBias * 0.65;
+        const climateSat =
+          activeWx === 1 ? 1.18 : activeWx === 0 ? 1.15 : activeWx === 4 ? 1.04 : activeWx === 2 ? 0.95 : 0.92;
+        u.uSaturation.value = maxGfxOn ? climateSat : Math.min(1.04, climateSat * 0.95);
+        u.uHdrBoost.value = maxGfxOn ? (activeWx === 1 ? 1.26 : 1.18) : 1.02;
         u.uVignette.value = inCombatLive && pNow!.ads ? 0.34 : this.inMatch ? 0.21 : 0.14;
+        const sharpBoost = maxGfxOn ? 0.10 : 0.0;
         if (!this.inMatch) {
-          u.uSharpness.value = this.loadout.q >= 3 ? 0.38 : 0.30;
+          u.uSharpness.value = (this.loadout.q >= 3 ? 0.38 : 0.30) + sharpBoost;
         } else {
-          u.uSharpness.value = this.loadout.q === 3 ? 0.40 : this.loadout.q === 2 ? 0.32 : 0.22;
+          u.uSharpness.value = (this.loadout.q === 3 ? 0.40 : this.loadout.q === 2 ? 0.32 : 0.22) + sharpBoost;
         }
 
         // Engine 6.0 HDRP Volumetric Sun Shafts projection (zero-GC)
@@ -15801,14 +15863,15 @@ export class GameEngine {
         this.camera.getWorldDirection(this._camFwdScratch);
         const sunFacing = this._camFwdScratch.dot(sunVec);
         const isDaySky = sunVec.y > 0.02 && this.world.skyUniforms.night.value < 0.65;
-        const weatherClear = Math.max(0.12, 1.0 - this.world.skyUniforms.cover.value * 0.85);
-        if (this.inMatch && isDaySky && sunFacing > 0.08) {
+        const weatherClear = Math.max(0.16, 1.0 - this.world.skyUniforms.cover.value * 0.80);
+        if (this.inMatch && isDaySky && sunFacing > 0.05) {
           this._sunProjWorld.copy(this.camera.position).addScaledVector(sunVec, 420);
           this._sunProjWorld.project(this.camera);
           u.uSunScreenPos.value.set(this._sunProjWorld.x * 0.5 + 0.5, this._sunProjWorld.y * 0.5 + 0.5);
           const edgeFade = Math.max(0, 1 - Math.max(Math.abs(this._sunProjWorld.x), Math.abs(this._sunProjWorld.y)) * 0.68);
           const sunElevFactor = Math.min(1, sunVec.y * 2.4);
-          u.uSunGlare.value = Math.min(1, Math.pow(Math.max(0, sunFacing), 1.8) * edgeFade * weatherClear * sunElevFactor * 0.92);
+          const sunsetGlareBoost = activeWx === 1 ? 1.32 : maxGfxOn ? 1.15 : 0.92;
+          u.uSunGlare.value = Math.min(1.25, Math.pow(Math.max(0, sunFacing), 1.65) * edgeFade * weatherClear * sunElevFactor * sunsetGlareBoost);
         } else {
           u.uSunGlare.value = 0;
         }
@@ -15852,7 +15915,7 @@ export class GameEngine {
           !this.isAndroid &&
           !this.isIos &&
           this.perfAutoTier === 0 &&
-          this.loadout.q >= 2 &&
+          (this.loadout.q >= 2 || this.loadout.maxGraphics !== false) &&
           Boolean(this.loadout.unityPostProcess ?? true);
         if (this.tacticalPostPass.enabled !== wantPost) {
           this.tacticalPostPass.enabled = wantPost;

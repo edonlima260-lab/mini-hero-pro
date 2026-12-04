@@ -1069,26 +1069,29 @@ function attachCustomHeroGear(
       mount(bones.head, headGear);
     }
 
-    // Steel-Blue Quilted Bomber Jacket, Dark Graphic Tee, Diagonal Sling Strap w/ Pins & Rear Messenger Bag
+    // Steel-Blue Contoured Bomber Jacket, Dark Graphic Tee, Diagonal Sling Strap w/ Pins & Rear Messenger Bag
     if (bones.chest) {
       const torsoGear = new THREE.Group();
-      // Left & right open bomber jacket panels
-      for (const sx of [-0.115, 0.115]) {
-        const panel = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.15, 0.34, 0.25)), bomberBlueMat);
-        panel.position.set(sx, -0.02, 0.005);
-        torsoGear.add(panel);
-      }
-      // Bomber jacket back + ribbed collar
-      const jacketBack = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.36, 0.34, 0.12)), bomberBlueMat);
-      jacketBack.position.set(0, -0.02, -0.085);
-      const collar = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.11, 0.125, 0.06, 12)), ribDarkMat);
+      // Contoured open bomber jacket shell wrapping anatomically around chest
+      const jacketShell = new THREE.Mesh(
+        gTrack(new THREE.CylinderGeometry(0.185, 0.165, 0.34, 16, 1, false, Math.PI * 0.12, Math.PI * 1.76)),
+        bomberBlueMat,
+      );
+      jacketShell.scale.set(1.06, 1.0, 0.78);
+      jacketShell.position.set(0, -0.02, -0.005);
+      const collar = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.11, 0.125, 0.06, 14)), ribDarkMat);
       collar.position.set(0, 0.165, 0);
-      const teeCenter = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.14, 0.33, 0.05)), teeCharcoalMat);
-      teeCenter.position.set(0, -0.02, 0.118);
+      const teeCenter = new THREE.Mesh(
+        gTrack(new THREE.CylinderGeometry(0.165, 0.15, 0.33, 12, 1, false, -Math.PI * 0.18, Math.PI * 0.36)),
+        teeCharcoalMat,
+      );
+      teeCenter.scale.set(1.02, 1.0, 0.78);
+      teeCenter.position.set(0, -0.02, 0.005);
 
       // Diagonal sling strap across chest with 3 colorful hacker pins
-      const strap = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.046, 0.44, 0.27)), bagMat);
-      strap.position.set(0.01, 0.0, 0.01);
+      const strap = new THREE.Mesh(gTrack(new THREE.TorusGeometry(0.175, 0.018, 8, 22)), bagMat);
+      strap.position.set(0.01, 0.0, 0.0);
+      strap.scale.set(1.06, 1.24, 0.80);
       strap.rotation.z = -0.64;
 
       const pinColors = [0xf59e0b, 0xef4444, 0x38bdf8];
@@ -1100,30 +1103,32 @@ function attachCustomHeroGear(
         torsoGear.add(pin);
       }
 
-      // Rear matte black DEDSEC messenger bag with stickers
-      const bag = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.34, 0.24, 0.1)), bagMat);
-      bag.position.set(0.03, -0.05, -0.185);
-      bag.rotation.z = -0.22;
+      // Contoured matte black DEDSEC messenger bag with stickers
+      const bag = new THREE.Mesh(gTrack(new THREE.CapsuleGeometry(0.075, 0.20, 6, 12)), bagMat);
+      bag.rotation.z = Math.PI / 2 - 0.22;
+      bag.scale.set(1.2, 1.0, 0.65);
+      bag.position.set(0.03, -0.05, -0.175);
       const bagPin1 = new THREE.Mesh(
         gTrack(new THREE.CylinderGeometry(0.02, 0.02, 0.01, 10)),
         mTrack(new THREE.MeshBasicMaterial({ color: 0xfacc15 })),
       );
       bagPin1.rotation.x = Math.PI / 2;
-      bagPin1.position.set(-0.04, -0.09, -0.24);
+      bagPin1.position.set(-0.04, -0.09, -0.225);
       const bagPin2 = new THREE.Mesh(
         gTrack(new THREE.CylinderGeometry(0.02, 0.02, 0.01, 10)),
         mTrack(new THREE.MeshBasicMaterial({ color: 0xf43f5e })),
       );
       bagPin2.rotation.x = Math.PI / 2;
-      bagPin2.position.set(0.02, -0.08, -0.24);
+      bagPin2.position.set(0.02, -0.08, -0.225);
 
-      torsoGear.add(jacketBack, collar, teeCenter, strap, bag, bagPin1, bagPin2);
+      torsoGear.add(jacketShell, collar, teeCenter, strap, bag, bagPin1, bagPin2);
       mount(bones.chest, torsoGear);
     }
 
-    // Off-white shirt hem peeking beneath bomber jacket waist
+    // Contoured off-white shirt hem peeking beneath bomber jacket waist
     if (bones.hips) {
-      const hem = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.34, 0.06, 0.23)), shirtHemMat);
+      const hem = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.168, 0.176, 0.065, 16)), shirtHemMat);
+      hem.scale.set(1.04, 1.0, 0.76);
       hem.position.set(0, 0.08, 0);
       mount(bones.hips, hem);
     }
@@ -1131,15 +1136,17 @@ function attachCustomHeroGear(
     // Blue bomber sleeves on upper arms
     for (const ua of [bones.leftUpperArm, bones.rightUpperArm]) {
       if (!ua) continue;
-      const sleeve = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.068, 0.062, 0.24, 10)), bomberBlueMat);
+      const sleeve = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.068, 0.062, 0.24, 12)), bomberBlueMat);
       sleeve.position.set(0, -0.11, 0);
       mount(ua, sleeve);
     }
 
-    // Tan high-top sneakers
+    // Contoured high-top sneakers
     for (const ft of [bones.leftFoot, bones.rightFoot]) {
       if (!ft) continue;
-      const shoe = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.115, 0.1, 0.24)), tanBootMat);
+      const shoe = new THREE.Mesh(gTrack(new THREE.CapsuleGeometry(0.052, 0.13, 6, 10)), tanBootMat);
+      shoe.rotation.x = Math.PI / 2;
+      shoe.scale.set(1.06, 1.0, 0.92);
       shoe.position.set(0, -0.02, 0.04);
       mount(ft, shoe);
     }
@@ -1186,19 +1193,20 @@ function attachCustomHeroGear(
       );
 
       const headGear = new THREE.Group();
-      const hood = new THREE.Mesh(gTrack(new THREE.SphereGeometry(0.158, 14, 12)), hoodMat);
+      const hood = new THREE.Mesh(gTrack(new THREE.SphereGeometry(0.158, 16, 12)), hoodMat);
       hood.position.set(0, 0.105, -0.018);
       hood.scale.set(1.06, 1.15, 1.12);
-      const maskShell = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.19, 0.19, 0.08)), leatherMat);
+      const maskShell = new THREE.Mesh(gTrack(new THREE.SphereGeometry(0.115, 14, 10)), leatherMat);
+      maskShell.scale.set(0.95, 1.04, 0.55);
       maskShell.position.set(0, 0.075, 0.105);
       const maskFace = new THREE.Mesh(gTrack(new THREE.PlaneGeometry(0.185, 0.165)), maskFaceMat);
-      maskFace.position.set(0, 0.075, 0.148);
+      maskFace.position.set(0, 0.075, 0.166);
 
       headGear.add(hood, maskShell, maskFace);
       mount(bones.head, headGear);
     }
 
-    // Studded Punk Leather Vest + Silver Shoulder Spikes + Red/Black Anarchy Smiley Back Patch
+    // Contoured Studded Punk Leather Vest + Silver Shoulder Spikes + Red/Black Anarchy Smiley Back Patch
     if (bones.chest) {
       const backCanvas = document.createElement('canvas');
       backCanvas.width = 160;
@@ -1229,16 +1237,16 @@ function attachCustomHeroGear(
       const backPatchMat = mTrack(new THREE.MeshStandardMaterial({ map: backTex, roughness: 0.72 }));
 
       const vestGroup = new THREE.Group();
-      for (const sx of [-0.11, 0.11]) {
-        const panel = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.145, 0.35, 0.24)), leatherMat);
-        panel.position.set(sx, -0.02, 0.005);
-        vestGroup.add(panel);
-      }
-      const vestBack = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.35, 0.35, 0.11)), leatherMat);
-      vestBack.position.set(0, -0.02, -0.09);
+      const vestShell = new THREE.Mesh(
+        gTrack(new THREE.CylinderGeometry(0.182, 0.162, 0.35, 16, 1, false, Math.PI * 0.10, Math.PI * 1.80)),
+        leatherMat,
+      );
+      vestShell.scale.set(1.06, 1.0, 0.78);
+      vestShell.position.set(0, -0.02, -0.005);
       const backPatch = new THREE.Mesh(gTrack(new THREE.PlaneGeometry(0.21, 0.21)), backPatchMat);
-      backPatch.position.set(0, 0.0, -0.15);
+      backPatch.position.set(0, 0.0, -0.148);
       backPatch.rotation.y = Math.PI;
+      vestGroup.add(vestShell);
 
       // Silver Punk Shoulder Spikes
       const spikeGeo = gTrack(new THREE.ConeGeometry(0.018, 0.052, 6));
@@ -1251,7 +1259,7 @@ function attachCustomHeroGear(
         }
       }
 
-      vestGroup.add(vestBack, backPatch);
+      vestGroup.add(backPatch);
       mount(bones.chest, vestGroup);
     }
 

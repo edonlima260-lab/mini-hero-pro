@@ -63,6 +63,7 @@ import {
   SHOP_CATALOG,
   WEAPONS,
   WEAPON_SKINS,
+  WEATHER_PRESETS,
   getMapMeta,
   getModeTotalPlayers,
   getPassLevel,
@@ -144,6 +145,15 @@ import {
   saveLobbyMailboxState,
 } from '../game/lobbySystems';
 import type { CustomRoomRules } from '../game/types';
+import { FreeFire2026Shop, type FF2026ShopCategory } from './FreeFire2026Shop';
+import { SorteRoyale2026Modal } from './SorteRoyale2026Modal';
+import { LobbyVaultAndEventsModal } from './LobbyVaultAndEventsModal';
+import {
+  loadShopWalletExtras,
+  loadVaultPresets,
+  saveShopWalletExtras,
+  type ShopTransactionRequest,
+} from '../game/ff2026ShopSystem';
 
 interface LobbyOverlayProps {
   loadout: LoadoutConfig;
@@ -164,6 +174,7 @@ interface LobbyOverlayProps {
   onCopyInviteLink?: () => void;
   onUpdateLoadout: (next: LoadoutConfig) => void;
   onBuyItem: (key: string) => { ok: boolean; message: string };
+  onShopTransaction?: (req: ShopTransactionRequest) => { ok: boolean; message: string; duplicateCount?: number };
   onBuyPremiumPass: () => { ok: boolean; message: string };
   onCreditRecharge?: (reward: RechargeCreditReward) => void;
   onGrantLobbyReward?: (reward: LobbyRewardGrant) => { ok: boolean; message: string };
@@ -237,6 +248,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   onCopyInviteLink,
   onUpdateLoadout,
   onBuyItem,
+  onShopTransaction,
   onBuyPremiumPass,
   onCreditRecharge,
   onGrantLobbyReward,
@@ -313,9 +325,49 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   const [rechargeModalOpen, setRechargeModalOpen] = useState(false);
   const [rechargeCategory, setRechargeCategory] = useState<RechargeCategory>('diamonds');
   const [dimasRoyaleOpen, setDimasRoyaleOpen] = useState(false);
+  const [sorteRoyaleOpen, setSorteRoyaleOpen] = useState(false);
+  const [shopInitialCategory, setShopInitialCategory] = useState<FF2026ShopCategory>('featured');
+  const [vaultEventsModal, setVaultEventsModal] = useState<{ open: boolean; mode: 'vault' | 'events' }>({
+    open: false,
+    mode: 'vault',
+  });
   const [brokenRoyaleLogo, setBrokenRoyaleLogo] = useState(false);
   const [brokenHeroPortraits, setBrokenHeroPortraits] = useState<Record<number, boolean>>({});
   const shopCatalogRef = useRef<HTMLDivElement | null>(null);
+
+  const openShop2026 = (cat: FF2026ShopCategory = 'featured') => {
+    onUiClick();
+    setModeDrawerOpen(false);
+    setShopInitialCategory(cat);
+    setActiveTab('shop');
+  };
+
+  const handleShopTxFallback = (req: ShopTransactionRequest): { ok: boolean; message: string; duplicateCount?: number } => {
+    if (onShopTransaction) return onShopTransaction(req);
+    if (req.unlockKeys && req.unlockKeys.length === 1) {
+      return onBuyItem(req.unlockKeys[0]);
+    }
+    return { ok: false, message: 'Transação indisponível no momento.' };
+  };
+
+  const applyQuickPreset = (slot: 1 | 2 | 3) => {
+    onUiClick();
+    const presets = loadVaultPresets(loadout);
+    const chosen = presets.find((p) => p.slot === slot);
+    if (!chosen) return;
+    onUpdateLoadout({
+      ...loadout,
+      hr: chosen.hr,
+      pri: chosen.pri,
+      ws: chosen.ws,
+      parachuteSkin: chosen.parachuteSkin,
+      bn: chosen.bn,
+      avatarId: chosen.avatarId,
+      modularOutfit: chosen.modularOutfit,
+    });
+    onTriggerHeroPose?.();
+    showToast(`Preset ${slot} (${chosen.name}) equipado!`);
+  };
   const dailyCanClaim = canClaimDailyCheckinToday(checkinState);
   const unclaimedMailCount = countUnclaimedLobbyMail(mailboxState);
   const hasPendingServerUpdate = Boolean(serverAppVersion && serverAppVersion !== APP_VERSION);
@@ -723,8 +775,8 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
         </div>
       )}
 
-      {/* Top Bar: Clean Hangar HUD on 'lobby', Navigation Strip on sub-tabs */}
-      {hideLobbyHud ? null : activeTab === 'lobby' ? (
+      {/* Top Bar: Clean Hangar HUD on 'lobby', hidden in Split-Screen 3D Shop, Navigation Strip on sub-tabs */}
+      {hideLobbyHud || activeTab === 'shop' ? null : activeTab === 'lobby' ? (
         <header className="relative z-20 flex items-start justify-between gap-2 sm:gap-3 px-2.5 sm:px-5 pt-2.5 sm:pt-4 hud-contain">
           {/* Top Left: Real Avatar + Equipped Banner Profile Card + Quick Recharge (+) */}
           <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
@@ -1219,30 +1271,56 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
         {/* HANGAR LOBBY HUD (Unobstructed 3D Hangar Center, Flex-Aligned Rails Never Collide with Header/Footer) */}
         {activeTab === 'lobby' && !hideLobbyHud && (
           <>
-            {/* Left Vertical Hangar Navigation Stack */}
-            <aside className="pointer-events-auto flex flex-col gap-1.5 sm:gap-2 w-[104px] sm:w-[132px] z-10 hud-contain">
+            {/* Left Vertical Hangar Navigation Stack (Free Fire 2026 Floating Rail) */}
+            <aside className="pointer-events-auto flex flex-col gap-1.5 sm:gap-2 w-[118px] sm:w-[148px] z-10 hud-contain">
+              <button
+                type="button"
+                onClick={() => openShop2026('featured')}
+                className="group relative w-full text-left px-2.5 sm:px-3 py-2 [@media(max-height:540px)]:py-1.5 rounded-lg bg-gradient-to-r from-amber-500/25 via-orange-500/18 to-[#0f141e]/92 hover:from-amber-500/35 border border-amber-400/75 text-amber-100 font-display text-[11px] sm:text-[13px] font-black tracking-wider transition-all cursor-pointer flex items-center justify-between gap-1 shadow-[0_0_16px_rgba(245,158,11,0.2)]"
+              >
+                <span className="truncate">LOJA 2026</span>
+                <span className="px-1 py-0.5 rounded bg-amber-400 text-slate-950 text-[8px] font-black leading-none shrink-0">
+                  NEW
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openShop2026('mystery')}
+                className="group relative w-full text-left px-2.5 sm:px-3 py-1.5 sm:py-2 [@media(max-height:540px)]:py-1 rounded-lg bg-gradient-to-r from-rose-950/90 via-fuchsia-950/82 to-[#0f141e]/92 hover:from-rose-900/90 border border-rose-400/65 text-rose-100 font-display text-[10px] sm:text-[11px] font-black tracking-wider transition-all cursor-pointer flex items-center justify-between gap-1"
+              >
+                <span className="truncate">MISTERIOSA</span>
+                <span className="px-1 py-0.5 rounded bg-rose-500 text-white text-[8px] font-black leading-none shrink-0">
+                  -90%
+                </span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => {
                   onUiClick();
                   setModeDrawerOpen(false);
-                  onTriggerHeroPose?.();
+                  setSorteRoyaleOpen(true);
                 }}
-                className="w-full text-left px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-lg bg-amber-500/20 border border-amber-400/75 shadow-[inset_0_0_12px_rgba(245,158,11,0.16)] text-[#fde68a] font-display text-[11px] sm:text-[13px] font-extrabold tracking-wider transition-colors cursor-pointer"
+                className="w-full text-left px-2.5 sm:px-3 py-1.5 sm:py-2 [@media(max-height:540px)]:py-1 rounded-lg bg-gradient-to-r from-sky-950/88 to-[#0f141e]/92 hover:from-sky-900/88 border border-sky-400/55 text-sky-100 font-display text-[10px] sm:text-[12px] font-extrabold tracking-wider transition-colors cursor-pointer flex items-center justify-between gap-1"
               >
-                LOBBY
+                <span className="truncate">SORTE ROYALE</span>
+                <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
               </button>
+
               <button
                 type="button"
                 onClick={() => {
                   onUiClick();
                   setModeDrawerOpen(false);
-                  setActiveTab('profile');
+                  setVaultEventsModal({ open: true, mode: 'vault' });
                 }}
-                className="w-full text-left px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-lg bg-[#0f141e]/86 hover:bg-[#1a2234]/94 border border-white/14 hover:border-amber-400/50 text-slate-200 hover:text-amber-200 font-display text-[11px] sm:text-[13px] font-bold tracking-wider transition-colors cursor-pointer"
+                className="w-full text-left px-2.5 sm:px-3 py-1.5 sm:py-2 [@media(max-height:540px)]:py-1 rounded-lg bg-[#0f141e]/88 hover:bg-[#1a2234]/94 border border-white/14 hover:border-amber-400/50 text-slate-200 hover:text-amber-200 font-display text-[10px] sm:text-[12px] font-bold tracking-wider transition-colors cursor-pointer flex items-center justify-between gap-1"
               >
-                INVENTÁRIO
+                <span className="truncate">COFRE &amp; PRESETS</span>
+                <span className="text-[9px] font-mono-num text-amber-300/90 font-bold">1·2·3</span>
               </button>
+
               <button
                 type="button"
                 onClick={() => {
@@ -1250,21 +1328,11 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   setModeDrawerOpen(false);
                   setActiveTab('armory');
                 }}
-                className="w-full text-left px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-lg bg-[#0f141e]/86 hover:bg-[#1a2234]/94 border border-white/14 hover:border-amber-400/50 text-slate-200 hover:text-amber-200 font-display text-[11px] sm:text-[13px] font-bold tracking-wider transition-colors cursor-pointer"
+                className="w-full text-left px-2.5 sm:px-3 py-1.5 sm:py-2 [@media(max-height:540px)]:py-1 rounded-lg bg-[#0f141e]/88 hover:bg-[#1a2234]/94 border border-white/14 hover:border-amber-400/50 text-slate-200 hover:text-amber-200 font-display text-[10px] sm:text-[12px] font-bold tracking-wider transition-colors cursor-pointer"
               >
-                ARMAS
+                ARMAS &amp; HERÓIS
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onUiClick();
-                  setModeDrawerOpen(false);
-                  setActiveTab('shop');
-                }}
-                className="w-full text-left px-3 sm:px-3.5 py-2 sm:py-2.5 [@media(max-height:540px)]:py-1.5 rounded-lg bg-[#0f141e]/86 hover:bg-[#1a2234]/94 border border-white/14 hover:border-amber-400/50 text-slate-200 hover:text-amber-200 font-display text-[11px] sm:text-[13px] font-bold tracking-wider transition-colors cursor-pointer"
-              >
-                LOJA
-              </button>
+
               {/* Free Fire-Style DIMAS ROYALE Lobby Rail Entry */}
               <button
                 type="button"
@@ -1301,7 +1369,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
 
             {/* Right Compact Quick-Action Rail + Live Lobby News Card */}
             <aside className="pointer-events-auto flex flex-col items-end gap-1.5 sm:gap-2 [@media(max-height:540px)]:gap-1 w-[144px] sm:w-[208px] z-10 hud-contain">
-              <div className="flex flex-col gap-1.5 sm:gap-2 [@media(max-height:540px)]:gap-1 w-[112px] sm:w-[138px]">
+              <div className="flex flex-col gap-1.5 sm:gap-2 [@media(max-height:540px)]:gap-1 w-[120px] sm:w-[144px]">
                 <button
                   type="button"
                   onClick={() => {
@@ -1309,7 +1377,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                     setModeDrawerOpen(false);
                     onOpenFriends();
                   }}
-                  className="relative w-full px-3 py-2 sm:py-2.5 [@media(max-height:540px)]:py-1.5 rounded-lg bg-[#0f141e]/86 hover:bg-[#1a2234]/94 border border-white/14 hover:border-sky-400/60 text-slate-100 font-display text-[11px] sm:text-[13px] font-bold tracking-wider flex items-center justify-between gap-1.5 transition-colors cursor-pointer"
+                  className="relative w-full px-3 py-2 [@media(max-height:540px)]:py-1.5 rounded-lg bg-[#0f141e]/86 hover:bg-[#1a2234]/94 border border-white/14 hover:border-sky-400/60 text-slate-100 font-display text-[11px] sm:text-[13px] font-bold tracking-wider flex items-center justify-between gap-1.5 transition-colors cursor-pointer"
                 >
                   <span>AMIGOS</span>
                   <span className="font-mono-num text-[11px] text-emerald-300 font-bold">
@@ -1326,11 +1394,15 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   onClick={() => {
                     onUiClick();
                     setModeDrawerOpen(false);
-                    setActiveTab('challenges');
+                    setVaultEventsModal({ open: true, mode: 'events' });
                   }}
-                  className="w-full text-center px-3 py-2 sm:py-2.5 [@media(max-height:540px)]:py-1.5 rounded-lg bg-[#0f141e]/86 hover:bg-[#1a2234]/94 border border-white/14 hover:border-amber-400/50 text-slate-100 hover:text-amber-200 font-display text-[11px] sm:text-[13px] font-bold tracking-wider transition-colors cursor-pointer"
+                  className="relative w-full px-2.5 py-2 [@media(max-height:540px)]:py-1.5 rounded-lg bg-gradient-to-r from-emerald-950/90 to-[#0f141e]/92 hover:from-emerald-900/85 border border-emerald-400/55 text-emerald-100 font-display text-[10px] sm:text-[12px] font-extrabold tracking-wider flex items-center justify-between gap-1 transition-colors cursor-pointer"
                 >
-                  EVENTOS
+                  <span className="truncate">EVENTOS 2026</span>
+                  <Gift className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  {dailyCanClaim && (
+                    <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-[#070b14]" />
+                  )}
                 </button>
                 <button
                   type="button"
@@ -1339,7 +1411,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                     setModeDrawerOpen(false);
                     setActiveTab('pass');
                   }}
-                  className="w-full text-center px-3 py-2 [@media(max-height:540px)]:py-1.5 rounded-lg bg-[#0f141e]/86 hover:bg-[#1a2234]/94 border border-amber-400/35 hover:border-amber-400 text-amber-300 font-display text-[10px] sm:text-xs font-bold tracking-wider transition-colors cursor-pointer"
+                  className="w-full text-center px-3 py-1.5 sm:py-2 [@media(max-height:540px)]:py-1 rounded-lg bg-[#0f141e]/86 hover:bg-[#1a2234]/94 border border-amber-400/35 hover:border-amber-400 text-amber-300 font-display text-[10px] sm:text-xs font-bold tracking-wider transition-colors cursor-pointer"
                 >
                   PASSE ELITE
                 </button>
@@ -1455,6 +1527,13 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
               onUpdateLoadout={update}
               onOpenShopSection={(sec) => {
                 setShopSection(sec);
+                const mapped: FF2026ShopCategory =
+                  sec === 'heroes'
+                    ? 'heroes'
+                    : sec === 'evo_weapons' || sec === 'realistic_weapons'
+                    ? 'weapons'
+                    : 'collection';
+                setShopInitialCategory(mapped);
                 setActiveTab('shop');
               }}
               onCameraModeChange={onLobbyCameraModeChange}
@@ -1467,15 +1546,44 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
           </div>
         )}
 
+        {/* SPLIT-SCREEN 3D FREE FIRE 2026 SHOP (Unobstructed 3D Center + Left Category Rail + Right Interactive Showcase) */}
+        {activeTab === 'shop' && (
+          <FreeFire2026Shop
+            initialCategory={shopInitialCategory}
+            loadout={loadout}
+            inventory={inventory}
+            friends={friends}
+            onClose={() => {
+              onClearPreview?.();
+              onLobbyCameraModeChange?.('lobby');
+              setActiveTab('lobby');
+              onTriggerHeroPose?.();
+            }}
+            onUpdateLoadout={update}
+            onShopTransaction={handleShopTxFallback}
+            onOpenRecharge={() => openRechargeModal('diamonds')}
+            onOpenSorteRoyale={() => {
+              onClearPreview?.();
+              setSorteRoyaleOpen(true);
+            }}
+            onPreviewHero={onPreviewHero}
+            onPreviewEvoWeapon={onPreviewEvoWeapon}
+            onClearPreview={onClearPreview}
+            onCameraModeChange={onLobbyCameraModeChange}
+            onRotateLobbyHero={onRotateLobbyHero}
+            onAdjustLobbyZoom={onAdjustLobbyZoom}
+            onUiClick={onUiClick}
+          />
+        )}
+
         {/* Drawer Panel for Other Non-Lobby Tabs */}
-        {activeTab !== 'lobby' && activeTab !== 'armory' && (
+        {activeTab !== 'lobby' && activeTab !== 'armory' && activeTab !== 'shop' && (
           <section className="pointer-events-auto mx-auto my-auto w-full max-w-4xl max-h-[calc(100dvh-86px)] bg-[#0b1320]/96 border border-white/15 rounded-xl flex flex-col overflow-hidden overscroll-contain shadow-2xl hud-contain">
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10">
               <h2 className="font-display text-lg font-bold text-white tracking-wide flex items-center gap-2">
                 {activeTab === 'profile' && <><User className="w-5 h-5 text-sky-400" /> Perfil do Jogador</>}
                 {activeTab === 'pass' && <><Crown className="w-5 h-5 text-red-400" /> Passe Elite &amp; Parceria 30 Dias (Nível {passLevel}/30)</>}
                 {activeTab === 'challenges' && <><Sparkles className="w-5 h-5 text-sky-400" /> Desafios Diários</>}
-                {activeTab === 'shop' && <><ShoppingBag className="w-5 h-5 text-emerald-400" /> Loja Oficial · Heróis 3D, Armas, Avatares &amp; Banners</>}
                 {activeTab === 'career' && <><Trophy className="w-5 h-5 text-amber-400" /> Estatísticas de Carreira</>}
                 {activeTab === 'settings' && <><Shield className="w-5 h-5 text-sky-400" /> Configurações</>}
               </h2>
@@ -2001,8 +2109,8 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                 </div>
               )}
 
-              {/* SHOP TAB: Loja de Dimas · Eventos Temáticos + Heróis 3D GLB + Arsenal */}
-              {activeTab === 'shop' && (
+              {/* Legacy Shop drawer branch replaced by Split-Screen FreeFire2026Shop */}
+              {false && (
                 <div className="space-y-4">
                   {/* 3 Thematic Event Banners Showcase (Heróis de Guerra · Edição Limitada · Passe Tático) */}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -3584,6 +3692,54 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
               >
                 <Snowflake className="w-3.5 h-3.5" />
               </button>
+              <div className="w-px h-4 bg-white/12 mx-0.5" />
+              <button
+                type="button"
+                onClick={() => {
+                  onUiClick();
+                  const nextWx = ((loadout.wx ?? 0) + 1) % WEATHER_PRESETS.length;
+                  onUpdateLoadout({ ...loadout, wx: nextWx });
+                }}
+                className="h-7 px-2 rounded-md bg-[#131d2e] hover:bg-[#1b2942] border border-sky-400/25 text-[10px] font-bold text-sky-200 flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                title="Trocar Clima 3D ao vivo (Dia MAX · Pôr do Sol · Tempestade · Neblina · Neve)"
+              >
+                <span>
+                  {loadout.wx === 1 ? '🌅' : loadout.wx === 2 ? '⛈' : loadout.wx === 3 ? '🌫' : loadout.wx === 4 ? '❄' : '☀'}
+                </span>
+                <span className="hidden md:inline">{WEATHER_PRESETS[loadout.wx] ?? 'Dia MAX'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onUiClick();
+                  onUpdateLoadout({ ...loadout, maxGraphics: !(loadout.maxGraphics !== false) });
+                }}
+                className={`h-7 px-2 rounded-md border text-[10px] font-black tracking-wide flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+                  loadout.maxGraphics !== false
+                    ? 'bg-amber-500/25 border-amber-400/70 text-amber-200 hover:bg-amber-500/35'
+                    : 'bg-slate-900/80 border-white/12 text-slate-400 hover:text-slate-200'
+                }`}
+                title="Alternar Gráficos Free Fire MAX (HDR, nitidez RCAS, iluminação e contraste)"
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>MAX</span>
+              </button>
+              <div className="hidden xl:block w-px h-4 bg-white/12 mx-0.5" />
+              <div
+                className="hidden xl:flex items-center gap-0.5"
+                title="Trocar rapidamente entre seus 3 Presets salvos no Cofre"
+              >
+                {([1, 2, 3] as const).map((slot) => (
+                  <button
+                    key={slot}
+                    type="button"
+                    onClick={() => applyQuickPreset(slot)}
+                    className="h-7 px-1.5 rounded-md bg-[#111929] hover:bg-amber-400/20 border border-white/10 hover:border-amber-400/60 text-[10px] font-mono-num font-black text-slate-300 hover:text-amber-200 cursor-pointer transition-colors"
+                  >
+                    P{slot}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <button
@@ -4017,6 +4173,13 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
           onClose={() => setRechargeModalOpen(false)}
           onCreditPurchase={(reward) => {
             onCreditRecharge?.(reward);
+            if (reward.diamonds > 0) {
+              const extras = loadShopWalletExtras();
+              saveShopWalletExtras({
+                ...extras,
+                cumulativeRechargeDiamonds: extras.cumulativeRechargeDiamonds + reward.diamonds,
+              });
+            }
             showToast(
               `Recarga creditada! +${reward.diamonds.toLocaleString('pt-BR')} Dimas${
                 reward.coins > 0 ? ` +${reward.coins.toLocaleString('pt-BR')} Moedas` : ''
@@ -4026,6 +4189,41 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
           onUiClick={onUiClick}
         />
       </div>
+
+      {/* Free Fire 2026 Sorte Royale Hub (Ouro Royale, Arma Royale, Escolha Royale / Faded Wheel) */}
+      <SorteRoyale2026Modal
+        open={sorteRoyaleOpen}
+        inventory={inventory}
+        onClose={() => setSorteRoyaleOpen(false)}
+        onOpenDimasRoyale={() => {
+          setSorteRoyaleOpen(false);
+          setDimasRoyaleOpen(true);
+        }}
+        onShopTransaction={handleShopTxFallback}
+        onUiClick={onUiClick}
+      />
+
+      {/* Free Fire 2026 Cofre & Presets 1/2/3 + Central de Eventos 2026 (Login 7 Dias & Recarga Acumulada) */}
+      <LobbyVaultAndEventsModal
+        open={vaultEventsModal.open}
+        initialMode={vaultEventsModal.mode}
+        loadout={loadout}
+        inventory={inventory}
+        onClose={() => setVaultEventsModal((prev) => ({ ...prev, open: false }))}
+        onUpdateLoadout={update}
+        onShopTransaction={handleShopTxFallback}
+        onOpenDailyCheckin={() => {
+          setVaultEventsModal((prev) => ({ ...prev, open: false }));
+          setDailyCheckinOpen(true);
+        }}
+        onOpenRecharge={() => {
+          setVaultEventsModal((prev) => ({ ...prev, open: false }));
+          openRechargeModal('diamonds');
+        }}
+        onPlayEmote={onPlayEmote}
+        onTriggerHeroPose={onTriggerHeroPose}
+        onUiClick={onUiClick}
+      />
 
       <CloudAccountModal
         open={cloudModalOpen}

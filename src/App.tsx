@@ -24,6 +24,7 @@ import {
   subscribeAppUpdateState,
 } from './game/pwaUpdater';
 import type { LobbyRewardGrant } from './game/lobbySystems';
+import type { ShopTransactionRequest } from './game/ff2026ShopSystem';
 import {
   APP_VERSION,
   BASE_CHARACTERS,
@@ -1801,6 +1802,50 @@ export default function App() {
     [],
   );
 
+  const handleShopTransaction = useCallback(
+    (req: ShopTransactionRequest): { ok: boolean; message: string; duplicateCount?: number } => {
+      const prev = inventoryRef.current;
+      const costCoins = Math.max(0, Math.floor(req.costCoins ?? 0));
+      const costDiamonds = Math.max(0, Math.floor(req.costDiamonds ?? 0));
+      if (costCoins > 0 && prev.g < costCoins) {
+        return { ok: false, message: `Ouro insuficiente (precisa de ${costCoins.toLocaleString('pt-BR')} Ouro).` };
+      }
+      if (costDiamonds > 0 && prev.d < costDiamonds) {
+        return { ok: false, message: `Diamantes insuficientes (precisa de ${costDiamonds.toLocaleString('pt-BR')} Dimas).` };
+      }
+
+      const ownSet = new Set(prev.own);
+      let duplicateCount = 0;
+      const keys = req.unlockKeys ?? [];
+      for (const k of keys) {
+        if (!k) continue;
+        if (ownSet.has(k)) duplicateCount++;
+        else ownSet.add(k);
+      }
+
+      const rewardCoins = Math.max(0, Math.floor(req.rewardCoins ?? 0));
+      const rewardDiamonds = Math.max(0, Math.floor(req.rewardDiamonds ?? 0));
+      const rewardXp = Math.max(0, Math.floor(req.rewardXp ?? 0));
+
+      const nextInv: PlayerInventory = {
+        ...prev,
+        g: prev.g - costCoins + rewardCoins,
+        d: prev.d - costDiamonds + rewardDiamonds,
+        xp: prev.xp + rewardXp,
+        own: Array.from(ownSet),
+      };
+      setInventory(nextInv);
+      saveInventory(nextInv);
+      engineRef.current?.playPassPurchaseChime();
+      return {
+        ok: true,
+        message: req.label,
+        duplicateCount,
+      };
+    },
+    [],
+  );
+
   const handleClaimPartnershipTier = useCallback(
     (tierNum: number): { ok: boolean; message: string } => {
       const def = getPartnershipById(partnershipPass.activeId);
@@ -2510,7 +2555,7 @@ export default function App() {
       toggleClashShop: () => engineRef.current?.toggleClashShop(),
       buyClashItem: (itemId: string) => engineRef.current?.buyClashItem(itemId),
       skipClashBuy: () => engineRef.current?.skipClashBuyPhase(),
-      buyVendingItem: (itemId: 'vest3' | 'medkit2' | 'gloo3' | 'ammo_pack' | 'frags2' | 'uav_drone') =>
+      buyVendingItem: (itemId: 'vest3' | 'medkit2' | 'gloo3' | 'ammo_pack' | 'frags2' | 'uav_drone' | 'adrenaline' | 'awm_drop') =>
         engineRef.current?.buyVendingItem(itemId),
       closeVending: () => engineRef.current?.closeVendingMachine(),
       toggleSprint: () => engineRef.current?.toggleSprint(),
@@ -2786,6 +2831,7 @@ export default function App() {
             onCopyInviteLink={handleCopyInviteLink}
             onUpdateLoadout={handleUpdateLoadout}
             onBuyItem={handleBuyItem}
+            onShopTransaction={handleShopTransaction}
             onBuyPremiumPass={handleBuyPremiumPass}
             onCreditRecharge={handleCreditRecharge}
             onGrantLobbyReward={handleGrantLobbyReward}

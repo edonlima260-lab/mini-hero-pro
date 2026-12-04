@@ -6639,6 +6639,18 @@ export function buildWorld(
       metalness: 0.3,
     });
 
+    const jpBeamGeo = new THREE.CylinderGeometry(0.42, 1.35, 22, 12, 1, true);
+    const jpBeamMat = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.22,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const jpHaloRingGeo = new THREE.TorusGeometry(1.42, 0.06, 6, 20);
+    jpHaloRingGeo.rotateX(Math.PI / 2);
+
     for (const [id, x, z, dirX, dirZ, launchSpeed, launchVy, label] of rawJumpPads) {
       const y = Math.max(0.02, groundHeight(x, z));
       const dLen = Math.hypot(dirX, dirZ) || 1;
@@ -6659,6 +6671,12 @@ export function buildWorld(
       arrow.position.set((dirX / dLen) * 1.15, 0.56, (dirZ / dLen) * 1.15);
       arrow.rotation.y = Math.atan2(dirX, dirZ);
       grp.add(arrow);
+      const beam = new THREE.Mesh(jpBeamGeo, jpBeamMat);
+      beam.position.y = 11.4;
+      grp.add(beam);
+      const halo = new THREE.Mesh(jpHaloRingGeo, jpGlowMat);
+      halo.position.y = 3.2;
+      grp.add(halo);
       worldGroup.add(grp);
     }
 
@@ -6689,20 +6707,30 @@ export function buildWorld(
     const vmBodyGeo = new THREE.BoxGeometry(1.42, 2.35, 1.05);
     const vmScreenGeo = new THREE.PlaneGeometry(0.96, 1.18);
     const vmSignGeo = new THREE.BoxGeometry(1.36, 0.34, 0.26);
+    const vmBeamGeo = new THREE.CylinderGeometry(0.28, 0.92, 26, 10, 1, true);
+    const vmHoloGeo = new THREE.OctahedronGeometry(0.46, 0);
     const vmBodyMat = new THREE.MeshStandardMaterial({ color: 0x0f2547, roughness: 0.38, metalness: 0.68 });
     const vmScreenMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       emissive: 0x0ea5e9,
-      emissiveIntensity: 1.35,
+      emissiveIntensity: 1.55,
       roughness: 0.18,
       metalness: 0.2,
     });
     const vmSignMat = new THREE.MeshStandardMaterial({
       color: 0xfbbf24,
       emissive: 0xf59e0b,
-      emissiveIntensity: 1.25,
+      emissiveIntensity: 1.45,
       roughness: 0.25,
       metalness: 0.4,
+    });
+    const vmBeamMat = new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.20,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
     });
 
     for (const [id, x, z, rotY, locationName] of rawVendings) {
@@ -6721,6 +6749,12 @@ export function buildWorld(
       const sign = new THREE.Mesh(vmSignGeo, vmSignMat);
       sign.position.set(0, 2.52, 0.22);
       vg.add(sign);
+      const vBeam = new THREE.Mesh(vmBeamGeo, vmBeamMat);
+      vBeam.position.y = 15.2;
+      vg.add(vBeam);
+      const holo = new THREE.Mesh(vmHoloGeo, vmSignMat);
+      holo.position.y = 3.55;
+      vg.add(holo);
       worldGroup.add(vg);
       const vmCol: ColliderBox = Object.assign([x - 0.74, z - 0.56, x + 0.74, z + 0.56, y + 2.36] as [number, number, number, number, number], {
         minY: y,
@@ -6768,26 +6802,27 @@ void main(){
   vec3 sunDir=normalize(sd);
   float h=d.y;
   float sunEl=clamp(sunDir.y,-0.25,1.0);
-  float sunsetBand=smoothstep(0.48,-0.04,sunEl)*(1.-night);
+  float sunsetBand=smoothstep(0.52,-0.04,sunEl)*(1.-night);
 
   // Engine 6 Physical Rayleigh Atmosphere + Aerial Horizon Scattering
-  float horizonCurve=pow(1.-clamp(h,0.,1.),3.2);
+  float horizonCurve=pow(1.-clamp(h,0.,1.),3.0);
   vec3 c=mix(bot,mid,smoothstep(-0.08,0.22,h));
-  c=mix(c,top,smoothstep(0.18,0.90,h));
-  c=mix(c,mix(bot,vec3(1.0,0.74,0.48),sunsetBand*0.62),horizonCurve*0.28*(1.-night*0.65));
+  c=mix(c,top,smoothstep(0.18,0.88,h));
+  c=mix(c,mix(bot,vec3(1.0,0.70,0.42),sunsetBand*0.72),horizonCurve*0.34*(1.-night*0.65));
 
   // Mie Forward Scattering, Solar Corona & Crepuscular Sunbeams (God-Rays)
   float s=max(dot(d,sunDir),0.);
   if(sunsetBand>0.02){
     vec2 dHoriz=normalize(vec2(d.x,d.z)+vec2(0.0001));
     vec2 sHoriz=normalize(vec2(sunDir.x,sunDir.z)+vec2(0.0001));
-    float horizonGlow=exp(-abs(h)*6.4)*pow(max(dot(dHoriz,sHoriz),0.),2.4);
-    c+=vec3(1.0,0.52,0.20)*(horizonGlow*0.62*sunsetBand);
+    float horizonGlow=exp(-abs(h)*5.8)*pow(max(dot(dHoriz,sHoriz),0.),2.1);
+    c+=vec3(1.0,0.48,0.16)*(horizonGlow*0.78*sunsetBand);
   }
   if(night<0.98){
-    float sunDisc=smoothstep(0.9984,0.9995,s)*(1.-cover*0.68);
-    float godRays=s>0.35?(0.5+0.5*sin(atan(d.y-sunDir.y,dot(cross(vec3(0.,1.,0.),sunDir),d))*11.0+tm*0.18))*pow(s,6.5)*smoothstep(0.0,0.38,h)*(0.25+0.55*cover):0.0;
-    c+=vec3(1.0,0.92,0.76)*(pow(s,7.)*0.24+pow(s,58.)*0.40+sunDisc*1.65+godRays*0.18)*(1.-night);
+    float sunDisc=smoothstep(0.9982,0.9995,s)*(1.-cover*0.62);
+    float godRays=s>0.32?(0.5+0.5*sin(atan(d.y-sunDir.y,dot(cross(vec3(0.,1.,0.),sunDir),d))*11.0+tm*0.18))*pow(s,5.8)*smoothstep(0.0,0.42,h)*(0.28+0.58*cover):0.0;
+    vec3 sunTone=mix(vec3(1.0,0.94,0.80),vec3(1.0,0.72,0.38),sunsetBand*0.75);
+    c+=sunTone*(pow(s,6.5)*0.28+pow(s,52.)*0.46+sunDisc*1.85+godRays*0.26)*(1.-night);
   }
 
   // Crisp Lunar Disc & Atmospheric Moonlight Halo
@@ -6800,9 +6835,9 @@ void main(){
   if(h>0.01){
     // High-altitude wispy cirrus streaks (single lightweight noise tap)
     vec2 uvHi=d.xz/(h+0.24)*1.65+vec2(tm*0.012,-tm*0.006);
-    float cirrus=smoothstep(0.56,0.88,ns(uvHi)*0.65+ns(uvHi*2.15)*0.35)*smoothstep(0.04,0.32,h)*(0.30+0.44*cover);
-    vec3 cirrusCol=mix(vec3(0.92,0.96,1.0),vec3(1.0,0.78,0.52),sunsetBand)*mix(1.,0.24,night);
-    c=mix(c,cirrusCol,cirrus*0.42);
+    float cirrus=smoothstep(0.56,0.88,ns(uvHi)*0.65+ns(uvHi*2.15)*0.35)*smoothstep(0.04,0.32,h)*(0.32+0.44*cover);
+    vec3 cirrusCol=mix(vec3(0.94,0.97,1.0),vec3(1.0,0.74,0.44),sunsetBand)*mix(1.,0.24,night);
+    c=mix(c,cirrusCol,cirrus*0.46);
 
     // Engine 6 Volumetric-Look Sculpted Cumulus Deck (high-FPS 3-octave FBM + conditional self-shadow)
     vec2 uv=d.xz/(h+0.165)*1.28+vec2(tm*0.0115,tm*0.0058);
@@ -6811,18 +6846,18 @@ void main(){
     float cl=smoothstep(1.0-cover,1.0-cover+0.28,f)*smoothstep(0.012,0.19,h);
     if(cl>0.008){
       float fShadow=ns(uv-sunDir.xz*0.18)*0.68+ns((uv-sunDir.xz*0.18)*2.1)*0.32;
-      float selfShade=clamp((f-fShadow)*3.1+0.58,0.20,1.0);
-      float silver=pow(s,4.8)*(1.0-cl*0.52)*0.62*(1.-night);
-      vec3 cloudShadow=mix(vec3(0.46,0.53,0.63),vec3(0.44,0.30,0.35),sunsetBand);
-      vec3 cloudLit=mix(vec3(1.0,0.99,0.97),vec3(1.0,0.76,0.50),sunsetBand);
-      vec3 cc=(mix(cloudShadow,cloudLit,selfShade)+vec3(1.0,0.94,0.82)*silver)*mix(1.,0.24,night);
+      float selfShade=clamp((f-fShadow)*3.3+0.56,0.18,1.0);
+      float silver=pow(s,4.2)*(1.0-cl*0.46)*0.78*(1.-night);
+      vec3 cloudShadow=mix(vec3(0.44,0.52,0.64),vec3(0.42,0.26,0.32),sunsetBand);
+      vec3 cloudLit=mix(vec3(1.0,0.99,0.97),vec3(1.0,0.72,0.42),sunsetBand);
+      vec3 cc=(mix(cloudShadow,cloudLit,selfShade)+mix(vec3(1.0,0.95,0.84),vec3(1.0,0.78,0.46),sunsetBand)*silver)*mix(1.,0.24,night);
       cc+=vec3(0.76,0.88,1.0)*uLightning*(0.48+0.72*(1.-selfShade));
       float horizonFade=smoothstep(0.012,0.16,h);
-      c=mix(c,cc,cl*0.95*horizonFade);
+      c=mix(c,cc,cl*0.96*horizonFade);
     }
 
     if(uLightning>0.01){
-      c+=vec3(0.44,0.58,0.82)*uLightning*0.28*smoothstep(0.0,0.5,h);
+      c+=vec3(0.44,0.58,0.82)*uLightning*0.32*smoothstep(0.0,0.5,h);
     }
 
     // Night Milky Way galactic band & twinkling starfield (ZERO cost during daytime!)

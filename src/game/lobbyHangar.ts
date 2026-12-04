@@ -49,6 +49,12 @@ export class LobbyHangarStage {
   private readonly lobbyParallaxUniform = { value: new THREE.Vector2(0, 0) };
   private readonly lobbyBgTexUniform: { value: THREE.Texture | null } = { value: null };
   private readonly lobbyHasBgTexUniform = { value: 0 };
+  private readonly lobbyClimateTintUniform = { value: new THREE.Color(1.06, 1.04, 1.02) };
+  private readonly lobbyClimateGlowUniform = { value: new THREE.Color(0.18, 0.78, 0.96) };
+  private readonly lobbyMaxBoostUniform = { value: 1.1 };
+  private readonly lobbySnowIntensityUniform = { value: 0.85 };
+  private climateWxIndex = 0;
+  private climateMaxGraphics = true;
 
   private readonly particles: THREE.Points;
   private readonly particlePositions: Float32Array;
@@ -323,6 +329,10 @@ export class LobbyHangarStage {
         uParallax: this.lobbyParallaxUniform,
         uBgTex: this.lobbyBgTexUniform,
         uHasBgTex: this.lobbyHasBgTexUniform,
+        uClimateTint: this.lobbyClimateTintUniform,
+        uClimateGlow: this.lobbyClimateGlowUniform,
+        uMaxBoost: this.lobbyMaxBoostUniform,
+        uSnowIntensity: this.lobbySnowIntensityUniform,
       },
       depthWrite: false,
       fog: false,
@@ -333,6 +343,10 @@ uniform float uTime;
 uniform vec2 uParallax;
 uniform sampler2D uBgTex;
 uniform float uHasBgTex;
+uniform vec3 uClimateTint;
+uniform vec3 uClimateGlow;
+uniform float uMaxBoost;
+uniform float uSnowIntensity;
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
 float n2(vec2 p){
   vec2 i = floor(p), f = fract(p);
@@ -365,14 +379,14 @@ void main(){
   if(uHasBgTex > 0.5){
     // High-fidelity Christmas & War 5D Loadscreen integrated directly into the living 3D Lobby sky
     col = texture2D(uBgTex, pUv).rgb;
-    // Live animated Aurora Borealis shimmer sweeping over upper night sky
+    // Live animated Aurora / Climate Atmosphere shimmer sweeping over upper sky
     float aurWave = sin(uv.x * 7.5 + uTime * 0.55) * 0.5 + 0.5;
-    float aurMask = smoothstep(0.45, 0.88, uv.y) * smoothstep(1.0, 0.72, uv.y) * (0.35 + 0.65 * n2(vec2(uv.x * 4.2 + uTime * 0.08, uv.y * 2.5)));
-    vec3 aurCol = mix(vec3(0.08, 0.78, 0.54), vec3(0.95, 0.30, 0.42), aurWave * 0.35);
-    col += aurCol * aurMask * 0.18;
-    // Gentle winter moonlight & ground snow horizon blend into the 3D snowy tarmac
+    float aurMask = smoothstep(0.40, 0.88, uv.y) * smoothstep(1.0, 0.68, uv.y) * (0.35 + 0.65 * n2(vec2(uv.x * 4.2 + uTime * 0.08, uv.y * 2.5)));
+    vec3 aurCol = mix(uClimateGlow, vec3(1.0, 0.62, 0.28), aurWave * 0.28);
+    col += aurCol * aurMask * 0.24 * uMaxBoost;
+    // Horizon glow & ground blend
     float bottomBlend = smoothstep(0.24, 0.0, uv.y);
-    col = mix(col, vec3(0.14, 0.22, 0.34), bottomBlend * 0.52);
+    col = mix(col, vec3(0.14, 0.22, 0.34) * uClimateTint, bottomBlend * 0.48);
   } else {
     float h = clamp((uv.y - 0.16) / 0.84, 0.0, 1.0);
     vec3 zenith = vec3(0.04, 0.09, 0.20);
@@ -381,17 +395,17 @@ void main(){
     col = mix(horizonCol, midSky, smoothstep(0.0, 0.45, h));
     col = mix(col, zenith, smoothstep(0.38, 0.96, h));
 
-    // Luminous winter full moon
+    // Luminous full sun/moon glow synced to selected climate
     vec2 moonUv = vec2(0.56 - uParallax.x * 0.015, 0.62 - uParallax.y * 0.01);
     float mDist = length((uv - moonUv) * vec2(1.9, 1.0));
-    col += vec3(0.84, 0.93, 1.0) * (exp(-mDist * 4.5) * 0.48 + smoothstep(0.085, 0.055, mDist) * 0.95);
+    col += mix(vec3(0.84, 0.93, 1.0), uClimateGlow, 0.45) * (exp(-mDist * 4.2) * 0.52 + smoothstep(0.085, 0.055, mDist) * 0.95);
 
-    // Emerald & crimson Christmas Aurora Borealis curtains
+    // Dynamic Climate Atmosphere Curtains
     float aur = fbm(vec2(uv.x * 3.8 + uTime * 0.06, uv.y * 2.2 - uTime * 0.03));
     float aurBand = smoothstep(0.45, 0.76, aur) * smoothstep(0.30, 0.75, uv.y) * smoothstep(0.98, 0.65, uv.y);
-    col += mix(vec3(0.10, 0.88, 0.56), vec3(0.95, 0.26, 0.38), sin(uv.x * 6.0 + uTime * 0.4) * 0.28 + 0.28) * aurBand * 0.52;
+    col += mix(uClimateGlow, vec3(0.98, 0.42, 0.28), sin(uv.x * 6.0 + uTime * 0.4) * 0.28 + 0.28) * aurBand * 0.54;
 
-    // Snow-capped winter mountain peaks
+    // Snow-capped mountain peaks
     float ridge = 0.24 + 0.075 * sin(uv.x * 9.5 + 0.8) + 0.035 * sin(uv.x * 23.0 + 2.1);
     if(uv.y < ridge){
       float snowCap = smoothstep(ridge - 0.055, ridge - 0.008, uv.y);
@@ -405,9 +419,16 @@ void main(){
     col += bCol * bGlow * 0.85;
   }
 
-  // Live GPU falling snow across background sky (single crisp far layer when 3D foreground snowstorm is active)
-  float snFar = snowLayer(uv + uParallax * 0.012, 20.0, 0.56, -0.18, uTime);
-  col += vec3(0.92, 0.97, 1.0) * (snFar * 0.68);
+  // Apply Free Fire MAX live climate color grade & vibrance right inside Lobby Hangar
+  col *= uClimateTint;
+  float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  col = mix(vec3(luma), col, uMaxBoost);
+
+  // Live GPU falling snow across background sky when Christmas or Neve & Geada is active
+  if(uSnowIntensity > 0.05){
+    float snFar = snowLayer(uv + uParallax * 0.012, 20.0, 0.56, -0.18, uTime);
+    col += vec3(0.92, 0.97, 1.0) * (snFar * 0.68 * uSnowIntensity);
+  }
 
   gl_FragColor = vec4(col, 1.0);
 }`,
@@ -1733,9 +1754,88 @@ void main(){
     this.targetParallaxY = ny * 0.7;
   }
 
+  public setClimateMood(wxIndex: number, maxGraphics: boolean): void {
+    this.climateWxIndex = Math.max(0, Math.min(4, wxIndex));
+    this.climateMaxGraphics = maxGraphics;
+    const boost = maxGraphics ? 1.22 : 0.95;
+    this.lobbyMaxBoostUniform.value = maxGraphics ? 1.15 : 0.96;
+
+    if (this.climateWxIndex === 1) {
+      // Pôr do Sol MAX: dourado intenso + névoa quente + spotlights âmbar
+      this.backgroundColor.setHex(0x261522);
+      this.fog.color.setHex(0x3b1f29);
+      this.fog.density = 0.0088;
+      this.lobbyClimateTintUniform.value.setRGB(1.24, 0.90, 0.68);
+      this.lobbyClimateGlowUniform.value.setRGB(1.0, 0.56, 0.18);
+      this.spotCyan.color.setHex(0xfb923c);
+      this.spotCyan.intensity = 2.3 * boost;
+      this.spotAmber.color.setHex(0xffc966);
+      this.spotAmber.intensity = 3.1 * boost;
+      this.accentRingMat.color.setHex(0xf59e0b);
+      this.accentGlowMat.color.setHex(0xfbbf24);
+    } else if (this.climateWxIndex === 2) {
+      // Tempestade MAX: azul elétrico + contraste de tempestade
+      this.backgroundColor.setHex(0x0a1426);
+      this.fog.color.setHex(0x10203a);
+      this.fog.density = 0.0108;
+      this.lobbyClimateTintUniform.value.setRGB(0.78, 0.88, 1.14);
+      this.lobbyClimateGlowUniform.value.setRGB(0.24, 0.68, 1.0);
+      this.spotCyan.color.setHex(0x38bdf8);
+      this.spotCyan.intensity = 2.8 * boost;
+      this.spotAmber.color.setHex(0x818cf8);
+      this.spotAmber.intensity = 2.2 * boost;
+      this.accentRingMat.color.setHex(0x38bdf8);
+      this.accentGlowMat.color.setHex(0x60a5fa);
+    } else if (this.climateWxIndex === 3) {
+      // Neblina Tática: névoa esmeralda/cinza volumétrica
+      this.backgroundColor.setHex(0x122228);
+      this.fog.color.setHex(0x1f363d);
+      this.fog.density = 0.0135;
+      this.lobbyClimateTintUniform.value.setRGB(0.86, 0.98, 0.96);
+      this.lobbyClimateGlowUniform.value.setRGB(0.18, 0.86, 0.72);
+      this.spotCyan.color.setHex(0x2dd4bf);
+      this.spotCyan.intensity = 2.4 * boost;
+      this.spotAmber.color.setHex(0xcbd5e1);
+      this.spotAmber.intensity = 2.1 * boost;
+      this.accentRingMat.color.setHex(0x2dd4bf);
+      this.accentGlowMat.color.setHex(0x5eead4);
+    } else if (this.climateWxIndex === 4) {
+      // Neve & Geada: azul ártico cristalino + neve garantida
+      this.backgroundColor.setHex(0x0e2038);
+      this.fog.color.setHex(0x1a3554);
+      this.fog.density = 0.0094;
+      this.lobbyClimateTintUniform.value.setRGB(0.95, 1.08, 1.24);
+      this.lobbyClimateGlowUniform.value.setRGB(0.45, 0.88, 1.0);
+      this.spotCyan.color.setHex(0x7dd3fc);
+      this.spotCyan.intensity = 2.75 * boost;
+      this.spotAmber.color.setHex(0xe0f2fe);
+      this.spotAmber.intensity = 2.6 * boost;
+      this.accentRingMat.color.setHex(0x7dd3fc);
+      this.accentGlowMat.color.setHex(0xe0f2fe);
+    } else {
+      // Dia Tropical MAX: luz solar vibrante + ciano cristalino
+      this.backgroundColor.setHex(0x0f243d);
+      this.fog.color.setHex(0x18385c);
+      this.fog.density = 0.0074;
+      this.lobbyClimateTintUniform.value.setRGB(1.12, 1.08, 1.03);
+      this.lobbyClimateGlowUniform.value.setRGB(0.16, 0.82, 0.98);
+      this.spotCyan.color.setHex(0x38bdf8);
+      this.spotCyan.intensity = 2.35 * boost;
+      this.spotAmber.color.setHex(0xffe082);
+      this.spotAmber.intensity = 2.9 * boost;
+      this.accentRingMat.color.setHex(0x38bdf8);
+      this.accentGlowMat.color.setHex(0xfbbf24);
+    }
+
+    const showSnow = this.christmasEnabled || this.climateWxIndex === 4;
+    this.snowPoints.visible = showSnow;
+    this.lobbySnowIntensityUniform.value = this.climateWxIndex === 4 ? 1.15 : this.christmasEnabled ? 0.72 : 0.0;
+  }
+
   public show(): void {
     this.isActive = true;
     this.group.visible = true;
+    this.setClimateMood(this.climateWxIndex, this.climateMaxGraphics);
   }
 
   public hide(): void {
@@ -1954,7 +2054,8 @@ void main(){
 
   public setChristmasMode(enabled: boolean): void {
     this.christmasEnabled = enabled;
-    this.snowPoints.visible = enabled;
+    this.snowPoints.visible = enabled || this.climateWxIndex === 4;
+    this.lobbySnowIntensityUniform.value = this.climateWxIndex === 4 ? 1.15 : enabled ? 0.72 : 0.0;
     this.santaGroup.visible = enabled;
     this.santaTrailPoints.visible = enabled;
     this.christmasDecorGroup.visible = enabled;

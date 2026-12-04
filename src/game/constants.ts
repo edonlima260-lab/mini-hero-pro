@@ -3075,18 +3075,18 @@ export function saveFriends(friends: FriendItem[]): void {
   }
 }
 
-export const APP_VERSION = 'v7.2.0';
+export const APP_VERSION = 'v8.0.0';
 export const LATEST_GAME_UPDATE = {
   version: APP_VERSION,
-  kicker: 'ATUALIZAÇÃO MASSIVA · ENGINE 7.2 COMBATE TOTAL & CLÃS',
-  title: 'Mini Hero Pro v7.2.0 — Slide, Escalada, Flashbang/Molotov, Reviver, Treino, Salas X1 & Clãs',
+  kicker: 'NOVA GERAÇÃO · ENGINE 8.0 TECNOLOGIA AVANÇADA',
+  title: 'Mini Hero Pro v8.0.0 — Óptica AgX + FXAA/RCAS, Áudio 3D HRTF, Háptica Tática & Netcode Preditivo',
   summary:
-    'Atualização completa de jogabilidade e competitivo: deslizar tático (Slide), escalada automática de muros (Vaulting), Flashbang + Molotov, sistema de Derrubado/Reviver + Killcam, Ilha de Treinamento com alvos móveis e DPS, Salas Personalizadas com código/senha, Clãs/Guildas com chat no Firestore, Giroscópio real, sensibilidade por mira, ciclo dinâmico Dia→Noite e otimizador automático de FPS.',
+    'Atualização tecnológica completa em todos os sistemas do jogo: pós-processamento óptico de nova geração com AgX Filmic, anti-aliasing FXAA-lite + RCAS, ondas de choque refrativas em explosões e profundidade de campo na mira (ADS); áudio espacial 3D HRTF com concussão acústica e confirmação metálica de headshot; motor háptico calibrado por arma; netcode preditivo com extrapolação de velocidade; IA tática com recuo/esquiva inteligente e governador térmico EWMA de FPS.',
   highlights: [
-    'Combate Tático: Slide correndo, escalada automática de obstáculos (Vaulting), Flashbang cegante, Molotov incendiária, Derrubado/Reviver em equipe, Killcam e quedas físicas (Ragdoll)',
-    'Salas Personalizadas (X1 & Campeonatos): crie sala com código, senha, mapa, vida (100/200/500), munição infinita e parede de gelo infinita',
-    'Ilha de Treinamento Livre: estande com 11 alvos móveis/fixos de 15m a 120m, troca rápida de armas e medidor de DPS e precisão',
-    'Clãs/Guildas + Giroscópio & Auto-FPS: crie ou entre em guildas com tag [CLÃ] e chat ao vivo, mira por giroscópio, sensibilidade por escopo, ciclo Dia→Pôr do Sol→Noite e resolução dinâmica automática',
+    'Renderização Óptica 8.0: anti-aliasing sub-pixel FXAA-lite + nitidez RCAS, curva AgX Filmic para fogo/explosões realistas, anel de onda de choque refrativa e profundidade de campo na mira (ADS)',
+    'Áudio 3D HRTF & Háptica Tática: espacialização binaural 3D, abafamento acústico dinâmico em explosões próximas, confirmação metálica de headshot e vibração tátil calibrada por categoria de arma',
+    'Netcode Preditivo & IA Tática: interpolação com extrapolação de velocidade (dead-reckoning) para jogadores online mais fluidos e bots com recuo tático, esquiva sob fogo e cobertura inteligente',
+    'Governador Térmico EWMA de FPS: ajuste inteligente de resolução dinâmica e LOD com análise contínua de frame-pacing para manter partidas de 50 jogadores e lobby natalino 8K sempre lisos',
   ],
 } as const;
 export const GAME_SLUG = 'mini-hero-pro';

@@ -60,6 +60,7 @@ interface SpatialVehicleEmitter {
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterComp: DynamicsCompressorNode | null = null;
+  private concussionFilter: BiquadFilterNode | null = null;
   private masterGain: GainNode | null = null;
   private footstepsBus: GainNode | null = null;
   private vehiclesBus: GainNode | null = null;
@@ -245,11 +246,17 @@ export class SoundEngine {
         comp.ratio.value = 6.5;
         comp.attack.value = 0.0015;
         comp.release.value = 0.14;
+        const concFilter = this.ctx.createBiquadFilter();
+        concFilter.type = 'lowpass';
+        concFilter.Q.value = 0.7;
+        concFilter.frequency.value = 20000;
         const mg = this.ctx.createGain();
         mg.gain.value = 0.94;
-        comp.connect(mg);
+        comp.connect(concFilter);
+        concFilter.connect(mg);
         mg.connect(this.ctx.destination);
         this.masterComp = comp;
+        this.concussionFilter = concFilter;
         this.masterGain = mg;
 
         // Dedicated multi-layer category mix buses feeding the master dynamics bus
@@ -458,9 +465,9 @@ export class SoundEngine {
     const delaySec = distMeters > 10 ? Math.min(0.28, (distMeters - 10) / 343) : 0;
     const occ = Math.max(0, Math.min(1, occlusion));
 
-    // Lightweight 3D Web Audio PannerNode ('equalpower' avoids binaural HRTF convolution choke on mobile/browsers)
+    // True binaural 3D HRTF on desktop/headphones; fast equalpower on mobile for zero audio-thread stutter
     const panner = c.createPanner();
-    panner.panningModel = 'equalpower';
+    panner.panningModel = this.isMobileAudio ? 'equalpower' : 'HRTF';
     panner.distanceModel = 'inverse';
     panner.refDistance = refDistance;
     panner.maxDistance = maxDistance;
@@ -3521,6 +3528,79 @@ export class SoundEngine {
     }
   }
 
+  /**
+   * Triggers a realistic concussive ear-ducking low-pass sweep on the master bus
+   * when an explosion detonates close to the player (smooth recovery back to 20kHz).
+   */
+  public triggerExplosionConcussion(intensity: number): void {
+    if (!this.enabled || !this.ctx || !this.concussionFilter) return;
+    const k = Math.max(0.15, Math.min(1, intensity));
+    try {
+      const now = this.ctx.currentTime;
+      const f = this.concussionFilter.frequency;
+      const dipHz = Math.max(680, 3200 - k * 2350);
+      const recoverSec = 0.65 + k * 1.15;
+      f.cancelScheduledValues(now);
+      f.setValueAtTime(Math.min(f.value, 18000), now);
+      f.exponentialRampToValueAtTime(dipHz, now + 0.045);
+      f.exponentialRampToValueAtTime(20000, now + recoverSec);
+    } catch {
+      // ignore audio lock
+    }
+  }
+
+  /**
+   * High-definition tactical headshot acoustic confirmation:
+   * metallic ballistic helmet dink + crisp upper harmonic + tight low chest punch.
+   */
+  public playHeadshotConfirm(): void {
+    if (!this.enabled) return;
+    try {
+      const c = this.getCtx();
+      const dest = this.getDest();
+      if (!c || !dest) return;
+      const t = c.currentTime;
+
+      const dink1 = c.createOscillator();
+      const g1 = c.createGain();
+      dink1.type = 'triangle';
+      dink1.frequency.setValueAtTime(2420, t);
+      dink1.frequency.exponentialRampToValueAtTime(1680, t + 0.075);
+      g1.gain.setValueAtTime(0.16, t);
+      g1.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
+      dink1.connect(g1);
+      g1.connect(dest);
+      dink1.start(t);
+      dink1.stop(t + 0.09);
+
+      const dink2 = c.createOscillator();
+      const g2 = c.createGain();
+      dink2.type = 'sine';
+      dink2.frequency.setValueAtTime(3620, t + 0.014);
+      dink2.frequency.exponentialRampToValueAtTime(2890, t + 0.095);
+      g2.gain.setValueAtTime(0.11, t + 0.014);
+      g2.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+      dink2.connect(g2);
+      g2.connect(dest);
+      dink2.start(t + 0.014);
+      dink2.stop(t + 0.115);
+
+      const punch = c.createOscillator();
+      const gp = c.createGain();
+      punch.type = 'sine';
+      punch.frequency.setValueAtTime(175, t);
+      punch.frequency.exponentialRampToValueAtTime(52, t + 0.065);
+      gp.gain.setValueAtTime(0.18, t);
+      gp.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+      punch.connect(gp);
+      gp.connect(dest);
+      punch.start(t);
+      punch.stop(t + 0.075);
+    } catch {
+      // ignore
+    }
+  }
+
   public dispose(): void {
     this.setLobbyMusic(false);
     this.setAmbience(false);
@@ -3530,6 +3610,7 @@ export class SoundEngine {
     if (this.ctx) {
       void this.ctx.close().catch(() => {});
       this.ctx = null;
+      this.concussionFilter = null;
     }
   }
 }

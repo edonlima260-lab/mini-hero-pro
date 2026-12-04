@@ -14,11 +14,13 @@ import {
   unityCharacterWeatherUniforms,
 } from './unityHdrpRig';
 import {
+  FramePacingGovernor,
   StormLightningState,
   computeTimeOfDayWarmth,
   snapDirectionalShadowTexels,
   stepStormLightning,
 } from './engineCore';
+import { TacticalHaptics } from './haptics';
 import { AssetManager, AssetManagerStats, MatchCullLists } from './assetManager';
 import { LobbyHangarStage } from './lobbyHangar';
 import { isIosDevice } from '../utils/mobileMedia';
@@ -261,6 +263,11 @@ interface Actor {
   targetY?: number;
   targetZ?: number;
   targetYaw?: number;
+  netVx?: number;
+  netVy?: number;
+  netVz?: number;
+  netLastAt?: number;
+  netInterval?: number;
   remoteAir?: 0 | 1 | 2 | 3;
   remoteCr?: number;
   remoteLookKey?: string;
@@ -700,6 +707,12 @@ export class GameEngine {
   private camShake = 0;
   private chromaImpulse = 0;
   private impactPulse = 0;
+  private shockwavePulse = 0;
+  private adsDofBlend = 0;
+  private readonly _shockScreen = new THREE.Vector2(0.5, 0.5);
+  private readonly _shockProj = new THREE.Vector3();
+  private readonly haptics = new TacticalHaptics();
+  private readonly framePacing = new FramePacingGovernor();
   private currentRainAlpha = 0;
   private speedFocusBlend = 0;
   private lowHpBlend = 0;
@@ -2119,10 +2132,26 @@ export class GameEngine {
       const vol = Math.max(0.05, atten) * baseVol;
       this.sound.explosion(vol, sp.pan, sp.dist);
     }
-    if (sp.dist < 36) {
-      const shock = 1 - sp.dist / 36;
+    if (sp.dist < 38) {
+      const shock = 1 - sp.dist / 38;
       this.camShake = Math.min(1, this.camShake + shock * 0.85);
       this.chromaImpulse = Math.min(1, this.chromaImpulse + shock * 0.65);
+      this.shockwavePulse = Math.max(this.shockwavePulse, Math.min(1, shock * 1.15));
+      const groundY = this.world.groundHeight(ex, ez) + 1.0;
+      this._shockProj.set(ex, groundY, ez).project(this.camera);
+      if (this._shockProj.z >= -1 && this._shockProj.z <= 1) {
+        this._shockScreen.set(
+          Math.max(0.05, Math.min(0.95, this._shockProj.x * 0.5 + 0.5)),
+          Math.max(0.05, Math.min(0.95, this._shockProj.y * 0.5 + 0.5)),
+        );
+      } else {
+        this._shockScreen.set(0.5, 0.5);
+      }
+      if (sp.dist < 28) {
+        this.sound.triggerExplosionConcussion(shock);
+      }
+      this.haptics.enabled = Boolean(this.loadout.vb);
+      this.haptics.explosion(shock);
     }
   }
 
@@ -5881,6 +5910,17 @@ export class GameEngine {
         }
         if (isHead || hitOpts.isLethal) {
           this.impactPulse = Math.min(1, this.impactPulse + (isHead ? 0.65 : 0.48));
+          this.haptics.enabled = Boolean(this.loadout.vb);
+          if (isHead) {
+            this.sound.playHeadshotConfirm();
+            this.haptics.headshot();
+          } else if (hitOpts.isLethal) {
+            this.haptics.elimination();
+          }
+        }
+        if (willBreakArmor) {
+          this.haptics.enabled = Boolean(this.loadout.vb);
+          this.haptics.armorBreak();
         }
         if (this.activeRoomId && this.mpClient?.isConnected()) {
           this.mpClient.sendHit(
@@ -5924,9 +5964,18 @@ export class GameEngine {
       }
       if (isHead || isLethal) {
         this.impactPulse = Math.min(1, this.impactPulse + (isHead ? 0.65 : 0.48));
+        this.haptics.enabled = Boolean(this.loadout.vb);
+        if (isHead) {
+          this.sound.playHeadshotConfirm();
+          this.haptics.headshot();
+        } else if (isLethal) {
+          this.haptics.elimination();
+        }
       }
       if (enemyArmorBroken) {
         this.sound.playArmorBreak();
+        this.haptics.enabled = Boolean(this.loadout.vb);
+        this.haptics.armorBreak();
       }
     } else if (e === this.player && by && dmg >= 1) {
       this.callbacks.onDamageNumber({
@@ -5944,6 +5993,7 @@ export class GameEngine {
 
     if (e === this.player && dmg >= 1) {
       const prevAr = this.player.ar;
+      this.haptics.enabled = Boolean(this.loadout.vb);
       if (by && this.player.ar > 0) {
         const absorbed = Math.min(this.player.ar, dmg * 0.7);
         this.player.ar -= absorbed;
@@ -5951,6 +6001,7 @@ export class GameEngine {
         if (prevAr > 0 && this.player.ar <= 0.01) {
           this.player.ar = 0;
           this.sound.playArmorBreak();
+          this.haptics.armorBreak();
           this.chromaImpulse = Math.min(1, this.chromaImpulse + 0.55);
           this.camShake = Math.min(1, this.camShake + 0.35);
         } else {
@@ -5962,7 +6013,7 @@ export class GameEngine {
         this.stopReconDrone('🛸 Dano recebido! Controle do drone encerrado');
       }
       this.sound.tone(130, 0.15, 'square', 0.15);
-      if (navigator.vibrate && this.loadout.vb) navigator.vibrate(40);
+      this.haptics.incomingHit(dmg);
       if (by) {
         this.damageDirRad = -(Math.atan2(-(by.x - this.player.x), -(by.z - this.player.z)) - this.player.yaw);
         this.damageDirTimer = 0.7;
@@ -6324,6 +6375,8 @@ export class GameEngine {
     }
     const silOn = this.playerHasSilencer && this.playerSilencerActive && canWeaponUseSilencer(p.w);
     this.sound.gunshot(p.w, silOn, 1, 0, 0);
+    this.haptics.enabled = Boolean(this.loadout.vb);
+    this.haptics.weaponFire(p.w, silOn);
     if (!this.trainingMode && !this.activeCustomRules?.infiniteAmmo) {
       amArr[p.w]--;
     }
@@ -6703,6 +6756,8 @@ export class GameEngine {
     this.slideCooldown = 1.25;
     p.cr = 1;
     this.sound.playSlide();
+    this.haptics.enabled = Boolean(this.loadout.vb);
+    this.haptics.movementAction();
     this.spawnParticles(_v2.set(p.x, p.y + 0.15, p.z), 0xcbd5e1, 9, 4.2);
     this.emitHud();
   }
@@ -9916,6 +9971,8 @@ export class GameEngine {
             p.cr = 0;
             this.slideTimer = 0;
             this.sound.playVault();
+            this.haptics.enabled = Boolean(this.loadout.vb);
+            this.haptics.movementAction();
           } else if (!p.cr || this.slideTimer > 0) {
             p.cr = 0;
             this.slideTimer = 0;
@@ -10317,19 +10374,34 @@ export class GameEngine {
         }
       }
       if (e.remoteId) {
-        const tx = e.targetX ?? e.x;
-        const ty = e.targetY ?? e.y;
-        const tz = e.targetZ ?? e.z;
+        // Predictive Dead-Reckoning Netcode Interpolation (velocity-extrapolated + jitter-damped)
+        const baseTx = e.targetX ?? e.x;
+        const baseTy = e.targetY ?? e.y;
+        const baseTz = e.targetZ ?? e.z;
+        const sincePkt =
+          e.netLastAt !== undefined ? Math.max(0, Math.min(0.14, this.matchTime - e.netLastAt)) : 0;
+        const velDecay = Math.exp(-sincePkt * 6.5);
+        const tx = baseTx + (e.netVx ?? 0) * sincePkt * velDecay;
+        const ty = baseTy + (e.netVy ?? 0) * sincePkt * velDecay;
+        const tz = baseTz + (e.netVz ?? 0) * sincePkt * velDecay;
         const prevX = e.x;
         const prevZ = e.z;
-        const lerpF = Math.min(1, dt * 14);
-        e.x = THREE.MathUtils.lerp(e.x, tx, lerpF);
-        e.y = THREE.MathUtils.lerp(e.y, ty, lerpF);
-        e.z = THREE.MathUtils.lerp(e.z, tz, lerpF);
+        const errSq = (tx - e.x) * (tx - e.x) + (tz - e.z) * (tz - e.z);
+        if (errSq > 324) {
+          // Instant snap on teleports / respawn jumps (>18m)
+          e.x = baseTx;
+          e.y = baseTy;
+          e.z = baseTz;
+        } else {
+          const smoothLambda = Math.max(10, Math.min(20, 1.35 / Math.max(0.055, e.netInterval ?? 0.08)));
+          e.x = THREE.MathUtils.damp(e.x, tx, smoothLambda, dt);
+          e.y = THREE.MathUtils.damp(e.y, ty, smoothLambda + 2, dt);
+          e.z = THREE.MathUtils.damp(e.z, tz, smoothLambda, dt);
+        }
         if (typeof e.targetYaw === 'number') {
           let diff = ((e.targetYaw - e.yaw + Math.PI) % (Math.PI * 2)) - Math.PI;
           if (diff < -Math.PI) diff += Math.PI * 2;
-          e.yaw += diff * Math.min(1, dt * 14);
+          e.yaw += diff * (1 - Math.exp(-16 * dt));
         }
         const rDx = e.x - prevX;
         const rDz = e.z - prevZ;
@@ -11267,14 +11339,24 @@ export class GameEngine {
           // Target is behind a wall/cover: advance & flank around cover instead of firing into brick
           mv = true;
           strafe = e.strafeSign * 3.1;
+        } else if (e.hp < 34 && (e.med > 0 || activeFireDist > 12)) {
+          // Tactical Low-HP Evasive Disengage: retreat diagonally while zig-zagging toward cover
+          yw = aimYaw + Math.PI + e.strafeSign * 0.58;
+          mv = true;
+          strafe = e.strafeSign * 3.9;
         } else if (isRankedEnemy) {
           if (activeFireDist < 12) mv = false;
-          if (activeFireDist < 38) strafe = e.strafeSign * 3.5;
+          if (activeFireDist < 38) strafe = e.strafeSign * ((e.flinchTimer ?? 0) > 0 ? 4.2 : 3.5);
         } else if (activeFireDist < 16) {
           mv = false;
           strafe = e.strafeSign * 2.8;
         } else if (activeFireDist < 34) {
           strafe = e.strafeSign * 2.1;
+        }
+        // Reactive juke flip when taking fire so gunfights stay dynamic
+        if ((e.flinchTimer ?? 0) > 0.14 && e.strafeTimer > 0.35) {
+          e.strafeSign = -e.strafeSign;
+          e.strafeTimer = rnd(0.32, 0.72);
         }
       } else if (e.botLootKind && typeof e.botLootX === 'number' && typeof e.botLootZ === 'number') {
         yw = Math.atan2(-(e.botLootX - e.x), -(e.botLootZ - e.z));
@@ -12209,6 +12291,26 @@ export class GameEngine {
       if (rp.nick) actor.n = rp.nick;
       actor.team = isAlly ? 0 : this.clashActive ? 1 : actor.team || 900;
       if (actor.nameSprite) actor.nameSprite.visible = !isAlly;
+      const prevTx = actor.targetX ?? actor.x;
+      const prevTy = actor.targetY ?? actor.y;
+      const prevTz = actor.targetZ ?? actor.z;
+      const pktDt =
+        actor.netLastAt !== undefined ? Math.max(0.03, Math.min(0.45, this.matchTime - actor.netLastAt)) : 0.08;
+      const jumpDist = Math.hypot(rp.x - prevTx, rp.z - prevTz);
+      if (jumpDist > 18) {
+        actor.netVx = 0;
+        actor.netVy = 0;
+        actor.netVz = 0;
+      } else {
+        const rawVx = Math.max(-28, Math.min(28, (rp.x - prevTx) / pktDt));
+        const rawVy = Math.max(-35, Math.min(35, (rp.y - prevTy) / pktDt));
+        const rawVz = Math.max(-28, Math.min(28, (rp.z - prevTz) / pktDt));
+        actor.netVx = (actor.netVx ?? rawVx) * 0.35 + rawVx * 0.65;
+        actor.netVy = (actor.netVy ?? rawVy) * 0.35 + rawVy * 0.65;
+        actor.netVz = (actor.netVz ?? rawVz) * 0.35 + rawVz * 0.65;
+      }
+      actor.netInterval = (actor.netInterval ?? pktDt) * 0.7 + pktDt * 0.3;
+      actor.netLastAt = this.matchTime;
       actor.targetX = rp.x;
       actor.targetY = rp.y;
       actor.targetZ = rp.z;
@@ -12284,15 +12386,17 @@ export class GameEngine {
     const prevAr = this.player.ar;
     this.player.hp = Math.max(0, ev.hp);
     this.player.ar = Math.max(0, ev.armor);
+    this.haptics.enabled = Boolean(this.loadout.vb);
     if (prevAr > 0 && this.player.ar <= 0.01) {
       this.sound.playArmorBreak();
+      this.haptics.armorBreak();
       this.chromaImpulse = Math.min(1, this.chromaImpulse + 0.55);
     }
     this.damageFlash = 0.58;
     this.camShake = Math.min(1, this.camShake + Math.min(0.45, ev.damage * 0.015));
     this.chromaImpulse = Math.min(1, this.chromaImpulse + Math.min(0.7, ev.damage * 0.02));
     this.sound.tone(130, 0.15, 'square', 0.15);
-    if (navigator.vibrate && this.loadout.vb) navigator.vibrate(45);
+    this.haptics.incomingHit(ev.damage);
     this.callbacks.onDamageNumber({
       id: this.dmgCounter++,
       x: (rnd(-0.14, 0.14) * 0.5 + 0.5) * window.innerWidth,
@@ -12352,8 +12456,14 @@ export class GameEngine {
       this.killBannerGoldenSkull = isRoyaleLegendaryKill;
       this.killBannerSkinName = isRoyaleLegendaryKill ? killerSkin?.n || '' : '';
       this.spectatorsCount = Math.min(8, this.spectatorsCount + 1);
-      if (ev.isHeadshot) this.headshots++;
+      if (ev.isHeadshot) {
+        this.headshots++;
+        this.sound.playHeadshotConfirm();
+      }
       this.impactPulse = Math.min(1, this.impactPulse + (ev.isHeadshot ? 0.72 : 0.52));
+      this.haptics.enabled = Boolean(this.loadout.vb);
+      if (ev.isHeadshot) this.haptics.headshot();
+      else this.haptics.elimination();
       this.setBanner(`☠ ${ev.victimNick} eliminado · ${this.kills} abate${this.kills > 1 ? 's' : ''}`);
       this.sound.killStinger();
       if (isRoyaleLegendaryKill) {
@@ -15655,7 +15765,10 @@ export class GameEngine {
             }
           }
 
-          // Anti-Stutter Dynamic Resolution Scaling with strict 6s cooldown & hysteresis (prevents FBO resize freezes!)
+          const targetFpsGoal = this.loadout.targetFps ?? 120;
+          this.framePacing.sample(1 / Math.max(15, measuredFps), avgWorkMs);
+
+          // Anti-Stutter Dynamic Resolution Scaling with EWMA thermal headroom & strict 6s cooldown
           if (this.drsCooldown > 0) {
             this.drsCooldown = Math.max(0, this.drsCooldown - this.fpsAccum);
           }
@@ -15667,9 +15780,10 @@ export class GameEngine {
           } else if (this.landingGraceTimer <= 0 && this.drsCooldown <= 0) {
             const minDrs = isMobileGpu ? (this.inMatch ? 0.60 : 0.66) : this.perfAutoTier >= 1 ? 0.72 : 0.80;
             const dropNeeded = this.inMatch
-              ? measuredFps < 46 || avgWorkMs > 14.5
+              ? measuredFps < 46 || avgWorkMs > 14.5 || this.framePacing.isUnderThermalStress(targetFpsGoal)
               : measuredFps < 44 || (isMobileGpu && avgWorkMs > 14.0);
-            const canRecover = measuredFps >= 58 && avgWorkMs < 7.5;
+            const canRecover =
+              measuredFps >= 58 && avgWorkMs < 7.5 && this.framePacing.hasHeadroom(Math.min(60, targetFpsGoal));
 
             if (dropNeeded && this.drs > minDrs) {
               this.drsHighCount = 0;
@@ -15989,6 +16103,9 @@ export class GameEngine {
         inCombatLive && this.isScoped() && (this.playerScopeVariant === 4 || this.playerScopeVariant === 5) ? 1 : 0;
       this.thermalBlend = THREE.MathUtils.damp(this.thermalBlend, targetThermal, 14, dt);
       this.impactPulse = THREE.MathUtils.damp(this.impactPulse, 0, 11, dt);
+      this.shockwavePulse = Math.max(0, this.shockwavePulse - dt * 1.95);
+      const targetAdsDof = inCombatLive && pNow!.ads && !this.thermalBlend ? 0.72 : 0;
+      this.adsDofBlend = THREE.MathUtils.damp(this.adsDofBlend, targetAdsDof, 12, dt);
 
       if (this.tacticalPostPass && this.tacticalPostPass.enabled) {
         const u = this.tacticalPostPass.uniforms;
@@ -16000,6 +16117,9 @@ export class GameEngine {
         u.uLowHp.value = this.lowHpBlend;
         u.uThermal.value = this.thermalBlend;
         u.uImpactPulse.value = inCombatLive ? this.impactPulse : 0;
+        u.uShockwave.value = inCombatLive ? this.shockwavePulse : 0;
+        u.uShockCenter.value.copy(this._shockScreen);
+        u.uAdsDof.value = inCombatLive && maxGfxOn ? this.adsDofBlend : 0;
         u.uRainLens.value = this.inMatch ? this.currentRainAlpha * (1 - this.indoorReverbBlend * 0.92) : 0;
         const climateWarmBias =
           activeWx === 1 ? 0.36 : activeWx === 0 ? 0.08 : activeWx === 4 ? -0.26 : activeWx === 2 ? -0.14 : -0.06;

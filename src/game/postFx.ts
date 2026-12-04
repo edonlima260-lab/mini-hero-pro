@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 
 /**
- * Single-pass Unity 6 Volume Stack (HDRP 17 / URP 17) Post-Processing Shader:
- * - Unity 6 STP / RCAS Contrast-Adaptive Sharpening + Local Cavity Micro-Contrast
- * - Unity 6 Volumetric Sun Shafts (5-tap crepuscular scatter) + Screen-Space Anamorphic Lens Flare
- * - Unity 6 AgX/ACES Split-Tone Color Grading (warm golden sunlit mids + cool atmospheric shadows)
- * - Optical HDR highlight halation on Evo weapons, visors, muzzle flashes & reflections
- * - Dynamic combat Chromatic Aberration impulse, sprint speed focus & low-HP adrenaline crimson rim
+ * Single-pass Next-Gen Engine 8.0 Optical Post-Processing Shader:
+ * - Hybrid Edge-Aware Sub-Pixel Anti-Aliasing (FXAA-lite) + RCAS Contrast-Adaptive Sharpening
+ * - True AgX Filmic Highlight Roll-Off (preserves natural fire, muzzle flash & Evo skin color fidelity)
+ * - Local Cavity Micro-AO Clarity + Optical HDR Highlight Halation
+ * - Volumetric Sun Shafts (crepuscular scatter) + Screen-Space Anamorphic Lens Flare
+ * - Physical Radial Blast Shockwave Air-Refraction Ring (uShockwave) + ADS Optical Peripheral DoF (uAdsDof)
+ * - Dynamic Combat Chromatic Aberration, Sprint Speed Focus, Rain Lens Beads & Low-HP Adrenaline Rim
  * - Military FLIR Infrared Thermal Vision (4x / 8x Thermal Scopes) + Anti-banding micro-dither
  */
 export const TacticalPostShader = {
@@ -27,6 +28,9 @@ export const TacticalPostShader = {
     uImpactPulse: { value: 0.0 },
     uRainLens: { value: 0.0 },
     uWarmth: { value: 0.04 },
+    uShockwave: { value: 0.0 },
+    uShockCenter: { value: new THREE.Vector2(0.5, 0.5) },
+    uAdsDof: { value: 0.0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -53,6 +57,9 @@ export const TacticalPostShader = {
     uniform float uImpactPulse;
     uniform float uRainLens;
     uniform float uWarmth;
+    uniform float uShockwave;
+    uniform vec2 uShockCenter;
+    uniform float uAdsDof;
     varying vec2 vUv;
 
     float hash12(vec2 p) {
@@ -61,20 +68,47 @@ export const TacticalPostShader = {
       return fract((p3.x + p3.y) * p3.z);
     }
 
+    // Calibrated AgX-inspired highlight desaturation roll-off (eliminates harsh neon clipping on fire/explosions)
+    vec3 agxHighlightRollOff(vec3 c) {
+      float peak = max(c.r, max(c.g, c.b));
+      if (peak <= 0.88) return c;
+      float excess = peak - 0.88;
+      float compressed = 0.88 + excess / (1.0 + excess * 0.85);
+      float desat = smoothstep(0.92, 2.2, peak) * 0.36;
+      vec3 scaled = c * (compressed / max(peak, 0.0001));
+      float luma = dot(scaled, vec3(0.2126, 0.7152, 0.0722));
+      return mix(scaled, vec3(luma), desat);
+    }
+
     void main() {
       vec2 texel = 1.0 / max(uResolution, vec2(1.0));
       vec2 centered = vUv - 0.5;
       float dist = length(centered);
+      vec2 aspect = vec2(uResolution.x / max(uResolution.y, 1.0), 1.0);
 
-      // 1. Dynamic Radial Chromatic Aberration + Sprint/Skydive peripheral micro-zoom + Rain Lens refraction
+      // 1. Dynamic Radial Chromatic Aberration + Explosion Air-Shockwave Ring + Rain Lens Refraction
       float radialWeight = smoothstep(0.14, 0.78, dist);
-      float ca = (uChroma * 0.0085 + uSpeedFocus * 0.0022 + uImpactPulse * 0.0024) * radialWeight;
+      float ca = (uChroma * 0.0085 + uSpeedFocus * 0.0022 + uImpactPulse * 0.0024 + uShockwave * 0.0065) * radialWeight;
       vec2 dir = dist > 0.0001 ? (centered / dist) : vec2(0.0);
 
       vec2 sampleCoord = vUv;
+
+      // Physical expanding air-pressure shockwave distortion ring on nearby explosions
+      if (uShockwave > 0.01) {
+        vec2 swVec = (vUv - uShockCenter) * aspect;
+        float swDist = length(swVec);
+        float ringRadius = (1.0 - uShockwave) * 0.82;
+        float ringBand = exp(-pow((swDist - ringRadius) * 14.0, 2.0));
+        vec2 swDir = swDist > 0.0001 ? (swVec / swDist) : dir;
+        sampleCoord = clamp(
+          sampleCoord + swDir * ringBand * uShockwave * 0.018 / aspect,
+          vec2(0.002),
+          vec2(0.998)
+        );
+      }
+
       float rainSpec = 0.0;
       if (uRainLens > 0.05 && dist > 0.18) {
-        // Multi-scale procedural raindrop beads sliding down the camera lens
         vec2 uvGrid1 = vec2(vUv.x * 16.0, vUv.y * 8.5 + uTime * 0.42);
         vec2 cell1 = floor(uvGrid1);
         vec2 f1 = fract(uvGrid1) - 0.5;
@@ -100,9 +134,9 @@ export const TacticalPostShader = {
       vec4 centerSample = texture2D(tDiffuse, sampleCoord);
       vec3 col;
       if (ca > 0.00015) {
-        col.r = texture2D(tDiffuse, sampleCoord + dir * ca).r;
+        col.r = texture2D(tDiffuse, clamp(sampleCoord + dir * ca, vec2(0.001), vec2(0.999))).r;
         col.g = centerSample.g;
-        col.b = texture2D(tDiffuse, sampleCoord - dir * ca).b;
+        col.b = texture2D(tDiffuse, clamp(sampleCoord - dir * ca, vec2(0.001), vec2(0.999))).b;
       } else {
         col = centerSample.rgb;
       }
@@ -110,34 +144,66 @@ export const TacticalPostShader = {
         col += vec3(0.78, 0.88, 1.0) * rainSpec;
       }
 
-      // 2. Engine 5.0 STP / RCAS Sharpening + Local Cavity Micro-AO Clarity + HDR Highlight Halation
-      if (uSharpness > 0.001) {
+      // 2. Hybrid Sub-Pixel Edge Anti-Aliasing (FXAA-lite) + RCAS Sharpening + Cavity Micro-AO + HDR Halation
+      if (uSharpness > 0.001 || uAdsDof > 0.02) {
         vec3 n = texture2D(tDiffuse, sampleCoord + vec2(0.0, texel.y)).rgb;
         vec3 s = texture2D(tDiffuse, sampleCoord - vec2(0.0, texel.y)).rgb;
         vec3 e = texture2D(tDiffuse, sampleCoord + vec2(texel.x, 0.0)).rgb;
         vec3 w = texture2D(tDiffuse, sampleCoord - vec2(texel.x, 0.0)).rgb;
         vec3 blur = (n + s + e + w) * 0.25;
-        vec3 highPass = col - blur;
 
-        // RCAS adaptive edge clamp prevents sky ringing while crisping characters, weapons & architecture
-        float lumaEdge = dot(abs(highPass), vec3(0.299, 0.587, 0.114));
-        float adapt = uSharpness * (1.0 - smoothstep(0.08, 0.36, lumaEdge));
-        col = max(vec3(0.0), col + highPass * adapt * 1.64);
+        // Edge-aware sub-pixel AA: detects high-contrast silhouette staircases and blends smoothly along the edge tangent
+        const vec3 lumaW = vec3(0.2126, 0.7152, 0.0722);
+        float lC = dot(col, lumaW);
+        float lN = dot(n, lumaW);
+        float lS = dot(s, lumaW);
+        float lE = dot(e, lumaW);
+        float lW = dot(w, lumaW);
+        float lMax = max(lC, max(max(lN, lS), max(lE, lW)));
+        float lMin = min(lC, min(min(lN, lS), min(lE, lW)));
+        float lRange = lMax - lMin;
+        if (lRange > max(0.062, lMax * 0.145)) {
+          float horzEdge = abs((lN + lS) - 2.0 * lC);
+          float vertEdge = abs((lE + lW) - 2.0 * lC);
+          vec3 edgeBlend = horzEdge >= vertEdge ? (e + w) * 0.5 : (n + s) * 0.5;
+          float aaFactor = smoothstep(0.06, 0.26, lRange) * 0.28;
+          col = mix(col, edgeBlend, aaFactor);
+        }
 
-        // Local luminance-guided cavity micro-AO depth pop on crevices & mechanical armor seams
-        float centerLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-        float blurLuma = dot(blur, vec3(0.2126, 0.7152, 0.0722));
-        float cavityDark = clamp(blurLuma - centerLuma, 0.0, 0.25);
-        col *= (1.0 - cavityDark * 0.42 * uSharpness);
+        // ADS Optical Peripheral Depth-of-Field (subtle cinema bokeh outside the central sight line)
+        if (uAdsDof > 0.02 && dist > 0.22) {
+          float dofMask = smoothstep(0.22, 0.66, dist) * clamp(uAdsDof, 0.0, 1.0);
+          vec2 dOff = texel * (1.5 + dofMask * 2.1);
+          vec3 dBlur = (
+            texture2D(tDiffuse, sampleCoord + vec2(dOff.x, dOff.y)).rgb +
+            texture2D(tDiffuse, sampleCoord + vec2(-dOff.x, dOff.y)).rgb +
+            texture2D(tDiffuse, sampleCoord + vec2(dOff.x, -dOff.y)).rgb +
+            texture2D(tDiffuse, sampleCoord + vec2(-dOff.x, -dOff.y)).rgb
+          ) * 0.25;
+          col = mix(col, mix(blur, dBlur, 0.62), dofMask * 0.58);
+        }
 
-        // HDR optical halation on bright emissive/specular peaks (Evo weapons, visors, muzzle flashes, sun)
-        float bright = max(0.0, blurLuma - 0.74);
-        col += blur * vec3(1.06, 0.99, 0.90) * min(0.72, bright * 0.26 * uHdrBoost);
+        if (uSharpness > 0.001) {
+          vec3 highPass = col - blur;
+          float lumaEdge = dot(abs(highPass), vec3(0.299, 0.587, 0.114));
+          float dofSharpAtten = 1.0 - smoothstep(0.24, 0.64, dist) * clamp(uAdsDof, 0.0, 1.0) * 0.85;
+          float adapt = uSharpness * dofSharpAtten * (1.0 - smoothstep(0.08, 0.34, lumaEdge));
+          col = max(vec3(0.0), col + highPass * adapt * 1.62);
+
+          // Local luminance-guided cavity micro-AO depth pop on crevices & mechanical armor seams
+          float centerLuma = dot(col, lumaW);
+          float blurLuma = dot(blur, lumaW);
+          float cavityDark = clamp(blurLuma - centerLuma, 0.0, 0.25);
+          col *= (1.0 - cavityDark * 0.42 * uSharpness);
+
+          // HDR optical halation on bright emissive/specular peaks (Evo weapons, visors, muzzle flashes, sun)
+          float bright = max(0.0, blurLuma - 0.74);
+          col += blur * vec3(1.06, 0.99, 0.90) * min(0.72, bright * 0.26 * uHdrBoost);
+        }
       }
 
       // 3. Volumetric Sun Shafts + Screen-Space Anamorphic Lens Flare
       if (uSunGlare > 0.015) {
-        vec2 aspect = vec2(uResolution.x / max(uResolution.y, 1.0), 1.0);
         vec2 toSun = uSunScreenPos - vUv;
         float sunDist = length(toSun * aspect);
         float halo = exp(-sunDist * 4.2) * 0.18 + exp(-sunDist * 14.5) * 0.24;
@@ -169,11 +235,11 @@ export const TacticalPostShader = {
 
       // 4. Radial motion streaks during high-speed sprint/skydive/vehicle boost
       if (uSpeedFocus > 0.02 && radialWeight > 0.1) {
-        vec3 smear = texture2D(tDiffuse, sampleCoord - dir * (uSpeedFocus * 0.006 * radialWeight)).rgb;
+        vec3 smear = texture2D(tDiffuse, clamp(sampleCoord - dir * (uSpeedFocus * 0.006 * radialWeight), vec2(0.001), vec2(0.999))).rgb;
         col = mix(col, smear, uSpeedFocus * radialWeight * 0.28);
       }
 
-      // 5. Photorealistic Outdoor Filmic Split-Tone Color Grading (crisp natural sunlight + grounded cool shadows)
+      // 5. Photorealistic Outdoor Filmic Split-Tone Grading + AgX Highlight Desaturation Roll-Off
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
       float shadowMask = 1.0 - smoothstep(0.04, 0.44, luma);
       float highlightMask = smoothstep(0.46, 0.98, luma);
@@ -182,7 +248,7 @@ export const TacticalPostShader = {
       col *= mix(vec3(1.0), shadowTint, shadowMask * 0.52);
       col *= mix(vec3(1.0), highlightTint, highlightMask * 0.62);
 
-      // Natural vibrance-aware saturation (realistic foliage, sand & stucco without cartoon oversaturation)
+      // Natural vibrance-aware saturation
       float sat = mix(uSaturation, 0.56, uLowHp * 0.75);
       float maxC = max(col.r, max(col.g, col.b));
       float minC = min(col.r, min(col.g, col.b));
@@ -190,14 +256,14 @@ export const TacticalPostShader = {
       float vibranceFactor = mix(sat, 1.0 + (sat - 1.0) * 0.55, smoothstep(0.20, 0.75, curSat));
       col = mix(vec3(luma), col, vibranceFactor);
 
-      // Filmic S-curve micro-contrast preserving HDR headroom (> 1.0)
-      col = max(vec3(0.0), col);
+      // AgX highlight preservation + Filmic S-curve micro-contrast
+      col = agxHighlightRollOff(max(vec3(0.0), col));
       vec3 clamped = clamp(col, 0.0, 1.0);
-      col = mix(col, clamped * clamped * (3.0 - 2.0 * clamped) + max(vec3(0.0), col - 1.0), 0.18);
+      col = mix(col, clamped * clamped * (3.0 - 2.0 * clamped) + max(vec3(0.0), col - 1.0), 0.16);
 
       // 6. Tactical Vignette + Headshot/Kill Impact Rim + Low-HP Adrenaline Crimson Pulse
       float vig = smoothstep(0.42, 0.96, dist * 1.26);
-      float vigStrength = clamp(uVignette + uSpeedFocus * 0.16, 0.0, 0.65);
+      float vigStrength = clamp(uVignette + uSpeedFocus * 0.16 + uAdsDof * 0.12, 0.0, 0.68);
       col *= (1.0 - vig * vigStrength);
 
       if (uImpactPulse > 0.01) {

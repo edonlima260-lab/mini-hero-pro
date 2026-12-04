@@ -179,3 +179,40 @@ export function stepDampedSpring(
   state.value += state.velocity * safeDt;
   return state.value;
 }
+
+/**
+ * Zero-allocation EWMA Frame-Pacing & Thermal Headroom Governor.
+ * Tracks smoothed frame work time and stutter spikes so DRS & LOD scale cleanly
+ * without oscillating on single-frame GC/shader hiccups.
+ */
+export class FramePacingGovernor {
+  public ewmaFrameMs = 16.6;
+  public ewmaWorkMs = 6.0;
+  public stutterRatio = 0;
+
+  public sample(dtSec: number, workMs: number): void {
+    const frameMs = Math.min(85, Math.max(4, dtSec * 1000));
+    const safeWork = Math.min(60, Math.max(0.5, workMs));
+    this.ewmaFrameMs = this.ewmaFrameMs * 0.90 + frameMs * 0.10;
+    this.ewmaWorkMs = this.ewmaWorkMs * 0.88 + safeWork * 0.12;
+    const isSpike = frameMs > this.ewmaFrameMs * 1.55 && frameMs > 25;
+    this.stutterRatio = this.stutterRatio * 0.94 + (isSpike ? 0.06 : 0);
+  }
+
+  public isUnderThermalStress(targetFps: number): boolean {
+    const budgetMs = targetFps >= 90 ? 11.2 : 17.6;
+    return this.ewmaFrameMs > budgetMs * 1.18 || this.stutterRatio > 0.16;
+  }
+
+  public hasHeadroom(targetFps: number): boolean {
+    const budgetMs = targetFps >= 90 ? 10.0 : 16.2;
+    return this.ewmaFrameMs < budgetMs * 0.92 && this.ewmaWorkMs < budgetMs * 0.48 && this.stutterRatio < 0.03;
+  }
+
+  public reset(): void {
+    this.ewmaFrameMs = 16.6;
+    this.ewmaWorkMs = 6.0;
+    this.stutterRatio = 0;
+  }
+}
+

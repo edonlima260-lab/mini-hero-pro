@@ -274,6 +274,10 @@ export default function App() {
 
   const [mpConnected, setMpConnected] = useState(false);
   const [mpLatencyMs, setMpLatencyMs] = useState<number | null>(null);
+  const [mpJitterMs, setMpJitterMs] = useState(0);
+  const [mpStabilityPct, setMpStabilityPct] = useState(100);
+  const [mpFallbackHttp, setMpFallbackHttp] = useState(false);
+  const [lobbyFps, setLobbyFps] = useState(60);
   const [onlinePlayers, setOnlinePlayers] = useState<OnlinePlayerSummary[]>([]);
   const [incomingFriendReqs, setIncomingFriendReqs] = useState<IncomingFriendRequest[]>([]);
   const [incomingSquadInvites, setIncomingSquadInvites] = useState<IncomingSquadInvite[]>([]);
@@ -808,6 +812,20 @@ export default function App() {
     };
   }, [clearMatchmakingTimers]);
 
+  // Sample live engine FPS smoothly while in the Lobby (zero overhead during matches)
+  useEffect(() => {
+    if (phase !== 'lobby') return;
+    const sample = () => {
+      const val = engineRef.current?.getCurrentFps();
+      if (typeof val === 'number' && val > 0) {
+        setLobbyFps((prev) => (prev === val ? prev : val));
+      }
+    };
+    sample();
+    const id = window.setInterval(sample, 1000);
+    return () => window.clearInterval(id);
+  }, [phase]);
+
   // Multiplayer WebSocket Client (/ws/game)
   useEffect(() => {
     const mp = new MultiplayerClient(localPlayerId, {
@@ -858,6 +876,11 @@ export default function App() {
           if (prevTier !== nextTier || Math.abs(ms - prev) >= 2) return ms;
           return prev;
         });
+      },
+      onNetworkStats: (stats) => {
+        setMpJitterMs((prev) => (Math.abs(prev - stats.jitterMs) >= 1 ? stats.jitterMs : prev));
+        setMpStabilityPct((prev) => (Math.abs(prev - stats.stabilityPct) >= 2 ? stats.stabilityPct : prev));
+        setMpFallbackHttp((prev) => (prev === stats.fallbackHttp ? prev : stats.fallbackHttp));
       },
       onOnlinePlayers: (list) => {
         setOnlinePlayers(list);
@@ -2817,6 +2840,10 @@ export default function App() {
             unreadNotificationsCount={unreadNotificationsCount}
             mpConnected={mpConnected}
             mpLatencyMs={mpLatencyMs}
+            mpJitterMs={mpJitterMs}
+            mpStabilityPct={mpStabilityPct}
+            mpFallbackHttp={mpFallbackHttp}
+            lobbyFps={lobbyFps}
             onOpenNotifications={handleOpenNotifications}
             onCopyInviteLink={handleCopyInviteLink}
             onUpdateLoadout={handleUpdateLoadout}

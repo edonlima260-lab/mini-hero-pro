@@ -7145,7 +7145,7 @@ void main(){
     const movedSq = (camX - lastLodX) * (camX - lastLodX) + (camZ - lastLodZ) * (camZ - lastLodZ);
     const fwdDot = fwdX * lastFwdX + fwdY * lastFwdY + fwdZ * lastFwdZ;
     const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
-    const minCadenceMs = mobileTier >= 1 ? 260 : 180;
+    const minCadenceMs = mobileTier >= 1 ? 300 : 210;
     const settingsChanged =
       hideGroundFoliage !== lastHideFoliage ||
       Math.abs(lodMult - lastLodMult) >= 0.08 ||
@@ -7166,7 +7166,7 @@ void main(){
     if (!needsTrigger) {
       // Continue finishing any time-sliced Quadtree layers from the previous trigger (zero walking hitch!)
       if (pendingQuadtreeCursor >= 0 && pendingQuadtreeCursor < instLodLayers.length) {
-        const layersPerFrame = mobileTier >= 1 ? 3 : 5;
+        const layersPerFrame = mobileTier >= 1 ? 2 : 3;
         const endIdx = Math.min(instLodLayers.length, pendingQuadtreeCursor + layersPerFrame);
         for (let li = pendingQuadtreeCursor; li < endIdx; li++) {
           cullAndPackQuadtreeLayer(instLodLayers[li], sharedCullParams);

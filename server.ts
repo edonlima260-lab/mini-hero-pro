@@ -818,6 +818,11 @@ async function startServer(): Promise<void> {
   app.set('etag', false);
   app.use(express.json());
 
+  app.get('/api/ping', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.status(204).end();
+  });
+
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
@@ -3204,7 +3209,7 @@ export class ErrorOverlay extends BaseOverlay {
 
     const nowMs = Date.now();
     for (const player of onlinePlayers.values()) {
-      if (!player.alive && nowMs - player.lastActivityAt > 24000) {
+      if (!player.alive && nowMs - player.lastActivityAt > 45000) {
         removePlayerFromMatchRoom(player);
         leaveSquad(player);
         onlinePlayers.delete(player.playerId);
@@ -3217,7 +3222,7 @@ export class ErrorOverlay extends BaseOverlay {
         continue;
       }
       // Skip redundant WS control ping frames if client was recently active via net:ping or gameplay
-      if (nowMs - player.lastActivityAt <= 12000) {
+      if (nowMs - player.lastActivityAt <= 15000) {
         player.alive = true;
         continue;
       }
@@ -3228,7 +3233,7 @@ export class ErrorOverlay extends BaseOverlay {
         // ignore
       }
     }
-  }, 25000);
+  }, 18000);
 
   // Periodic memory & stale state garbage collection sweep (every 60s)
   const gcInterval = setInterval(() => {

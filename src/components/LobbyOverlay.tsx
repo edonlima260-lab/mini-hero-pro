@@ -165,6 +165,10 @@ interface LobbyOverlayProps {
   unreadNotificationsCount?: number;
   mpConnected?: boolean;
   mpLatencyMs?: number | null;
+  mpJitterMs?: number;
+  mpStabilityPct?: number;
+  mpFallbackHttp?: boolean;
+  lobbyFps?: number;
   onOpenNotifications?: () => void;
   onCopyInviteLink?: () => void;
   onUpdateLoadout: (next: LoadoutConfig) => void;
@@ -307,6 +311,10 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   unreadNotificationsCount = 0,
   mpConnected = false,
   mpLatencyMs = null,
+  mpJitterMs = 0,
+  mpStabilityPct = 100,
+  mpFallbackHttp = false,
+  lobbyFps = 60,
   onOpenNotifications,
   onCopyInviteLink,
   onUpdateLoadout,
@@ -1084,45 +1092,68 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
 
           {/* Top Right: Compact Hangar Utility Icons — Notifications, Graphics & Config ALWAYS Visible Inside Viewport */}
           <div className="pointer-events-auto flex items-center justify-end gap-1 sm:gap-1.5 min-w-0 shrink-0">
-            <div
-              title={
-                mpConnected
-                  ? `Servidor Ultra-Low Latency · ${onlinePlayersCount} jogadores${
-                      typeof mpLatencyMs === 'number'
-                        ? ` · Ping ${mpLatencyMs}ms (${
-                            mpLatencyMs <= 65
-                              ? 'ULTRA'
-                              : mpLatencyMs <= 120
-                                ? 'ÓTIMO'
-                                : mpLatencyMs <= 185
-                                  ? 'BOM'
-                                  : 'ALTO'
-                          })`
-                        : ''
-                    }`
-                  : 'Reconectando ao servidor multiplayer...'
-              }
-              className="hidden lg:flex items-center gap-1 h-8 lg:h-9 px-2 rounded-lg bg-[#080e1a]/92 border border-white/15 font-mono-num text-[10px] font-bold select-none"
-            >
-              <NetworkSignalBarsSvg pingMs={mpLatencyMs ?? null} connected={mpConnected} className="w-3.5 h-3 shrink-0" />
-              <span
-                className={
-                  !mpConnected
-                    ? 'text-rose-300'
-                    : typeof mpLatencyMs === 'number'
-                      ? mpLatencyMs <= 65
-                        ? 'text-emerald-300'
-                        : mpLatencyMs <= 120
-                          ? 'text-sky-300'
-                          : mpLatencyMs <= 185
-                            ? 'text-amber-300'
-                            : 'text-rose-300'
-                      : 'text-emerald-300'
-                }
-              >
-                {mpConnected ? (typeof mpLatencyMs === 'number' ? `${mpLatencyMs}ms` : 'OK') : 'OFF'}
-              </span>
-            </div>
+            {(() => {
+              const netReachable = mpConnected || (mpFallbackHttp && typeof mpLatencyMs === 'number');
+              const gfxLabel = ['BAIXO', 'MÉDIO', 'ALTO', 'ULTRA'][loadout.q] ?? 'ALTO';
+              const targetGoal = loadout.targetFps ?? 120;
+              const fpsTone =
+                lobbyFps >= (targetGoal >= 120 ? 85 : 55)
+                  ? 'text-emerald-300'
+                  : lobbyFps >= (targetGoal >= 120 ? 52 : 42)
+                    ? 'text-sky-300'
+                    : lobbyFps >= 32
+                      ? 'text-amber-300'
+                      : 'text-rose-300';
+              const pingTone = !netReachable
+                ? typeof mpLatencyMs === 'number'
+                  ? 'text-amber-300'
+                  : 'text-rose-300'
+                : typeof mpLatencyMs === 'number'
+                  ? mpLatencyMs <= 65
+                    ? 'text-emerald-300'
+                    : mpLatencyMs <= 120
+                      ? 'text-sky-300'
+                      : mpLatencyMs <= 185
+                        ? 'text-amber-300'
+                        : 'text-rose-300'
+                  : 'text-emerald-300';
+              const pingLabel =
+                typeof mpLatencyMs === 'number'
+                  ? `${mpLatencyMs}ms`
+                  : mpConnected
+                    ? 'OK'
+                    : 'RECON';
+              return (
+                <div
+                  title={`FPS Avançado: ${lobbyFps} FPS (${gfxLabel}) · ${
+                    netReachable
+                      ? `Servidor Ultra-Low Latency · ${onlinePlayersCount} jogadores${
+                          typeof mpLatencyMs === 'number'
+                            ? ` · Ping ${mpLatencyMs}ms (±${mpJitterMs}ms · ${mpStabilityPct}% estável)`
+                            : ''
+                        }${mpFallbackHttp ? ' · Rota HTTP Ativa' : ''}`
+                      : 'Reconectando automaticamente ao servidor...'
+                  }`}
+                  className="flex items-center gap-1.5 h-8 lg:h-9 px-2 rounded-lg bg-[#080e1a]/92 border border-white/15 font-mono-num text-[10px] font-bold select-none shrink-0"
+                >
+                  <span className={`inline-flex items-center gap-0.5 ${fpsTone}`}>
+                    <span>{lobbyFps}</span>
+                    <span className="text-[8.5px] opacity-80">FPS</span>
+                    <span className="hidden xl:inline text-[8px] px-1 py-0.2 rounded bg-white/8 text-slate-200/90 ml-0.5 tracking-wider">
+                      {gfxLabel}
+                    </span>
+                  </span>
+                  <span className="h-3 w-px bg-white/15" />
+                  <span className={`inline-flex items-center gap-1 ${pingTone}`}>
+                    <NetworkSignalBarsSvg pingMs={mpLatencyMs ?? null} connected={netReachable} className="w-3.5 h-3 shrink-0" />
+                    <span>{pingLabel}</span>
+                    {netReachable && typeof mpLatencyMs === 'number' && (
+                      <span className="hidden xl:inline text-[8.5px] opacity-75">±{mpJitterMs}</span>
+                    )}
+                  </span>
+                </div>
+              );
+            })()}
 
             {/* Google Auth & Cloud Sync Account Control */}
             <button

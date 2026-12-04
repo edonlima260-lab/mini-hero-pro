@@ -1458,58 +1458,89 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                       )}
                     </div>
                   )}
-                  {(loadout.fp || typeof hud.pingMs === 'number') && (
-                    <div
-                      title={`Meta: ${loadout.targetFps ?? 120} FPS · Res ${hud.renderResLabel}${
-                        typeof hud.pingMs === 'number'
-                          ? ` · Ping ${hud.pingMs}ms (${
-                              hud.pingMs <= 65
-                                ? 'ULTRA'
-                                : hud.pingMs <= 120
-                                  ? 'ÓTIMO'
-                                  : hud.pingMs <= 185
-                                    ? 'BOM'
-                                    : 'ALTO'
-                            })`
-                          : ''
-                      }`}
-                      className="px-2 py-0.5 rounded bg-[#080e1a]/95 border border-white/12 text-[10px] font-mono-num font-bold whitespace-nowrap flex items-center gap-1.5"
-                    >
-                      {loadout.fp && (
-                        <span
-                          className={
-                            hud.fps >= ((loadout.targetFps ?? 120) >= 120 ? 90 : 55)
-                              ? 'text-emerald-300'
-                              : hud.fps >= ((loadout.targetFps ?? 120) >= 120 ? 55 : 40)
-                                ? 'text-amber-300'
-                                : 'text-rose-300'
-                          }
-                        >
-                          {hud.fps}
-                          <span className="hidden sm:inline ml-0.5">FPS</span>
-                        </span>
-                      )}
-                      {typeof hud.pingMs === 'number' && (
-                        <span
-                          className={`${loadout.fp ? 'border-l border-white/15 pl-1.5' : ''} inline-flex items-center gap-1 ${
-                            hud.pingMs <= 65
-                              ? 'text-emerald-300'
-                              : hud.pingMs <= 120
-                                ? 'text-sky-300'
-                                : hud.pingMs <= 185
-                                  ? 'text-amber-300'
-                                  : 'text-rose-300'
-                          }`}
-                        >
-                          <NetworkSignalBarsSvg pingMs={hud.pingMs} connected className="w-3.5 h-3 shrink-0" />
-                          <span>{hud.pingMs}ms</span>
-                          <span className="hidden lg:inline text-[9px] uppercase tracking-wider opacity-85">
-                            {hud.pingMs <= 65 ? 'ULTRA' : hud.pingMs <= 120 ? 'PRO' : ''}
+                  {(() => {
+                    const targetGoal = hud.fpsTarget ?? loadout.targetFps ?? 120;
+                    const gfxTag = hud.graphicsTierLabel ?? (['BAIXO', 'MÉDIO', 'ALTO', 'ULTRA'][loadout.q] ?? 'ALTO');
+                    const hasPing = typeof hud.pingMs === 'number';
+                    const isConnectedNet = Boolean(hud.netConnected || hasPing);
+                    const jitterVal = hud.pingJitterMs ?? 0;
+                    const netStab = hud.netStabilityPct ?? 100;
+                    const fpsStab = hud.fpsStabilityPct ?? 98;
+                    const fpsTone =
+                      hud.fps >= (targetGoal >= 120 ? 85 : 55)
+                        ? 'text-emerald-300'
+                        : hud.fps >= (targetGoal >= 120 ? 55 : 44)
+                          ? 'text-sky-300'
+                          : hud.fps >= 34
+                            ? 'text-amber-300'
+                            : 'text-rose-300';
+                    const pingTone = !isConnectedNet
+                      ? 'text-amber-300'
+                      : hasPing
+                        ? hud.pingMs! <= 65
+                          ? 'text-emerald-300'
+                          : hud.pingMs! <= 120
+                            ? 'text-sky-300'
+                            : hud.pingMs! <= 185
+                              ? 'text-amber-300'
+                              : 'text-rose-300'
+                        : 'text-emerald-300';
+                    const pingTierTag = !isConnectedNet
+                      ? 'RECON'
+                      : hasPing
+                        ? hud.pingMs! <= 65
+                          ? 'ULTRA'
+                          : hud.pingMs! <= 120
+                            ? 'PRO'
+                            : hud.pingMs! <= 185
+                              ? 'BOM'
+                              : 'ALTO'
+                        : 'PRO';
+
+                    return (
+                      <div
+                        title={`FPS Avançado: ${hud.fps} FPS (Média ${hud.fpsAvg ?? hud.fps} · ${fpsStab}% estável · Gráfico ${gfxTag} · Res ${hud.renderResLabel})${
+                          hasPing
+                            ? ` · Ping Avançado: ${hud.pingMs}ms (±${jitterVal}ms · ${netStab}% · ${pingTierTag})`
+                            : ' · Reconectando rede...'
+                        }`}
+                        className="px-2 py-0.5 rounded bg-[#080e1a]/95 border border-white/15 text-[10px] font-mono-num font-bold whitespace-nowrap flex items-center gap-1.5 shadow-sm"
+                      >
+                        <span className={`inline-flex items-center gap-1 ${fpsTone}`}>
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                              hud.fpsQuality === 'ultra'
+                                ? 'bg-emerald-400'
+                                : hud.fpsQuality === 'pro'
+                                  ? 'bg-sky-400'
+                                  : hud.fpsQuality === 'boost'
+                                    ? 'bg-amber-400 animate-pulse'
+                                    : 'bg-amber-300'
+                            }`}
+                          />
+                          <span>{hud.fps}</span>
+                          <span className="text-[8.5px] opacity-80">FPS</span>
+                          <span className="hidden md:inline text-[8px] px-1 rounded bg-white/8 text-slate-200/90 tracking-wider">
+                            {gfxTag}
                           </span>
                         </span>
-                      )}
-                    </div>
-                  )}
+                        <span className={`border-l border-white/15 pl-1.5 inline-flex items-center gap-1 ${pingTone}`}>
+                          <NetworkSignalBarsSvg
+                            pingMs={hasPing ? hud.pingMs! : null}
+                            connected={isConnectedNet}
+                            className="w-3.5 h-3 shrink-0"
+                          />
+                          <span>{hasPing ? `${hud.pingMs}ms` : 'RECON'}</span>
+                          {hasPing && (
+                            <span className="hidden xl:inline text-[8.5px] opacity-75">±{jitterVal}</span>
+                          )}
+                          <span className="hidden lg:inline text-[8.5px] uppercase tracking-wider opacity-85">
+                            {pingTierTag}
+                          </span>
+                        </span>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             );

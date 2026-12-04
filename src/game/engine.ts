@@ -253,6 +253,8 @@ interface Actor {
   jumpTime: number;
   landTargetX: number;
   landTargetZ: number;
+  cachedGroundY?: number;
+  groundCacheTick?: number;
   ammoReserve: Record<AmmoCaliber, number>;
   canopy?: THREE.Object3D;
   parachuteOpenT?: number;
@@ -2172,6 +2174,10 @@ export class GameEngine {
     return this.assetManager.getStats();
   }
 
+  public getCurrentFps(): number {
+    return this.currentFps;
+  }
+
   private cullActiveMatchFrame(): void {
     if (!this.inMatch || !this.player) return;
     const p = this.player;
@@ -2185,6 +2191,14 @@ export class GameEngine {
     this.cullParity = (this.cullParity + 1) & 1;
     const cullPickupsNow = this.cullParity === 0;
     const isAirborneHigh = Boolean(p.air > 0 && this.camera.position.y > 28);
+    if (!cullPickupsNow && !p.air && this.cullListsScratch) {
+      const cdx = this.camera.position.x - this.lastCullCamX;
+      const cdz = this.camera.position.z - this.lastCullCamZ;
+      const dyaw = Math.abs(this.player.yaw - this.lastCullCamYaw);
+      if (cdx * cdx + cdz * cdz < 5.0 && dyaw < 0.055) {
+        return;
+      }
+    }
     this.lastCullCamX = this.camera.position.x;
     this.lastCullCamZ = this.camera.position.z;
     this.lastCullCamYaw = this.player.yaw;
@@ -10537,6 +10551,19 @@ export class GameEngine {
             e.parachuteOpenT = 0;
           }
         } else {
+          // Throttle distant airborne bots (>150m from camera) to 30Hz & skip expensive surfaceHeight collider scans until near touchdown!
+          let airDt = dt;
+          if (distCamSq > 22500) {
+            e.farStepAccum = (e.farStepAccum || 0) + dt;
+            if (((ai + this.aiTick) & 1) !== 0) {
+              continue;
+            }
+            airDt = Math.min(0.10, e.farStepAccum);
+            e.farStepAccum = 0;
+          } else {
+            e.farStepAccum = 0;
+          }
+
           const destX = e.team === 0 && p.air > 0 ? p.x + e.landTargetX : e.landTargetX;
           const destZ = e.team === 0 && p.air > 0 ? p.z + e.landTargetZ : e.landTargetZ;
           const tdx = destX - e.x;
@@ -10547,29 +10574,33 @@ export class GameEngine {
             const desiredSpd = Math.min(maxSteerSpeed, tdist * 1.1);
             const steerX = (tdx / tdist) * desiredSpd;
             const steerZ = (tdz / tdist) * desiredSpd;
-            e.ux += (steerX - e.ux) * Math.min(1, dt * 2.4);
-            e.uz += (steerZ - e.uz) * Math.min(1, dt * 2.4);
+            e.ux += (steerX - e.ux) * Math.min(1, airDt * 2.4);
+            e.uz += (steerZ - e.uz) * Math.min(1, airDt * 2.4);
           } else {
-            e.ux *= 1 - dt * 2.2;
-            e.uz *= 1 - dt * 2.2;
+            e.ux *= 1 - airDt * 2.2;
+            e.uz *= 1 - airDt * 2.2;
           }
-          e.x += e.ux * dt;
-          e.z += e.uz * dt;
+          e.x += e.ux * airDt;
+          e.z += e.uz * airDt;
           if (e.ux * e.ux + e.uz * e.uz > 4) {
             e.yaw = Math.atan2(-e.ux, -e.uz);
           }
           const tv = e.air === 2 ? -30 : -7.0;
-          e.vy += (tv - e.vy) * Math.min(1, dt * (e.air === 2 ? 1.3 : 2.6));
-          e.y += e.vy * dt;
-          const botGround = this.world.groundHeight(e.x, e.z);
+          e.vy += (tv - e.vy) * Math.min(1, airDt * (e.air === 2 ? 1.3 : 2.6));
+          e.y += e.vy * airDt;
+
+          if (e.cachedGroundY === undefined || ((ai + this.aiTick) & 7) === 0) {
+            e.cachedGroundY = this.world.groundHeight(e.x, e.z);
+          }
+          const botGround = e.cachedGroundY;
           if (e.air === 2 && e.y - botGround < 52) {
             e.air = 3;
             e.parachuteOpenT = 0;
           }
-          e.g.visible = distCamSq <= effVisSq * 1.6;
+          e.g.visible = distCamSq <= effVisSq * 1.5;
           e.g.rotation.order = 'YXZ';
           if (e.air === 3) {
-            e.parachuteOpenT = (e.parachuteOpenT ?? 0) + dt;
+            e.parachuteOpenT = (e.parachuteOpenT ?? 0) + airDt;
           }
           if (e.canopy) {
             e.canopy.visible = e.air === 3;
@@ -10579,11 +10610,11 @@ export class GameEngine {
               e.canopy.scale.set(botCs, botCs, botCs);
             }
           }
-          e.g.rotation.x = e.air === 2 ? -1.32 : THREE.MathUtils.damp(e.g.rotation.x, 0.04, 10, dt);
+          e.g.rotation.x = e.air === 2 ? -1.32 : THREE.MathUtils.damp(e.g.rotation.x, 0.04, 10, airDt);
           e.g.rotation.z = 0;
           if (e.g.visible) {
             let airLod: 0 | 1 | 2 = distCamSq <= charLod1Sq ? 0 : distCamSq <= charLod2Sq ? 1 : 2;
-            const maxAirLod0 = this.isEntryMobile || this.isCoarse ? 2 : 4;
+            const maxAirLod0 = this.isEntryMobile || this.isCoarse || this.perfAutoTier >= 1 ? 2 : 4;
             if (airLod === 0) {
               if (visibleLod0BotsUsed < maxAirLod0) {
                 visibleLod0BotsUsed++;
@@ -10593,7 +10624,7 @@ export class GameEngine {
             }
             setCharacterLod(e.g, airLod);
             if (airLod === 0 || (airLod === 1 && ((ai + this.aiTick) & 3) === 0)) {
-              _walkCtxBot.dt = airLod === 1 ? dt * 4 : dt;
+              _walkCtxBot.dt = airLod === 1 ? airDt * 4 : airDt;
               _walkCtxBot.air = true;
               _walkCtxBot.freefall = e.air === 2;
               _walkCtxBot.parachuting = e.air === 3;
@@ -10610,18 +10641,22 @@ export class GameEngine {
               this.animateCharacterWalk(e.g, false, this.matchTime * 11 + ai * 0.5, 0.75, false, false, _walkCtxBot);
             }
           }
-          const gy = this.world.surfaceHeight(e.x, e.z, e.y + 1.2);
-          if (e.y <= gy) {
-            e.y = gy;
-            e.vy = 0;
-            e.air = 0;
-            e.g.rotation.set(0, e.yaw, 0);
-            if (e.canopy) {
-              e.canopy.visible = false;
-              e.canopy.scale.set(1, 1, 1);
+          // Only query spatial building/roof surfaceHeight when within 16m of terrain (eliminates ~2,800 collider scans/sec during skydiving!)
+          if (e.y - botGround < 16) {
+            const gy = this.world.surfaceHeight(e.x, e.z, e.y + 1.2);
+            if (e.y <= gy) {
+              e.y = gy;
+              e.vy = 0;
+              e.air = 0;
+              e.cachedGroundY = undefined;
+              e.g.rotation.set(0, e.yaw, 0);
+              if (e.canopy) {
+                e.canopy.visible = false;
+                e.canopy.scale.set(1, 1, 1);
+              }
+              this.pushOut(e, 0.6);
+              e.y = this.world.surfaceHeight(e.x, e.z, e.y + 0.8);
             }
-            this.pushOut(e, 0.6);
-            e.y = this.world.surfaceHeight(e.x, e.z, e.y + 0.8);
           }
         }
         e.x = Math.max(5 - half, Math.min(half - 5, e.x));
@@ -10685,14 +10720,15 @@ export class GameEngine {
       }
 
       const isVeryFarBot = distPlayerSq > 16900; // > 130m from player
+      const mobileOrStress = this.isCoarse || this.isAndroid || this.isIos || this.perfAutoTier >= 1;
       let botDt = dt;
       if (isVeryFarBot && !this.clashActive) {
         e.farStepAccum = (e.farStepAccum || 0) + dt;
-        const farMod = this.isCoarse || this.isAndroid || this.isIos || this.perfAutoTier >= 1 ? 3 : 2;
+        const farMod = this.perfAutoTier >= 2 || this.isEntryMobile ? 4 : mobileOrStress ? 3 : 2;
         if ((ai + this.aiTick) % farMod !== 0) {
           continue;
         }
-        botDt = Math.min(0.14, e.farStepAccum);
+        botDt = Math.min(0.16, e.farStepAccum);
         e.farStepAccum = 0;
       } else {
         e.farStepAccum = 0;
@@ -10700,10 +10736,10 @@ export class GameEngine {
 
       const isFarBot = distPlayerSq > 8100;
       const runHeavyScan = isVeryFarBot
-        ? (ai + this.aiTick) % 12 === 0
+        ? (ai + this.aiTick) % (mobileOrStress ? 16 : 12) === 0
         : isFarBot
-          ? (ai + this.aiTick) % 7 === 0
-          : (ai + this.aiTick) % 4 === 0;
+          ? (ai + this.aiTick) % (mobileOrStress ? 9 : 7) === 0
+          : (ai + this.aiTick) % (mobileOrStress ? 5 : 4) === 0;
 
       // Full opportunistic map looting for ALL grounded bots (backpacks, consumables, crates, death boxes, drops, weapon upgrades)
       if (runHeavyScan) {
@@ -11827,9 +11863,9 @@ export class GameEngine {
       const sdx = p.x - this.lastShadowX;
       const sdz = p.z - this.lastShadowZ;
       const moveSq = sdx * sdx + sdz * sdz;
-      const moveThresholdSq = this.isCoarse ? 256 : 225;
-      const minMoveFrames = this.isCoarse ? 48 : 40;
-      const cadence = this.isCoarse ? 120 : (this.loadout.targetFps ?? 120) >= 120 ? 96 : 80;
+      const moveThresholdSq = this.perfAutoTier >= 1 ? 324 : this.isCoarse ? 256 : 225;
+      const minMoveFrames = this.perfAutoTier >= 1 ? 64 : this.isCoarse ? 48 : 40;
+      const cadence = this.perfAutoTier >= 1 ? 156 : this.isCoarse ? 120 : (this.loadout.targetFps ?? 120) >= 120 ? 96 : 80;
       this.shadowTick++;
       if (moveSq > moveThresholdSq && this.shadowTick >= minMoveFrames) {
         this.shadowTick = 0;
@@ -15028,7 +15064,29 @@ export class GameEngine {
       killBannerSkinName: this.killBannerTimer > 0 ? this.killBannerSkinName : '',
       glooPreviewActive: this.glooPreviewActive,
       fps: this.currentFps,
+      fpsAvg: Math.max(1, Math.round(1000 / Math.max(4, this.framePacing.ewmaFrameMs))),
+      fpsTarget: this.loadout.targetFps ?? 120,
+      fpsStabilityPct: Math.max(60, Math.min(100, Math.round((1 - this.framePacing.stutterRatio * 2.4) * 100))),
+      fpsQuality:
+        this.currentFps >= ((this.loadout.targetFps ?? 120) >= 120 ? 85 : 55) && this.framePacing.stutterRatio < 0.08
+          ? 'ultra'
+          : this.currentFps >= ((this.loadout.targetFps ?? 120) >= 120 ? 55 : 45)
+            ? 'pro'
+            : this.perfAutoTier > 0
+              ? 'boost'
+              : 'stable',
+      graphicsTierLabel: ['BAIXO', 'MÉDIO', 'ALTO', 'ULTRA'][this.loadout.q] ?? 'ALTO',
       pingMs: this.mpClient?.latencyMs ?? undefined,
+      pingJitterMs: this.mpClient?.jitterMs ?? 0,
+      netQuality: this.mpClient
+        ? this.mpClient.isConnected()
+          ? this.mpClient.netQuality
+          : this.mpClient.latencyMs !== null
+            ? 'reconnecting'
+            : 'reconnecting'
+        : undefined,
+      netConnected: this.mpClient?.isConnected() ?? false,
+      netStabilityPct: this.mpClient?.packetStabilityPct ?? 100,
       renderResLabel: `${Math.round(window.innerWidth * this.getPixelRatioBase() * this.drs)}px`,
       hasSilencer: this.playerHasSilencer,
       silencer: this.playerHasSilencer && this.playerSilencerActive,
@@ -15719,8 +15777,8 @@ export class GameEngine {
               : is120
                 ? measuredFps >= 72 && avgWorkMs < 7.0
                 : measuredFps >= 58 && avgWorkMs < 8.5;
-            if ((this.player?.air && measuredFps >= 34) || this.landingGraceTimer > 0) {
-              // Keep GPU pipeline steady during smooth airborne flight & landing settle, while still stepping down on severe lag (<34 FPS)!
+            if ((this.player?.air && measuredFps >= 44) || (this.landingGraceTimer > 0 && measuredFps >= 44)) {
+              // Keep GPU pipeline steady during smooth airborne flight & landing settle, while stepping down immediately if FPS dips <44!
               this.perfDropCount = 0;
               this.perfRecoverCount = 0;
             } else if (tierDropNeeded) {
@@ -15749,13 +15807,13 @@ export class GameEngine {
               }
             }
 
-            // Adaptive 120 FPS Aggressive LOD Governor
+            // Adaptive Advanced FPS LOD Governor active across ALL graphics levels (Baixo / Médio / Alto / Ultra)
             const lodDropNeeded = is120
-              ? (measuredFps < 96 && avgWorkMs > 7.5) || measuredFps < 52
-              : measuredFps < 50;
+              ? (measuredFps < 96 && avgWorkMs > 7.5) || measuredFps < 54
+              : measuredFps < 52;
             const lodCanRecover = is120
               ? measuredFps >= 110 && avgWorkMs < 5.0
-              : measuredFps >= 58 && avgWorkMs < 9.0;
+              : measuredFps >= 58 && avgWorkMs < 8.5;
             const minLod = this.isEntryMobile ? 0.42 : isMobileGpu ? 0.46 : 0.56;
             const baseMaxLod = this.isEntryMobile ? 0.66 : isMobileGpu ? 0.76 : 1.0;
 
@@ -15775,7 +15833,7 @@ export class GameEngine {
           const targetFpsGoal = this.loadout.targetFps ?? 120;
           this.framePacing.sample(1 / Math.max(15, measuredFps), avgWorkMs);
 
-          // Anti-Stutter Dynamic Resolution Scaling with EWMA thermal headroom & strict 6s cooldown
+          // Anti-Stutter Dynamic Resolution Scaling across ALL graphics presets with EWMA thermal headroom & 5s cooldown
           if (this.drsCooldown > 0) {
             this.drsCooldown = Math.max(0, this.drsCooldown - this.fpsAccum);
           }
@@ -15784,25 +15842,25 @@ export class GameEngine {
               this.drs = 1;
               this.applyDynamicScale();
             }
-          } else if (this.landingGraceTimer <= 0 && this.drsCooldown <= 0) {
+          } else if ((this.landingGraceTimer <= 0 || severeLag) && this.drsCooldown <= 0) {
             const minDrs = !this.inMatch
               ? 0.90
               : isMobileGpu
-                ? 0.60
+                ? 0.58
                 : this.perfAutoTier >= 1
                   ? 0.72
                   : 0.80;
             const dropNeeded = this.inMatch
-              ? measuredFps < 46 || avgWorkMs > 14.5 || this.framePacing.isUnderThermalStress(targetFpsGoal)
+              ? measuredFps < 48 || avgWorkMs > 13.5 || this.framePacing.isUnderThermalStress(targetFpsGoal)
               : measuredFps < 44 || (isMobileGpu && avgWorkMs > 14.0);
             const canRecover =
               measuredFps >= 58 && avgWorkMs < 7.5 && this.framePacing.hasHeadroom(Math.min(60, targetFpsGoal));
 
             if (dropNeeded && this.drs > minDrs) {
               this.drsHighCount = 0;
-              if (++this.drsLowCount >= (severeLag ? 3 : 4)) {
+              if (++this.drsLowCount >= (severeLag ? 2 : 3)) {
                 this.drsLowCount = 0;
-                this.drsCooldown = 6.0;
+                this.drsCooldown = 5.0;
                 this.drs = Math.max(minDrs, this.drs - 0.12);
                 this.applyDynamicScale();
               }
@@ -15811,7 +15869,7 @@ export class GameEngine {
               if (canRecover && this.drs < 1) {
                 if (++this.drsHighCount >= 16) {
                   this.drsHighCount = 0;
-                  this.drsCooldown = 8.0;
+                  this.drsCooldown = 7.5;
                   this.drs = Math.min(1, this.drs + 0.10);
                   this.applyDynamicScale();
                 }

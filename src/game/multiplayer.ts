@@ -94,9 +94,19 @@ export interface MultiplayerPaymentCreditedEvent {
   method: 'pix' | 'card' | 'bank' | 'boleto';
 }
 
+export interface MultiplayerNetworkStats {
+  latencyMs: number | null;
+  jitterMs: number;
+  quality: 'ultra' | 'good' | 'fair' | 'poor' | 'reconnecting';
+  stabilityPct: number;
+  connected: boolean;
+  fallbackHttp: boolean;
+}
+
 export interface MultiplayerCallbacks {
   onConnectionChange?: (connected: boolean) => void;
   onLatencyChange?: (latencyMs: number | null) => void;
+  onNetworkStats?: (stats: MultiplayerNetworkStats) => void;
   onOnlinePlayers?: (players: OnlinePlayerSummary[]) => void;
   onIncomingFriendRequest?: (req: IncomingFriendRequest) => void;
   onFriendAccepted?: (player: OnlinePlayerSummary) => void;
@@ -128,14 +138,31 @@ export class MultiplayerClient {
   public latencyMs: number | null = null;
   public jitterMs = 0;
   public netQuality: 'ultra' | 'good' | 'fair' | 'poor' = 'ultra';
+  public packetStabilityPct = 100;
+  public usingHttpFallback = false;
+  public reconnecting = false;
   private callbacks: MultiplayerCallbacks = {};
   private ws: WebSocket | null = null;
   private disposed = false;
   private reconnectTimer: number | null = null;
   private pingTimer: number | null = null;
+  private httpFallbackTimer: number | null = null;
+  private httpProbeInFlight = false;
+  private httpConsecutiveFails = 0;
+  private missedPings = 0;
   private reconnectAttempt = 0;
   private lastSentStateKey = '';
   private lastSentStateAt = 0;
+  private lastMatchJoinParams: {
+    mapId: MapId;
+    gameFormat?: GameFormat;
+    matchMode: MatchMode;
+    squadId: string | null;
+    squadMemberIds: string[];
+    preferredRoomId?: string | null;
+    nick: string;
+    look: PlayerLookSummary;
+  } | null = null;
 
   private profile: {
     nick: string;
@@ -240,7 +267,13 @@ export class MultiplayerClient {
         return;
       }
       this.reconnectAttempt = 0;
+      this.missedPings = 0;
+      this.reconnecting = false;
+      this.usingHttpFallback = false;
+      this.httpConsecutiveFails = 0;
+      this.stopHttpFallbackLoop();
       this.callbacks.onConnectionChange?.(true);
+      this.emitNetworkStats();
       if (this.profile) {
         this.sendJson({
           type: 'presence:hello',
@@ -251,6 +284,21 @@ export class MultiplayerClient {
           mapId: this.profile.mapId,
           matchMode: this.profile.matchMode,
           look: this.profile.look,
+        });
+      }
+      // Seamlessly rejoin active match room after a brief mobile Wi-Fi/4G handoff or WS reconnect
+      if (this.lastMatchJoinParams && this.profile?.status === 'ingame') {
+        const rejoin = this.lastMatchJoinParams;
+        this.sendJson({
+          type: 'match:join',
+          mapId: rejoin.mapId,
+          gameFormat: rejoin.gameFormat,
+          matchMode: rejoin.matchMode,
+          squadId: rejoin.squadId,
+          squadMemberIds: rejoin.squadMemberIds,
+          preferredRoomId: this.activeRoomId || rejoin.preferredRoomId || null,
+          nick: this.profile.nick || rejoin.nick,
+          look: this.profile.look || rejoin.look,
         });
       }
       this.resolveOpenWaiters(true);
@@ -278,12 +326,13 @@ export class MultiplayerClient {
         this.ws = null;
       }
       this.stopPingLoop();
-      this.latencyMs = null;
-      this.jitterMs = 0;
       this.lastSentStateKey = '';
-      this.callbacks.onLatencyChange?.(null);
+      this.reconnecting = !this.disposed;
+      this.packetStabilityPct = Math.max(55, this.packetStabilityPct - 12);
       this.callbacks.onConnectionChange?.(false);
+      this.emitNetworkStats();
       if (!this.disposed) {
+        this.startHttpFallbackLoop();
         this.scheduleReconnect();
       }
     };
@@ -304,6 +353,18 @@ export class MultiplayerClient {
     (Boolean(window.matchMedia?.('(pointer:coarse)').matches) ||
       /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
 
+  private readonly onNetworkOnline = (): void => {
+    if (this.disposed) return;
+    if (!this.isConnected() && this.profile) {
+      if (this.reconnectTimer !== null) {
+        window.clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = null;
+      }
+      this.reconnectAttempt = 0;
+      this.connect(this.profile);
+    }
+  };
+
   private readonly onVisibilityChange = (): void => {
     if (this.disposed || typeof document === 'undefined') return;
     if (document.hidden) return;
@@ -318,40 +379,69 @@ export class MultiplayerClient {
           this.sendPingFrame();
         }
       }, 65);
+    } else if (this.profile) {
+      this.reconnectAttempt = 0;
+      this.connect(this.profile);
     }
   };
 
-  private recordRttSample(sentAt: number): void {
-    this.pingInFlightAt = 0;
+  private emitNetworkStats(): void {
+    const connected = this.isConnected();
+    const quality: MultiplayerNetworkStats['quality'] = connected
+      ? this.netQuality
+      : this.usingHttpFallback && this.latencyMs !== null
+        ? this.netQuality
+        : 'reconnecting';
+    this.callbacks.onNetworkStats?.({
+      latencyMs: this.latencyMs,
+      jitterMs: this.jitterMs,
+      quality,
+      stabilityPct: this.packetStabilityPct,
+      connected,
+      fallbackHttp: !connected && this.usingHttpFallback,
+    });
+  }
+
+  private recordRttSample(sentAt: number, isHttpFallback = false): void {
+    if (!isHttpFallback) {
+      this.pingInFlightAt = 0;
+      this.missedPings = 0;
+    }
     if (typeof document !== 'undefined' && document.hidden) return;
     if (!Number.isFinite(sentAt) || sentAt <= 0) return;
     const delta = performance.now() - sentAt;
-    // Reject stalled-tab or GC-frozen outlier pongs (> 750ms)
-    if (delta <= 0 || delta >= 750) return;
+    // Reject stalled-tab or GC-frozen outlier pongs (> 850ms)
+    if (delta <= 0 || delta >= 850) return;
     const rawRtt = Math.max(1, Math.min(999, Math.round(delta)));
 
     // Strongly dampen transient main-thread WebGL frame-stall / GC spikes once wire baseline is known
-    if (this.latencyMs !== null && this.rttSamples.length >= 3 && rawRtt > this.latencyMs + 22) {
-      this.rttSamples.push(Math.round(this.latencyMs + (rawRtt - this.latencyMs) * 0.06));
+    if (this.latencyMs !== null && this.rttSamples.length >= 3 && rawRtt > this.latencyMs + 24) {
+      this.rttSamples.push(Math.round(this.latencyMs + (rawRtt - this.latencyMs) * 0.08));
     } else {
       this.rttSamples.push(rawRtt);
     }
     if (this.rttSamples.length > 22) this.rttSamples.shift();
 
     const sorted = [...this.rttSamples].sort((a, b) => a - b);
-    // p05 propagation floor isolates true physical network wire RTT from main-thread rAF scheduling jitter
-    const p05 = sorted[Math.floor((sorted.length - 1) * 0.05)];
+    // p10 propagation floor isolates true physical network wire RTT from main-thread rAF scheduling jitter
+    const p10 = sorted[Math.floor((sorted.length - 1) * 0.10)];
     const p75 = sorted[Math.min(sorted.length - 1, Math.ceil((sorted.length - 1) * 0.75))];
-    this.jitterMs = Math.max(0, Math.round((p75 - p05) * 0.35));
+    this.jitterMs = Math.max(0, Math.round((p75 - p10) * 0.38));
 
-    // Asymmetric EMA: lock onto lower true wire RTT immediately, rise slowly on noise
+    // Asymmetric EMA: lock onto lower true wire RTT immediately, rise gently on transient noise
     if (this.latencyMs === null) {
-      this.latencyMs = p05;
-    } else if (p05 < this.latencyMs) {
-      this.latencyMs = Math.round(this.latencyMs * 0.22 + p05 * 0.78);
+      this.latencyMs = p10;
+    } else if (p10 < this.latencyMs) {
+      this.latencyMs = Math.round(this.latencyMs * 0.24 + p10 * 0.76);
     } else {
-      this.latencyMs = Math.round(this.latencyMs * 0.86 + p05 * 0.14);
+      this.latencyMs = Math.round(this.latencyMs * 0.85 + p10 * 0.15);
     }
+
+    const jitterPenalty = Math.min(18, Math.round(this.jitterMs * 0.4));
+    this.packetStabilityPct = Math.max(
+      60,
+      Math.min(100, Math.round(this.packetStabilityPct * 0.75 + (100 - jitterPenalty) * 0.25)),
+    );
 
     this.netQuality =
       this.latencyMs <= 65
@@ -362,14 +452,84 @@ export class MultiplayerClient {
             ? 'fair'
             : 'poor';
     this.callbacks.onLatencyChange?.(this.latencyMs);
+    this.emitNetworkStats();
+  }
+
+  private async probeHttpFallbackPing(): Promise<void> {
+    if (this.disposed || this.isConnected() || this.httpProbeInFlight) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    this.httpProbeInFlight = true;
+    const started = performance.now();
+    try {
+      const res = await fetch(`/api/ping?t=${Date.now()}`, {
+        method: 'GET',
+        cache: 'no-store',
+      });
+      if (res.ok || res.status === 204) {
+        this.httpConsecutiveFails = 0;
+        this.usingHttpFallback = true;
+        this.recordRttSample(started, true);
+      } else {
+        throw new Error(`HTTP ${res.status}`);
+      }
+    } catch {
+      this.httpConsecutiveFails += 1;
+      this.usingHttpFallback = false;
+      if (this.httpConsecutiveFails >= 2) {
+        this.latencyMs = null;
+        this.jitterMs = 0;
+        this.packetStabilityPct = Math.max(0, this.packetStabilityPct - 25);
+        this.callbacks.onLatencyChange?.(null);
+        this.emitNetworkStats();
+      }
+    } finally {
+      this.httpProbeInFlight = false;
+    }
+  }
+
+  private startHttpFallbackLoop(): void {
+    if (this.disposed || this.httpFallbackTimer !== null) return;
+    void this.probeHttpFallbackPing();
+    this.httpFallbackTimer = window.setInterval(() => {
+      if (this.isConnected()) {
+        this.stopHttpFallbackLoop();
+        return;
+      }
+      void this.probeHttpFallbackPing();
+    }, 1800);
+  }
+
+  private stopHttpFallbackLoop(): void {
+    if (this.httpFallbackTimer !== null) {
+      window.clearInterval(this.httpFallbackTimer);
+      this.httpFallbackTimer = null;
+    }
+    this.httpProbeInFlight = false;
   }
 
   private sendPingFrame(): void {
     if (!this.isConnected() || !this.ws) return;
     if (typeof document !== 'undefined' && document.hidden) return;
-    // Never enqueue ping probes behind a congested write queue or overlap in-flight pings
-    if (this.ws.bufferedAmount > 256) return;
     const now = performance.now();
+
+    // Dead-socket watchdog: if a pong hasn't returned in 3.6s, force fast reconnect instead of hanging silently!
+    if (this.pingInFlightAt > 0 && now - this.pingInFlightAt >= 3600) {
+      this.missedPings += 1;
+      this.pingInFlightAt = 0;
+      this.packetStabilityPct = Math.max(45, this.packetStabilityPct - 18);
+      this.emitNetworkStats();
+      if (this.missedPings >= 1) {
+        try {
+          this.ws.close();
+        } catch {
+          // ignore
+        }
+        return;
+      }
+    }
+
+    // Never enqueue ping probes behind a heavily congested write queue or overlap in-flight pings
+    if (this.ws.bufferedAmount > 1024) return;
     if (this.pingInFlightAt > 0 && now - this.pingInFlightAt < 520) return;
     this.pingInFlightAt = now;
     this.ws.send(`p${now.toFixed(1)}`);
@@ -381,6 +541,7 @@ export class MultiplayerClient {
     this.pingInFlightAt = 0;
     if (!this.visibilityListenerBound && typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.onVisibilityChange);
+      window.addEventListener('online', this.onNetworkOnline);
       this.visibilityListenerBound = true;
     }
     this.sendPingFrame();
@@ -398,7 +559,7 @@ export class MultiplayerClient {
     }, 480);
     this.pingTimer = window.setInterval(() => {
       this.sendPingFrame();
-    }, 950);
+    }, 850);
   }
 
   private stopPingLoop(): void {
@@ -521,6 +682,7 @@ export class MultiplayerClient {
     nick: string;
     look: PlayerLookSummary;
   }): Promise<OnlineMatchRoomInfo | null> {
+    this.lastMatchJoinParams = { ...params };
     if (!this.isConnected()) {
       const ok = await this.ensureConnected(2600);
       if (!ok) return null;
@@ -555,6 +717,7 @@ export class MultiplayerClient {
   }
 
   public leaveOnlineMatch(): void {
+    this.lastMatchJoinParams = null;
     if (!this.activeRoomId) return;
     this.activeRoomId = null;
     this.lastSentStateKey = '';
@@ -563,10 +726,17 @@ export class MultiplayerClient {
 
   public sendState(state: SendStatePayload): void {
     if (!this.activeRoomId || !this.isConnected()) return;
-    // Strict anti-bufferbloat guard: drop stale movement snapshots immediately if socket queue > 256B
-    if (this.ws && this.ws.bufferedAmount > 256) return;
+    // Strict anti-bufferbloat guard: drop stale movement snapshots immediately if socket queue > 512B
+    if (this.ws && this.ws.bufferedAmount > 512) return;
     const now = performance.now();
-    const minPaceMs = this.isMobileNet ? 70 : 54;
+    // Adaptive congestion-aware send pacing: prevents bufferbloat & ping snowballs during intense gunfights
+    const highLat = (this.latencyMs ?? 40) > 145 || this.jitterMs > 28;
+    const midLat = (this.latencyMs ?? 40) > 75 || this.jitterMs > 14;
+    const minPaceMs = highLat
+      ? this.isMobileNet ? 112 : 95
+      : midLat
+        ? this.isMobileNet ? 86 : 72
+        : this.isMobileNet ? 68 : 54;
     if (!state.look && !state.nick && now - this.lastSentStateAt < minPaceMs) {
       return;
     }
@@ -669,7 +839,7 @@ export class MultiplayerClient {
 
   private scheduleReconnect(): void {
     if (this.disposed || this.reconnectTimer !== null) return;
-    const delay = Math.min(3200, Math.round(350 * Math.pow(1.45, this.reconnectAttempt)));
+    const delay = Math.min(2600, Math.round(250 * Math.pow(1.42, this.reconnectAttempt)));
     this.reconnectAttempt += 1;
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
@@ -924,8 +1094,10 @@ export class MultiplayerClient {
   public dispose(): void {
     this.disposed = true;
     this.stopPingLoop();
+    this.stopHttpFallbackLoop();
     if (this.visibilityListenerBound && typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.onVisibilityChange);
+      window.removeEventListener('online', this.onNetworkOnline);
       this.visibilityListenerBound = false;
     }
     if (this.reconnectTimer !== null) {

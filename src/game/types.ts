@@ -909,7 +909,16 @@ export interface HudSnapshot {
   killBannerSkinName?: string;
   glooPreviewActive?: boolean;
   fps: number;
+  fpsAvg?: number;
+  fpsTarget?: number;
+  fpsStabilityPct?: number;
+  fpsQuality?: 'ultra' | 'pro' | 'stable' | 'boost';
+  graphicsTierLabel?: string;
   pingMs?: number;
+  pingJitterMs?: number;
+  netQuality?: 'ultra' | 'good' | 'fair' | 'poor' | 'reconnecting';
+  netConnected?: boolean;
+  netStabilityPct?: number;
   renderResLabel: string;
   hasSilencer: boolean;
   silencer: boolean;

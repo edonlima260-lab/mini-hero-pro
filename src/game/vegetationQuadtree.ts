@@ -709,6 +709,12 @@ export function cullAndPackQuadtreeLayer(
     return;
   }
 
+  // Hide tiny ground foliage & micro-details while high in the plane/skydive (invisible from altitude, huge GPU win!)
+  if (params.hideGroundFoliage && (layer.kind === 'grass' || layer.kind === 'shrub' || layer.kind === 'detail')) {
+    hideLayerMeshes(layer);
+    return;
+  }
+
   // Skip microscopic decorative scatter (tiny flowers/ferns) on mid-range & entry Android/iOS (-2 draw calls in Vila!)
   if (layer.microScatter && (mobileTier >= 1 || quality <= 1)) {
     hideLayerMeshes(layer);

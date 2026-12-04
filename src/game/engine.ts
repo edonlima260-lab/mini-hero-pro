@@ -1548,6 +1548,10 @@ export class GameEngine {
     if (this.isSoftwareGl) return 1;
     const isMobileGpu = this.isCoarse || this.isAndroid || this.isIos;
     const dpr = window.devicePixelRatio || 1;
+    // Lightweight winter lobby renders at crisp native/HD resolution (zero pixelation on phones & desktop)
+    if (!this.inMatch && this.lobbyHangar?.isActive) {
+      return Math.min(dpr, isMobileGpu ? 1.85 : 2.0);
+    }
     const is120 = (this.loadout.targetFps ?? 120) >= 120;
     const caps = isMobileGpu
       ? is120
@@ -2449,15 +2453,17 @@ export class GameEngine {
       this.matchEmotePrevCamMode = null;
       this.scene.background = this.lobbyHangar.backgroundColor;
       this.scene.fog = this.lobbyHangar.fog;
-      this.renderer.setClearColor(0x091326, 1);
-      // Realistic moonlit Christmas night key + crisp snowy bounce + icy arctic rim
-      this.hemiLight.color.setHex(0xcbe5ff);
-      this.hemiLight.groundColor.setHex(0x3f4e68);
-      this.hemiLight.intensity = 0.94;
-      this.sunLight.color.setHex(0xffe6bd);
-      this.sunLight.intensity = 1.34;
+      this.renderer.setClearColor(0x091324, 1);
+      // Balanced realistic moonlit winter lighting (crisp character & snow contrast without overexposure)
+      this.hemiLight.color.setHex(0xbcd8f6);
+      this.hemiLight.groundColor.setHex(0x2d3a4f);
+      this.hemiLight.intensity = 0.76;
+      this.sunLight.color.setHex(0xffe7c2);
+      this.sunLight.intensity = 1.18;
       this.rimLight.color.setHex(0x7dd3fc);
-      this.rimLight.intensity = 0.56;
+      this.rimLight.intensity = 0.46;
+      this.drs = 1;
+      this.applyDynamicScale();
     } else {
       this.lobbyEmoteId = null;
       this.lobbyEmoteTime = 0;
@@ -2477,6 +2483,7 @@ export class GameEngine {
       this.scene.background = this.originalBg || this.world.skyTexture;
       this.rimLight.position.set(-48, 26, -54);
       this.updateSky(this.currentHour, true);
+      this.applyDynamicScale();
     }
   }
 
@@ -15778,7 +15785,13 @@ export class GameEngine {
               this.applyDynamicScale();
             }
           } else if (this.landingGraceTimer <= 0 && this.drsCooldown <= 0) {
-            const minDrs = isMobileGpu ? (this.inMatch ? 0.60 : 0.66) : this.perfAutoTier >= 1 ? 0.72 : 0.80;
+            const minDrs = !this.inMatch
+              ? 0.90
+              : isMobileGpu
+                ? 0.60
+                : this.perfAutoTier >= 1
+                  ? 0.72
+                  : 0.80;
             const dropNeeded = this.inMatch
               ? measuredFps < 46 || avgWorkMs > 14.5 || this.framePacing.isUnderThermalStress(targetFpsGoal)
               : measuredFps < 44 || (isMobileGpu && avgWorkMs > 14.0);

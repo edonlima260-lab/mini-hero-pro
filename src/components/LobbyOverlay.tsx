@@ -840,12 +840,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
         </div>
       )}
 
-      {/* Floating Animated 8K Christmas MINIHEROPRO Logo Crest in Main Lobby Hangar Sky */}
-      {activeTab === 'lobby' && !hideLobbyHud && (
-        <div className="fixed z-[16] pointer-events-none left-[122px] sm:left-[148px] lg:left-[180px] top-[46px] sm:top-[58px] lg:top-[68px] [@media(max-height:460px)]:top-[40px] [@media(max-height:460px)]:left-[118px]">
-          <AnimatedChristmasLogo variant="hero" />
-        </div>
-      )}
+      {/* The MINIHEROPRO Christmas billboard now stands cleanly in the 3D background on twin posts */}
 
       {/* Crisp 60FPS Projected Native HTML Lobby Nameplates (Zero WebGL Blur) */}
       {activeTab === 'lobby' && !hideLobbyHud && (
@@ -1321,7 +1316,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-amber-400/18 hover:bg-amber-400/30 border border-amber-400/50 text-amber-200 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Voltar ao Hangar</span>
+              <span>Voltar ao Lobby</span>
             </button>
             <div className="hidden sm:flex items-center">
               <AnimatedChristmasLogo variant="compact" />

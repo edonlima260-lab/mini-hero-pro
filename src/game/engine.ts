@@ -1533,8 +1533,8 @@ export class GameEngine {
     const is120 = (this.loadout.targetFps ?? 120) >= 120;
     const caps = isMobileGpu
       ? is120
-        ? [0.50, 0.66, 0.80, 0.92]
-        : [0.54, 0.70, 0.85, 0.98]
+        ? [0.48, 0.60, 0.72, 0.84]
+        : [0.50, 0.64, 0.76, 0.88]
       : is120
         ? [0.75, 0.92, 1.05, 1.25]
         : [0.80, 0.96, 1.10, 1.30];
@@ -1586,7 +1586,8 @@ export class GameEngine {
     this.renderer.setPixelRatio(this.getPixelRatioBase() * this.drs);
     this.handleResize();
     const isMobileGpu = isCoarse || this.isAndroid || this.isIos;
-    this.sunLight.castShadow = !this.isSoftwareGl && this.loadout.sh && this.perfAutoTier < 2 && (isMobileGpu ? q >= 3 : q >= 2);
+    // Never run a full second-pass real-time shadow map on mobile GPUs (+40-60% FPS while walking & skydiving!)
+    this.sunLight.castShadow = !this.isSoftwareGl && !isMobileGpu && this.loadout.sh && this.perfAutoTier < 2 && q >= 2;
     this.renderer.shadowMap.enabled = this.sunLight.castShadow;
     // Always use hardware-accelerated PCFShadowMap (avoids heavy 9-tap PCFSoftShadowMap stalls on integrated GPUs)
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -1803,15 +1804,17 @@ export class GameEngine {
       }
     }
 
-    const baseCamFar = [950, 1500, 2100][this.loadout.vd];
+    const isMobileCam = this.isCoarse || this.isAndroid || this.isIos;
+    const baseCamFar = isMobileCam ? [680, 920, 1180][this.loadout.vd] : [950, 1500, 2100][this.loadout.vd];
     let targetCamFar = baseCamFar;
     let targetCamNear = !this.inMatch ? 0.35 : this.effectiveMode() === 0 ? 0.22 : 0.42;
     if (this.inMatch && this.player?.air) {
+      const airFarCap = isMobileCam ? 960 : 1380;
       if (applyMatchFog) {
-        fog.near = 520;
-        fog.far = 2400;
+        fog.near = isMobileCam ? 260 : 380;
+        fog.far = airFarCap;
       }
-      targetCamFar = Math.min(2400, Math.max(baseCamFar, 2200));
+      targetCamFar = airFarCap;
       targetCamNear = this.camera.position.y > 22 ? 2.4 : 0.75;
     } else {
       if (applyMatchFog) {
@@ -1819,7 +1822,7 @@ export class GameEngine {
         fog.far = computedFogFar;
       }
       if (this.inMatch) {
-        targetCamFar = Math.min(2200, Math.max(computedFogFar + 60, baseCamFar * camFarScale));
+        targetCamFar = Math.min(isMobileCam ? 1200 : 2200, Math.max(computedFogFar + 60, baseCamFar * camFarScale));
       }
     }
     if (Math.abs(this.camera.far - targetCamFar) > 4 || Math.abs(this.camera.near - targetCamNear) > 0.04) {
@@ -2139,6 +2142,7 @@ export class GameEngine {
 
     this.cullParity = (this.cullParity + 1) & 1;
     const cullPickupsNow = this.cullParity === 0;
+    const isAirborneHigh = Boolean(p.air > 0 && this.camera.position.y > 28);
     this.lastCullCamX = this.camera.position.x;
     this.lastCullCamZ = this.camera.position.z;
     this.lastCullCamYaw = this.player.yaw;
@@ -2168,6 +2172,7 @@ export class GameEngine {
         vehicles: this.vehicles,
         actors: this.actors,
         cullPickups: cullPickupsNow,
+        isAirborneHigh,
       };
     } else {
       const c = this.cullListsScratch;
@@ -2193,6 +2198,7 @@ export class GameEngine {
       c.vehicles = this.vehicles;
       c.actors = this.actors;
       c.cullPickups = cullPickupsNow;
+      c.isAirborneHigh = isAirborneHigh;
     }
 
     this.assetManager.cullMatchEntities(this.cullListsScratch!);
@@ -8570,162 +8576,167 @@ export class GameEngine {
     const crateVisSq = crateVisDist * crateVisDist;
 
     const spinAnimSq = 1296; // only spin visible pickups within 36m
-    for (let i = 0; i < this.groundWeapons.length; i++) {
-      const gw = this.groundWeapons[i];
-      if (!gw.g.visible) continue;
-      const dx = gw.x - p.x;
-      const dz = gw.z - p.z;
-      const dSq = dx * dx + dz * dz;
-      const showGun = dSq <= gunDetailSq;
-      gw.gun.visible = showGun;
-      if (showGun && dSq < spinAnimSq) gw.gun.rotation.y += dt * 1.5;
-      const beam = gw.g.children[2];
-      if (beam) beam.visible = dSq < 4900;
-    }
-    for (let i = this.ammoPickups.length - 1; i >= 0; i--) {
-      const ap = this.ammoPickups[i];
-      const dx = ap.x - p.x;
-      const dz = ap.z - p.z;
-      const dSq = dx * dx + dz * dz;
-      if (ap.g.visible && dSq < spinAnimSq) {
-        ap.g.rotation.y += dt * 1.8;
-      }
-      if (!p.air && !p.veh && dSq < 5.29 && Math.abs(ap.y - p.y) < 2.2 && (!ap.pickupLockUntil || this.matchTime >= ap.pickupLockUntil)) {
-        const caps = this.getBackpackCaps();
-        if (p.ammoReserve[ap.caliber] < caps.maxAmmoPerCaliber) {
-          p.ammoReserve[ap.caliber] = Math.min(caps.maxAmmoPerCaliber, p.ammoReserve[ap.caliber] + ap.amount);
-          p.lootAnim = 0.34;
-          this.syncPlayerReserve(p);
-          this.sound.playLootPickup('ammo');
-          this.setBanner(`Munição ${ap.caliber} (+${ap.amount})`);
-          this.scene.remove(ap.g);
-          this.ammoPickups.splice(i, 1);
-        }
-      }
-    }
-
-    for (let i = this.backpackPickups.length - 1; i >= 0; i--) {
-      const bp = this.backpackPickups[i];
-      const dx = bp.x - p.x;
-      const dz = bp.z - p.z;
-      const dSq = dx * dx + dz * dz;
-      if (bp.g.visible && dSq < spinAnimSq) {
-        bp.g.rotation.y += dt * 1.65;
-      }
-      if (!p.air && !p.veh && dSq < 5.29 && Math.abs(bp.y - p.y) < 2.2 && bp.level > p.backpackLevel) {
-        p.backpackLevel = bp.level;
-        p.lootAnim = 0.38;
-        this.sound.playLootPickup('gear');
-        this.setBanner(`${BACKPACK_CONFIGS[bp.level].name} equipada`);
-        this.scene.remove(bp.g);
-        this.backpackPickups.splice(i, 1);
-      }
-    }
-
     this.droneAlertCooldown = Math.max(0, this.droneAlertCooldown - dt);
-    for (let i = this.dronePickups.length - 1; i >= 0; i--) {
-      const dp = this.dronePickups[i];
-      const dx = dp.x - p.x;
-      const dz = dp.z - p.z;
-      const dSq = dx * dx + dz * dz;
-      if (dp.g.visible && dSq < spinAnimSq) {
-        dp.g.rotation.y += dt * 2.1;
+    const animatePickupsNow = !this.isCoarse || (this.aiTick & 1) === 0;
+    const pickupSpinDt = this.isCoarse ? dt * 2 : dt;
+    // Skip all ground pickup proximity & spin scans while player is high in the plane/skydiving!
+    if (!p.air) {
+      for (let i = 0; i < this.groundWeapons.length; i++) {
+        const gw = this.groundWeapons[i];
+        if (!gw.g.visible) continue;
+        const dx = gw.x - p.x;
+        const dz = gw.z - p.z;
+        const dSq = dx * dx + dz * dz;
+        const showGun = dSq <= gunDetailSq;
+        gw.gun.visible = showGun;
+        if (animatePickupsNow && showGun && dSq < spinAnimSq) gw.gun.rotation.y += pickupSpinDt * 1.5;
+        const beam = gw.g.children[2];
+        if (beam) beam.visible = dSq < 4900;
       }
-      if (!p.air && !p.veh && !this.droneState && dSq < 5.29 && Math.abs(dp.y - p.y) < 2.2 && (!dp.pickupLockUntil || this.matchTime >= dp.pickupLockUntil)) {
-        const caps = this.getBackpackCaps();
-        if (this.playerDrones < caps.maxDrones) {
-          this.playerDrones++;
-          p.lootAnim = 0.34;
+      for (let i = this.ammoPickups.length - 1; i >= 0; i--) {
+        const ap = this.ammoPickups[i];
+        const dx = ap.x - p.x;
+        const dz = ap.z - p.z;
+        const dSq = dx * dx + dz * dz;
+        if (animatePickupsNow && ap.g.visible && dSq < spinAnimSq) {
+          ap.g.rotation.y += pickupSpinDt * 1.8;
+        }
+        if (!p.veh && dSq < 5.29 && Math.abs(ap.y - p.y) < 2.2 && (!ap.pickupLockUntil || this.matchTime >= ap.pickupLockUntil)) {
+          const caps = this.getBackpackCaps();
+          if (p.ammoReserve[ap.caliber] < caps.maxAmmoPerCaliber) {
+            p.ammoReserve[ap.caliber] = Math.min(caps.maxAmmoPerCaliber, p.ammoReserve[ap.caliber] + ap.amount);
+            p.lootAnim = 0.34;
+            this.syncPlayerReserve(p);
+            this.sound.playLootPickup('ammo');
+            this.setBanner(`Munição ${ap.caliber} (+${ap.amount})`);
+            this.scene.remove(ap.g);
+            this.ammoPickups.splice(i, 1);
+          }
+        }
+      }
+
+      for (let i = this.backpackPickups.length - 1; i >= 0; i--) {
+        const bp = this.backpackPickups[i];
+        const dx = bp.x - p.x;
+        const dz = bp.z - p.z;
+        const dSq = dx * dx + dz * dz;
+        if (animatePickupsNow && bp.g.visible && dSq < spinAnimSq) {
+          bp.g.rotation.y += pickupSpinDt * 1.65;
+        }
+        if (!p.veh && dSq < 5.29 && Math.abs(bp.y - p.y) < 2.2 && bp.level > p.backpackLevel) {
+          p.backpackLevel = bp.level;
+          p.lootAnim = 0.38;
           this.sound.playLootPickup('gear');
-          this.setBanner(`Drone Recon coletado [${formatKeyLabel(this.loadout.keybinds.drone)}]`);
-          this.scene.remove(dp.g);
-          this.dronePickups.splice(i, 1);
+          this.setBanner(`${BACKPACK_CONFIGS[bp.level].name} equipada`);
+          this.scene.remove(bp.g);
+          this.backpackPickups.splice(i, 1);
         }
       }
-    }
 
-    for (let i = this.consumablePickups.length - 1; i >= 0; i--) {
-      const cp = this.consumablePickups[i];
-      const dx = cp.x - p.x;
-      const dz = cp.z - p.z;
-      const dSq = dx * dx + dz * dz;
-      if (cp.g.visible && dSq < spinAnimSq) {
-        cp.g.rotation.y += dt * 1.9;
-      }
-      if (!p.air && !p.veh && dSq < 5.29 && Math.abs(cp.y - p.y) < 2.2 && (!cp.pickupLockUntil || this.matchTime >= cp.pickupLockUntil)) {
-        const caps = this.getBackpackCaps();
-        let collected = false;
-        if (cp.kind === 'silencer' && !this.playerHasSilencer) {
-          this.playerHasSilencer = true;
-          this.playerSilencerActive = true;
-          this.lastAppliedGunState = '';
-          this.setBanner('Silenciador coletado [N]');
-          collected = true;
-        } else if (cp.kind === 'medkit' && p.med < caps.maxMedkits) {
-          p.med++;
-          this.setBanner(`Kit Médico (${p.med})`);
-          collected = true;
-        } else if (cp.kind === 'frag' && p.gr < caps.maxGrenades) {
-          p.gr++;
-          this.setBanner(`Granada (${p.gr})`);
-          collected = true;
-        } else if (cp.kind === 'smoke' && p.smokeGr < caps.maxSmokes) {
-          p.smokeGr++;
-          this.setBanner(`Fumaça (${p.smokeGr})`);
-          collected = true;
-        } else if (cp.kind === 'ice_wall' && p.ic < caps.maxIceWalls) {
-          p.ic++;
-          this.setBanner(`Parede de Gelo (${p.ic})`);
-          collected = true;
+      for (let i = this.dronePickups.length - 1; i >= 0; i--) {
+        const dp = this.dronePickups[i];
+        const dx = dp.x - p.x;
+        const dz = dp.z - p.z;
+        const dSq = dx * dx + dz * dz;
+        if (animatePickupsNow && dp.g.visible && dSq < spinAnimSq) {
+          dp.g.rotation.y += pickupSpinDt * 2.1;
         }
-        if (collected) {
-          p.lootAnim = 0.34;
-          this.sound.playLootPickup('gear');
-          this.scene.remove(cp.g);
-          this.consumablePickups.splice(i, 1);
+        if (!p.veh && !this.droneState && dSq < 5.29 && Math.abs(dp.y - p.y) < 2.2 && (!dp.pickupLockUntil || this.matchTime >= dp.pickupLockUntil)) {
+          const caps = this.getBackpackCaps();
+          if (this.playerDrones < caps.maxDrones) {
+            this.playerDrones++;
+            p.lootAnim = 0.34;
+            this.sound.playLootPickup('gear');
+            this.setBanner(`Drone Recon coletado [${formatKeyLabel(this.loadout.keybinds.drone)}]`);
+            this.scene.remove(dp.g);
+            this.dronePickups.splice(i, 1);
+          }
         }
       }
-    }
 
-    for (let i = this.attachmentPickups.length - 1; i >= 0; i--) {
-      const att = this.attachmentPickups[i];
-      const dx = att.x - p.x;
-      const dz = att.z - p.z;
-      const dSq = dx * dx + dz * dz;
-      if (att.g.visible && dSq < spinAnimSq) {
-        att.g.rotation.y += dt * 1.85;
-      }
-      if (!p.air && !p.veh && dSq < 5.29 && Math.abs(att.y - p.y) < 2.2 && (!att.pickupLockUntil || this.matchTime >= att.pickupLockUntil)) {
-        const equipped = this.equipAttachment(att.category, att.value);
-        if (equipped) {
-          p.lootAnim = 0.36;
-          this.sound.playLootPickup('weapon');
-          this.scene.remove(att.g);
-          this.attachmentPickups.splice(i, 1);
+      for (let i = this.consumablePickups.length - 1; i >= 0; i--) {
+        const cp = this.consumablePickups[i];
+        const dx = cp.x - p.x;
+        const dz = cp.z - p.z;
+        const dSq = dx * dx + dz * dz;
+        if (animatePickupsNow && cp.g.visible && dSq < spinAnimSq) {
+          cp.g.rotation.y += pickupSpinDt * 1.9;
+        }
+        if (!p.veh && dSq < 5.29 && Math.abs(cp.y - p.y) < 2.2 && (!cp.pickupLockUntil || this.matchTime >= cp.pickupLockUntil)) {
+          const caps = this.getBackpackCaps();
+          let collected = false;
+          if (cp.kind === 'silencer' && !this.playerHasSilencer) {
+            this.playerHasSilencer = true;
+            this.playerSilencerActive = true;
+            this.lastAppliedGunState = '';
+            this.setBanner('Silenciador coletado [N]');
+            collected = true;
+          } else if (cp.kind === 'medkit' && p.med < caps.maxMedkits) {
+            p.med++;
+            this.setBanner(`Kit Médico (${p.med})`);
+            collected = true;
+          } else if (cp.kind === 'frag' && p.gr < caps.maxGrenades) {
+            p.gr++;
+            this.setBanner(`Granada (${p.gr})`);
+            collected = true;
+          } else if (cp.kind === 'smoke' && p.smokeGr < caps.maxSmokes) {
+            p.smokeGr++;
+            this.setBanner(`Fumaça (${p.smokeGr})`);
+            collected = true;
+          } else if (cp.kind === 'ice_wall' && p.ic < caps.maxIceWalls) {
+            p.ic++;
+            this.setBanner(`Parede de Gelo (${p.ic})`);
+            collected = true;
+          }
+          if (collected) {
+            p.lootAnim = 0.34;
+            this.sound.playLootPickup('gear');
+            this.scene.remove(cp.g);
+            this.consumablePickups.splice(i, 1);
+          }
         }
       }
-    }
 
-    for (let i = this.fuelCanPickups.length - 1; i >= 0; i--) {
-      const fc = this.fuelCanPickups[i];
-      const dx = fc.x - p.x;
-      const dz = fc.z - p.z;
-      const dSq = dx * dx + dz * dz;
-      if (fc.g.visible && dSq < spinAnimSq) {
-        fc.g.rotation.y += dt * 1.4;
+      for (let i = this.attachmentPickups.length - 1; i >= 0; i--) {
+        const att = this.attachmentPickups[i];
+        const dx = att.x - p.x;
+        const dz = att.z - p.z;
+        const dSq = dx * dx + dz * dz;
+        if (animatePickupsNow && att.g.visible && dSq < spinAnimSq) {
+          att.g.rotation.y += pickupSpinDt * 1.85;
+        }
+        if (!p.veh && dSq < 5.29 && Math.abs(att.y - p.y) < 2.2 && (!att.pickupLockUntil || this.matchTime >= att.pickupLockUntil)) {
+          const equipped = this.equipAttachment(att.category, att.value);
+          if (equipped) {
+            p.lootAnim = 0.36;
+            this.sound.playLootPickup('weapon');
+            this.scene.remove(att.g);
+            this.attachmentPickups.splice(i, 1);
+          }
+        }
       }
-      const radiusSq = p.veh ? 18.5 : 5.29;
-      if (!p.air && dSq < radiusSq && Math.abs(fc.y - p.y) < 3.2) {
-        const targetVeh =
-          p.veh ||
-          this.vehicles.find((v) => v.fuel < 99 && Math.hypot(v.x - p.x, v.z - p.z) < 11);
-        if (targetVeh && targetVeh.fuel < 99) {
-          targetVeh.fuel = Math.min(targetVeh.maxFuel, targetVeh.fuel + 55);
-          if (targetVeh.fuel >= 20) this.lowFuelBeeped = false;
-          this.sound.tone(660, 0.12, 'triangle', 0.14);
-          this.setBanner(`⛽ Veículo reabastecido! (${Math.round(targetVeh.fuel)}%)`);
-          this.scene.remove(fc.g);
-          this.fuelCanPickups.splice(i, 1);
+
+      for (let i = this.fuelCanPickups.length - 1; i >= 0; i--) {
+        const fc = this.fuelCanPickups[i];
+        const dx = fc.x - p.x;
+        const dz = fc.z - p.z;
+        const dSq = dx * dx + dz * dz;
+        if (animatePickupsNow && fc.g.visible && dSq < spinAnimSq) {
+          fc.g.rotation.y += pickupSpinDt * 1.4;
+        }
+        const radiusSq = p.veh ? 18.5 : 5.29;
+        if (dSq < radiusSq && Math.abs(fc.y - p.y) < 3.2) {
+          const targetVeh =
+            p.veh ||
+            this.vehicles.find((v) => v.fuel < 99 && Math.hypot(v.x - p.x, v.z - p.z) < 11);
+          if (targetVeh && targetVeh.fuel < 99) {
+            targetVeh.fuel = Math.min(targetVeh.maxFuel, targetVeh.fuel + 55);
+            if (targetVeh.fuel >= 20) this.lowFuelBeeped = false;
+            this.sound.tone(660, 0.12, 'triangle', 0.14);
+            this.setBanner(`⛽ Veículo reabastecido! (${Math.round(targetVeh.fuel)}%)`);
+            this.scene.remove(fc.g);
+            this.fuelCanPickups.splice(i, 1);
+          }
         }
       }
     }
@@ -9071,11 +9082,13 @@ export class GameEngine {
     } else if (p.air) {
       if (!p.fgo) {
         p.fgo = 1;
+        const isMobAir = this.isCoarse || this.isAndroid || this.isIos;
+        const airFarCap = isMobAir ? 960 : 1380;
         const fog = this.scene.fog as THREE.Fog;
-        fog.near = 680;
-        fog.far = 2800;
-        this.camera.near = 2.6;
-        this.camera.far = 2800;
+        fog.near = isMobAir ? 260 : 380;
+        fog.far = airFarCap;
+        this.camera.near = 2.4;
+        this.camera.far = airFarCap;
         this.camera.updateProjectionMatrix();
       }
       const airFwdX = -Math.sin(p.yaw);
@@ -10009,8 +10022,10 @@ export class GameEngine {
       );
     }
 
-    let inBush = false;
-    if (!p.veh && this.matchTime - p.ls > 1.2) {
+    if (p.air || p.veh || this.matchTime - p.ls <= 1.2) {
+      p.hid = false;
+    } else if ((this.aiTick & 3) === 0) {
+      let inBush = false;
       const bushes = this.world.bushes;
       for (let bi = 0; bi < bushes.length; bi++) {
         const b = bushes[bi];
@@ -10021,8 +10036,8 @@ export class GameEngine {
           break;
         }
       }
+      p.hid = inBush;
     }
-    p.hid = inBush;
 
     // Update live Drone Recon 3D enemy markers
     for (const [actor, dm] of this.droneMarks.entries()) {
@@ -10373,10 +10388,18 @@ export class GameEngine {
           e.g.rotation.x = e.air === 2 ? -1.32 : THREE.MathUtils.damp(e.g.rotation.x, 0.04, 10, dt);
           e.g.rotation.z = 0;
           if (e.g.visible) {
-            const airLod: 0 | 1 | 2 = distCamSq <= charLod1Sq ? 0 : distCamSq <= charLod2Sq ? 1 : 2;
+            let airLod: 0 | 1 | 2 = distCamSq <= charLod1Sq ? 0 : distCamSq <= charLod2Sq ? 1 : 2;
+            const maxAirLod0 = this.isEntryMobile || this.isCoarse ? 2 : 4;
+            if (airLod === 0) {
+              if (visibleLod0BotsUsed < maxAirLod0) {
+                visibleLod0BotsUsed++;
+              } else {
+                airLod = 1;
+              }
+            }
             setCharacterLod(e.g, airLod);
-            if (airLod === 0 || (airLod === 1 && ((ai + this.aiTick) & 1) === 0)) {
-              _walkCtxBot.dt = dt;
+            if (airLod === 0 || (airLod === 1 && ((ai + this.aiTick) & 3) === 0)) {
+              _walkCtxBot.dt = airLod === 1 ? dt * 4 : dt;
               _walkCtxBot.air = true;
               _walkCtxBot.freefall = e.air === 2;
               _walkCtxBot.parachuting = e.air === 3;
@@ -11587,13 +11610,13 @@ export class GameEngine {
       }
     }
 
-    if (this.sunLight.castShadow && this.perfAutoTier < 2) {
+    if (this.sunLight.castShadow && this.perfAutoTier < 2 && !p.air) {
       const sdx = p.x - this.lastShadowX;
       const sdz = p.z - this.lastShadowZ;
       const moveSq = sdx * sdx + sdz * sdz;
-      const moveThresholdSq = this.isCoarse ? 160 : 121;
-      const minMoveFrames = this.isCoarse ? 30 : 24;
-      const cadence = this.isCoarse ? 96 : (this.loadout.targetFps ?? 120) >= 120 ? 84 : 68;
+      const moveThresholdSq = this.isCoarse ? 256 : 225;
+      const minMoveFrames = this.isCoarse ? 48 : 40;
+      const cadence = this.isCoarse ? 120 : (this.loadout.targetFps ?? 120) >= 120 ? 96 : 80;
       this.shadowTick++;
       if (moveSq > moveThresholdSq && this.shadowTick >= minMoveFrames) {
         this.shadowTick = 0;
@@ -13583,6 +13606,8 @@ export class GameEngine {
         emoteId: ctx?.emoteId ?? null,
         emoteTime: ctx?.emoteTime ?? 0,
       });
+      // GLB rigged heroes are fully driven by glbController; skip 700 lines of hidden procedural bone math!
+      return;
     }
     if (g.lodLevel === 2) {
       return;
@@ -15453,8 +15478,8 @@ export class GameEngine {
               : is120
                 ? measuredFps >= 72 && avgWorkMs < 7.0
                 : measuredFps >= 58 && avgWorkMs < 8.5;
-            if (this.player?.air || this.landingGraceTimer > 0) {
-              // Keep GPU pipeline rock-steady during plane/parachute flight & landing settle window (prevents touchdown hitch!)
+            if ((this.player?.air && measuredFps >= 34) || this.landingGraceTimer > 0) {
+              // Keep GPU pipeline steady during smooth airborne flight & landing settle, while still stepping down on severe lag (<34 FPS)!
               this.perfDropCount = 0;
               this.perfRecoverCount = 0;
             } else if (tierDropNeeded) {
@@ -15619,7 +15644,8 @@ export class GameEngine {
       if (this.landingGraceTimer > 0) {
         this.landingGraceTimer = Math.max(0, this.landingGraceTimer - dt);
       }
-      const targetAirVisMult = this.inMatch && this.player?.air ? 3.2 : 1.0;
+      const isMobAirVis = this.isCoarse || this.isAndroid || this.isIos;
+      const targetAirVisMult = this.inMatch && this.player?.air ? (isMobAirVis ? 1.45 : 1.85) : 1.0;
       this.airVisMult = this.inMatch
         ? THREE.MathUtils.damp(this.airVisMult, targetAirVisMult, this.player?.air ? 8 : 3.2, dt)
         : 1.0;

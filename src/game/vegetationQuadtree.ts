@@ -108,6 +108,8 @@ export interface QuadtreeCullParams {
   fwdZ: number;
   /** Cosine of half horizontal FOV + safety margin for fast straddling-leaf rejection. */
   minCosAngle: number;
+  /** When true (e.g. high-altitude skydive/plane), hide tiny ground grass/shrub/detail layers to maximize airborne FPS. */
+  hideGroundFoliage?: boolean;
 }
 
 export interface QuadtreeLayerStats {
@@ -333,16 +335,16 @@ function resolveMobileInstanceBudget(
 ): number {
   if (mobileTier === 0) return totalCount;
   if (kind === 'grass') {
-    if (mobileTier === 2) return Math.min(totalCount, 180);
-    return Math.min(totalCount, quality >= 2 ? 320 : 230);
+    if (mobileTier === 2) return Math.min(totalCount, 120);
+    return Math.min(totalCount, quality >= 2 ? 220 : 160);
   }
   if (kind === 'shrub') {
-    if (mobileTier === 2) return Math.min(totalCount, 110);
-    return Math.min(totalCount, quality >= 2 ? 200 : 145);
+    if (mobileTier === 2) return Math.min(totalCount, 75);
+    return Math.min(totalCount, quality >= 2 ? 135 : 95);
   }
   if (kind === 'veg') {
-    if (mobileTier === 2) return Math.min(totalCount, 190);
-    return Math.min(totalCount, quality >= 2 ? 310 : 240);
+    if (mobileTier === 2) return Math.min(totalCount, 135);
+    return Math.min(totalCount, quality >= 2 ? 225 : 170);
   }
   return totalCount;
 }
@@ -700,6 +702,12 @@ export function cullAndPackQuadtreeLayer(
     fwdZ,
     minCosAngle,
   } = params;
+
+  // Hide tiny ground foliage & micro-details while high in the plane/skydive (invisible from altitude, huge GPU win!)
+  if (params.hideGroundFoliage && (layer.kind === 'grass' || layer.kind === 'shrub' || layer.kind === 'detail')) {
+    hideLayerMeshes(layer);
+    return;
+  }
 
   // Skip microscopic decorative scatter (tiny flowers/ferns) on mid-range & entry Android/iOS (-2 draw calls in Vila!)
   if (layer.microScatter && (mobileTier >= 1 || quality <= 1)) {

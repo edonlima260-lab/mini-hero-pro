@@ -779,9 +779,9 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
 
       {/* Top Bar: Clean Hangar HUD on 'lobby', hidden in Split-Screen 3D Shop, Navigation Strip on sub-tabs */}
       {hideLobbyHud || activeTab === 'shop' ? null : activeTab === 'lobby' ? (
-        <header className="relative z-20 flex items-start justify-between gap-2 sm:gap-3 px-2.5 sm:px-5 pt-2.5 sm:pt-4 hud-contain">
-          {/* Top Left: Real Avatar + Equipped Banner Profile Card + Quick Recharge (+) */}
-          <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+        <header className="relative z-20 w-full max-w-full min-w-0 flex items-center justify-between gap-1.5 sm:gap-2 px-1.5 sm:px-3 lg:px-5 pt-1.5 sm:pt-2.5 lg:pt-3.5 hud-contain">
+          {/* Top Left: Compact Avatar + Banner Profile Card + Quick Recharge (+) */}
+          <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 min-w-0 shrink">
             <button
               type="button"
               onClick={() => {
@@ -789,34 +789,34 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                 setModeDrawerOpen(false);
                 setActiveTab('profile');
               }}
-              className="group relative overflow-hidden rounded-[10px] border border-white/20 hover:border-amber-400/75 text-left transition-all cursor-pointer shadow-lg"
+              className="group relative overflow-hidden rounded-[8px] sm:rounded-[10px] border border-white/20 hover:border-amber-400/75 text-left transition-all cursor-pointer shadow-lg min-w-0 shrink"
             >
               <BannerPlate
                 bannerIndex={loadout.bn}
-                className="flex items-center gap-2.5 px-2.5 sm:px-3 py-1.5"
+                className="flex items-center gap-1.5 sm:gap-2 px-1.5 sm:px-2.5 py-1 sm:py-1.5"
               >
                 <AnimatedAvatar
                   avatarId={loadout.avatarId}
-                  className="w-10 h-10 shadow"
-                  roundedClass="rounded-lg"
+                  className="w-7 h-7 sm:w-8 sm:h-8 lg:w-10 lg:h-10 shadow shrink-0"
+                  roundedClass="rounded-md sm:rounded-lg"
                 />
                 <div className="min-w-0 drop-shadow">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1">
                     {loadout.vf && <VerifiedVBadge size="xs" />}
                     {inventory.vipPlan && (
-                      <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-purple-600 text-white text-[9px] font-black uppercase leading-none">
+                      <span className="hidden sm:inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-purple-600 text-white text-[8px] font-black uppercase leading-none">
                         <Crown className="w-2.5 h-2.5" />
                         VIP
                       </span>
                     )}
                     {inventory.prem && (
-                      <ElitePassEmblemSvg className="w-4 h-4 shrink-0" />
+                      <ElitePassEmblemSvg className="w-3.5 h-3.5 shrink-0" />
                     )}
                     {hasRoyaleLegendaryEquipped && (
-                      <GoldenSkullBadgeSvg className="w-4 h-4 shrink-0 golden-skull-glow" />
+                      <GoldenSkullBadgeSvg className="w-3.5 h-3.5 shrink-0 golden-skull-glow" />
                     )}
                     <span
-                      className={`font-display text-xs sm:text-sm font-extrabold tracking-wide truncate max-w-[105px] sm:max-w-[155px] ${
+                      className={`font-display text-[11px] sm:text-xs lg:text-sm font-extrabold tracking-wide truncate max-w-[68px] sm:max-w-[110px] lg:max-w-[155px] ${
                         hasRoyaleLegendaryEquipped
                           ? 'royale-gold-nick'
                           : inventory.prem
@@ -827,9 +827,9 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                       {displayNick}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 text-[11px] font-mono-num text-slate-100 mt-0.5">
+                  <div className="flex items-center gap-1.5 text-[9px] sm:text-[10px] font-mono-num text-slate-100 leading-tight mt-0.5">
                     <span className="text-amber-300 font-extrabold drop-shadow">NV.{passLevel}</span>
-                    <span className="text-[10px] font-semibold text-slate-200/85 truncate max-w-[110px]">
+                    <span className="hidden md:inline text-[10px] font-semibold text-slate-200/85 truncate max-w-[96px]">
                       {rankInfo.fullLabel}
                     </span>
                   </div>
@@ -837,42 +837,42 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
               </BannerPlate>
             </button>
 
-            {/* Moedas (Dinheiro) & Diamantes (Dimas) fora da imagem de perfil, ao lado do botão de recarga */}
-            <div className="h-11 flex items-center rounded-[10px] bg-[#0b111d]/92 border border-white/15 shadow-[0_6px_18px_rgba(0,0,0,0.45)] overflow-hidden">
+            {/* Moedas (Dinheiro) & Diamantes (Dimas) compacto e sempre dentro da tela */}
+            <div className="h-8 sm:h-9 lg:h-10 flex items-center rounded-[8px] sm:rounded-[10px] bg-[#0b111d]/92 border border-white/15 shadow-[0_6px_18px_rgba(0,0,0,0.45)] overflow-hidden shrink-0">
               <button
                 type="button"
                 onClick={() => openRechargeModal('coins')}
                 title="Saldo de Dinheiro (Moedas) — Clique para recarregar"
-                className="h-full px-2.5 flex items-center gap-1.5 text-xs font-mono-num font-extrabold text-amber-200 hover:bg-amber-400/12 transition-colors cursor-pointer"
+                className="h-full px-1.5 sm:px-2 flex items-center gap-1 text-[10px] sm:text-xs font-mono-num font-extrabold text-amber-200 hover:bg-amber-400/12 transition-colors cursor-pointer"
               >
-                <Coins className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <Coins className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-400 shrink-0" />
                 <span>{inventory.g.toLocaleString('pt-BR')}</span>
               </button>
-              <div className="w-px h-5 bg-white/15 shrink-0" />
+              <div className="w-px h-4 bg-white/15 shrink-0" />
               <button
                 type="button"
                 onClick={() => openRechargeModal('diamonds')}
                 title="Saldo de Diamantes (Dimas) — Clique para comprar dimas"
-                className="h-full px-2.5 flex items-center gap-1.5 text-xs font-mono-num font-extrabold text-sky-200 hover:bg-sky-400/12 transition-colors cursor-pointer"
+                className="h-full px-1.5 sm:px-2 flex items-center gap-1 text-[10px] sm:text-xs font-mono-num font-extrabold text-sky-200 hover:bg-sky-400/12 transition-colors cursor-pointer"
               >
-                <Diamond className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <Diamond className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-sky-400 shrink-0" />
                 <span>{inventory.d.toLocaleString('pt-BR')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => openRechargeModal('diamonds')}
                 title="Comprar Diamantes (Dimas), Moedas ou Planos VIP (PIX / Cartão / Boleto)"
-                className="h-full px-2.5 bg-gradient-to-b from-sky-400 to-blue-600 hover:from-sky-300 hover:to-blue-500 border-l border-sky-200/40 text-slate-950 font-black text-xs flex items-center gap-1 cursor-pointer transition-transform active:scale-95"
+                className="h-full px-1.5 sm:px-2 bg-gradient-to-b from-sky-400 to-blue-600 hover:from-sky-300 hover:to-blue-500 border-l border-sky-200/40 text-slate-950 font-black text-xs flex items-center gap-0.5 cursor-pointer transition-transform active:scale-95"
               >
-                <Plus className="w-4 h-4 stroke-[3]" />
-                <Gem className="w-3.5 h-3.5 hidden sm:block" />
+                <Plus className="w-3.5 h-3.5 stroke-[3]" />
+                <Gem className="w-3 h-3 hidden lg:block" />
               </button>
             </div>
           </div>
 
-          {/* Top Center (Desktop): Sleek Mode Carousel & Cinematic Map Selector Trigger */}
-          <div className="hidden lg:flex pointer-events-auto relative flex-col items-center gap-1.5">
-            <div className="flex items-center gap-2 bg-[#0c1322]/94 border border-white/14 rounded-xl px-2.5 py-1.5 shadow-xl">
+          {/* Top Center (Desktop XL): Sleek Mode Carousel & Cinematic Map Selector Trigger */}
+          <div className="hidden xl:flex pointer-events-auto relative flex-col items-center gap-1 shrink min-w-0">
+            <div className="flex items-center gap-2 bg-[#0c1322]/94 border border-white/14 rounded-xl px-2 py-1 shadow-xl">
               <button
                 type="button"
                 aria-label="Modo anterior"
@@ -887,7 +887,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   onUiClick();
                   setModeDrawerOpen(true);
                 }}
-                className="text-center min-w-[205px] px-2 cursor-pointer group"
+                className="text-center min-w-[180px] px-2 cursor-pointer group"
                 title="Abrir seleção cinemática de modos e mapas"
               >
                 <div className="text-[10px] uppercase tracking-[1.2px] text-slate-400 font-semibold leading-none flex items-center justify-center gap-1">
@@ -914,7 +914,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                 <button
                   type="button"
                   onClick={() => update({ matchMode: 'classic' })}
-                  className={`px-2.5 py-0.5 rounded-md transition-colors cursor-pointer ${
+                  className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
                     loadout.matchMode !== 'ranked'
                       ? 'bg-sky-500/25 text-sky-200 border border-sky-400/50'
                       : 'text-slate-400 hover:text-slate-200 border border-transparent'
@@ -925,7 +925,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                 <button
                   type="button"
                   onClick={() => update({ matchMode: 'ranked' })}
-                  className={`px-2.5 py-0.5 rounded-md transition-colors cursor-pointer ${
+                  className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
                     loadout.matchMode === 'ranked'
                       ? 'bg-amber-500/25 text-amber-200 border border-amber-400/60'
                       : 'text-slate-400 hover:text-slate-200 border border-transparent'
@@ -963,8 +963,8 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
             </div>
           </div>
 
-          {/* Top Right: Live Ping Readout + Compact Hangar Utility Icons */}
-          <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Top Right: Compact Hangar Utility Icons — Notifications, Graphics & Config ALWAYS Visible Inside Viewport */}
+          <div className="pointer-events-auto flex items-center justify-end gap-1 sm:gap-1.5 min-w-0 shrink-0">
             <div
               title={
                 mpConnected
@@ -983,9 +983,9 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                     }`
                   : 'Reconectando ao servidor multiplayer...'
               }
-              className="hidden sm:flex items-center gap-1.5 h-9 px-2.5 rounded-lg bg-[#080e1a]/92 border border-white/15 font-mono-num text-[11px] font-bold select-none"
+              className="hidden lg:flex items-center gap-1 h-8 lg:h-9 px-2 rounded-lg bg-[#080e1a]/92 border border-white/15 font-mono-num text-[10px] font-bold select-none"
             >
-              <NetworkSignalBarsSvg pingMs={mpLatencyMs ?? null} connected={mpConnected} className="w-4 h-3.5 shrink-0" />
+              <NetworkSignalBarsSvg pingMs={mpLatencyMs ?? null} connected={mpConnected} className="w-3.5 h-3 shrink-0" />
               <span
                 className={
                   !mpConnected
@@ -1003,21 +1003,6 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
               >
                 {mpConnected ? (typeof mpLatencyMs === 'number' ? `${mpLatencyMs}ms` : 'OK') : 'OFF'}
               </span>
-              {mpConnected && typeof mpLatencyMs === 'number' && (
-                <span
-                  className={`hidden md:inline text-[9px] uppercase tracking-wider ${
-                    mpLatencyMs <= 65
-                      ? 'text-emerald-400/90'
-                      : mpLatencyMs <= 120
-                        ? 'text-sky-400/90'
-                        : mpLatencyMs <= 185
-                          ? 'text-amber-400/90'
-                          : 'text-rose-400/90'
-                  }`}
-                >
-                  {mpLatencyMs <= 65 ? 'ULTRA' : mpLatencyMs <= 120 ? 'ÓTIMO' : mpLatencyMs <= 185 ? 'BOM' : 'ALTO'}
-                </span>
-              )}
             </div>
 
             {/* Google Auth & Cloud Sync Account Control */}
@@ -1032,7 +1017,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   ? `Conta Google: ${fbUser.displayName || fbUser.email || 'Conectada'} · Progresso salvo na nuvem`
                   : 'Entrar com Google para salvar seu progresso na nuvem'
               }
-              className={`h-9 rounded-lg border flex items-center gap-1.5 px-2.5 text-[11px] font-bold transition-colors cursor-pointer shrink-0 ${
+              className={`h-7 sm:h-8 lg:h-9 rounded-lg border flex items-center justify-center gap-1 px-1.5 sm:px-2 text-[10px] sm:text-[11px] font-bold transition-colors cursor-pointer shrink-0 ${
                 fbUser
                   ? 'bg-[#0b1628]/92 hover:bg-[#13233d] border-sky-400/50 text-sky-100'
                   : 'bg-white/95 hover:bg-white border-white text-slate-900 shadow-md'
@@ -1045,19 +1030,19 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                       src={fbUser.photoURL}
                       alt=""
                       referrerPolicy="no-referrer"
-                      className="w-5 h-5 rounded-full object-cover border border-sky-300/70 shrink-0"
+                      className="w-4 h-4 sm:w-5 sm:h-5 rounded-full object-cover border border-sky-300/70 shrink-0"
                     />
                   ) : (
-                    <Cloud className="w-4 h-4 text-sky-300 shrink-0" />
+                    <Cloud className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-300 shrink-0" />
                   )}
-                  <span className="hidden md:inline max-w-[92px] truncate">
+                  <span className="hidden lg:inline max-w-[78px] truncate">
                     {fbUser.displayName?.split(' ')[0] || 'Nuvem'}
                   </span>
                   {fbSyncStatus === 'syncing' ? (
-                    <Loader2 className="w-3 h-3 text-sky-300 animate-spin shrink-0" />
+                    <Loader2 className="w-2.5 h-2.5 text-sky-300 animate-spin shrink-0" />
                   ) : (
                     <span
-                      className={`w-2 h-2 rounded-full shrink-0 ${
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                         fbSyncStatus === 'error' ? 'bg-rose-400' : 'bg-emerald-400'
                       }`}
                     />
@@ -1070,7 +1055,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   ) : (
                     <GoogleLogoSvg className="w-3.5 h-3.5 shrink-0" />
                   )}
-                  <span className="whitespace-nowrap">Entrar</span>
+                  <span className="hidden lg:inline whitespace-nowrap">Entrar</span>
                 </>
               )}
             </button>
@@ -1083,11 +1068,11 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                 setDailyCheckinOpen(true);
               }}
               title="Check-in Diário (7 Dias de Recompensas)"
-              className="relative w-9 h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 hover:border-amber-400/60 text-amber-300 flex items-center justify-center transition-colors cursor-pointer"
+              className="relative w-7 h-7 sm:w-8 sm:h-8 lg:w-9 lg:h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 hover:border-amber-400/60 text-amber-300 flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >
-              <CalendarCheck2 className="w-4 h-4" />
+              <CalendarCheck2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               {dailyCanClaim && (
-                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-mono-num font-black flex items-center justify-center leading-none">
+                <span className="absolute -top-1 -right-1 min-w-[14px] h-3.5 px-0.5 rounded-full bg-emerald-500 text-slate-950 text-[9px] font-mono-num font-black flex items-center justify-center leading-none">
                   1
                 </span>
               )}
@@ -1101,9 +1086,9 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                 setLeaderboardOpen(true);
               }}
               title="Placar Global (Ranking de Patentes, Vitórias e Abates)"
-              className="w-9 h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 hover:border-amber-400/60 text-amber-300 flex items-center justify-center transition-colors cursor-pointer"
+              className="hidden sm:flex w-7 h-7 sm:w-8 sm:h-8 lg:w-9 lg:h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 hover:border-amber-400/60 text-amber-300 items-center justify-center transition-colors cursor-pointer shrink-0"
             >
-              <Trophy className="w-4 h-4" />
+              <Trophy className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
 
             {/* Mailbox & Codiguin Button */}
@@ -1115,11 +1100,11 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                 setMailboxOpen(true);
               }}
               title="Correio Oficial & Resgate de Codiguin"
-              className="relative w-9 h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 hover:border-amber-400/60 text-sky-300 flex items-center justify-center transition-colors cursor-pointer"
+              className="relative w-7 h-7 sm:w-8 sm:h-8 lg:w-9 lg:h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 hover:border-amber-400/60 text-sky-300 flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >
-              <Gift className="w-4 h-4" />
+              <Gift className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               {unclaimedMailCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-slate-950 text-[10px] font-mono-num font-black flex items-center justify-center leading-none">
+                <span className="absolute -top-1 -right-1 min-w-[14px] h-3.5 px-0.5 rounded-full bg-amber-400 text-slate-950 text-[9px] font-mono-num font-black flex items-center justify-center leading-none">
                   {unclaimedMailCount}
                 </span>
               )}
@@ -1135,11 +1120,12 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                 setPhotoMode(true);
               }}
               title="Modo Foto / Lobby Limpo (Ocultar menus e girar 360°)"
-              className="w-9 h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 hover:border-sky-400/60 text-slate-200 hover:text-sky-200 flex items-center justify-center transition-colors cursor-pointer"
+              className="hidden md:flex w-7 h-7 sm:w-8 sm:h-8 lg:w-9 lg:h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 hover:border-sky-400/60 text-slate-200 hover:text-sky-200 items-center justify-center transition-colors cursor-pointer shrink-0"
             >
-              <Camera className="w-4 h-4" />
+              <Camera className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
 
+            {/* Notifications Button (ALWAYS VISIBLE) */}
             {onOpenNotifications && (
               <button
                 type="button"
@@ -1148,16 +1134,18 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   onOpenNotifications();
                 }}
                 title="Notificações do Jogo"
-                className="relative w-9 h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 hover:border-amber-400/50 text-amber-300 flex items-center justify-center transition-colors cursor-pointer"
+                className="relative w-7 h-7 sm:w-8 sm:h-8 lg:w-9 lg:h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 hover:border-amber-400/50 text-amber-300 flex items-center justify-center transition-colors cursor-pointer shrink-0"
               >
-                <Mail className="w-4 h-4" />
+                <Mail className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 {unreadNotificationsCount > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-mono-num font-bold flex items-center justify-center leading-none">
+                  <span className="absolute -top-1 -right-1 min-w-[14px] h-3.5 px-0.5 rounded-full bg-rose-600 text-white text-[9px] font-mono-num font-bold flex items-center justify-center leading-none">
                     {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
                   </span>
                 )}
               </button>
             )}
+
+            {/* Graphics & FPS Button (ALWAYS VISIBLE) */}
             <button
               type="button"
               onClick={() => {
@@ -1165,10 +1153,12 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                 setGraphicsOpen(true);
               }}
               title="Gráficos & FPS"
-              className="w-9 h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 hover:border-amber-400/50 text-slate-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              className="w-7 h-7 sm:w-8 sm:h-8 lg:w-9 lg:h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 hover:border-amber-400/50 text-slate-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >
-              <SlidersHorizontal className="w-4 h-4" />
+              <SlidersHorizontal className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
+
+            {/* Settings / Config Button (ALWAYS VISIBLE) */}
             <button
               type="button"
               onClick={() => {
@@ -1177,18 +1167,22 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                 setActiveTab('settings');
               }}
               title="Configurações & Controles"
-              className="w-9 h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 hover:border-amber-400/50 text-slate-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              className="w-7 h-7 sm:w-8 sm:h-8 lg:w-9 lg:h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 hover:border-amber-400/50 text-slate-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >
-              <Settings className="w-4 h-4" />
+              <Settings className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
+
+            {/* Sound Toggle */}
             <button
               type="button"
               onClick={() => update({ sd: !loadout.sd })}
               title={loadout.sd ? 'Silenciar áudio' : 'Ativar áudio'}
-              className="hidden sm:flex w-9 h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 text-slate-200 hover:text-white items-center justify-center transition-colors cursor-pointer"
+              className="hidden sm:flex w-7 h-7 sm:w-8 sm:h-8 lg:w-9 lg:h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 text-slate-200 hover:text-white items-center justify-center transition-colors cursor-pointer shrink-0"
             >
-              {loadout.sd ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4 text-rose-400" />}
+              {loadout.sd ? <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> : <VolumeX className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-400" />}
             </button>
+
+            {/* Fullscreen Toggle */}
             {onToggleFullscreen && (
               <button
                 type="button"
@@ -1197,13 +1191,13 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   onToggleFullscreen();
                 }}
                 title={isFullscreen ? 'Tela Cheia Permanente Ativa' : 'Ativar Tela Cheia Permanente'}
-                className={`hidden sm:flex w-9 h-9 rounded-lg border items-center justify-center transition-colors cursor-pointer ${
+                className={`hidden md:flex w-7 h-7 sm:w-8 sm:h-8 lg:w-9 lg:h-9 rounded-lg border items-center justify-center transition-colors cursor-pointer shrink-0 ${
                   isFullscreen
                     ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300 hover:bg-emerald-500/25'
                     : 'bg-[#0f141e]/88 hover:bg-[#192336] border-white/15 text-sky-300 hover:text-white'
                 }`}
               >
-                <Maximize2 className="w-4 h-4" />
+                <Maximize2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </button>
             )}
           </div>
@@ -1269,26 +1263,26 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
       />
 
       {/* Main Content Area */}
-      <div className="relative flex-1 min-h-0 flex items-center justify-between px-2.5 sm:px-5 py-2 overflow-hidden">
+      <div className="relative flex-1 min-h-0 flex items-center justify-between px-1.5 sm:px-3 lg:px-5 py-1 sm:py-1.5 overflow-hidden">
         {/* HANGAR LOBBY HUD (Unobstructed 3D Hangar Center, Flex-Aligned Rails Never Collide with Header/Footer) */}
         {activeTab === 'lobby' && !hideLobbyHud && (
           <>
             {/* Left Vertical Hangar Navigation Stack with Artwork Thumbnails */}
-            <aside className="pointer-events-auto flex flex-col gap-1.5 sm:gap-2 w-[134px] sm:w-[168px] z-10 hud-contain">
+            <aside className="pointer-events-auto flex flex-col gap-1 sm:gap-1.5 max-h-full overflow-y-auto game-scroll w-[114px] sm:w-[138px] lg:w-[164px] z-10 hud-contain">
               <button
                 type="button"
                 onClick={() => openShop2026('featured')}
-                className="group relative w-full text-left pl-1.5 pr-2 py-1.5 [@media(max-height:540px)]:py-1 rounded-lg bg-gradient-to-r from-amber-500/25 via-orange-500/18 to-[#0f141e]/92 hover:from-amber-500/35 border border-amber-400/75 text-amber-100 font-display text-[11px] sm:text-[12px] font-black tracking-wider transition-all cursor-pointer flex items-center justify-between gap-1.5 shadow-[0_0_16px_rgba(245,158,11,0.2)]"
+                className="group relative w-full text-left pl-1 pr-1.5 py-1 sm:py-1.5 [@media(max-height:480px)]:py-0.5 rounded-lg bg-gradient-to-r from-amber-500/25 via-orange-500/18 to-[#0f141e]/92 hover:from-amber-500/35 border border-amber-400/75 text-amber-100 font-display text-[9px] sm:text-[10px] lg:text-[11px] font-black tracking-wider transition-all cursor-pointer flex items-center justify-between gap-1 shadow-[0_0_16px_rgba(245,158,11,0.2)] shrink-0"
               >
-                <div className="flex items-center gap-1.5 min-w-0">
+                <div className="flex items-center gap-1 min-w-0">
                   <ShopItemThumb
                     src={SHOP_ART.lobbyShop}
                     alt="Loja Oficial"
-                    className="w-6 h-6 sm:w-7 sm:h-7 rounded-md border border-amber-300/75"
+                    className="w-5 h-5 sm:w-6 sm:h-6 rounded-md border border-amber-300/75"
                   />
                   <span className="truncate">LOJA 2026</span>
                 </div>
-                <span className="px-1 py-0.5 rounded bg-amber-400 text-slate-950 text-[8px] font-black leading-none shrink-0">
+                <span className="px-1 py-0.5 rounded bg-amber-400 text-slate-950 text-[7px] sm:text-[8px] font-black leading-none shrink-0">
                   NEW
                 </span>
               </button>
@@ -1296,17 +1290,17 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
               <button
                 type="button"
                 onClick={() => openShop2026('mystery')}
-                className="group relative w-full text-left pl-1.5 pr-2 py-1.5 [@media(max-height:540px)]:py-1 rounded-lg bg-gradient-to-r from-rose-950/90 via-fuchsia-950/82 to-[#0f141e]/92 hover:from-rose-900/90 border border-rose-400/65 text-rose-100 font-display text-[10px] sm:text-[11px] font-black tracking-wider transition-all cursor-pointer flex items-center justify-between gap-1.5"
+                className="group relative w-full text-left pl-1 pr-1.5 py-1 sm:py-1.5 [@media(max-height:480px)]:py-0.5 rounded-lg bg-gradient-to-r from-rose-950/90 via-fuchsia-950/82 to-[#0f141e]/92 hover:from-rose-900/90 border border-rose-400/65 text-rose-100 font-display text-[9px] sm:text-[10px] lg:text-[11px] font-black tracking-wider transition-all cursor-pointer flex items-center justify-between gap-1 shrink-0"
               >
-                <div className="flex items-center gap-1.5 min-w-0">
+                <div className="flex items-center gap-1 min-w-0">
                   <ShopItemThumb
                     src={SHOP_ART.lobbyMystery}
                     alt="Loja Misteriosa"
-                    className="w-6 h-6 sm:w-7 sm:h-7 rounded-md border border-rose-300/70"
+                    className="w-5 h-5 sm:w-6 sm:h-6 rounded-md border border-rose-300/70"
                   />
                   <span className="truncate">MISTERIOSA</span>
                 </div>
-                <span className="px-1 py-0.5 rounded bg-rose-500 text-white text-[8px] font-black leading-none shrink-0">
+                <span className="px-1 py-0.5 rounded bg-rose-500 text-white text-[7px] sm:text-[8px] font-black leading-none shrink-0">
                   -90%
                 </span>
               </button>
@@ -1318,17 +1312,17 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   setModeDrawerOpen(false);
                   setSorteRoyaleOpen(true);
                 }}
-                className="w-full text-left pl-1.5 pr-2 py-1.5 [@media(max-height:540px)]:py-1 rounded-lg bg-gradient-to-r from-sky-950/88 to-[#0f141e]/92 hover:from-sky-900/88 border border-sky-400/55 text-sky-100 font-display text-[10px] sm:text-[11px] font-extrabold tracking-wider transition-colors cursor-pointer flex items-center justify-between gap-1.5"
+                className="w-full text-left pl-1 pr-1.5 py-1 sm:py-1.5 [@media(max-height:480px)]:py-0.5 rounded-lg bg-gradient-to-r from-sky-950/88 to-[#0f141e]/92 hover:from-sky-900/88 border border-sky-400/55 text-sky-100 font-display text-[9px] sm:text-[10px] lg:text-[11px] font-extrabold tracking-wider transition-colors cursor-pointer flex items-center justify-between gap-1 shrink-0"
               >
-                <div className="flex items-center gap-1.5 min-w-0">
+                <div className="flex items-center gap-1 min-w-0">
                   <ShopItemThumb
                     src={SHOP_ART.lobbySorteRoyale}
                     alt="Sorte Royale"
-                    className="w-6 h-6 sm:w-7 sm:h-7 rounded-md border border-sky-300/65"
+                    className="w-5 h-5 sm:w-6 sm:h-6 rounded-md border border-sky-300/65"
                   />
                   <span className="truncate">SORTE ROYALE</span>
                 </div>
-                <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <Sparkles className="w-3 h-3 text-amber-300 shrink-0" />
               </button>
 
               <button
@@ -1338,17 +1332,17 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   setModeDrawerOpen(false);
                   setVaultEventsModal({ open: true, mode: 'vault' });
                 }}
-                className="w-full text-left pl-1.5 pr-2 py-1.5 [@media(max-height:540px)]:py-1 rounded-lg bg-[#0f141e]/88 hover:bg-[#1a2234]/94 border border-white/14 hover:border-amber-400/50 text-slate-200 hover:text-amber-200 font-display text-[10px] sm:text-[11px] font-bold tracking-wider transition-colors cursor-pointer flex items-center justify-between gap-1.5"
+                className="w-full text-left pl-1 pr-1.5 py-1 sm:py-1.5 [@media(max-height:480px)]:py-0.5 rounded-lg bg-[#0f141e]/88 hover:bg-[#1a2234]/94 border border-white/14 hover:border-amber-400/50 text-slate-200 hover:text-amber-200 font-display text-[9px] sm:text-[10px] lg:text-[11px] font-bold tracking-wider transition-colors cursor-pointer flex items-center justify-between gap-1 shrink-0"
               >
-                <div className="flex items-center gap-1.5 min-w-0">
+                <div className="flex items-center gap-1 min-w-0">
                   <ShopItemThumb
                     src={SHOP_ART.lobbyVault}
                     alt="Cofre e Presets"
-                    className="w-6 h-6 sm:w-7 sm:h-7 rounded-md border border-white/20"
+                    className="w-5 h-5 sm:w-6 sm:h-6 rounded-md border border-white/20"
                   />
                   <span className="truncate">COFRE</span>
                 </div>
-                <span className="text-[9px] font-mono-num text-amber-300/90 font-bold shrink-0">1·2·3</span>
+                <span className="text-[8px] font-mono-num text-amber-300/90 font-bold shrink-0">1·2·3</span>
               </button>
 
               <button
@@ -1358,12 +1352,12 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   setModeDrawerOpen(false);
                   setActiveTab('armory');
                 }}
-                className="w-full text-left pl-1.5 pr-2 py-1.5 [@media(max-height:540px)]:py-1 rounded-lg bg-[#0f141e]/88 hover:bg-[#1a2234]/94 border border-white/14 hover:border-amber-400/50 text-slate-200 hover:text-amber-200 font-display text-[10px] sm:text-[11px] font-bold tracking-wider transition-colors cursor-pointer flex items-center gap-1.5"
+                className="w-full text-left pl-1 pr-1.5 py-1 sm:py-1.5 [@media(max-height:480px)]:py-0.5 rounded-lg bg-[#0f141e]/88 hover:bg-[#1a2234]/94 border border-white/14 hover:border-amber-400/50 text-slate-200 hover:text-amber-200 font-display text-[9px] sm:text-[10px] lg:text-[11px] font-bold tracking-wider transition-colors cursor-pointer flex items-center gap-1 shrink-0"
               >
                 <ShopItemThumb
                   src={SHOP_ART.lobbyArmory}
                   alt="Armas e Heróis"
-                  className="w-6 h-6 sm:w-7 sm:h-7 rounded-md border border-white/20"
+                  className="w-5 h-5 sm:w-6 sm:h-6 rounded-md border border-white/20"
                 />
                 <span className="truncate">ARMAS &amp; HERÓIS</span>
               </button>
@@ -1376,9 +1370,9 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   setModeDrawerOpen(false);
                   setDimasRoyaleOpen(true);
                 }}
-                className="group relative w-full text-left pl-1.5 pr-2 py-1.5 [@media(max-height:540px)]:py-1 rounded-lg bg-gradient-to-r from-amber-950/92 via-orange-950/88 to-[#121622]/92 hover:from-amber-900/95 hover:to-orange-900/90 border border-amber-400/80 shadow-[0_0_18px_rgba(245,158,11,0.32)] transition-all cursor-pointer flex items-center gap-1.5 sm:gap-2"
+                className="group relative w-full text-left pl-1 pr-1.5 py-1 sm:py-1.5 [@media(max-height:480px)]:py-0.5 rounded-lg bg-gradient-to-r from-amber-950/92 via-orange-950/88 to-[#121622]/92 hover:from-amber-900/95 hover:to-orange-900/90 border border-amber-400/80 shadow-[0_0_16px_rgba(245,158,11,0.28)] transition-all cursor-pointer flex items-center gap-1.5 shrink-0"
               >
-                <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-md overflow-hidden border border-amber-300/80 bg-slate-950 shrink-0">
+                <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-md overflow-hidden border border-amber-300/80 bg-slate-950 shrink-0">
                   {!brokenRoyaleLogo ? (
                     <img
                       src={royaleState.activeSeason.logoImg}
@@ -1388,14 +1382,14 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    <Flame className="w-4 h-4 text-amber-300 m-auto mt-1" />
+                    <Flame className="w-3.5 h-3.5 text-amber-300 m-auto mt-0.5" />
                   )}
                 </div>
                 <div className="min-w-0 leading-none">
-                  <div className="font-display text-[10px] sm:text-[11px] font-black tracking-wider text-amber-200 group-hover:text-yellow-100 truncate">
+                  <div className="font-display text-[9px] sm:text-[10px] lg:text-[11px] font-black tracking-wider text-amber-200 group-hover:text-yellow-100 truncate">
                     DIMAS ROYALE
                   </div>
-                  <div className="text-[8px] sm:text-[9px] font-mono-num font-bold text-orange-300 mt-0.5 truncate">
+                  <div className="text-[8px] font-mono-num font-bold text-orange-300 mt-0.5 truncate">
                     {royaleState.daysLeft}d · Fogo Real
                   </div>
                 </div>
@@ -1403,8 +1397,8 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
             </aside>
 
             {/* Right Compact Quick-Action Rail with Artwork + Live Lobby News Card */}
-            <aside className="pointer-events-auto flex flex-col items-end gap-1.5 sm:gap-2 [@media(max-height:540px)]:gap-1 w-[148px] sm:w-[208px] z-10 hud-contain">
-              <div className="flex flex-col gap-1.5 sm:gap-2 [@media(max-height:540px)]:gap-1 w-[134px] sm:w-[162px]">
+            <aside className="pointer-events-auto flex flex-col items-end gap-1 sm:gap-1.5 max-h-full overflow-y-auto game-scroll w-[124px] sm:w-[156px] lg:w-[202px] z-10 hud-contain">
+              <div className="flex flex-col gap-1 sm:gap-1.5 w-[116px] sm:w-[140px] lg:w-[162px] shrink-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -1412,21 +1406,21 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                     setModeDrawerOpen(false);
                     onOpenFriends();
                   }}
-                  className="relative w-full pl-1.5 pr-2.5 py-1.5 [@media(max-height:540px)]:py-1 rounded-lg bg-[#0f141e]/88 hover:bg-[#1a2234]/94 border border-white/14 hover:border-sky-400/60 text-slate-100 font-display text-[11px] sm:text-[12px] font-bold tracking-wider flex items-center justify-between gap-1.5 transition-colors cursor-pointer"
+                  className="relative w-full pl-1 pr-2 py-1 sm:py-1.5 [@media(max-height:480px)]:py-0.5 rounded-lg bg-[#0f141e]/88 hover:bg-[#1a2234]/94 border border-white/14 hover:border-sky-400/60 text-slate-100 font-display text-[9px] sm:text-[10px] lg:text-[11px] font-bold tracking-wider flex items-center justify-between gap-1 transition-colors cursor-pointer"
                 >
-                  <div className="flex items-center gap-1.5 min-w-0">
+                  <div className="flex items-center gap-1 min-w-0">
                     <ShopItemThumb
                       src={SHOP_ART.lobbyFriends}
                       alt="Amigos e Squad"
-                      className="w-6 h-6 rounded-md border border-sky-400/40"
+                      className="w-5 h-5 sm:w-6 sm:h-6 rounded-md border border-sky-400/40"
                     />
                     <span className="truncate">AMIGOS</span>
                   </div>
-                  <span className="font-mono-num text-[11px] text-emerald-300 font-bold shrink-0">
+                  <span className="font-mono-num text-[10px] text-emerald-300 font-bold shrink-0">
                     {onlineFriendsCount}
                   </span>
                   {pendingRequestsCount > 0 && (
-                    <span className="absolute -top-1.5 -right-1.5 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-mono-num font-bold leading-none">
+                    <span className="absolute -top-1 -right-1 px-1 py-0.5 rounded-full bg-rose-600 text-white text-[9px] font-mono-num font-bold leading-none">
                       +{pendingRequestsCount}
                     </span>
                   )}
@@ -1438,19 +1432,19 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                     setModeDrawerOpen(false);
                     setVaultEventsModal({ open: true, mode: 'events' });
                   }}
-                  className="relative w-full pl-1.5 pr-2 py-1.5 [@media(max-height:540px)]:py-1 rounded-lg bg-gradient-to-r from-emerald-950/90 to-[#0f141e]/92 hover:from-emerald-900/85 border border-emerald-400/55 text-emerald-100 font-display text-[10px] sm:text-[11px] font-extrabold tracking-wider flex items-center justify-between gap-1.5 transition-colors cursor-pointer"
+                  className="relative w-full pl-1 pr-2 py-1 sm:py-1.5 [@media(max-height:480px)]:py-0.5 rounded-lg bg-gradient-to-r from-emerald-950/90 to-[#0f141e]/92 hover:from-emerald-900/85 border border-emerald-400/55 text-emerald-100 font-display text-[9px] sm:text-[10px] lg:text-[11px] font-extrabold tracking-wider flex items-center justify-between gap-1 transition-colors cursor-pointer"
                 >
-                  <div className="flex items-center gap-1.5 min-w-0">
+                  <div className="flex items-center gap-1 min-w-0">
                     <ShopItemThumb
                       src={SHOP_ART.lobbyEvents}
                       alt="Eventos 2026"
-                      className="w-6 h-6 rounded-md border border-emerald-400/50"
+                      className="w-5 h-5 sm:w-6 sm:h-6 rounded-md border border-emerald-400/50"
                     />
-                    <span className="truncate">EVENTOS 2026</span>
+                    <span className="truncate">EVENTOS</span>
                   </div>
-                  <Gift className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <Gift className="w-3 h-3 text-amber-300 shrink-0" />
                   {dailyCanClaim && (
-                    <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-[#070b14]" />
+                    <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-[#070b14]" />
                   )}
                 </button>
                 <button
@@ -1460,12 +1454,12 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                     setModeDrawerOpen(false);
                     setActiveTab('pass');
                   }}
-                  className="w-full pl-1.5 pr-2.5 py-1.5 [@media(max-height:540px)]:py-1 rounded-lg bg-[#0f141e]/88 hover:bg-[#1a2234]/94 border border-amber-400/35 hover:border-amber-400 text-amber-300 font-display text-[10px] sm:text-[11px] font-bold tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer"
+                  className="w-full pl-1 pr-2 py-1 sm:py-1.5 [@media(max-height:480px)]:py-0.5 rounded-lg bg-[#0f141e]/88 hover:bg-[#1a2234]/94 border border-amber-400/35 hover:border-amber-400 text-amber-300 font-display text-[9px] sm:text-[10px] lg:text-[11px] font-bold tracking-wider flex items-center gap-1 transition-colors cursor-pointer"
                 >
                   <ShopItemThumb
                     src={SHOP_ART.lobbyPass}
                     alt="Passe Elite"
-                    className="w-6 h-6 rounded-md border border-amber-400/50"
+                    className="w-5 h-5 sm:w-6 sm:h-6 rounded-md border border-amber-400/50"
                   />
                   <span className="truncate">PASSE ELITE</span>
                 </button>
@@ -3581,28 +3575,11 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
 
       {/* Bottom Hangar Action Bar (Lobby Tab Only) */}
       {activeTab === 'lobby' && !hideLobbyHud && (
-        <footer className="relative z-10 flex items-end justify-between gap-2.5 sm:gap-3 px-2.5 sm:px-5 pb-2.5 sm:pb-4 hud-contain">
-          {/* Bottom Left: Hangar Status Hint + Quick Emotes Wheel + Squad Quick Strip */}
-          <div className="pointer-events-auto relative flex flex-wrap items-center gap-1.5 sm:gap-2 max-w-[64%] min-w-0">
-            <button
-              type="button"
-              onClick={() => {
-                onUiClick();
-                setEmoteWheelOpen((prev) => !prev);
-              }}
-              className={`px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-lg border text-[11px] sm:text-xs font-extrabold transition-colors cursor-pointer flex items-center gap-1.5 shadow-lg ${
-                emoteWheelOpen
-                  ? 'bg-amber-400 border-amber-200 text-slate-950'
-                  : 'bg-[#0f141e]/94 hover:bg-[#192336] border-fuchsia-400/50 text-fuchsia-200 hover:text-white'
-              }`}
-              title="Executar emotes, danças e animações 3D no Lobby"
-            >
-              <Smile className="w-3.5 h-3.5 shrink-0" />
-              <span>Emotes</span>
-            </button>
-
+        <footer className="relative z-10 w-full max-w-full min-w-0 flex items-end justify-between gap-1.5 sm:gap-2.5 px-1.5 sm:px-3 lg:px-5 pb-1.5 sm:pb-2.5 lg:pb-4 hud-contain">
+          {/* Bottom Left: Single-Row Compact Action Strip on Mobile, Wraps Cleanly on Large Desktop */}
+          <div className="pointer-events-auto relative max-w-[66%] min-w-0">
             {emoteWheelOpen && (
-              <div className="absolute bottom-12 left-0 z-30 w-[290px] sm:w-[330px] rounded-xl bg-[#090f1c]/96 border border-fuchsia-400/45 p-2.5 shadow-2xl">
+              <div className="absolute bottom-10 sm:bottom-11 left-0 z-30 w-[min(86vw,320px)] rounded-xl bg-[#090f1c]/96 border border-fuchsia-400/45 p-2.5 shadow-2xl">
                 <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-white/10">
                   <span className="font-display text-xs font-extrabold uppercase tracking-wider text-fuchsia-200">
                     Emotes & Danças 3D
@@ -3694,243 +3671,264 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
               </div>
             )}
 
-            <div className="inline-flex items-center gap-1 rounded-lg bg-[#0f141e]/94 border border-white/14 p-0.5">
+            <div className="flex items-center gap-1 sm:gap-1.5 max-w-full min-w-0 overflow-x-auto lg:overflow-visible lg:flex-wrap game-scroll">
               <button
                 type="button"
                 onClick={() => {
                   onUiClick();
-                  onTriggerHeroPose?.();
+                  setEmoteWheelOpen((prev) => !prev);
                 }}
-                className="px-2.5 py-1.5 rounded-md hover:bg-[#192336] text-slate-300 hover:text-amber-200 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer truncate"
-                title="Arraste o personagem para girar em 360° ou toque para pose"
-              >
-                360° · Pose
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onUiClick();
-                  onAdjustLobbyZoom?.(-0.35);
-                }}
-                className="w-7 h-7 rounded-md hover:bg-[#192336] text-sky-300 flex items-center justify-center cursor-pointer transition-colors"
-                title="Aproximar câmera na arma/herói"
-                aria-label="Zoom +"
-              >
-                <ZoomIn className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onUiClick();
-                  onAdjustLobbyZoom?.(0.35);
-                }}
-                className="w-7 h-7 rounded-md hover:bg-[#192336] text-sky-300 flex items-center justify-center cursor-pointer transition-colors"
-                title="Afastar câmera do hangar"
-                aria-label="Zoom -"
-              >
-                <ZoomOut className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onUiClick();
-                  handleToggleChristmasScene();
-                }}
-                className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer transition-colors ${
-                  christmasSceneEnabled
-                    ? 'bg-sky-500/25 text-sky-200'
-                    : 'hover:bg-[#192336] text-slate-400'
+                className={`h-7 sm:h-8 px-2 sm:px-3 rounded-lg border text-[10px] sm:text-[11px] font-extrabold transition-colors cursor-pointer flex items-center gap-1 shadow-lg whitespace-nowrap shrink-0 ${
+                  emoteWheelOpen
+                    ? 'bg-amber-400 border-amber-200 text-slate-950'
+                    : 'bg-[#0f141e]/94 hover:bg-[#192336] border-fuchsia-400/50 text-fuchsia-200 hover:text-white'
                 }`}
-                title={christmasSceneEnabled ? 'Clima de Natal 3D Ativo (toque para desligar)' : 'Ativar Clima de Natal 3D'}
-                aria-label="Clima de Natal 3D"
+                title="Executar emotes, danças e animações 3D no Lobby"
               >
-                <Snowflake className="w-3.5 h-3.5" />
+                <Smile className="w-3.5 h-3.5 shrink-0" />
+                <span>Emotes</span>
               </button>
-              <div className="w-px h-4 bg-white/12 mx-0.5" />
+
+              <div className="inline-flex items-center gap-0.5 sm:gap-1 rounded-lg bg-[#0f141e]/94 border border-white/14 p-0.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUiClick();
+                    onTriggerHeroPose?.();
+                  }}
+                  className="px-2 py-1 rounded-md hover:bg-[#192336] text-slate-300 hover:text-amber-200 text-[10px] sm:text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                  title="Arraste o personagem para girar em 360° ou toque para pose"
+                >
+                  360° · Pose
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUiClick();
+                    onAdjustLobbyZoom?.(-0.35);
+                  }}
+                  className="w-6 h-6 sm:w-7 sm:h-7 rounded-md hover:bg-[#192336] text-sky-300 flex items-center justify-center cursor-pointer transition-colors"
+                  title="Aproximar câmera na arma/herói"
+                  aria-label="Zoom +"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUiClick();
+                    onAdjustLobbyZoom?.(0.35);
+                  }}
+                  className="w-6 h-6 sm:w-7 sm:h-7 rounded-md hover:bg-[#192336] text-sky-300 flex items-center justify-center cursor-pointer transition-colors"
+                  title="Afastar câmera do hangar"
+                  aria-label="Zoom -"
+                >
+                  <ZoomOut className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUiClick();
+                    handleToggleChristmasScene();
+                  }}
+                  className={`w-6 h-6 sm:w-7 sm:h-7 rounded-md flex items-center justify-center cursor-pointer transition-colors ${
+                    christmasSceneEnabled
+                      ? 'bg-sky-500/25 text-sky-200'
+                      : 'hover:bg-[#192336] text-slate-400'
+                  }`}
+                  title={christmasSceneEnabled ? 'Clima de Natal 3D Ativo (toque para desligar)' : 'Ativar Clima de Natal 3D'}
+                  aria-label="Clima de Natal 3D"
+                >
+                  <Snowflake className="w-3.5 h-3.5" />
+                </button>
+                <div className="w-px h-4 bg-white/12 mx-0.5" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUiClick();
+                    const nextWx = ((loadout.wx ?? 0) + 1) % WEATHER_PRESETS.length;
+                    onUpdateLoadout({ ...loadout, wx: nextWx });
+                  }}
+                  className="h-6 sm:h-7 px-1.5 sm:px-2 rounded-md bg-[#131d2e] hover:bg-[#1b2942] border border-sky-400/25 text-[10px] font-bold text-sky-200 flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                  title="Trocar Clima 3D ao vivo (Dia MAX · Pôr do Sol · Tempestade · Neblina · Neve)"
+                >
+                  <span>
+                    {loadout.wx === 1 ? '🌅' : loadout.wx === 2 ? '⛈' : loadout.wx === 3 ? '🌫' : loadout.wx === 4 ? '❄' : '☀'}
+                  </span>
+                  <span className="hidden md:inline">{WEATHER_PRESETS[loadout.wx] ?? 'Dia MAX'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUiClick();
+                    onUpdateLoadout({ ...loadout, maxGraphics: !(loadout.maxGraphics !== false) });
+                  }}
+                  className={`h-6 sm:h-7 px-1.5 sm:px-2 rounded-md border text-[10px] font-black tracking-wide flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+                    loadout.maxGraphics !== false
+                      ? 'bg-amber-500/25 border-amber-400/70 text-amber-200 hover:bg-amber-500/35'
+                      : 'bg-slate-900/80 border-white/12 text-slate-400 hover:text-slate-200'
+                  }`}
+                  title="Alternar Gráficos Ultra MAX (HDR, nitidez RCAS, iluminação e contraste)"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  <span>MAX</span>
+                </button>
+                <div className="hidden xl:block w-px h-4 bg-white/12 mx-0.5" />
+                <div
+                  className="hidden xl:flex items-center gap-0.5"
+                  title="Trocar rapidamente entre seus 3 Presets salvos no Cofre"
+                >
+                  {([1, 2, 3] as const).map((slot) => (
+                    <button
+                      key={slot}
+                      type="button"
+                      onClick={() => applyQuickPreset(slot)}
+                      className="h-7 px-1.5 rounded-md bg-[#111929] hover:bg-amber-400/20 border border-white/10 hover:border-amber-400/60 text-[10px] font-mono-num font-black text-slate-300 hover:text-amber-200 cursor-pointer transition-colors"
+                    >
+                      P{slot}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <button
                 type="button"
                 onClick={() => {
                   onUiClick();
-                  const nextWx = ((loadout.wx ?? 0) + 1) % WEATHER_PRESETS.length;
-                  onUpdateLoadout({ ...loadout, wx: nextWx });
+                  setSquadTeamOpen(true);
                 }}
-                className="h-7 px-2 rounded-md bg-[#131d2e] hover:bg-[#1b2942] border border-sky-400/25 text-[10px] font-bold text-sky-200 flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
-                title="Trocar Clima 3D ao vivo (Dia MAX · Pôr do Sol · Tempestade · Neblina · Neve)"
+                className={`h-7 sm:h-8 inline-flex items-center gap-1 px-2 sm:px-2.5 rounded-lg border text-[10px] sm:text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  localSquadReady
+                    ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200 hover:bg-emerald-500/30'
+                    : 'bg-[#0f141e]/94 hover:bg-[#192336] border-sky-400/40 text-sky-200'
+                }`}
+                title="Painel do Esquadrão · Marcar Pronto & Código de Equipe"
               >
+                <Users className="w-3.5 h-3.5 shrink-0" />
                 <span>
-                  {loadout.wx === 1 ? '🌅' : loadout.wx === 2 ? '⛈' : loadout.wx === 3 ? '🌫' : loadout.wx === 4 ? '❄' : '☀'}
+                  Equipe ({1 + squadFriends.length}/4){localSquadReady ? ' · OK' : ''}
                 </span>
-                <span className="hidden md:inline">{WEATHER_PRESETS[loadout.wx] ?? 'Dia MAX'}</span>
               </button>
+
               <button
                 type="button"
                 onClick={() => {
                   onUiClick();
-                  onUpdateLoadout({ ...loadout, maxGraphics: !(loadout.maxGraphics !== false) });
+                  setMailboxInitialTab('codiguin');
+                  setMailboxOpen(true);
                 }}
-                className={`h-7 px-2 rounded-md border text-[10px] font-black tracking-wide flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
-                  loadout.maxGraphics !== false
-                    ? 'bg-amber-500/25 border-amber-400/70 text-amber-200 hover:bg-amber-500/35'
-                    : 'bg-slate-900/80 border-white/12 text-slate-400 hover:text-slate-200'
-                }`}
-                title="Alternar Gráficos Ultra MAX (HDR, nitidez RCAS, iluminação e contraste)"
+                className="hidden md:inline-flex h-7 sm:h-8 items-center gap-1 px-2 sm:px-2.5 rounded-lg bg-[#0f141e]/94 hover:bg-[#192336] border border-amber-400/35 hover:border-amber-400 text-amber-300 text-[10px] sm:text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                title="Resgatar Codiguin promocional no Lobby"
               >
-                <Sparkles className="w-3 h-3" />
-                <span>MAX</span>
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>Codiguin</span>
               </button>
-              <div className="hidden xl:block w-px h-4 bg-white/12 mx-0.5" />
-              <div
-                className="hidden xl:flex items-center gap-0.5"
-                title="Trocar rapidamente entre seus 3 Presets salvos no Cofre"
+
+              <button
+                type="button"
+                onClick={() => {
+                  onUiClick();
+                  onOpenFriends();
+                }}
+                className="hidden lg:inline-flex h-8 items-center gap-1 px-2.5 rounded-lg bg-[#0f141e]/94 hover:bg-[#192336] border border-white/14 hover:border-sky-400/50 text-sky-300 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                title="Convidar amigos para o esquadrão"
               >
-                {([1, 2, 3] as const).map((slot) => (
-                  <button
-                    key={slot}
-                    type="button"
-                    onClick={() => applyQuickPreset(slot)}
-                    className="h-7 px-1.5 rounded-md bg-[#111929] hover:bg-amber-400/20 border border-white/10 hover:border-amber-400/60 text-[10px] font-mono-num font-black text-slate-300 hover:text-amber-200 cursor-pointer transition-colors"
-                  >
-                    P{slot}
-                  </button>
-                ))}
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Convidar</span>
+              </button>
+
+              {onCopyInviteLink && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUiClick();
+                    onCopyInviteLink();
+                    setCopiedLink(true);
+                    window.setTimeout(() => setCopiedLink(false), 1800);
+                  }}
+                  className="hidden xl:inline-flex h-8 items-center gap-1 px-2.5 rounded-lg bg-[#0f141e]/94 hover:bg-[#192336] border border-white/14 hover:border-emerald-400/50 text-emerald-300 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  title="Copiar link público para jogar online na mesma partida"
+                >
+                  {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedLink ? 'Link Copiado!' : 'Link Público'}</span>
+                </button>
+              )}
+
+              {onStartTraining && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUiClick();
+                    onStartTraining();
+                  }}
+                  className="h-7 sm:h-8 inline-flex items-center gap-1 px-2 sm:px-2.5 rounded-lg bg-[#0f141e]/94 hover:bg-[#192336] border border-emerald-400/35 hover:border-emerald-400 text-emerald-300 text-[10px] sm:text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  title="Entrar direto na Ilha de Treinamento Livre (Alvos 15m–120m + Munição Infinita)"
+                >
+                  <Compass className="w-3.5 h-3.5" />
+                  <span>Treino</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  onUiClick();
+                  setCustomRoomOpen(true);
+                }}
+                className="h-7 sm:h-8 inline-flex items-center gap-1 px-2 sm:px-2.5 rounded-lg bg-[#0f141e]/94 hover:bg-[#192336] border border-amber-400/35 hover:border-amber-400 text-amber-300 text-[10px] sm:text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                title="Criar ou entrar em Salas Personalizadas (X1, Gel Infinito, Só Capa)"
+              >
+                <Swords className="w-3.5 h-3.5" />
+                <span>Sala X1</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onUiClick();
+                  setClanModalOpen(true);
+                }}
+                className="h-7 sm:h-8 inline-flex items-center gap-1 px-2 sm:px-2.5 rounded-lg bg-[#0f141e]/94 hover:bg-[#192336] border border-indigo-400/35 hover:border-indigo-400 text-indigo-200 text-[10px] sm:text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                title="Clãs e Guildas com TAG e chat privado"
+              >
+                <Shield className="w-3.5 h-3.5 text-indigo-300" />
+                <span>{loadout.clanTag ? `[${loadout.clanTag}]` : 'Clã'}</span>
+              </button>
+
+              <div className="shrink-0">
+                <LobbyGlobalChat
+                  playerId={_localPlayerId || 'MHP-PLAYER'}
+                  playerNick={loadout.clanTag ? `[${loadout.clanTag}] ${displayNick}` : displayNick}
+                  playerLevel={passLevel}
+                  playerRankPoints={currentRp}
+                  playerVerified={Boolean(loadout.vf)}
+                  playerElitePass={Boolean(inventory.prem)}
+                  onUiClick={onUiClick}
+                />
               </div>
             </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                onUiClick();
-                setSquadTeamOpen(true);
-              }}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
-                localSquadReady
-                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200 hover:bg-emerald-500/30'
-                  : 'bg-[#0f141e]/94 hover:bg-[#192336] border-sky-400/40 text-sky-200'
-              }`}
-              title="Painel do Esquadrão · Marcar Pronto & Código de Equipe"
-            >
-              <Users className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                Equipe ({1 + squadFriends.length}/4){localSquadReady ? ' · Pronto' : ''}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                onUiClick();
-                setMailboxInitialTab('codiguin');
-                setMailboxOpen(true);
-              }}
-              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-[#0f141e]/94 hover:bg-[#192336] border border-amber-400/35 hover:border-amber-400 text-amber-300 text-xs font-bold transition-colors cursor-pointer"
-              title="Resgatar Codiguin promocional no Lobby"
-            >
-              <KeyRound className="w-3.5 h-3.5" />
-              <span>Codiguin</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                onUiClick();
-                onOpenFriends();
-              }}
-              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-[#0f141e]/94 hover:bg-[#192336] border border-white/14 hover:border-sky-400/50 text-sky-300 text-xs font-bold transition-colors cursor-pointer"
-              title="Convidar amigos para o esquadrão"
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>Convidar</span>
-            </button>
-
-            {onCopyInviteLink && (
-              <button
-                type="button"
-                onClick={() => {
-                  onUiClick();
-                  onCopyInviteLink();
-                  setCopiedLink(true);
-                  window.setTimeout(() => setCopiedLink(false), 1800);
-                }}
-                className="hidden md:inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-[#0f141e]/94 hover:bg-[#192336] border border-white/14 hover:border-emerald-400/50 text-emerald-300 text-xs font-bold transition-colors cursor-pointer"
-                title="Copiar link público para jogar online na mesma partida"
-              >
-                {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedLink ? 'Link Copiado!' : 'Link Público'}</span>
-              </button>
-            )}
-
-            {onStartTraining && (
-              <button
-                type="button"
-                onClick={() => {
-                  onUiClick();
-                  onStartTraining();
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-[#0f141e]/94 hover:bg-[#192336] border border-emerald-400/35 hover:border-emerald-400 text-emerald-300 text-xs font-bold transition-colors cursor-pointer"
-                title="Entrar direto na Ilha de Treinamento Livre (Alvos 15m–120m + Munição Infinita)"
-              >
-                <Compass className="w-3.5 h-3.5" />
-                <span>Treino</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                onUiClick();
-                setCustomRoomOpen(true);
-              }}
-              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-[#0f141e]/94 hover:bg-[#192336] border border-amber-400/35 hover:border-amber-400 text-amber-300 text-xs font-bold transition-colors cursor-pointer"
-              title="Criar ou entrar em Salas Personalizadas (X1, Gel Infinito, Só Capa)"
-            >
-              <Swords className="w-3.5 h-3.5" />
-              <span>Sala X1</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                onUiClick();
-                setClanModalOpen(true);
-              }}
-              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-[#0f141e]/94 hover:bg-[#192336] border border-indigo-400/35 hover:border-indigo-400 text-indigo-200 text-xs font-bold transition-colors cursor-pointer"
-              title="Clãs e Guildas com TAG e chat privado"
-            >
-              <Shield className="w-3.5 h-3.5 text-indigo-300" />
-              <span>{loadout.clanTag ? `[${loadout.clanTag}]` : 'Clã'}</span>
-            </button>
-
-            <LobbyGlobalChat
-              playerId={_localPlayerId || 'MHP-PLAYER'}
-              playerNick={loadout.clanTag ? `[${loadout.clanTag}] ${displayNick}` : displayNick}
-              playerLevel={passLevel}
-              playerRankPoints={currentRp}
-              playerVerified={Boolean(loadout.vf)}
-              playerElitePass={Boolean(inventory.prem)}
-              onUiClick={onUiClick}
-            />
           </div>
 
           {/* Bottom Right: Compact Mobile Mode Selector + Glowing Amber START Focal Anchor */}
-          <div className="pointer-events-auto flex flex-col items-end gap-1.5 shrink-0">
+          <div className="pointer-events-auto flex flex-col items-end gap-1 shrink-0">
             <button
               type="button"
               onClick={() => {
                 onUiClick();
                 setModeDrawerOpen(true);
               }}
-              className="lg:hidden flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0b1220]/95 border border-white/16 hover:border-amber-400/60 text-left shadow-lg cursor-pointer transition-colors"
+              className="xl:hidden flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg bg-[#0b1220]/95 border border-white/16 hover:border-amber-400/60 text-left shadow-lg cursor-pointer transition-colors"
             >
-              <Compass className="w-4 h-4 text-amber-400 shrink-0" />
+              <Compass className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <div className="min-w-0 leading-tight">
-                <div className="text-[9px] font-bold uppercase tracking-wider text-slate-400 truncate">
-                  {getMapMeta(loadout.mapId).name} · Trocar Modo
+                <div className="text-[8px] sm:text-[9px] font-bold uppercase tracking-wider text-slate-400 truncate max-w-[115px]">
+                  {getMapMeta(loadout.mapId).name} · Modo
                 </div>
-                <div className="font-display text-xs font-extrabold text-white truncate">
+                <div className="font-display text-[10px] sm:text-xs font-extrabold text-white truncate max-w-[115px]">
                   {activeModeDef.label}
                 </div>
               </div>
-              <ChevronRight className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <ChevronRight className="w-3 h-3 text-amber-300 shrink-0" />
             </button>
 
             <button
@@ -3940,10 +3938,10 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                 setModeDrawerOpen(false);
                 onStartMatch();
               }}
-              className="shrink-0 px-8 sm:px-12 py-2.5 sm:py-3 rounded-[10px] bg-gradient-to-b from-[#fbbf24] to-[#ea580c] border-2 border-[#fde68a] text-white font-display font-black tracking-[2px] shadow-[0_0_24px_rgba(245,158,11,0.5)] hover:brightness-110 hover:scale-[1.03] active:scale-[0.98] transition-all cursor-pointer flex flex-col items-center leading-none"
+              className="shrink-0 px-5 sm:px-9 lg:px-12 py-1.5 sm:py-2.5 rounded-[10px] bg-gradient-to-b from-[#fbbf24] to-[#ea580c] border-2 border-[#fde68a] text-white font-display font-black tracking-[1.5px] sm:tracking-[2px] shadow-[0_0_24px_rgba(245,158,11,0.5)] hover:brightness-110 hover:scale-[1.03] active:scale-[0.98] transition-all cursor-pointer flex flex-col items-center leading-none"
             >
-              <span className="text-xl sm:text-2xl">START</span>
-              <span className="text-[9px] sm:text-[10px] font-bold tracking-[1.4px] text-amber-100/95 mt-0.5 uppercase">
+              <span className="text-base sm:text-xl lg:text-2xl">START</span>
+              <span className="text-[8px] sm:text-[9px] font-bold tracking-[1.2px] text-amber-100/95 mt-0.5 uppercase">
                 {loadout.matchMode === 'ranked' ? 'RANKEADA' : 'CLÁSSICA'} · {modeTotalPlayers}P
               </span>
             </button>

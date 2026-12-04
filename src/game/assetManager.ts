@@ -50,6 +50,7 @@ export interface MatchCullLists {
   vehicles: Array<{ x: number; y: number; z: number; g: THREE.Object3D }>;
   actors: Array<{ x: number; y: number; z: number; hp: number; air: number; veh: object | null; g: THREE.Object3D; inFrustum?: boolean }>;
   cullPickups?: boolean;
+  isAirborneHigh?: boolean;
 }
 
 // Pre-allocated zero-GC math scratch objects for per-frame frustum culling
@@ -141,7 +142,28 @@ export class AssetManager {
       }
     };
 
-    if (ctx.cullPickups !== false) {
+    const hideSimpleList = (list: Array<{ g: THREE.Object3D }>) => {
+      for (let i = 0; i < list.length; i++) {
+        if (list[i].g.visible) list[i].g.visible = false;
+      }
+      this.culledThisFrame += list.length;
+    };
+
+    if (ctx.isAirborneHigh) {
+      // Micro-pickups on the floor are invisible from >32m altitude — hide them all to slash airborne draw calls!
+      hideSimpleList(ctx.groundWeapons);
+      hideSimpleList(ctx.ammoPickups);
+      hideSimpleList(ctx.backpackPickups);
+      hideSimpleList(ctx.dronePickups);
+      hideSimpleList(ctx.consumablePickups);
+      hideSimpleList(ctx.attachmentPickups);
+      hideSimpleList(ctx.fuelCanPickups);
+      hideSimpleList(ctx.deathLootBoxes);
+      for (let i = 0; i < ctx.crates.length; i++) {
+        if (ctx.crates[i].m.visible) ctx.crates[i].m.visible = false;
+      }
+      this.culledThisFrame += ctx.crates.length;
+    } else if (ctx.cullPickups !== false) {
       cullSimpleList(ctx.groundWeapons, 2.2, pickupDistSq, 49);
       cullSimpleList(ctx.ammoPickups, 1.5, pickupDistSq, 36);
       cullSimpleList(ctx.backpackPickups, 1.6, pickupDistSq, 36);

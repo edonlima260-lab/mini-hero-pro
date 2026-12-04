@@ -7100,6 +7100,10 @@ void main(){
   let lastStructLodQual = -1;
   let lastStructMobileTier: MobileCullTier = 0;
 
+  // Progressive time-slicing state so walking never uploads all instanced GPU buffers in one frame
+  let pendingQuadtreeCursor = -1;
+  let lastHideFoliage = false;
+
   // Reusable zero-GC cull parameter object shared across every updateLod pass
   const sharedCullParams: QuadtreeCullParams = {
     camX: 0,
@@ -7116,6 +7120,7 @@ void main(){
     fwdX: 0,
     fwdZ: -1,
     minCosAngle: -1,
+    hideGroundFoliage: false,
   };
 
   const updateLod = (
@@ -7134,31 +7139,42 @@ void main(){
     const fwdX = camFrustum ? camFrustum.fwdX : 0;
     const fwdY = camFrustum ? camFrustum.fwdY : 0;
     const fwdZ = camFrustum ? camFrustum.fwdZ : -1;
+    const camAltY = camera ? camera.position.y : 0;
+    const hideGroundFoliage = !isClash && camAltY > 28;
 
     const movedSq = (camX - lastLodX) * (camX - lastLodX) + (camZ - lastLodZ) * (camZ - lastLodZ);
     const fwdDot = fwdX * lastFwdX + fwdY * lastFwdY + fwdZ * lastFwdZ;
     const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
-    const minCadenceMs = mobileTier >= 1 ? 220 : 155;
+    const minCadenceMs = mobileTier >= 1 ? 260 : 180;
     const settingsChanged =
+      hideGroundFoliage !== lastHideFoliage ||
       Math.abs(lodMult - lastLodMult) >= 0.08 ||
-      Math.abs(maxVisDist - lastLodDist) >= 22 ||
+      Math.abs(maxVisDist - lastLodDist) >= 24 ||
       grassDensity !== lastLodGrass ||
       quality !== lastLodQual ||
       mobileTier !== lastMobileTier;
 
-    // Throttle non-urgent GPU bufferSubData re-packs during fast walking/panning to prevent WebGL pipeline stalls!
-    if (!force && !settingsChanged && movedSq < 289 && nowMs - lastLodAtMs < minCadenceMs) {
+    // Re-cull smoothly on >= 15m translation OR >= ~25deg 3D camera yaw/pitch turn (48m chunk safety margin prevents pop-in)
+    const canTriggerByCadence = force || settingsChanged || movedSq >= 361 || nowMs - lastLodAtMs >= minCadenceMs;
+    const needsTrigger =
+      canTriggerByCadence &&
+      (force ||
+        settingsChanged ||
+        movedSq >= 225 ||
+        (hasFrustum && (!lastHasFrustum || fwdDot < 0.90)));
+
+    if (!needsTrigger) {
+      // Continue finishing any time-sliced Quadtree layers from the previous trigger (zero walking hitch!)
+      if (pendingQuadtreeCursor >= 0 && pendingQuadtreeCursor < instLodLayers.length) {
+        const layersPerFrame = mobileTier >= 1 ? 3 : 5;
+        const endIdx = Math.min(instLodLayers.length, pendingQuadtreeCursor + layersPerFrame);
+        for (let li = pendingQuadtreeCursor; li < endIdx; li++) {
+          cullAndPackQuadtreeLayer(instLodLayers[li], sharedCullParams);
+        }
+        pendingQuadtreeCursor = endIdx >= instLodLayers.length ? -1 : endIdx;
+      }
       return;
     }
-
-    // Re-cull smoothly on >= 12m translation OR >= ~24deg 3D camera yaw/pitch turn (48m chunk safety margin prevents pop-in)
-    const needsTrigger =
-      force ||
-      settingsChanged ||
-      movedSq >= 144 ||
-      (hasFrustum && (!lastHasFrustum || fwdDot < 0.91));
-
-    if (!needsTrigger) return;
 
     lastLodAtMs = nowMs;
     lastLodX = camX;
@@ -7172,13 +7188,15 @@ void main(){
     lastLodGrass = grassDensity;
     lastLodQual = quality;
     lastMobileTier = mobileTier;
+    lastHideFoliage = hideGroundFoliage;
 
     const structMovedSq = (camX - lastStructLodX) * (camX - lastStructLodX) + (camZ - lastStructLodZ) * (camZ - lastStructLodZ);
     const structFwdDot = fwdX * lastStructFwdX + fwdY * lastStructFwdY + fwdZ * lastStructFwdZ;
     const updateStructLayers =
       force ||
-      structMovedSq >= 256 ||
-      (hasFrustum && structFwdDot < 0.965) ||
+      hideGroundFoliage !== sharedCullParams.hideGroundFoliage ||
+      structMovedSq >= 289 ||
+      (hasFrustum && structFwdDot < 0.96) ||
       Math.abs(lodMult - lastStructLodMult) >= 0.12 ||
       Math.abs(maxVisDist - lastStructLodDist) >= 28 ||
       quality !== lastStructLodQual ||
@@ -7196,15 +7214,22 @@ void main(){
     }
 
     const effectiveVis = isClash ? Math.max(maxVisDist, 220) : maxVisDist;
-    const isAirborneView = !isClash && effectiveVis >= 520;
-    const chunkCutoff = isAirborneView ? 2200 : effectiveVis + CHUNK_RADIUS + 48;
+    const isAirborneView = !isClash && (camAltY > 28 || effectiveVis >= 440);
+    // Keep realistic airborne draw radius + ALWAYS keep 6-plane camera frustum culling active!
+    const chunkCutoff = isAirborneView
+      ? mobileTier >= 2
+        ? 440
+        : mobileTier === 1
+          ? 560
+          : 860
+      : effectiveVis + CHUNK_RADIUS + 48;
     const chunkCutoffSq = chunkCutoff * chunkCutoff;
-    const frustum = camFrustum && !isAirborneView ? camFrustum.frustum : null;
+    const frustum = camFrustum ? camFrustum.frustum : null;
 
-    // Exact 6-plane 3D AABB Frustum Culling on world SpatialChunks (eliminates off-screen Vila building blocks!)
+    // Exact 6-plane 3D AABB Frustum Culling on world SpatialChunks (even while skydiving!)
     for (let i = 0; i < CHUNK_COUNT; i++) {
       const ch = spatialChunks[i];
-      if (isClash || isAirborneView) {
+      if (isClash) {
         ch.group.visible = true;
         continue;
       }
@@ -7220,9 +7245,10 @@ void main(){
       }
     }
 
-    const towerLod1Dist = (isClash ? 180 : isAirborneView ? 480 : mobileTier >= 1 ? 165 : 210) * lodMult;
+    const towerLod1Dist = (isClash ? 180 : isAirborneView ? 220 : mobileTier >= 1 ? 150 : 200) * lodMult;
     const towerLod1Sq = towerLod1Dist * towerLod1Dist;
-    const towerVisSq = (isAirborneView ? 2400 : effectiveVis + 115) * (isAirborneView ? 2400 : effectiveVis + 115);
+    const towerVisR = isAirborneView ? (mobileTier >= 1 ? 580 : 920) : effectiveVis + 110;
+    const towerVisSq = towerVisR * towerVisR;
     for (let i = 0; i < towerLods.length; i++) {
       const t = towerLods[i];
       const dx = t.x - camX;
@@ -7243,7 +7269,7 @@ void main(){
     sharedCullParams.camX = camX;
     sharedCullParams.camZ = camZ;
     sharedCullParams.lodMult = lodMult;
-    sharedCullParams.effectiveVis = effectiveVis;
+    sharedCullParams.effectiveVis = isAirborneView ? Math.min(effectiveVis, mobileTier >= 1 ? 460 : 720) : effectiveVis;
     sharedCullParams.grassDensity = grassDensity;
     sharedCullParams.quality = quality;
     sharedCullParams.mobileTier = mobileTier;
@@ -7254,12 +7280,18 @@ void main(){
     sharedCullParams.fwdX = camFrustum ? camFrustum.lookX : 0;
     sharedCullParams.fwdZ = camFrustum ? camFrustum.lookZ : -1;
     sharedCullParams.minCosAngle = camFrustum ? camFrustum.minCosAngle : -1;
+    sharedCullParams.hideGroundFoliage = hideGroundFoliage;
 
-    // Distance + Frustum cull all hinged house doors (cuts ~400+ door draw calls down to ~8-16 nearby doors!)
-    const doorVisDist = isAirborneView ? 140 : mobileTier >= 2 ? 58 : mobileTier === 1 ? 74 : 108;
+    // Distance + Frustum cull all hinged house doors (hide completely while skydiving above 28m!)
+    const doorVisDist = hideGroundFoliage ? 0 : mobileTier >= 2 ? 52 : mobileTier === 1 ? 68 : 104;
     const doorVisSq = doorVisDist * doorVisDist;
     for (let i = 0; i < doors.length; i++) {
       const dr = doors[i];
+      if (doorVisSq <= 0) {
+        dr.pivot.visible = false;
+        if (dr.pivotRight) dr.pivotRight.visible = false;
+        continue;
+      }
       const dx = dr.x - camX;
       const dz = dr.z - camZ;
       const dSq = dx * dx + dz * dz;
@@ -7270,10 +7302,14 @@ void main(){
       if (dr.pivotRight) dr.pivotRight.visible = vis;
     }
 
-    // Distance + Frustum cull multi-mesh animated campfires (~25 draw calls each!)
-    const fireVisSq = (mobileTier >= 1 ? 68 : 96) * (mobileTier >= 1 ? 68 : 96);
+    // Distance + Frustum cull multi-mesh animated campfires (hide while skydiving above 28m!)
+    const fireVisSq = hideGroundFoliage ? 0 : (mobileTier >= 1 ? 64 : 92) * (mobileTier >= 1 ? 64 : 92);
     for (let i = 0; i < campfires.length; i++) {
       const cf = campfires[i];
+      if (fireVisSq <= 0) {
+        cf.visible = false;
+        continue;
+      }
       const dx = cf.position.x - camX;
       const dz = cf.position.z - camZ;
       const dSq = dx * dx + dz * dz;
@@ -7282,8 +7318,18 @@ void main(){
         (!frustum || dSq <= 144 || isSphereInFrustum(frustum, cf.position.x, cf.position.y + 1.0, cf.position.z, 2.5));
     }
 
-    for (let li = 0; li < instLodLayers.length; li++) {
-      cullAndPackQuadtreeLayer(instLodLayers[li], sharedCullParams);
+    // On forced/altitude transitions pack all layers immediately; while walking pack 3-5 layers/frame to eliminate GPU stalls!
+    if (force || settingsChanged) {
+      for (let li = 0; li < instLodLayers.length; li++) {
+        cullAndPackQuadtreeLayer(instLodLayers[li], sharedCullParams);
+      }
+      pendingQuadtreeCursor = -1;
+    } else {
+      const firstBatch = Math.min(instLodLayers.length, mobileTier >= 1 ? 3 : 5);
+      for (let li = 0; li < firstBatch; li++) {
+        cullAndPackQuadtreeLayer(instLodLayers[li], sharedCullParams);
+      }
+      pendingQuadtreeCursor = firstBatch >= instLodLayers.length ? -1 : firstBatch;
     }
   };
 

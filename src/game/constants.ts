@@ -1107,6 +1107,91 @@ export const HEROES: Partial<CharacterLook>[] = [
     regen: 2.2,
     ab: 'Esqueleto 3D articulado completo · +65 colete · +16% vel · +2.2 HP/s',
   },
+  // 4 Novos Heróis Fotorrealistas UE5 (hr26..hr29 — Desbloqueados!)
+  {
+    n: 'Operador Tático',
+    subtitle: 'Forças Especiais US Army · Multicam UE5',
+    glbModel: '/models/heroes/piloto_combate.glb?v=real2026',
+    glbTint: { armorHex: 0x5c6443, clothHex: 0x4b5336, accentHex: 0xd97706 },
+    accentHex: '#84cc16',
+    s: 0xd6a180,
+    t: 0x5c6443,
+    p: 0x4e5638,
+    h: 0x3b2d23,
+    helm: 0x5a6244,
+    headset: 0x383c32,
+    camo: [0x444c32, 0x7a7456, 0x353b28, 0x998e6b],
+    boot: 0x7c6546,
+    emb: 0xd97706,
+    usArmy: 'ranger',
+    arm: 55,
+    spd: 1.14,
+    regen: 1.8,
+    ab: 'Multicam + Capacete FAST + Rádio · +55 colete · +14% vel · +1.8 HP/s',
+  },
+  {
+    n: 'Soldado de Elite Tier 1',
+    subtitle: 'Operador Noturno NVG 4 Lentes · UE5',
+    glbModel: '/models/heroes/swat_bope.glb?v=real2026',
+    glbTint: { armorHex: 0x4e593a, clothHex: 0x39422b, accentHex: 0x38bdf8 },
+    accentHex: '#38bdf8',
+    s: 0xcf9c7b,
+    t: 0x465136,
+    p: 0x38412b,
+    h: 0x1c201b,
+    helm: 0x485236,
+    nvg: 0x22c55e,
+    headset: 0x262b22,
+    mask: 0x111418,
+    camo: [0x3b442b, 0x6b684a, 0x2a3120, 0x887f5d],
+    boot: 0x1f231c,
+    emb: 0x38bdf8,
+    glow: 0x22c55e,
+    usArmy: 'delta',
+    arm: 65,
+    spd: 1.12,
+    ice: 2,
+    ab: 'NVG 4 Lentes + Balaclava + Multicam · +65 colete · +12% vel · +2 gelos',
+  },
+  {
+    n: 'Guerreiro Veterano',
+    subtitle: 'Armadura Couro & Aço Forjado · UE5',
+    glbModel: '/models/heroes/comandante_blindado.glb?v=real2026',
+    glbTint: { armorHex: 0x57534e, clothHex: 0x4a2c1a, accentHex: 0xf59e0b },
+    accentHex: '#f59e0b',
+    s: 0xd19c7e,
+    t: 0x4a2c1a,
+    p: 0x362318,
+    h: 0x2e2520,
+    metallic: true,
+    armor: 1,
+    boot: 0x291c14,
+    emb: 0xf59e0b,
+    arm: 75,
+    spd: 1.06,
+    regen: 2.4,
+    ab: 'Armadura aço & couro desgastado · +75 blindagem · +2.4 HP/s',
+  },
+  {
+    n: 'Sentinela Sci-Fi',
+    subtitle: 'Armadura Titânio Neon · UE5 Personalizado',
+    glbModel: '/models/heroes/piloto_combate.glb?v=real2026',
+    glbTint: { armorHex: 0x1e293b, clothHex: 0x0f172a, accentHex: 0x22d3ee },
+    accentHex: '#22d3ee',
+    s: 0xc99672,
+    t: 0x1e293b,
+    p: 0x111827,
+    h: 0x161412,
+    metallic: true,
+    armor: 1,
+    boot: 0x0f172a,
+    emb: 0xf59e0b,
+    glow: 0x22d3ee,
+    arm: 60,
+    spd: 1.16,
+    regen: 2.0,
+    ab: 'Armadura Sci-Fi c/ brilho Ciano/Âmbar · +60 colete · +16% vel · +2.0 HP/s',
+  },
 ];
 
 export const WEAPON_SKINS: WeaponSkinDef[] = [
@@ -1583,6 +1668,10 @@ export const SHOP_CATALOG: Record<string, [number, 'g' | 'd']> = {
   hr18: [420, 'd'],
   hr19: [480, 'd'],
   hr25: [450, 'd'],
+  hr26: [320, 'd'],
+  hr27: [360, 'd'],
+  hr28: [340, 'd'],
+  hr29: [380, 'd'],
   // Skins de Armas Evolutivas HDR (Nv.1 → Nv.7 em partida)
   ws24: [190, 'd'],
   ws25: [210, 'd'],
@@ -2533,7 +2622,7 @@ export function createDefaultInventory(): PlayerInventory {
   return {
     g: 5000,
     d: 5000,
-    own: ['ou0', 'ws0', 'ws5', 'ws6', 'ws7', 'ws40', 'ps0', 'hr1', 'hr11', 'hr14', 'hr16', 'hr20', 'hr21', 'hr22', 'hr23', 'hr24', 'bn0', 'bn16', 'bn22', 'bn23', 'bn24', 'bn25'],
+    own: ['ou0', 'ws0', 'ws5', 'ws6', 'ws7', 'ws40', 'ps0', 'hr1', 'hr11', 'hr14', 'hr16', 'hr20', 'hr21', 'hr22', 'hr23', 'hr24', 'hr26', 'hr27', 'hr28', 'hr29', 'bn0', 'bn16', 'bn22', 'bn23', 'bn24', 'bn25'],
     xp: 0,
     prem: false,
     likes: 0,
@@ -3013,20 +3102,22 @@ export function getPublicOrigin(): string {
 }
 
 export function getPublicPlayBaseUrl(): string {
-  return `${getPublicOrigin()}/${GAME_SLUG}`;
+  return getPublicOrigin();
 }
 
 export function getPublicSiteUrl(subpath?: 'android' | 'ios' | 'beta' | 'jogar'): string {
-  const base = getPublicPlayBaseUrl();
-  return subpath ? `${base}/${subpath}` : base;
+  const origin = getPublicOrigin();
+  if (!subpath || subpath === 'beta') return `${origin}/?site=1`;
+  if (subpath === 'jogar') return `${origin}/`;
+  return `${origin}/?site=1&guide=${subpath}`;
 }
 
 export function buildShareInviteUrl(playerId: string, mapId: string, matchMode: string): string {
-  const base = getPublicPlayBaseUrl();
+  const origin = getPublicOrigin();
   const params = new URLSearchParams({
     convite: playerId,
     mapa: mapId,
     modo: matchMode,
   });
-  return `${base}/jogar?${params.toString()}`;
+  return `${origin}/?${params.toString()}`;
 }

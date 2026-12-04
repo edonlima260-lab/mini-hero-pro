@@ -969,7 +969,7 @@ async function startServer(): Promise<void> {
     const distAssetsDir = path.resolve(__dirname, 'dist', 'assets');
     if (IS_PROD && fs.existsSync(distAssetsDir)) {
       pushFileIfExists('dist/manifest.webmanifest', '/manifest.webmanifest', 'Manifesto PWA Atualizado', 'manifest', 2048);
-      pushFileIfExists('dist/index.html', '/mini-hero-pro/jogar', 'Entrada Principal do App', 'core', 8192);
+      pushFileIfExists('dist/index.html', '/', 'Entrada Principal do App', 'core', 8192);
       try {
         const entries = fs.readdirSync(distAssetsDir, { withFileTypes: true });
         for (const ent of entries) {
@@ -990,7 +990,7 @@ async function startServer(): Promise<void> {
       }
     } else {
       files.push({ path: '/manifest.webmanifest', label: 'Manifesto PWA Oficial', sizeBytes: 2048, category: 'manifest' });
-      files.push({ path: '/mini-hero-pro/jogar', label: 'Núcleo do Aplicativo & Tela de Entrada', sizeBytes: 48000, category: 'core' });
+      files.push({ path: '/', label: 'Núcleo do Aplicativo & Tela de Entrada', sizeBytes: 48000, category: 'core' });
       files.push({ path: '/src/game/constants.ts', label: 'Catálogo de Armas, Mapas & Versão', sizeBytes: 120000, category: 'engine' });
       files.push({ path: '/src/game/engine.ts', label: 'Motor 3D Ultra-Realismo & Física', sizeBytes: 340000, category: 'engine' });
       files.push({ path: '/src/game/audio.ts', label: 'Sistema de Áudio Espacial 3D', sizeBytes: 95000, category: 'engine' });
@@ -1813,14 +1813,14 @@ async function startServer(): Promise<void> {
     const manifest = {
       id: '/',
       name: 'Mini Hero Pro',
-      short_name: 'Mini Hero Pro',
+      short_name: 'MiniHeroPro',
       description: 'Battle Royale 3D tático com heróis, veículos, tirolesas, paredes de gelo e arenas 4v4.',
       theme_color: '#080d14',
       background_color: '#080d14',
       display: 'fullscreen',
       display_override: ['fullscreen', 'standalone'],
       orientation: 'landscape',
-      start_url: '/mini-hero-pro/jogar',
+      start_url: '/',
       scope: '/',
       icons: [
         {
@@ -1851,7 +1851,7 @@ async function startServer(): Promise<void> {
   app.get('/api/beta/ios-profile.mobileconfig', (req, res) => {
     const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
     const host = req.get('host') || `localhost:${PORT}`;
-    const targetUrl = `${proto}://${host}/mini-hero-pro/jogar?_v=${APP_RELEASE_VERSION}`;
+    const targetUrl = `${proto}://${host}/?_v=${APP_RELEASE_VERSION}`;
     let iconXml = '';
     try {
       const iconPath = fs.existsSync(path.resolve(__dirname, 'public', 'apple-touch-icon.png'))

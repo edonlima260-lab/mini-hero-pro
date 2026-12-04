@@ -15,14 +15,14 @@ export default defineConfig(() => {
         manifest: {
           id: '/',
           name: 'Mini Hero Pro',
-          short_name: 'Mini Hero Pro',
+          short_name: 'MiniHeroPro',
           description: 'Battle Royale 3D tático com heróis, veículos, tirolesas, paredes de gelo e arenas 4v4.',
           theme_color: '#080d14',
           background_color: '#080d14',
           display: 'fullscreen',
           display_override: ['fullscreen', 'standalone'],
           orientation: 'landscape',
-          start_url: '/mini-hero-pro/jogar',
+          start_url: '/',
           scope: '/',
           icons: [
             {
@@ -50,7 +50,8 @@ export default defineConfig(() => {
           skipWaiting: false,
           cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-          navigateFallback: null,
+          navigateFallback: '/index.html',
+          navigateFallbackDenylist: [/^\/api\//, /^\/ws\//, /^\/bermuda-3d\//],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           runtimeCaching: [
             {

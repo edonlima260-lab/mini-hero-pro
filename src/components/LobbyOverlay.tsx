@@ -148,6 +148,8 @@ import type { CustomRoomRules } from '../game/types';
 import { FreeFire2026Shop, type FF2026ShopCategory } from './FreeFire2026Shop';
 import { SorteRoyale2026Modal } from './SorteRoyale2026Modal';
 import { LobbyVaultAndEventsModal } from './LobbyVaultAndEventsModal';
+import { ShopItemThumb } from './ShopItemThumb';
+import { SHOP_ART } from '../game/shopItemImages';
 import {
   loadShopWalletExtras,
   loadVaultPresets,
@@ -1271,14 +1273,21 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
         {/* HANGAR LOBBY HUD (Unobstructed 3D Hangar Center, Flex-Aligned Rails Never Collide with Header/Footer) */}
         {activeTab === 'lobby' && !hideLobbyHud && (
           <>
-            {/* Left Vertical Hangar Navigation Stack (Free Fire 2026 Floating Rail) */}
-            <aside className="pointer-events-auto flex flex-col gap-1.5 sm:gap-2 w-[118px] sm:w-[148px] z-10 hud-contain">
+            {/* Left Vertical Hangar Navigation Stack with Artwork Thumbnails */}
+            <aside className="pointer-events-auto flex flex-col gap-1.5 sm:gap-2 w-[134px] sm:w-[168px] z-10 hud-contain">
               <button
                 type="button"
                 onClick={() => openShop2026('featured')}
-                className="group relative w-full text-left px-2.5 sm:px-3 py-2 [@media(max-height:540px)]:py-1.5 rounded-lg bg-gradient-to-r from-amber-500/25 via-orange-500/18 to-[#0f141e]/92 hover:from-amber-500/35 border border-amber-400/75 text-amber-100 font-display text-[11px] sm:text-[13px] font-black tracking-wider transition-all cursor-pointer flex items-center justify-between gap-1 shadow-[0_0_16px_rgba(245,158,11,0.2)]"
+                className="group relative w-full text-left pl-1.5 pr-2 py-1.5 [@media(max-height:540px)]:py-1 rounded-lg bg-gradient-to-r from-amber-500/25 via-orange-500/18 to-[#0f141e]/92 hover:from-amber-500/35 border border-amber-400/75 text-amber-100 font-display text-[11px] sm:text-[12px] font-black tracking-wider transition-all cursor-pointer flex items-center justify-between gap-1.5 shadow-[0_0_16px_rgba(245,158,11,0.2)]"
               >
-                <span className="truncate">LOJA 2026</span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <ShopItemThumb
+                    src={SHOP_ART.lobbyShop}
+                    alt="Loja Oficial"
+                    className="w-6 h-6 sm:w-7 sm:h-7 rounded-md border border-amber-300/75"
+                  />
+                  <span className="truncate">LOJA 2026</span>
+                </div>
                 <span className="px-1 py-0.5 rounded bg-amber-400 text-slate-950 text-[8px] font-black leading-none shrink-0">
                   NEW
                 </span>
@@ -1287,9 +1296,16 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
               <button
                 type="button"
                 onClick={() => openShop2026('mystery')}
-                className="group relative w-full text-left px-2.5 sm:px-3 py-1.5 sm:py-2 [@media(max-height:540px)]:py-1 rounded-lg bg-gradient-to-r from-rose-950/90 via-fuchsia-950/82 to-[#0f141e]/92 hover:from-rose-900/90 border border-rose-400/65 text-rose-100 font-display text-[10px] sm:text-[11px] font-black tracking-wider transition-all cursor-pointer flex items-center justify-between gap-1"
+                className="group relative w-full text-left pl-1.5 pr-2 py-1.5 [@media(max-height:540px)]:py-1 rounded-lg bg-gradient-to-r from-rose-950/90 via-fuchsia-950/82 to-[#0f141e]/92 hover:from-rose-900/90 border border-rose-400/65 text-rose-100 font-display text-[10px] sm:text-[11px] font-black tracking-wider transition-all cursor-pointer flex items-center justify-between gap-1.5"
               >
-                <span className="truncate">MISTERIOSA</span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <ShopItemThumb
+                    src={SHOP_ART.lobbyMystery}
+                    alt="Loja Misteriosa"
+                    className="w-6 h-6 sm:w-7 sm:h-7 rounded-md border border-rose-300/70"
+                  />
+                  <span className="truncate">MISTERIOSA</span>
+                </div>
                 <span className="px-1 py-0.5 rounded bg-rose-500 text-white text-[8px] font-black leading-none shrink-0">
                   -90%
                 </span>
@@ -1302,9 +1318,16 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   setModeDrawerOpen(false);
                   setSorteRoyaleOpen(true);
                 }}
-                className="w-full text-left px-2.5 sm:px-3 py-1.5 sm:py-2 [@media(max-height:540px)]:py-1 rounded-lg bg-gradient-to-r from-sky-950/88 to-[#0f141e]/92 hover:from-sky-900/88 border border-sky-400/55 text-sky-100 font-display text-[10px] sm:text-[12px] font-extrabold tracking-wider transition-colors cursor-pointer flex items-center justify-between gap-1"
+                className="w-full text-left pl-1.5 pr-2 py-1.5 [@media(max-height:540px)]:py-1 rounded-lg bg-gradient-to-r from-sky-950/88 to-[#0f141e]/92 hover:from-sky-900/88 border border-sky-400/55 text-sky-100 font-display text-[10px] sm:text-[11px] font-extrabold tracking-wider transition-colors cursor-pointer flex items-center justify-between gap-1.5"
               >
-                <span className="truncate">SORTE ROYALE</span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <ShopItemThumb
+                    src={SHOP_ART.lobbySorteRoyale}
+                    alt="Sorte Royale"
+                    className="w-6 h-6 sm:w-7 sm:h-7 rounded-md border border-sky-300/65"
+                  />
+                  <span className="truncate">SORTE ROYALE</span>
+                </div>
                 <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
               </button>
 
@@ -1315,10 +1338,17 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   setModeDrawerOpen(false);
                   setVaultEventsModal({ open: true, mode: 'vault' });
                 }}
-                className="w-full text-left px-2.5 sm:px-3 py-1.5 sm:py-2 [@media(max-height:540px)]:py-1 rounded-lg bg-[#0f141e]/88 hover:bg-[#1a2234]/94 border border-white/14 hover:border-amber-400/50 text-slate-200 hover:text-amber-200 font-display text-[10px] sm:text-[12px] font-bold tracking-wider transition-colors cursor-pointer flex items-center justify-between gap-1"
+                className="w-full text-left pl-1.5 pr-2 py-1.5 [@media(max-height:540px)]:py-1 rounded-lg bg-[#0f141e]/88 hover:bg-[#1a2234]/94 border border-white/14 hover:border-amber-400/50 text-slate-200 hover:text-amber-200 font-display text-[10px] sm:text-[11px] font-bold tracking-wider transition-colors cursor-pointer flex items-center justify-between gap-1.5"
               >
-                <span className="truncate">COFRE &amp; PRESETS</span>
-                <span className="text-[9px] font-mono-num text-amber-300/90 font-bold">1·2·3</span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <ShopItemThumb
+                    src={SHOP_ART.lobbyVault}
+                    alt="Cofre e Presets"
+                    className="w-6 h-6 sm:w-7 sm:h-7 rounded-md border border-white/20"
+                  />
+                  <span className="truncate">COFRE</span>
+                </div>
+                <span className="text-[9px] font-mono-num text-amber-300/90 font-bold shrink-0">1·2·3</span>
               </button>
 
               <button
@@ -1328,12 +1358,17 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   setModeDrawerOpen(false);
                   setActiveTab('armory');
                 }}
-                className="w-full text-left px-2.5 sm:px-3 py-1.5 sm:py-2 [@media(max-height:540px)]:py-1 rounded-lg bg-[#0f141e]/88 hover:bg-[#1a2234]/94 border border-white/14 hover:border-amber-400/50 text-slate-200 hover:text-amber-200 font-display text-[10px] sm:text-[12px] font-bold tracking-wider transition-colors cursor-pointer"
+                className="w-full text-left pl-1.5 pr-2 py-1.5 [@media(max-height:540px)]:py-1 rounded-lg bg-[#0f141e]/88 hover:bg-[#1a2234]/94 border border-white/14 hover:border-amber-400/50 text-slate-200 hover:text-amber-200 font-display text-[10px] sm:text-[11px] font-bold tracking-wider transition-colors cursor-pointer flex items-center gap-1.5"
               >
-                ARMAS &amp; HERÓIS
+                <ShopItemThumb
+                  src={SHOP_ART.lobbyArmory}
+                  alt="Armas e Heróis"
+                  className="w-6 h-6 sm:w-7 sm:h-7 rounded-md border border-white/20"
+                />
+                <span className="truncate">ARMAS &amp; HERÓIS</span>
               </button>
 
-              {/* Free Fire-Style DIMAS ROYALE Lobby Rail Entry */}
+              {/* DIMAS ROYALE Lobby Rail Entry */}
               <button
                 type="button"
                 onClick={() => {
@@ -1341,7 +1376,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   setModeDrawerOpen(false);
                   setDimasRoyaleOpen(true);
                 }}
-                className="group relative w-full text-left px-2 sm:px-2.5 py-1.5 sm:py-2 [@media(max-height:540px)]:py-1 rounded-lg bg-gradient-to-r from-amber-950/92 via-orange-950/88 to-[#121622]/92 hover:from-amber-900/95 hover:to-orange-900/90 border border-amber-400/80 shadow-[0_0_18px_rgba(245,158,11,0.32)] transition-all cursor-pointer flex items-center gap-1.5 sm:gap-2"
+                className="group relative w-full text-left pl-1.5 pr-2 py-1.5 [@media(max-height:540px)]:py-1 rounded-lg bg-gradient-to-r from-amber-950/92 via-orange-950/88 to-[#121622]/92 hover:from-amber-900/95 hover:to-orange-900/90 border border-amber-400/80 shadow-[0_0_18px_rgba(245,158,11,0.32)] transition-all cursor-pointer flex items-center gap-1.5 sm:gap-2"
               >
                 <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-md overflow-hidden border border-amber-300/80 bg-slate-950 shrink-0">
                   {!brokenRoyaleLogo ? (
@@ -1367,9 +1402,9 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
               </button>
             </aside>
 
-            {/* Right Compact Quick-Action Rail + Live Lobby News Card */}
-            <aside className="pointer-events-auto flex flex-col items-end gap-1.5 sm:gap-2 [@media(max-height:540px)]:gap-1 w-[144px] sm:w-[208px] z-10 hud-contain">
-              <div className="flex flex-col gap-1.5 sm:gap-2 [@media(max-height:540px)]:gap-1 w-[120px] sm:w-[144px]">
+            {/* Right Compact Quick-Action Rail with Artwork + Live Lobby News Card */}
+            <aside className="pointer-events-auto flex flex-col items-end gap-1.5 sm:gap-2 [@media(max-height:540px)]:gap-1 w-[148px] sm:w-[208px] z-10 hud-contain">
+              <div className="flex flex-col gap-1.5 sm:gap-2 [@media(max-height:540px)]:gap-1 w-[134px] sm:w-[162px]">
                 <button
                   type="button"
                   onClick={() => {
@@ -1377,10 +1412,17 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                     setModeDrawerOpen(false);
                     onOpenFriends();
                   }}
-                  className="relative w-full px-3 py-2 [@media(max-height:540px)]:py-1.5 rounded-lg bg-[#0f141e]/86 hover:bg-[#1a2234]/94 border border-white/14 hover:border-sky-400/60 text-slate-100 font-display text-[11px] sm:text-[13px] font-bold tracking-wider flex items-center justify-between gap-1.5 transition-colors cursor-pointer"
+                  className="relative w-full pl-1.5 pr-2.5 py-1.5 [@media(max-height:540px)]:py-1 rounded-lg bg-[#0f141e]/88 hover:bg-[#1a2234]/94 border border-white/14 hover:border-sky-400/60 text-slate-100 font-display text-[11px] sm:text-[12px] font-bold tracking-wider flex items-center justify-between gap-1.5 transition-colors cursor-pointer"
                 >
-                  <span>AMIGOS</span>
-                  <span className="font-mono-num text-[11px] text-emerald-300 font-bold">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <ShopItemThumb
+                      src={SHOP_ART.lobbyFriends}
+                      alt="Amigos e Squad"
+                      className="w-6 h-6 rounded-md border border-sky-400/40"
+                    />
+                    <span className="truncate">AMIGOS</span>
+                  </div>
+                  <span className="font-mono-num text-[11px] text-emerald-300 font-bold shrink-0">
                     {onlineFriendsCount}
                   </span>
                   {pendingRequestsCount > 0 && (
@@ -1396,9 +1438,16 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                     setModeDrawerOpen(false);
                     setVaultEventsModal({ open: true, mode: 'events' });
                   }}
-                  className="relative w-full px-2.5 py-2 [@media(max-height:540px)]:py-1.5 rounded-lg bg-gradient-to-r from-emerald-950/90 to-[#0f141e]/92 hover:from-emerald-900/85 border border-emerald-400/55 text-emerald-100 font-display text-[10px] sm:text-[12px] font-extrabold tracking-wider flex items-center justify-between gap-1 transition-colors cursor-pointer"
+                  className="relative w-full pl-1.5 pr-2 py-1.5 [@media(max-height:540px)]:py-1 rounded-lg bg-gradient-to-r from-emerald-950/90 to-[#0f141e]/92 hover:from-emerald-900/85 border border-emerald-400/55 text-emerald-100 font-display text-[10px] sm:text-[11px] font-extrabold tracking-wider flex items-center justify-between gap-1.5 transition-colors cursor-pointer"
                 >
-                  <span className="truncate">EVENTOS 2026</span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <ShopItemThumb
+                      src={SHOP_ART.lobbyEvents}
+                      alt="Eventos 2026"
+                      className="w-6 h-6 rounded-md border border-emerald-400/50"
+                    />
+                    <span className="truncate">EVENTOS 2026</span>
+                  </div>
                   <Gift className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                   {dailyCanClaim && (
                     <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-[#070b14]" />
@@ -1411,9 +1460,14 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                     setModeDrawerOpen(false);
                     setActiveTab('pass');
                   }}
-                  className="w-full text-center px-3 py-1.5 sm:py-2 [@media(max-height:540px)]:py-1 rounded-lg bg-[#0f141e]/86 hover:bg-[#1a2234]/94 border border-amber-400/35 hover:border-amber-400 text-amber-300 font-display text-[10px] sm:text-xs font-bold tracking-wider transition-colors cursor-pointer"
+                  className="w-full pl-1.5 pr-2.5 py-1.5 [@media(max-height:540px)]:py-1 rounded-lg bg-[#0f141e]/88 hover:bg-[#1a2234]/94 border border-amber-400/35 hover:border-amber-400 text-amber-300 font-display text-[10px] sm:text-[11px] font-bold tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
-                  PASSE ELITE
+                  <ShopItemThumb
+                    src={SHOP_ART.lobbyPass}
+                    alt="Passe Elite"
+                    className="w-6 h-6 rounded-md border border-amber-400/50"
+                  />
+                  <span className="truncate">PASSE ELITE</span>
                 </button>
               </div>
 
@@ -3719,7 +3773,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                     ? 'bg-amber-500/25 border-amber-400/70 text-amber-200 hover:bg-amber-500/35'
                     : 'bg-slate-900/80 border-white/12 text-slate-400 hover:text-slate-200'
                 }`}
-                title="Alternar Gráficos Free Fire MAX (HDR, nitidez RCAS, iluminação e contraste)"
+                title="Alternar Gráficos Ultra MAX (HDR, nitidez RCAS, iluminação e contraste)"
               >
                 <Sparkles className="w-3 h-3" />
                 <span>MAX</span>
@@ -4190,20 +4244,21 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
         />
       </div>
 
-      {/* Free Fire 2026 Sorte Royale Hub (Ouro Royale, Arma Royale, Escolha Royale / Faded Wheel) */}
+      {/* Sorte Royale Hub (Ouro Royale, Arma Royale, Escolha Royale) */}
       <SorteRoyale2026Modal
         open={sorteRoyaleOpen}
         inventory={inventory}
         onClose={() => setSorteRoyaleOpen(false)}
         onOpenDimasRoyale={() => {
           setSorteRoyaleOpen(false);
+          setActiveTab('lobby');
           setDimasRoyaleOpen(true);
         }}
         onShopTransaction={handleShopTxFallback}
         onUiClick={onUiClick}
       />
 
-      {/* Free Fire 2026 Cofre & Presets 1/2/3 + Central de Eventos 2026 (Login 7 Dias & Recarga Acumulada) */}
+      {/* Cofre & Presets 1/2/3 + Central de Eventos 2026 */}
       <LobbyVaultAndEventsModal
         open={vaultEventsModal.open}
         initialMode={vaultEventsModal.mode}

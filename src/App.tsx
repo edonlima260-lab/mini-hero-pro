@@ -244,10 +244,11 @@ export default function App() {
       pathLower === `/${GAME_SLUG}/android` ||
       pathLower === `/${GAME_SLUG}/ios` ||
       pathLower === '/beta';
+    const guideParam = params.get('guide');
     const guide: 'android' | 'ios' | null =
-      pathLower === `/${GAME_SLUG}/android`
+      guideParam === 'android' || pathLower === `/${GAME_SLUG}/android`
         ? 'android'
-        : pathLower === `/${GAME_SLUG}/ios`
+        : guideParam === 'ios' || pathLower === `/${GAME_SLUG}/ios`
           ? 'ios'
           : null;
     // After the player permits an update, always start the game normally instead of returning to the landing page
@@ -584,6 +585,8 @@ export default function App() {
     const performReload = () => {
       try {
         const nextUrl = new URL(window.location.href);
+        nextUrl.pathname = '/';
+        nextUrl.searchParams.delete('site');
         nextUrl.searchParams.set('_v', `${stamp}_${Date.now()}`);
         const targetHref = nextUrl.toString();
         // Force iOS Safari / Instagram WebView / Android Chrome disk cache eviction before navigating
@@ -600,7 +603,7 @@ export default function App() {
             window.location.replace(targetHref);
           });
       } catch {
-        window.location.reload();
+        window.location.replace('/');
       }
     };
 
@@ -1421,20 +1424,24 @@ export default function App() {
       }
     }
     if (typeof window !== 'undefined' && !window.location.search.includes('convite=')) {
-      const currentPath = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
-      if (phase === 'website') {
-        const isNamedSite =
-          currentPath === `/${GAME_SLUG}` ||
-          currentPath === `/${GAME_SLUG}/beta` ||
-          currentPath === `/${GAME_SLUG}/android` ||
-          currentPath === `/${GAME_SLUG}/ios`;
-        if (!isNamedSite) {
-          window.history.replaceState({}, '', `/${GAME_SLUG}${window.location.hash || ''}`);
+      try {
+        const url = new URL(window.location.href);
+        if (phase === 'website') {
+          if (url.pathname !== '/' || url.searchParams.get('site') !== '1') {
+            url.pathname = '/';
+            url.searchParams.set('site', '1');
+            window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+          }
+        } else if (phase === 'loading' || phase === 'lobby') {
+          if (url.pathname !== '/' || url.searchParams.has('site') || url.searchParams.has('guide')) {
+            url.pathname = '/';
+            url.searchParams.delete('site');
+            url.searchParams.delete('guide');
+            window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+          }
         }
-      } else if (phase === 'loading' || phase === 'lobby') {
-        if (currentPath !== `/${GAME_SLUG}/jogar`) {
-          window.history.replaceState({}, '', `/${GAME_SLUG}/jogar`);
-        }
+      } catch {
+        // ignore URL edge cases
       }
     }
   }, [phase, christmasVideoDone]);
@@ -1834,6 +1841,7 @@ export default function App() {
         xp: prev.xp + rewardXp,
         own: Array.from(ownSet),
       };
+      inventoryRef.current = nextInv;
       setInventory(nextInv);
       saveInventory(nextInv);
       engineRef.current?.playPassPurchaseChime();
@@ -2262,8 +2270,8 @@ export default function App() {
 
   const clearUrlInviteQuery = useCallback(() => {
     setUrlInviterId(null);
-    if (typeof window !== 'undefined' && window.location.search) {
-      window.history.replaceState({}, '', window.location.pathname);
+    if (typeof window !== 'undefined' && (window.location.search || window.location.pathname !== '/')) {
+      window.history.replaceState({}, '', '/');
     }
   }, []);
 
@@ -3008,23 +3016,23 @@ export default function App() {
             showGiftDrops
             scrimStrength="light"
           />
-          <footer className="relative z-10 mhp-safe-x mhp-safe-bottom pb-6 sm:px-10 sm:pb-8">
-            <div className="max-w-2xl mx-auto rounded-2xl bg-[#070d1a]/90 backdrop-blur-md border border-amber-400/40 p-4 sm:p-5 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 shadow-2xl">
+          <footer className="relative z-10 mhp-safe-x mhp-safe-bottom pb-2.5 sm:px-6 sm:pb-4">
+            <div className="max-w-xs sm:max-w-sm mx-auto rounded-xl bg-[#070d1a]/92 backdrop-blur-md border border-amber-400/40 px-3 py-2 flex items-center justify-between gap-2.5 shadow-xl">
               <div className="flex-1 min-w-0">
                 <ChristmasProgressBar
                   progress={72}
                   indeterminate
-                  label="SINCRONIZANDO PARTIDA…"
-                  sublabel="Preparando mapa 3D, controles e equipamentos na arena…"
-                  rightText="CARREGANDO"
+                  label="SINCRONIZANDO…"
+                  sublabel="Preparando mapa 3D e controles…"
+                  rightText="…"
                 />
               </div>
               <button
                 type="button"
                 onClick={handleReturnLobby}
-                className="px-4 py-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-bold text-xs whitespace-nowrap shrink-0 cursor-pointer"
+                className="h-7 px-2.5 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-bold text-[10px] whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Voltar ao Lobby
+                Lobby
               </button>
             </div>
           </footer>

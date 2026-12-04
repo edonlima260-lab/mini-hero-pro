@@ -6,6 +6,11 @@ import bioHazardImg from '../assets/images/hero_portrait_bio_hazard_179587708847
 import executiveAgentImg from '../assets/images/hero_portrait_executive_agent_1795877087980.jpg';
 import crimsonCaptainImg from '../assets/images/hero_portrait_crimson_captain_1795877106848.jpg';
 import ghillieSniperImg from '../assets/images/hero_portrait_ghillie_sniper_1795877107198.jpg';
+import operadorTaticoImg from '../assets/images/hero_operador_tatico_1796389285246.jpg';
+import soldadoEliteImg from '../assets/images/hero_soldado_elite_1796389286749.jpg';
+import guerreiroVeteranoImg from '../assets/images/hero_guerreiro_veterano_1796389287071.jpg';
+import sentinelaScifiImg from '../assets/images/hero_sentinela_scifi_1796389287554.jpg';
+import sentinelaRealImg from '../assets/images/hero_sentinela_real_1796389592282.jpg';
 
 export type AvatarAnimFx =
   | 'cyber'
@@ -65,29 +70,43 @@ export const PROFILE_AVATARS: ProfileAvatarOption[] = [
   { id: 27, name: 'Sniper Deserto', title: 'Olho de Falcão', accent: '#f59e0b', image: ghillieSniperImg, fx: 'gold', rarity: 'Épico', filter: 'sepia(0.42) saturate(1.35) contrast(1.08)' },
   { id: 28, name: 'Nova Sombra', title: 'Energia Sombria', accent: '#a855f7', image: NOVA_IMG, fx: 'void', rarity: 'Mítico', filter: 'saturate(1.35) hue-rotate(225deg) contrast(1.12)' },
   { id: 29, name: 'Wrench Prisma', title: 'Edição Suprema VIP', accent: '#38bdf8', image: WRENCH_IMG, fx: 'prism', rarity: 'Mítico', filter: 'saturate(1.5) hue-rotate(165deg) contrast(1.14)' },
+  { id: 30, name: 'Operador Tático', title: 'Forças Especiais Multicam', accent: '#84cc16', image: operadorTaticoImg, fx: 'gold', rarity: 'Mítico' },
+  { id: 31, name: 'Soldado de Elite', title: 'Tier 1 NVG Panorâmico', accent: '#38bdf8', image: soldadoEliteImg, fx: 'cyber', rarity: 'Mítico' },
+  { id: 32, name: 'Guerreiro Veterano', title: 'Armadura de Aço & Couro', accent: '#f59e0b', image: guerreiroVeteranoImg, fx: 'fire', rarity: 'Lendário' },
+  { id: 33, name: 'Sentinela Sci-Fi', title: 'Exoesqueleto Titânio Neon', accent: '#22d3ee', image: sentinelaRealImg, fx: 'prism', rarity: 'Mítico' },
 ];
 
-// Explicit mapping for all 19 heroes (HEROES[0..18]) to photorealistic portraits
+// Explicit mapping for all 29 heroes (HEROES[0..28]) to photorealistic UE5 portraits
 const HERO_PORTRAIT_MAP: Record<number, string> = {
-  0: cyberReconImg,      // Coelha Cyber
-  1: cyberReconImg,      // Jenny Comandante
-  2: crimsonCaptainImg,  // Jenny Frota Estelar
-  3: crimsonCaptainImg,  // Jenny Corsária
-  4: titanMechImg,       // Android Chappie
-  5: titanMechImg,       // Titã Mech
-  6: shadowOpsImg,       // Sombra Urbana
-  7: wolfCommandoImg,    // Lobo Alfa
-  8: bioHazardImg,       // Agente Tóxico
-  9: executiveAgentImg,  // Agente Terno Branco
-  10: wolfCommandoImg,   // US Army Ranger
-  11: shadowOpsImg,      // US Delta Force
-  12: wolfCommandoImg,   // US Marine Desert
-  13: ghillieSniperImg,  // Sniper Ghillie Floresta
-  14: ghillieSniperImg,  // Sniper Ghillie Deserto
-  15: executiveAgentImg, // Zé Paz
-  16: NOVA_IMG,          // Nova Striker
-  17: MARCUS_IMG,        // Marcus Cyber
-  18: WRENCH_IMG,        // Wrench Shadow
+  0: cyberReconImg,        // Coelha Cyber
+  1: titanMechImg,         // Titã Mech
+  2: shadowOpsImg,         // Sombra Urbana
+  3: wolfCommandoImg,      // Lobo Alfa
+  4: titanMechImg,         // Android Chappie
+  5: bioHazardImg,         // Agente Tóxico
+  6: crimsonCaptainImg,    // Jenny Comandante
+  7: crimsonCaptainImg,    // Jenny Frota Estelar
+  8: crimsonCaptainImg,    // Jenny Corsária
+  9: executiveAgentImg,    // Agente Terno Branco
+  10: operadorTaticoImg,   // US Army Ranger
+  11: soldadoEliteImg,     // US Delta Force
+  12: wolfCommandoImg,     // US Marine Desert
+  13: ghillieSniperImg,    // Sniper Ghillie Floresta
+  14: ghillieSniperImg,    // Sniper Ghillie Deserto
+  15: executiveAgentImg,   // Zé Paz
+  16: NOVA_IMG,            // Nova Striker
+  17: MARCUS_IMG,          // Marcus Cyber
+  18: WRENCH_IMG,          // Wrench Shadow
+  19: soldadoEliteImg,     // Capitão BOPE
+  20: ghillieSniperImg,    // Espectro Ghillie
+  21: crimsonCaptainImg,   // Valkíria Urbana
+  22: guerreiroVeteranoImg,// Titã Vanguarda
+  23: sentinelaScifiImg,   // Falcão Piloto
+  // 24: Esqueleto Real (procedurally rendered skull portrait)
+  25: operadorTaticoImg,   // Operador Tático (Opção 1)
+  26: soldadoEliteImg,     // Soldado de Elite Tier 1 (Opção 2)
+  27: guerreiroVeteranoImg,// Guerreiro Veterano
+  28: sentinelaRealImg,    // Sentinela Sci-Fi (Foto Real UE5)
 };
 
 let cachedSkeletonPortrait: string | null = null;

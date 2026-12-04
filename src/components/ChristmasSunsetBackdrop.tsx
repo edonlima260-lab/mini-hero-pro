@@ -362,10 +362,10 @@ export const ChristmasProgressBar: React.FC<ChristmasProgressBarProps> = ({
   const clamped = Math.max(0, Math.min(100, Math.round(progress)));
 
   return (
-    <div className="w-full space-y-2">
-      <div className="flex items-center justify-between gap-3 text-xs sm:text-sm">
-        <div className="flex items-center gap-2 min-w-0">
-          <Snowflake className="w-4 h-4 text-sky-300 animate-spin shrink-0 [animation-duration:6s]" />
+    <div className="w-full space-y-1">
+      <div className="flex items-center justify-between gap-2 text-[10px] sm:text-[11px]">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Snowflake className="w-3 h-3 text-sky-300 animate-spin shrink-0 [animation-duration:6s]" />
           <span className="font-display font-bold tracking-wide text-white truncate drop-shadow">
             {label}
           </span>
@@ -375,9 +375,8 @@ export const ChristmasProgressBar: React.FC<ChristmasProgressBarProps> = ({
         </span>
       </div>
 
-      {/* Tactical Gold-Framed Christmas Progress Track */}
-      <div className="relative h-3.5 sm:h-4 rounded-full bg-[#070d1a]/95 border border-amber-400/55 shadow-[0_0_24px_rgba(251,191,36,0.22)] overflow-hidden p-[2px]">
-        {/* Subtle frosty snow gleam on top inner edge */}
+      {/* Ultra-Compact Gold-Framed Progress Track */}
+      <div className="relative h-2 sm:h-2.5 rounded-full bg-[#070d1a]/95 border border-amber-400/55 shadow-[0_0_14px_rgba(251,191,36,0.2)] overflow-hidden p-[1.5px]">
         <div
           aria-hidden="true"
           className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-sky-100/70 to-transparent pointer-events-none"
@@ -389,18 +388,17 @@ export const ChristmasProgressBar: React.FC<ChristmasProgressBarProps> = ({
           }`}
           style={indeterminate ? undefined : { width: `${Math.max(4, clamped)}%` }}
         >
-          {/* Glowing leading star/snow spark on active progress tip */}
           <span
             aria-hidden="true"
-            className="absolute right-0 top-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-white shadow-[0_0_12px_#fde047,0_0_22px_#ef4444]"
+            className="absolute right-0 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-white shadow-[0_0_8px_#fde047,0_0_14px_#ef4444]"
           />
         </div>
       </div>
 
       {(sublabel || tip) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs text-slate-200/90">
+        <div className="flex items-center justify-between gap-2 text-[9px] sm:text-[10px] leading-tight text-slate-300/90">
           {sublabel && <span className="truncate">{sublabel}</span>}
-          {tip && <span className="truncate text-amber-100/85 mx-auto text-center">{tip}</span>}
+          {!sublabel && tip && <span className="truncate text-amber-100/85 mx-auto text-center">{tip}</span>}
         </div>
       )}
     </div>

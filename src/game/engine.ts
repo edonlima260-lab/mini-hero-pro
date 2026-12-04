@@ -766,6 +766,7 @@ export class GameEngine {
   private playerAirSteerX = 0;
   private playerAirSteerZ = 0;
   private playerWindTrailTimer = 0;
+  private indoorAcousticsTimer = 0;
 
   private setHeroBodyYawImmediate(yaw: number): void {
     this.playerBodyYaw = yaw;
@@ -8868,13 +8869,7 @@ export class GameEngine {
       }
     }
 
-    if (p.hp < 30 && p.hp > 0 && this.matchTime - p.hb > 0.9) {
-      p.hb = this.matchTime;
-      this.sound.tone(70, 0.15, 'sine', 0.22);
-      setTimeout(() => {
-        if (this.inMatch && !this.disposed) this.sound.tone(60, 0.15, 'sine', 0.18);
-      }, 180);
-    }
+    // Low-HP heartbeat is handled cleanly by SoundEngine.playHeartbeat in startLoop (avoid duplicate sine beeps)
     if (!p.air && !p.veh && !p.zip && p.L) {
       const stepPeriod = p.cr ? 0.52 : sprint ? 0.27 : 0.39;
       if (this.matchTime - p.fs > stepPeriod) {
@@ -10159,10 +10154,12 @@ export class GameEngine {
     this.aiTick = (this.aiTick + 1) & 1023;
     const isRankedMatch = this.loadout.matchMode === 'ranked';
     const zoneRadiusSq = this.zoneRadius * this.zoneRadius;
-    const charLod1Dist = (this.isEntryMobile ? 42 : this.isCoarse ? 58 : 88) * effLod;
+    const charLod1Dist = (this.isEntryMobile ? 28 : this.isCoarse ? 40 : 58) * effLod;
     const charLod1Sq = charLod1Dist * charLod1Dist;
-    const charLod2Dist = (this.isEntryMobile ? 95 : this.isCoarse ? 125 : 175) * effLod;
+    const charLod2Dist = (this.isEntryMobile ? 72 : this.isCoarse ? 92 : 132) * effLod;
     const charLod2Sq = charLod2Dist * charLod2Dist;
+    const maxVisibleLod0Bots = this.isEntryMobile ? 5 : this.isCoarse || this.perfAutoTier >= 1 ? 7 : 11;
+    let visibleLod0BotsUsed = 0;
 
     for (let ai = 0; ai < this.actors.length; ai++) {
       const e = this.actors[ai];
@@ -10433,11 +10430,18 @@ export class GameEngine {
         continue;
       }
 
-      // Distance visibility & 3-tier LOD for grounded bots (preserve frustum culling set by cullActiveMatchFrame!)
+      // Distance visibility & 3-tier LOD for grounded bots (preserve frustum culling + cap simultaneous LOD0 rigs!)
       if (distCamSq > effVisSq) {
         e.g.visible = false;
       }
-      const botLod: 0 | 1 | 2 = distCamSq <= charLod1Sq ? 0 : distCamSq <= charLod2Sq ? 1 : 2;
+      let botLod: 0 | 1 | 2 = distCamSq <= charLod1Sq ? 0 : distCamSq <= charLod2Sq ? 1 : 2;
+      if (e.g.visible && botLod === 0) {
+        if (visibleLod0BotsUsed < maxVisibleLod0Bots) {
+          visibleLod0BotsUsed++;
+        } else {
+          botLod = 1;
+        }
+      }
       if (e.g.visible) {
         setCharacterLod(e.g, botLod);
       }
@@ -10876,7 +10880,7 @@ export class GameEngine {
           _walkCtxBot.turnRate = turnRateU;
           this.animateCharacterWalk(e.g, actuallyMoved, e.walkPhase ?? ai * 0.7, _walkCtxBot.sprint ? 0.84 : 0.72, false, false, _walkCtxBot);
         }
-        if (actuallyMoved && distPlayerSq < 1764 && this.matchTime - e.fs > 0.34) {
+        if (actuallyMoved && distPlayerSq < 1156 && this.matchTime - e.fs > 0.36) {
           e.fs = this.matchTime;
           const bSurf = this.detectSurfaceAt(e.x, e.y, e.z);
           this.sound.playFootstep({
@@ -10884,7 +10888,7 @@ export class GameEngine {
             surface: bSurf,
             position: { x: e.x, y: e.y, z: e.z },
             isLocal: false,
-            occlusion: this.computeAudioOcclusion(e.x, e.y + 1.1, e.z),
+            occlusion: distPlayerSq < 484 ? this.computeAudioOcclusion(e.x, e.y + 1.1, e.z) : 0,
           });
           if (bSurf === 'water') {
             this.realismFx.spawnWaterSplash(e.x, e.y, e.z, 0.85);
@@ -11232,11 +11236,11 @@ export class GameEngine {
               this.checkBulletWhiz(o.x, o.y, o.z, r.p.x, r.p.y, r.p.z);
             }
           }
-          if (distPlayerSq < 62500) {
+          if (distPlayerSq < 27225) {
             const spAudio = this.computeSpatialAudio(e.x, e.z);
-            const distVol = Math.pow(Math.max(0, 1 - spAudio.dist / 250), 1.35) * 0.78;
-            if (distVol > 0.015) {
-              const occ = distPlayerSq < 14400 ? this.computeAudioOcclusion(e.x, e.y + 1.5, e.z) : 0;
+            const distVol = Math.pow(Math.max(0, 1 - spAudio.dist / 165), 1.3) * 0.78;
+            if (distVol > 0.025) {
+              const occ = distPlayerSq < 7225 ? this.computeAudioOcclusion(e.x, e.y + 1.5, e.z) : 0;
               this.sound.gunshot(e.w, false, distVol, spAudio.pan, spAudio.dist, occ);
             }
             if (spAudio.dist < 110) this.gunfirePings.push({ x: e.x, z: e.z, t: 1.8 });
@@ -11366,7 +11370,7 @@ export class GameEngine {
         _walkCtxBot.turnRate = turnRateA;
         this.animateCharacterWalk(e.g, actuallyMovedA, e.walkPhase ?? ai * 0.7, botSprintA ? 0.84 : 0.72, true, false, _walkCtxBot);
       }
-      if (actuallyMovedA && distPlayerSq < 1764 && this.matchTime - e.fs > (botTacticalCrouch ? 0.52 : botSprintA ? 0.32 : 0.42)) {
+      if (actuallyMovedA && distPlayerSq < 1156 && this.matchTime - e.fs > (botTacticalCrouch ? 0.54 : botSprintA ? 0.34 : 0.44)) {
         e.fs = this.matchTime;
         const bSurfA = this.detectSurfaceAt(e.x, e.y, e.z);
         this.sound.playFootstep({
@@ -11375,7 +11379,7 @@ export class GameEngine {
           surface: bSurfA,
           position: { x: e.x, y: e.y, z: e.z },
           isLocal: false,
-          occlusion: this.computeAudioOcclusion(e.x, e.y + 1.1, e.z),
+          occlusion: distPlayerSq < 484 ? this.computeAudioOcclusion(e.x, e.y + 1.1, e.z) : 0,
         });
         if (bSurfA === 'water') {
           this.realismFx.spawnWaterSplash(e.x, e.y, e.z, botSprintA ? 1.0 : 0.7);
@@ -15584,13 +15588,19 @@ export class GameEngine {
       } else if (this.world.skyUniforms.uLightning.value > 0.001) {
         this.world.skyUniforms.uLightning.value = Math.max(0, this.world.skyUniforms.uLightning.value - dt * 5.0);
       }
-      // Smooth indoor room acoustics detection (reverb boost inside houses/hangars + dries camera lens indoors)
+      // Smooth indoor room acoustics detection (throttled to ~6Hz instead of every frame)
       if (this.inMatch && this.world) {
-        const camIndoors = this.world.isIndoors(this.camera.position.x, this.camera.position.y, this.camera.position.z);
-        this.indoorReverbBlend = THREE.MathUtils.damp(this.indoorReverbBlend, camIndoors ? 1 : 0, 5.5, dt);
-        this.sound.setEnvironmentAcoustics(this.indoorReverbBlend);
+        this.indoorAcousticsTimer += dt;
+        if (this.indoorAcousticsTimer >= 0.16) {
+          const stepDt = this.indoorAcousticsTimer;
+          this.indoorAcousticsTimer = 0;
+          const camIndoors = this.world.isIndoors(this.camera.position.x, this.camera.position.y, this.camera.position.z);
+          this.indoorReverbBlend = THREE.MathUtils.damp(this.indoorReverbBlend, camIndoors ? 1 : 0, 5.5, stepDt);
+          this.sound.setEnvironmentAcoustics(this.indoorReverbBlend);
+        }
       } else if (this.indoorReverbBlend > 0.01) {
         this.indoorReverbBlend = 0;
+        this.indoorAcousticsTimer = 0;
         this.sound.setEnvironmentAcoustics(0);
       }
 
@@ -15915,7 +15925,7 @@ export class GameEngine {
           !this.isAndroid &&
           !this.isIos &&
           this.perfAutoTier === 0 &&
-          (this.loadout.q >= 2 || this.loadout.maxGraphics !== false) &&
+          this.loadout.q >= 2 &&
           Boolean(this.loadout.unityPostProcess ?? true);
         if (this.tacticalPostPass.enabled !== wantPost) {
           this.tacticalPostPass.enabled = wantPost;

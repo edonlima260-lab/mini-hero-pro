@@ -207,10 +207,13 @@ function triggerSinglePostUpdateReload(targetVersion: string): void {
   reloadTriggered = true;
   try {
     const nextUrl = new URL(window.location.href);
+    // Always land on root '/' so static/CDN hosts (Vercel, Netlify, PWA) never 404 on SPA subpaths
+    nextUrl.pathname = '/';
+    nextUrl.searchParams.delete('site');
     nextUrl.searchParams.set('_v', `${targetVersion}_${Date.now()}`);
     window.location.replace(nextUrl.toString());
   } catch {
-    window.location.reload();
+    window.location.replace('/');
   }
 }
 
@@ -463,7 +466,7 @@ export async function applyPermittedAppUpdate(
           { path: '/manifest.webmanifest', label: 'Manifesto do Aplicativo PWA', sizeBytes: 1800, category: 'manifest' },
           { path: '/pwa-192x192.png', label: 'Ícone HD do App (192x192)', sizeBytes: 42000, category: 'assets' },
           { path: '/pwa-512x512.png', label: 'Ícone Ultra HD do App (512x512)', sizeBytes: 165000, category: 'assets' },
-          { path: window.location.pathname || '/', label: 'Núcleo do Jogo & Engine 3D', sizeBytes: 640000, category: 'core' },
+          { path: '/', label: 'Núcleo do Jogo & Engine 3D', sizeBytes: 640000, category: 'core' },
         ];
 
   const totalBytes = Math.max(

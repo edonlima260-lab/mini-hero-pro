@@ -64,13 +64,25 @@ export class SoundEngine {
   private footstepsBus: GainNode | null = null;
   private vehiclesBus: GainNode | null = null;
   private weaponsBus: GainNode | null = null;
+  private weaponsShaper: WaveShaperNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
   private echoInput: GainNode | null = null;
   private echoConvolver: ConvolverNode | null = null;
   private indoorReverbInput: GainNode | null = null;
   private indoorReverbWet: GainNode | null = null;
   private indoorFactor = 0;
+  private isMobileAudio = false;
   private lastDistantEchoAt = 0;
+  private lastRemoteGunshotMs = 0;
+  private lastRemoteFootstepMs = 0;
+  private lastWhizMs = 0;
+  private lastListenerSyncMs = 0;
+  private lastNearbyVehicleSyncMs = 0;
+  private syncedListenerX = 0;
+  private syncedListenerY = 0;
+  private syncedListenerZ = 0;
+  private syncedListenerFx = 0;
+  private syncedListenerFz = -1;
   private stepParity = 0;
   private listenerPos: SpatialVec3 = { x: 0, y: 2, z: 0 };
   private listenerFwd: SpatialVec3 = { x: 0, y: 0, z: -1 };
@@ -104,66 +116,69 @@ export class SoundEngine {
   public enabled = true;
   public musicEnabled = true;
 
-  private buildOutdoorEchoIR(c: AudioContext): AudioBuffer {
-    // 2.35s stereo outdoor island/hills/buildings impulse response with discrete slapback reflections + air-absorbed valley tail
-    const dur = 2.35;
+  private buildOutdoorEchoIR(c: AudioContext, mono = false): AudioBuffer {
+    // Compact outdoor island/hills/buildings impulse response (0.68s mono on mobile, 0.98s stereo on desktop)
+    const dur = mono ? 0.68 : 0.98;
     const sr = c.sampleRate;
     const len = Math.floor(sr * dur);
-    const ir = c.createBuffer(2, len, sr);
+    const channels = mono ? 1 : 2;
+    const ir = c.createBuffer(channels, len, sr);
     const chL = ir.getChannelData(0);
-    const chR = ir.getChannelData(1);
+    const chR = channels > 1 ? ir.getChannelData(1) : chL;
 
-    // Discrete early acoustic reflections off nearby houses, hills, and giant towers (stereo decorrelated)
     const taps: [number, number, number][] = [
-      [0.052, 0.54, 0.42],
-      [0.089, 0.36, 0.50],
-      [0.148, 0.44, 0.34],
-      [0.218, 0.28, 0.38],
-      [0.315, 0.31, 0.24],
-      [0.445, 0.20, 0.26],
-      [0.610, 0.16, 0.14],
-      [0.820, 0.10, 0.12],
+      [0.048, 0.54, 0.42],
+      [0.086, 0.36, 0.50],
+      [0.142, 0.44, 0.34],
+      [0.212, 0.28, 0.38],
+      [0.310, 0.30, 0.24],
+      [0.440, 0.18, 0.22],
+      [0.590, 0.12, 0.11],
     ];
     for (let ti = 0; ti < taps.length; ti++) {
       const [sec, gainL, gainR] = taps[ti];
       const baseIdx = Math.floor(sec * sr);
-      const spread = Math.floor(0.016 * sr);
+      if (baseIdx >= len) continue;
+      const spread = Math.floor(0.014 * sr);
       for (let k = 0; k < spread && baseIdx + k < len; k++) {
         const env = Math.sin((k / spread) * Math.PI) * Math.exp(-k / (spread * 0.45));
         const nL = (Math.random() * 2 - 1) * env;
-        const nR = (Math.random() * 2 - 1) * env;
         chL[baseIdx + k] += nL * gainL;
-        chR[baseIdx + k] += nR * gainR;
+        if (channels > 1) {
+          const nR = (Math.random() * 2 - 1) * env;
+          chR[baseIdx + k] += nR * gainR;
+        }
       }
     }
 
-    // Progressive low-pass damped outdoor diffuse reverb tail (air absorbs highs over distance)
     let lpL = 0;
     let lpR = 0;
-    const tailStart = Math.floor(0.038 * sr);
+    const tailStart = Math.floor(0.036 * sr);
     for (let i = tailStart; i < len; i++) {
       const tSec = i / sr;
-      const decay = Math.exp(-tSec * 2.15) * 0.42;
-      // Progressive lowpass coefficient: bright early, warm distant rolling boom late
-      const coeff = Math.max(0.035, 0.38 * Math.exp(-tSec * 1.6));
+      const decay = Math.exp(-tSec * 3.1) * 0.42;
+      const coeff = Math.max(0.04, 0.38 * Math.exp(-tSec * 2.0));
       const wL = Math.random() * 2 - 1;
-      const wR = Math.random() * 2 - 1;
       lpL += (wL - lpL) * coeff;
-      lpR += (wR - lpR) * coeff;
       chL[i] += lpL * decay;
-      chR[i] += lpR * decay;
+      if (channels > 1) {
+        const wR = Math.random() * 2 - 1;
+        lpR += (wR - lpR) * coeff;
+        chR[i] += lpR * decay;
+      }
     }
     return ir;
   }
 
-  private buildIndoorRoomIR(c: AudioContext): AudioBuffer {
-    // 0.85s tight concrete/hangar room impulse response with dense early slapback reflections
-    const dur = 0.85;
+  private buildIndoorRoomIR(c: AudioContext, mono = false): AudioBuffer {
+    // Tight concrete/hangar room impulse response (0.30s mono on mobile, 0.44s stereo on desktop)
+    const dur = mono ? 0.30 : 0.44;
     const sr = c.sampleRate;
     const len = Math.floor(sr * dur);
-    const ir = c.createBuffer(2, len, sr);
+    const channels = mono ? 1 : 2;
+    const ir = c.createBuffer(channels, len, sr);
     const chL = ir.getChannelData(0);
-    const chR = ir.getChannelData(1);
+    const chR = channels > 1 ? ir.getChannelData(1) : chL;
 
     const earlyTaps: [number, number, number][] = [
       [0.011, 0.78, 0.56],
@@ -177,11 +192,14 @@ export class SoundEngine {
     for (let ti = 0; ti < earlyTaps.length; ti++) {
       const [sec, gL, gR] = earlyTaps[ti];
       const baseIdx = Math.floor(sec * sr);
+      if (baseIdx >= len) continue;
       const spread = Math.floor(0.006 * sr);
       for (let k = 0; k < spread && baseIdx + k < len; k++) {
         const env = Math.sin((k / spread) * Math.PI);
         chL[baseIdx + k] += (Math.random() * 2 - 1) * env * gL;
-        chR[baseIdx + k] += (Math.random() * 2 - 1) * env * gR;
+        if (channels > 1) {
+          chR[baseIdx + k] += (Math.random() * 2 - 1) * env * gR;
+        }
       }
     }
 
@@ -190,12 +208,14 @@ export class SoundEngine {
     const tailStart = Math.floor(0.018 * sr);
     for (let i = tailStart; i < len; i++) {
       const tSec = i / sr;
-      const decay = Math.exp(-tSec * 5.2) * 0.44;
-      const coeff = Math.max(0.08, 0.58 * Math.exp(-tSec * 2.4));
+      const decay = Math.exp(-tSec * 6.8) * 0.44;
+      const coeff = Math.max(0.08, 0.58 * Math.exp(-tSec * 2.8));
       lpL += (Math.random() * 2 - 1 - lpL) * coeff;
-      lpR += (Math.random() * 2 - 1 - lpR) * coeff;
       chL[i] += lpL * decay;
-      chR[i] += lpR * decay;
+      if (channels > 1) {
+        lpR += (Math.random() * 2 - 1 - lpR) * coeff;
+        chR[i] += lpR * decay;
+      }
     }
     return ir;
   }
@@ -207,7 +227,12 @@ export class SoundEngine {
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!this.ctx) {
-        this.ctx = new Ctx();
+        this.isMobileAudio = Boolean(window.matchMedia?.('(pointer:coarse)').matches);
+        try {
+          this.ctx = new Ctx({ latencyHint: 'interactive' });
+        } catch {
+          this.ctx = new Ctx();
+        }
         const comp = this.ctx.createDynamicsCompressor();
         comp.threshold.value = -13;
         comp.knee.value = 16;
@@ -237,7 +262,14 @@ export class SoundEngine {
         wpnBus.connect(comp);
         this.weaponsBus = wpnBus;
 
-        // Shared outdoor valley/urban echo convolver bus (zero per-shot convolver overhead)
+        // Single shared ballistic transient shaper for all gunshots (eliminates per-shot WaveShaper 2x allocation)
+        const wpnShaper = this.ctx.createWaveShaper();
+        wpnShaper.curve = this.getSaturationCurve();
+        wpnShaper.oversample = 'none';
+        wpnShaper.connect(wpnBus);
+        this.weaponsShaper = wpnShaper;
+
+        // Shared outdoor valley/urban echo convolver bus (mono IR on mobile for 2x lower audio CPU)
         const echoIn = this.ctx.createGain();
         echoIn.gain.value = 1.0;
         const echoHpf = this.ctx.createBiquadFilter();
@@ -247,9 +279,9 @@ export class SoundEngine {
         echoLpf.type = 'lowpass';
         echoLpf.frequency.value = 3400;
         const conv = this.ctx.createConvolver();
-        conv.buffer = this.buildOutdoorEchoIR(this.ctx);
+        conv.buffer = this.buildOutdoorEchoIR(this.ctx, this.isMobileAudio);
         const echoOut = this.ctx.createGain();
-        echoOut.gain.value = 0.78;
+        echoOut.gain.value = this.isMobileAudio ? 0.66 : 0.78;
         echoIn.connect(echoHpf);
         echoHpf.connect(echoLpf);
         echoLpf.connect(conv);
@@ -265,7 +297,7 @@ export class SoundEngine {
         roomHpf.type = 'highpass';
         roomHpf.frequency.value = 130;
         const roomConv = this.ctx.createConvolver();
-        roomConv.buffer = this.buildIndoorRoomIR(this.ctx);
+        roomConv.buffer = this.buildIndoorRoomIR(this.ctx, this.isMobileAudio);
         const roomWet = this.ctx.createGain();
         roomWet.gain.value = 0.0;
         roomIn.connect(roomHpf);
@@ -348,19 +380,34 @@ export class SoundEngine {
 
     const c = this.ctx;
     if (!c || !this.enabled || c.state !== 'running') return;
+    // Throttle AudioListener AudioParam automation to ~20Hz & skip negligible motion (prevents 600+ param events/sec)
+    const nowMs = performance.now();
+    if (nowMs - this.lastListenerSyncMs < 48) return;
+    const moved =
+      Math.abs(px - this.syncedListenerX) +
+      Math.abs(py - this.syncedListenerY) +
+      Math.abs(pz - this.syncedListenerZ);
+    const turned = Math.abs(fx - this.syncedListenerFx) + Math.abs(fz - this.syncedListenerFz);
+    if (moved < 0.025 && turned < 0.015 && this.lastListenerSyncMs > 0) return;
+    this.lastListenerSyncMs = nowMs;
+    this.syncedListenerX = px;
+    this.syncedListenerY = py;
+    this.syncedListenerZ = pz;
+    this.syncedListenerFx = fx;
+    this.syncedListenerFz = fz;
     try {
       const l = c.listener;
       const now = c.currentTime;
       if (l.positionX && l.forwardX && l.upX) {
-        l.positionX.setTargetAtTime(px, now, 0.018);
-        l.positionY.setTargetAtTime(py, now, 0.018);
-        l.positionZ.setTargetAtTime(pz, now, 0.018);
-        l.forwardX.setTargetAtTime(fx, now, 0.018);
-        l.forwardY.setTargetAtTime(fy, now, 0.018);
-        l.forwardZ.setTargetAtTime(fz, now, 0.018);
-        l.upX.setTargetAtTime(ux, now, 0.018);
-        l.upY.setTargetAtTime(uy, now, 0.018);
-        l.upZ.setTargetAtTime(uz, now, 0.018);
+        l.positionX.setTargetAtTime(px, now, 0.032);
+        l.positionY.setTargetAtTime(py, now, 0.032);
+        l.positionZ.setTargetAtTime(pz, now, 0.032);
+        l.forwardX.setTargetAtTime(fx, now, 0.032);
+        l.forwardY.setTargetAtTime(fy, now, 0.032);
+        l.forwardZ.setTargetAtTime(fz, now, 0.032);
+        l.upX.setTargetAtTime(ux, now, 0.032);
+        l.upY.setTargetAtTime(uy, now, 0.032);
+        l.upZ.setTargetAtTime(uz, now, 0.032);
       } else {
         const legacy = l as AudioListener & {
           setPosition?: (x: number, y: number, z: number) => void;
@@ -375,7 +422,7 @@ export class SoundEngine {
   }
 
   /**
-   * Builds a true 3D Web Audio spatial node graph (PannerNode with HRTF + inverse-distance
+   * Builds a 3D Web Audio spatial node graph (equalpower PannerNode + inverse-distance
    * rolloff + atmospheric high-frequency air-absorption LPF + outdoor echo send).
    */
   private createSpatialSourceChain(
@@ -405,9 +452,9 @@ export class SoundEngine {
     const delaySec = distMeters > 10 ? Math.min(0.28, (distMeters - 10) / 343) : 0;
     const occ = Math.max(0, Math.min(1, occlusion));
 
-    // Real 3D Web Audio PannerNode with inverse-distance attenuation
+    // Lightweight 3D Web Audio PannerNode ('equalpower' avoids binaural HRTF convolution choke on mobile/browsers)
     const panner = c.createPanner();
-    panner.panningModel = 'HRTF';
+    panner.panningModel = 'equalpower';
     panner.distanceModel = 'inverse';
     panner.refDistance = refDistance;
     panner.maxDistance = maxDistance;
@@ -627,9 +674,22 @@ export class SoundEngine {
 
     try {
       const c = this.getCtx();
-      const dest = this.getDest();
+      const dest = this.weaponsShaper || this.weaponsBus || this.getDest();
+      const rawDest = this.getDest();
       const buf = this.getNoiseBuffer();
-      if (!c || !dest || !buf) return;
+      if (!c || !dest || !rawDest || !buf) return;
+
+      // Never pile up distant bot gunfire into a suspended AudioContext
+      if (distMeters > 0 && c.state !== 'running') return;
+
+      // Rate-limit overlapping remote bot gunfire to protect audio thread & frame pacing (local shots are NEVER throttled)
+      if (distMeters > 12) {
+        const nowMs = performance.now();
+        const minGap = this.isMobileAudio ? 58 : 40;
+        if (nowMs - this.lastRemoteGunshotMs < minGap) return;
+        this.lastRemoteGunshotMs = nowMs;
+      }
+
       const q = profiles[weaponIndex] || profiles[0];
       const v = Math.min(1.28, volumeScale * q[7] * (silenced ? 0.38 : 1));
       const pitchJitter = 0.95 + Math.random() * 0.10;
@@ -637,28 +697,25 @@ export class SoundEngine {
 
       // Distant Combat Acoustic Chain (24dB/oct low-pass air absorption + wall occlusion + speed-of-sound delay)
       const occ = Math.max(0, Math.min(1, occlusion));
-      const chain = this.createDistantCombatChain(c, dest, pan, distMeters, 250, occ);
+      const chain = this.createDistantCombatChain(c, dest, pan, distMeters, 220, occ);
       const distNorm = chain.distNorm;
       const t = c.currentTime + chain.delaySec;
+      const isFarShot = distMeters > 45;
 
-      const shaper = c.createWaveShaper();
-      shaper.curve = this.getSaturationCurve();
-      shaper.oversample = '2x';
       const masterOut = c.createGain();
       // Slightly soften direct dry energy at far distance or behind concrete walls
       masterOut.gain.value = v * (1 - distNorm * 0.22) * (1 - occ * 0.34);
-      shaper.connect(masterOut);
       masterOut.connect(chain.input);
 
-      // Route into Shared Stereo Outdoor Valley/Urban Echo Convolver Bus (wet ratio increases strongly with distance!)
+      // Route into Shared Outdoor Valley/Urban Echo Convolver Bus (wet ratio increases strongly with distance!)
       if (this.echoInput) {
-        const allowEcho = distMeters < 18 || c.currentTime - this.lastDistantEchoAt > 0.028;
+        const allowEcho = distMeters < 18 || c.currentTime - this.lastDistantEchoAt > (this.isMobileAudio ? 0.08 : 0.045);
         if (allowEcho) {
           if (distMeters >= 18) this.lastDistantEchoAt = c.currentTime;
-          const distWetBoost = 1.0 + distNorm * 1.65;
+          const distWetBoost = 1.0 + distNorm * 1.5;
           const echoAmount = (silenced ? 0.08 : q[11]) * distWetBoost * (1 - occ * 0.28);
           const echoSend = c.createGain();
-          echoSend.gain.value = Math.min(1.35, echoAmount);
+          echoSend.gain.value = Math.min(1.25, echoAmount);
           if (distNorm > 0.12) {
             const echoDamp = c.createBiquadFilter();
             echoDamp.type = 'lowpass';
@@ -679,29 +736,31 @@ export class SoundEngine {
         roomSend.connect(this.indoorReverbInput);
       }
 
-      // 1. High-SPL Ballistic Muzzle Transient & Supersonic Air-Split Crack (softened strongly at far distance)
-      const crackAtten = Math.max(0.14, 1 - distNorm * 0.82);
-      const crackSrc = c.createBufferSource();
-      crackSrc.buffer = buf;
-      crackSrc.playbackRate.value = pitchJitter * (silenced ? 0.9 : 1.14 - distNorm * 0.24);
-      const crackFilter = c.createBiquadFilter();
-      crackFilter.type = silenced || distNorm > 0.45 ? 'bandpass' : 'highpass';
-      crackFilter.Q.value = silenced ? 2.6 : distNorm > 0.45 ? 1.1 : 0.72;
-      crackFilter.frequency.setValueAtTime(
-        q[0] * (silenced ? 0.34 : 0.68) * (1 - distNorm * 0.65) * pitchJitter,
-        t,
-      );
-      crackFilter.frequency.exponentialRampToValueAtTime(
-        Math.max(240, (silenced ? 520 : 980) * (1 - distNorm * 0.6)),
-        t + q[1] * (1 + distNorm * 0.45),
-      );
-      const crackGain = c.createGain();
-      crackGain.gain.setValueAtTime((silenced ? 0.52 : 1.15) * crackAtten, t);
-      crackGain.gain.exponentialRampToValueAtTime(0.001, t + q[1] * (silenced ? 0.5 : 0.96 + distNorm * 0.4));
-      crackSrc.connect(crackFilter);
-      crackFilter.connect(crackGain);
-      crackGain.connect(shaper);
-      crackSrc.start(t, bufOffset, q[1] * 1.5 + 0.04);
+      // 1. High-SPL Ballistic Muzzle Transient & Supersonic Air-Split Crack (skip when heavily air-absorbed at far range)
+      if (!isFarShot || distNorm < 0.68) {
+        const crackAtten = Math.max(0.14, 1 - distNorm * 0.82);
+        const crackSrc = c.createBufferSource();
+        crackSrc.buffer = buf;
+        crackSrc.playbackRate.value = pitchJitter * (silenced ? 0.9 : 1.14 - distNorm * 0.24);
+        const crackFilter = c.createBiquadFilter();
+        crackFilter.type = silenced || distNorm > 0.45 ? 'bandpass' : 'highpass';
+        crackFilter.Q.value = silenced ? 2.6 : distNorm > 0.45 ? 1.1 : 0.72;
+        crackFilter.frequency.setValueAtTime(
+          q[0] * (silenced ? 0.34 : 0.68) * (1 - distNorm * 0.65) * pitchJitter,
+          t,
+        );
+        crackFilter.frequency.exponentialRampToValueAtTime(
+          Math.max(240, (silenced ? 520 : 980) * (1 - distNorm * 0.6)),
+          t + q[1] * (1 + distNorm * 0.45),
+        );
+        const crackGain = c.createGain();
+        crackGain.gain.setValueAtTime((silenced ? 0.52 : 1.15) * crackAtten, t);
+        crackGain.gain.exponentialRampToValueAtTime(0.001, t + q[1] * (silenced ? 0.5 : 0.96 + distNorm * 0.4));
+        crackSrc.connect(crackFilter);
+        crackFilter.connect(crackGain);
+        crackGain.connect(masterOut);
+        crackSrc.start(t, bufOffset, q[1] * 1.5 + 0.04);
+      }
 
       // 2. Chamber Pressure Bark (signature weapon timbre — stretches slightly & softens at far range)
       const punchSrc = c.createBufferSource();
@@ -717,7 +776,7 @@ export class SoundEngine {
       punchGain.gain.exponentialRampToValueAtTime(0.001, t + q[4] * (0.72 + distNorm * 0.42));
       punchSrc.connect(punchFlt);
       punchFlt.connect(punchGain);
-      punchGain.connect(shaper);
+      punchGain.connect(masterOut);
       punchSrc.start(t, (bufOffset + 0.17) % 0.65, q[4] * 1.45 + 0.05);
 
       // 3. Expanding Propellant Gas Blast Wave (warm muffled thump that carries farthest across hills)
@@ -738,26 +797,28 @@ export class SoundEngine {
       blastGain.gain.exponentialRampToValueAtTime(0.001, t + blastDur);
       blastSrc.connect(blastFilter);
       blastFilter.connect(blastGain);
-      blastGain.connect(shaper);
+      blastGain.connect(masterOut);
       blastSrc.start(t, (bufOffset + 0.31) % 0.65, blastDur + 0.06);
 
-      // 4. Deep Sub-Bass Chest Recoil Kick (drops off smoothly with distance so far shots feel distant)
-      const subOsc = c.createOscillator();
-      const subGain = c.createGain();
-      subOsc.type = weaponIndex === 6 || weaponIndex === 11 || weaponIndex === 5 || weaponIndex === 14 ? 'sine' : 'triangle';
-      subOsc.frequency.setValueAtTime(q[5] * (silenced ? 0.58 : 1.04) * pitchJitter, t);
-      subOsc.frequency.exponentialRampToValueAtTime(32, t + q[6]);
-      subGain.gain.setValueAtTime((silenced ? 0.16 : 0.82) * Math.max(0.28, 1 - distNorm * 0.65), t);
-      subGain.gain.exponentialRampToValueAtTime(0.001, t + q[6]);
-      subOsc.connect(subGain);
-      subGain.connect(shaper);
-      subOsc.start(t);
-      subOsc.stop(t + q[6] + 0.02);
+      // 4. Deep Sub-Bass Chest Recoil Kick (only close/mid-range; far shots are carried by blast + valley echo)
+      if (!isFarShot) {
+        const subOsc = c.createOscillator();
+        const subGain = c.createGain();
+        subOsc.type = weaponIndex === 6 || weaponIndex === 11 || weaponIndex === 5 || weaponIndex === 14 ? 'sine' : 'triangle';
+        subOsc.frequency.setValueAtTime(q[5] * (silenced ? 0.58 : 1.04) * pitchJitter, t);
+        subOsc.frequency.exponentialRampToValueAtTime(32, t + q[6]);
+        subGain.gain.setValueAtTime((silenced ? 0.16 : 0.82) * Math.max(0.28, 1 - distNorm * 0.65), t);
+        subGain.gain.exponentialRampToValueAtTime(0.001, t + q[6]);
+        subOsc.connect(subGain);
+        subGain.connect(masterOut);
+        subOsc.start(t);
+        subOsc.stop(t + q[6] + 0.02);
+      }
 
-      // 5. Distinct Multi-Tap Hills & Building Slapback Echoes (muffled & smeared when distant)
-      if (!silenced && volumeScale > 0.08) {
+      // 5. Distinct Multi-Tap Hills & Building Slapback Echoes (close/local shots only; far shots already feed shared echoConvolver)
+      if (!silenced && !isFarShot && volumeScale > 0.14) {
         const slap1Delay = (q[12] / 1000) * (1 + distNorm * 0.45);
-        const slap1Dur = Math.min(1.35, q[8] * (1.45 + distNorm * 0.5));
+        const slap1Dur = Math.min(1.1, q[8] * (1.35 + distNorm * 0.4));
         const s1Src = c.createBufferSource();
         s1Src.buffer = buf;
         s1Src.playbackRate.value = (0.76 - distNorm * 0.16) * pitchJitter;
@@ -775,13 +836,13 @@ export class SoundEngine {
         s1Gain.gain.exponentialRampToValueAtTime(0.001, t + slap1Delay + slap1Dur);
         s1Src.connect(s1Flt);
         s1Flt.connect(s1Gain);
-        s1Gain.connect(dest);
+        s1Gain.connect(rawDest);
         s1Src.start(t + slap1Delay, (bufOffset + 0.43) % 0.6, slap1Dur + 0.05);
 
-        // Secondary far-hill rolling echo for high-caliber rifles, shotguns, hand cannons & snipers
-        if (q[11] >= 0.48 && volumeScale > 0.12) {
+        // Secondary far-hill rolling echo for high-caliber rifles, shotguns, hand cannons & snipers (local player only)
+        if (!this.isMobileAudio && distMeters < 8 && q[11] >= 0.48 && volumeScale > 0.25) {
           const slap2Delay = slap1Delay * 2.15;
-          const slap2Dur = Math.min(1.65, q[8] * (1.85 + distNorm * 0.45));
+          const slap2Dur = Math.min(1.35, q[8] * (1.65 + distNorm * 0.35));
           const s2Src = c.createBufferSource();
           s2Src.buffer = buf;
           s2Src.playbackRate.value = (0.64 - distNorm * 0.14) * pitchJitter;
@@ -799,7 +860,7 @@ export class SoundEngine {
           s2Gain.gain.exponentialRampToValueAtTime(0.001, t + slap2Delay + slap2Dur);
           s2Src.connect(s2Flt);
           s2Flt.connect(s2Gain);
-          s2Gain.connect(dest);
+          s2Gain.connect(rawDest);
           s2Src.start(t + slap2Delay, (bufOffset + 0.11) % 0.55, slap2Dur + 0.06);
         }
       }
@@ -1110,6 +1171,15 @@ export class SoundEngine {
       const buf = this.getNoiseBuffer();
       if (!c || !bus || !buf) return;
 
+      // Never queue remote bot footsteps when AudioContext is suspended, and throttle overlapping remote steps
+      if (!isLocal) {
+        if (c.state !== 'running') return;
+        const nowMs = performance.now();
+        const minGap = this.isMobileAudio ? 75 : 55;
+        if (nowMs - this.lastRemoteFootstepMs < minGap) return;
+        this.lastRemoteFootstepMs = nowMs;
+      }
+
       let outNode: AudioNode = bus;
       let t = c.currentTime;
       let distNorm = 0;
@@ -1119,7 +1189,7 @@ export class SoundEngine {
       const footBias = this.stepParity === 0 ? 0.96 : 1.04;
 
       if (!isLocal && opts.position) {
-        const hearingRange = opts.maxDistance ?? (crouch ? 15 : sprint ? 42 : 28);
+        const hearingRange = opts.maxDistance ?? (crouch ? 15 : sprint ? 34 : 24);
         const sp = this.createSpatialSourceChain(
           c,
           bus,
@@ -1271,8 +1341,8 @@ export class SoundEngine {
       gritGain.connect(outNode);
       gritSrc.start(toeTime, (offset + 0.09) % 0.45, 0.22);
 
-      // LAYER 3: High-frequency surface micro-detail (attenuated naturally at distance)
-      if (distNorm < 0.72) {
+      // LAYER 3: High-frequency surface micro-detail (local player & very close sprints only to avoid node churn)
+      if (isLocal && distNorm < 0.72) {
         const detailSrc = c.createBufferSource();
         detailSrc.buffer = buf;
         detailSrc.playbackRate.value = (surface === 'snow' ? 1.62 : 1.48) * jitter;
@@ -1298,8 +1368,8 @@ export class SoundEngine {
         detailSrc.start(toeTime + 0.006, (offset + 0.19) % 0.45, detailDur + 0.02);
       }
 
-      // LAYER 4: Tactical gear, sling & cloth rustle foley (close-range & sprint)
-      if (!crouch && distNorm < 0.48 && (sprint || isLocal)) {
+      // LAYER 4: Tactical gear, sling & cloth rustle foley (local player only)
+      if (isLocal && !crouch) {
         const gearSrc = c.createBufferSource();
         gearSrc.buffer = buf;
         gearSrc.playbackRate.value = 1.18 * jitter;
@@ -1784,7 +1854,10 @@ export class SoundEngine {
       const c = this.getCtx();
       const dest = this.getDest();
       const buf = this.getNoiseBuffer();
-      if (!c || !dest || !buf) return;
+      if (!c || !dest || !buf || c.state !== 'running') return;
+      const nowMs = performance.now();
+      if (nowMs - this.lastWhizMs < 65) return;
+      this.lastWhizMs = nowMs;
       const t = c.currentTime;
       const clampedInt = Math.min(1.0, Math.max(0.2, intensity));
       const vol = Math.min(0.46, Math.max(0.1, clampedInt * 0.36));
@@ -2976,9 +3049,13 @@ export class SoundEngine {
     const c = this.ctx;
     const bus = this.vehiclesBus || this.masterComp;
     if (!c || !bus || c.state !== 'running') return;
+    // Throttle spatial vehicle param updates to ~15Hz (AudioParams already smooth over 40–60ms)
+    const nowMs = performance.now();
+    if (nowMs - this.lastNearbyVehicleSyncMs < 64) return;
+    this.lastNearbyVehicleSyncMs = nowMs;
 
-    const MAX_DIST = 115;
-    // Select up to 3 closest audible vehicles within MAX_DIST
+    const MAX_DIST = 95;
+    // Select up to 2 closest audible vehicles within MAX_DIST
     const ranked: { v: NearbyVehicleAudioSnapshot; dist: number }[] = [];
     for (let i = 0; i < vehicles.length; i++) {
       const v = vehicles[i];
@@ -2990,7 +3067,7 @@ export class SoundEngine {
       }
     }
     ranked.sort((a, b) => a.dist - b.dist);
-    const activeSlice = ranked.slice(0, 3);
+    const activeSlice = ranked.slice(0, 2);
     const keepIds = new Set(activeSlice.map((item) => item.v.id));
 
     for (const [id, em] of this.nearbyVehicleEmitters.entries()) {
@@ -3014,7 +3091,7 @@ export class SoundEngine {
       if (!em) {
         try {
           const panner = c.createPanner();
-          panner.panningModel = 'HRTF';
+          panner.panningModel = 'equalpower';
           panner.distanceModel = 'inverse';
           panner.refDistance = v.car === 2 ? 9.0 : 5.5;
           panner.maxDistance = MAX_DIST;

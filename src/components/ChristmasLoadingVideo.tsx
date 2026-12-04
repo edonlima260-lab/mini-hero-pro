@@ -230,46 +230,46 @@ export const ChristmasLoadingVideo: React.FC<ChristmasLoadingVideoProps> = ({
         scrimStrength="light"
       />
 
-      {/* Top Controls Bar */}
-      <header className="relative z-10 flex items-center justify-between gap-4 mhp-safe-top mhp-safe-x pt-7 sm:px-8 sm:pt-8">
-        <div className="text-xs sm:text-sm font-semibold text-amber-200/95 drop-shadow truncate">
-          Especial de Natal · {APP_VERSION}
+      {/* Compact Top Controls Bar */}
+      <header className="relative z-10 flex items-center justify-between gap-3 mhp-safe-top mhp-safe-x pt-2.5 sm:px-6 sm:pt-3">
+        <div className="text-[11px] sm:text-xs font-semibold text-amber-200/95 drop-shadow truncate">
+          Mini Hero Pro · {APP_VERSION}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={handleToggleMute}
-            className="min-h-[40px] px-3 py-2 rounded-lg bg-[#08101f]/88 hover:bg-[#111d36] border border-white/15 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+            className="h-7 px-2.5 rounded-lg bg-[#08101f]/88 hover:bg-[#111d36] border border-white/15 text-[11px] font-semibold text-slate-100 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
             title={muted ? 'Ativar música natalina' : 'Silenciar música natalina'}
           >
             {muted ? (
-              <VolumeX className="w-4 h-4 text-rose-400" />
+              <VolumeX className="w-3.5 h-3.5 text-rose-400" />
             ) : (
-              <Volume2 className="w-4 h-4 text-amber-300" />
+              <Volume2 className="w-3.5 h-3.5 text-amber-300" />
             )}
-            <span className="hidden sm:inline">{muted ? 'Som Off' : 'Som Natal'}</span>
+            <span className="hidden sm:inline">{muted ? 'Off' : 'Som'}</span>
           </button>
 
           <button
             type="button"
             onClick={finishIntro}
             disabled={paused}
-            className="min-h-[40px] px-4 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-display text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors shadow-[0_0_24px_rgba(251,191,36,0.35)]"
+            className="h-7 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-display text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors shadow-[0_0_16px_rgba(251,191,36,0.3)]"
           >
             <span>Entrar</span>
-            <FastForward className="w-4 h-4" />
+            <FastForward className="w-3.5 h-3.5" />
           </button>
         </div>
       </header>
 
-      {/* Bottom Animated Christmas Loading Bar Dock */}
-      <footer className="relative z-10 mhp-safe-x mhp-safe-bottom pb-6 sm:px-10 sm:pb-8">
-        <div className="max-w-2xl mx-auto rounded-2xl bg-[#070d1a]/94 border border-amber-400/35 px-4 py-3.5 sm:px-6 sm:py-4 shadow-[0_12px_40px_rgba(0,0,0,0.65)]">
+      {/* Bottom Ultra-Compact Loading Bar Dock */}
+      <footer className="relative z-10 mhp-safe-x mhp-safe-bottom pb-2.5 sm:px-6 sm:pb-4">
+        <div className="max-w-[290px] sm:max-w-sm mx-auto rounded-xl bg-[#070d1a]/92 border border-amber-400/35 px-3 py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.6)]">
           <ChristmasProgressBar
             progress={progress}
             label={paused ? 'ATUALIZAÇÃO DISPONÍVEL' : 'CARREGANDO…'}
-            sublabel={paused ? 'Aguardando sua permissão para atualizar e iniciar o jogo…' : STAGE_MESSAGES[stageIdx]}
+            sublabel={paused ? 'Aguardando permissão para atualizar…' : STAGE_MESSAGES[stageIdx]}
             rightText={`${progress}%`}
           />
         </div>

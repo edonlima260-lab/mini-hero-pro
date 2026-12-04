@@ -258,10 +258,11 @@ export const BetaSitePage: React.FC<BetaSitePageProps> = ({
     }
     try {
       const url = new URL(window.location.href);
+      url.pathname = '/';
       url.searchParams.set('_v', String(Date.now()));
       window.location.replace(url.toString());
     } catch {
-      window.location.reload();
+      window.location.replace('/');
     }
   };
 

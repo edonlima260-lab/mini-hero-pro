@@ -7138,7 +7138,7 @@ void main(){
     const movedSq = (camX - lastLodX) * (camX - lastLodX) + (camZ - lastLodZ) * (camZ - lastLodZ);
     const fwdDot = fwdX * lastFwdX + fwdY * lastFwdY + fwdZ * lastFwdZ;
     const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
-    const minCadenceMs = mobileTier >= 1 ? 145 : 105;
+    const minCadenceMs = mobileTier >= 1 ? 220 : 155;
     const settingsChanged =
       Math.abs(lodMult - lastLodMult) >= 0.08 ||
       Math.abs(maxVisDist - lastLodDist) >= 22 ||
@@ -7146,17 +7146,17 @@ void main(){
       quality !== lastLodQual ||
       mobileTier !== lastMobileTier;
 
-    // Throttle non-urgent GPU bufferSubData re-packs during fast camera panning to prevent WebGL pipeline stalls!
-    if (!force && !settingsChanged && movedSq < 196 && nowMs - lastLodAtMs < minCadenceMs) {
+    // Throttle non-urgent GPU bufferSubData re-packs during fast walking/panning to prevent WebGL pipeline stalls!
+    if (!force && !settingsChanged && movedSq < 289 && nowMs - lastLodAtMs < minCadenceMs) {
       return;
     }
 
-    // Re-cull smoothly on >= 8m translation OR >= ~21deg 3D camera yaw/pitch turn (24deg cone safety margin prevents pop-in)
+    // Re-cull smoothly on >= 12m translation OR >= ~24deg 3D camera yaw/pitch turn (48m chunk safety margin prevents pop-in)
     const needsTrigger =
       force ||
       settingsChanged ||
-      movedSq >= 64 ||
-      (hasFrustum && (!lastHasFrustum || fwdDot < 0.935));
+      movedSq >= 144 ||
+      (hasFrustum && (!lastHasFrustum || fwdDot < 0.91));
 
     if (!needsTrigger) return;
 

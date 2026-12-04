@@ -34,10 +34,11 @@ class AppErrorBoundary extends Component<
             onClick={() => {
               try {
                 const u = new URL(window.location.href);
+                u.pathname = '/';
                 u.searchParams.set('_v', String(Date.now()));
                 window.location.replace(u.toString());
               } catch (_e) {
-                window.location.reload();
+                window.location.replace('/');
               }
             }}
             className="px-5 py-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-bold text-sm cursor-pointer"

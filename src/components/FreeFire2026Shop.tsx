@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Clock,
@@ -9,7 +9,6 @@ import {
   Package,
   RotateCcw,
   RotateCw,
-  ShoppingBag,
   Sparkles,
   Tag,
   Ticket,
@@ -47,7 +46,9 @@ import {
   type ShopWalletExtras,
 } from '../game/ff2026ShopSystem';
 import { EMOTES } from '../game/emotes';
+import { SHOP_ART, getShopItemVisual } from '../game/shopItemImages';
 import type { FriendItem, LoadoutConfig, LobbyCameraMode, PlayerInventory } from '../game/types';
+import { ShopItemThumb } from './ShopItemThumb';
 
 export type FF2026ShopCategory =
   | 'featured'
@@ -79,16 +80,16 @@ interface FreeFire2026ShopProps {
   onUiClick: () => void;
 }
 
-const CATEGORIES: { id: FF2026ShopCategory; label: string; badge?: string }[] = [
-  { id: 'featured', label: 'Novidades', badge: '2026' },
-  { id: 'daily', label: 'Oferta Diária', badge: '-50%' },
-  { id: 'mystery', label: 'Loja Misteriosa', badge: '90%' },
-  { id: 'bundles', label: 'Pacotes Combo', badge: 'KIT' },
-  { id: 'heroes', label: 'Personagens' },
-  { id: 'weapons', label: 'Arsenal Evo' },
-  { id: 'collection', label: 'Coleção' },
-  { id: 'shards', label: 'Estilhaços' },
-  { id: 'gifts', label: 'Presentear' },
+const CATEGORIES: { id: FF2026ShopCategory; label: string; img: string; badge?: string }[] = [
+  { id: 'featured', label: 'Novidades', img: SHOP_ART.lobbyShop, badge: '2026' },
+  { id: 'daily', label: 'Oferta Diária', img: SHOP_ART.dailyLogin, badge: '-50%' },
+  { id: 'mystery', label: 'Loja Misteriosa', img: SHOP_ART.mysteryBanner, badge: '90%' },
+  { id: 'bundles', label: 'Pacotes Combo', img: SHOP_ART.bundlesShowcase, badge: 'KIT' },
+  { id: 'heroes', label: 'Personagens', img: getShopItemVisual('hr4').image },
+  { id: 'weapons', label: 'Arsenal Evo', img: SHOP_ART.royaleArma },
+  { id: 'collection', label: 'Coleção', img: SHOP_ART.parachuteDefault },
+  { id: 'shards', label: 'Estilhaços', img: SHOP_ART.shardsVault },
+  { id: 'gifts', label: 'Presentear', img: SHOP_ART.lobbyEvents },
 ];
 
 export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
@@ -123,6 +124,7 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
   const [giftFriendId, setGiftFriendId] = useState<string>(friends[0]?.id || 'squad_friend_1');
   const [giftFriendCustomName, setGiftFriendCustomName] = useState<string>(friends[0]?.nick || 'Parceiro do Squad');
   const [toast, setToast] = useState<string | null>(null);
+  const mysteryTimerRef = useRef<number | null>(null);
 
   const dailyDeals = useMemo(() => getDailyDeals(), []);
 
@@ -133,6 +135,10 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
   useEffect(() => {
     onCameraModeChange?.('armory_hero');
     return () => {
+      if (mysteryTimerRef.current !== null) {
+        window.clearInterval(mysteryTimerRef.current);
+        mysteryTimerRef.current = null;
+      }
       onClearPreview?.();
       onCameraModeChange?.('lobby');
     };
@@ -208,7 +214,12 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
     setActiveCoupon(0);
   };
 
-  const handleBuyCatalogKey = (key: string, overridePrice?: number, overrideCurrency?: 'g' | 'd', isMystery = false) => {
+  const handleBuyCatalogKey = (
+    key: string,
+    overridePrice?: number,
+    overrideCurrency?: 'g' | 'd',
+    isMystery = false,
+  ) => {
     onUiClick();
     if (inventory.own.includes(key)) {
       handleEquipKey(key);
@@ -272,20 +283,24 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
     setSpinningMystery(true);
     const values = [65, 75, 80, 85, 90, 75, 85, 90];
     let step = 0;
-    const timer = window.setInterval(() => {
+    if (mysteryTimerRef.current !== null) window.clearInterval(mysteryTimerRef.current);
+    mysteryTimerRef.current = window.setInterval(() => {
       setMysteryRollPreview(values[step % values.length]);
       step++;
       if (step >= 18) {
-        window.clearInterval(timer);
+        if (mysteryTimerRef.current !== null) {
+          window.clearInterval(mysteryTimerRef.current);
+          mysteryTimerRef.current = null;
+        }
         const finalPct = rollMysteryDiscount();
         const next: MysteryShopState = { ...mysteryState, discountPct: finalPct };
         setMysteryRollPreview(finalPct);
         setMysteryState(next);
         saveMysteryShopState(next);
         setSpinningMystery(false);
-        showShopToast(`🎉 Você tirou ${finalPct}% OFF na Loja Misteriosa de hoje!`);
+        showShopToast(`Você tirou ${finalPct}% OFF na Loja Misteriosa de hoje!`);
       }
-    }, 75);
+    }, 70);
   };
 
   const handleShardExchange = (key: string, shardCost: number) => {
@@ -324,7 +339,7 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
     const res = onShopTransaction({
       costDiamonds: cost,
       rewardXp: 120,
-      label: `🎁 Presente "${itemDisplayName(key)}" enviado para ${targetName}! (+120 XP)`,
+      label: `Presente "${itemDisplayName(key)}" enviado para ${targetName}! (+120 XP)`,
     });
     if (!res.ok) {
       showShopToast(res.message);
@@ -334,7 +349,11 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
       ...walletExtras,
       shards: walletExtras.shards + 10,
       giftedHistory: [
-        { friendName: targetName, itemLabel: itemDisplayName(key), sentAt: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) },
+        {
+          friendName: targetName,
+          itemLabel: itemDisplayName(key),
+          sentAt: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+        },
         ...walletExtras.giftedHistory,
       ].slice(0, 12),
     };
@@ -345,6 +364,9 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
 
   const selectedMeta = describeShopItemMeta(selectedKey);
   const selectedRarity = selectedBundle ? RARITY_META[selectedBundle.rarity] : getItemRarity(selectedKey);
+  const selectedVisual = selectedBundle
+    ? getShopItemVisual(undefined, 'bundle', selectedBundle.heroIdx)
+    : getShopItemVisual(selectedKey);
   const selectedWeaponAttrs =
     typeof selectedMeta.weaponSkinIdx === 'number' ? getWeaponSkinAttributes(selectedMeta.weaponSkinIdx) : [];
   const selectedSkinObj =
@@ -354,14 +376,12 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
     : inventory.own.includes(selectedKey);
 
   const heroKeys = useMemo(
-    () =>
-      HEROES.map((_, idx) => `hr${idx + 1}`).filter((k) => Boolean(SHOP_CATALOG[k]) || k === 'hr1'),
+    () => HEROES.map((_, idx) => `hr${idx + 1}`).filter((k) => Boolean(SHOP_CATALOG[k]) || k === 'hr1'),
     [],
   );
 
   const weaponKeys = useMemo(
-    () =>
-      WEAPON_SKINS.map((_, idx) => `ws${idx}`).filter((k) => Boolean(SHOP_CATALOG[k])),
+    () => WEAPON_SKINS.map((_, idx) => `ws${idx}`).filter((k) => Boolean(SHOP_CATALOG[k])),
     [],
   );
 
@@ -383,12 +403,14 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
       {/* Top Bar: Shop Title + Wallet + Shards/Coupons + Close */}
       <header className="pointer-events-auto flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#09101d]/92 border border-white/14 shadow-2xl">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center shadow-lg shrink-0">
-            <ShoppingBag className="w-4 h-4 text-slate-950" />
-          </div>
+          <ShopItemThumb
+            src={SHOP_ART.lobbyShop}
+            alt="Loja Oficial Mini Hero Pro"
+            className="w-9 h-9 rounded-lg border border-amber-400/70 shadow-lg"
+          />
           <div className="min-w-0">
             <h2 className="font-display text-sm sm:text-base font-black tracking-wider text-white truncate">
-              LOJA OFICIAL · FREE FIRE 2026
+              LOJA OFICIAL · MINI HERO PRO
             </h2>
             <p className="text-[10px] text-amber-300/90 font-semibold hidden sm:block">
               Palco 3D Interativo · Prove no Herói antes de comprar
@@ -397,11 +419,17 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2.5 flex-wrap justify-end">
-          <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-950/75 border border-purple-400/40 text-[11px] font-mono-num font-bold text-purple-200" title="Estilhaços Míticos">
+          <div
+            className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-950/75 border border-purple-400/40 text-[11px] font-mono-num font-bold text-purple-200"
+            title="Estilhaços Míticos"
+          >
             <Sparkles className="w-3.5 h-3.5 text-purple-300" />
             <span>{walletExtras.shards} Estilhaços</span>
           </div>
-          <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-950/70 border border-emerald-400/35 text-[11px] font-mono-num font-bold text-emerald-200" title="Cupons de Desconto">
+          <div
+            className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-950/70 border border-emerald-400/35 text-[11px] font-mono-num font-bold text-emerald-200"
+            title="Cupons de Desconto"
+          >
             <Ticket className="w-3.5 h-3.5 text-emerald-300" />
             <span>{walletExtras.coupons50 + walletExtras.coupons100} Cupons</span>
           </div>
@@ -443,10 +471,10 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
         </div>
       )}
 
-      {/* Split-Screen Body: Left Categories | Center Transparent 3D Stage | Right Catalog & Checkout */}
+      {/* Split-Screen Body: Left Categories with Images | Center 3D Stage | Right Visual Catalog */}
       <div className="flex-1 min-h-0 flex items-stretch justify-between gap-2.5 py-2.5 overflow-hidden">
-        {/* Left Vertical Category Rail */}
-        <aside className="pointer-events-auto w-[124px] sm:w-[164px] shrink-0 rounded-xl bg-[#09101d]/90 border border-white/12 p-2 flex flex-col gap-1 overflow-y-auto game-scroll shadow-xl">
+        {/* Left Vertical Category Rail with Thumbnails */}
+        <aside className="pointer-events-auto w-[132px] sm:w-[178px] shrink-0 rounded-xl bg-[#09101d]/92 border border-white/12 p-2 flex flex-col gap-1 overflow-y-auto game-scroll shadow-xl">
           {CATEGORIES.map((cat) => {
             const active = category === cat.id;
             return (
@@ -464,13 +492,20 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
                     previewBundle3D(FF2026_BUNDLES[0]);
                   }
                 }}
-                className={`w-full px-2.5 py-2 rounded-lg border text-left flex items-center justify-between gap-1 text-[11px] sm:text-xs font-display font-bold tracking-wide transition-all cursor-pointer ${
+                className={`w-full pl-1.5 pr-2 py-1.5 rounded-lg border text-left flex items-center justify-between gap-1.5 text-[11px] sm:text-xs font-display font-bold tracking-wide transition-all cursor-pointer ${
                   active
                     ? 'bg-gradient-to-r from-amber-500/30 to-orange-500/15 border-amber-400 text-amber-100 shadow-[0_0_16px_rgba(245,158,11,0.2)]'
                     : 'bg-slate-950/60 border-white/8 text-slate-300 hover:bg-slate-900/90 hover:border-white/20'
                 }`}
               >
-                <span className="truncate">{cat.label}</span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <ShopItemThumb
+                    src={cat.img}
+                    alt={cat.label}
+                    className="w-6 h-6 rounded border border-white/15"
+                  />
+                  <span className="truncate">{cat.label}</span>
+                </div>
                 {cat.badge && (
                   <span
                     className={`px-1 py-0.5 rounded text-[8px] font-mono-num font-black shrink-0 ${
@@ -493,17 +528,24 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
                 onUiClick();
                 onOpenSorteRoyale();
               }}
-              className="w-full px-2.5 py-2 rounded-lg bg-gradient-to-r from-amber-500/25 to-rose-500/25 border border-amber-400/60 hover:border-amber-300 text-amber-200 text-[11px] font-display font-extrabold tracking-wider flex items-center justify-center gap-1.5 cursor-pointer"
+              className="w-full p-1.5 rounded-lg bg-gradient-to-r from-amber-500/25 to-rose-500/25 border border-amber-400/60 hover:border-amber-300 text-amber-200 text-[11px] font-display font-extrabold tracking-wider flex items-center gap-2 cursor-pointer"
             >
-              <Flame className="w-3.5 h-3.5 text-amber-300" />
-              <span>SORTE ROYALE</span>
+              <ShopItemThumb
+                src={SHOP_ART.lobbySorteRoyale}
+                alt="Sorte Royale"
+                className="w-7 h-7 rounded-md border border-amber-300/60"
+              />
+              <span className="flex items-center gap-1 truncate">
+                <Flame className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                SORTE ROYALE
+              </span>
             </button>
           </div>
         </aside>
 
         {/* Center Unobstructed 3D Interactive Stage */}
         <div className="pointer-events-none flex-1 min-w-0 hidden md:flex flex-col justify-between items-center py-1 px-2">
-          {/* Top Stage Controls: 360 Rotate + Zoom + Camera Mode */}
+          {/* Top Stage Controls */}
           <div className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#09101d]/86 border border-white/14 shadow-lg">
             <button
               type="button"
@@ -572,21 +614,30 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
             </button>
           </div>
 
-          {/* Bottom Stage Inspector Strip (Rarity + Attributes + Evo Level 1-7 Preview) */}
-          <div className="pointer-events-auto w-full max-w-md rounded-xl bg-[#09101d]/90 border border-white/15 px-3.5 py-2.5 shadow-2xl space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <span
-                  className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-black tracking-wider border ${selectedRarity.border} ${selectedRarity.bg} ${selectedRarity.text}`}
-                >
-                  {selectedRarity.label}
-                </span>
-                <h3 className="font-display text-sm font-black text-white truncate mt-0.5">
-                  {selectedBundle ? selectedBundle.name : selectedMeta.name}
-                </h3>
-                <p className="text-[11px] text-slate-300 truncate">
-                  {selectedBundle ? selectedBundle.tagline : selectedMeta.subtitle}
-                </p>
+          {/* Bottom Stage Inspector Strip with Thumbnail */}
+          <div className="pointer-events-auto w-full max-w-md rounded-xl bg-[#09101d]/92 border border-white/15 px-3.5 py-2.5 shadow-2xl space-y-2">
+            <div className="flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <ShopItemThumb
+                  src={selectedVisual.image}
+                  alt={selectedVisual.alt}
+                  filter={selectedVisual.filter}
+                  className={`w-12 h-12 rounded-lg border ${selectedRarity.border}`}
+                  imgClassName="w-full h-full object-cover object-top"
+                />
+                <div className="min-w-0">
+                  <span
+                    className={`inline-block text-[9px] font-black tracking-wider uppercase ${selectedRarity.text}`}
+                  >
+                    {selectedRarity.label}
+                  </span>
+                  <h3 className="font-display text-sm font-black text-white truncate">
+                    {selectedBundle ? selectedBundle.name : selectedMeta.name}
+                  </h3>
+                  <p className="text-[11px] text-slate-300 truncate">
+                    {selectedBundle ? selectedBundle.tagline : selectedMeta.subtitle}
+                  </p>
+                </div>
               </div>
               {selectedOwned && (
                 <span className="px-2 py-1 rounded-md bg-emerald-500/20 border border-emerald-400/50 text-[10px] font-black text-emerald-200 shrink-0">
@@ -643,7 +694,7 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
         </div>
 
         {/* Right Catalog & Checkout Drawer */}
-        <section className="pointer-events-auto flex-1 md:flex-none md:w-[370px] lg:w-[410px] rounded-xl bg-[#09101d]/94 border border-white/14 flex flex-col overflow-hidden shadow-2xl">
+        <section className="pointer-events-auto flex-1 md:flex-none md:w-[385px] lg:w-[430px] rounded-xl bg-[#09101d]/94 border border-white/14 flex flex-col overflow-hidden shadow-2xl">
           {/* Coupon Selector Strip */}
           <div className="px-3 py-2 border-b border-white/10 bg-slate-950/75 flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-200">
@@ -664,7 +715,7 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
                     : 'bg-slate-900 border-white/12 text-slate-300'
                 }`}
               >
-                -50 💎 ({walletExtras.coupons50})
+                -50 Dimas ({walletExtras.coupons50})
               </button>
               <button
                 type="button"
@@ -679,7 +730,7 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
                     : 'bg-slate-900 border-white/12 text-slate-300'
                 }`}
               >
-                -100 💎 ({walletExtras.coupons100})
+                -100 Dimas ({walletExtras.coupons100})
               </button>
             </div>
           </div>
@@ -689,41 +740,50 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
             {/* NOVIDADES */}
             {category === 'featured' && (
               <>
-                <div className="rounded-xl p-3.5 bg-gradient-to-br from-rose-950/90 via-amber-950/75 to-slate-950 border border-amber-400/65 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-black uppercase tracking-widest text-amber-300">
-                      DESTAQUE FREE FIRE 2026
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded bg-rose-500 text-white text-[9px] font-black">
-                      ATÉ 90% OFF
-                    </span>
-                  </div>
-                  <h3 className="font-display text-base font-black text-white">Loja Misteriosa Aberta!</h3>
-                  <p className="text-xs text-slate-200">
-                    Gire a roleta de desconto pessoal para liberar Heróis 3D e Skins Evo HDR com até 90% de desconto.
-                  </p>
-                  <div className="flex items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onUiClick();
-                        setCategory('mystery');
-                      }}
-                      className="flex-1 py-2 rounded-lg bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 font-display text-xs font-black tracking-wider cursor-pointer"
-                    >
-                      ABRIR LOJA MISTERIOSA
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onUiClick();
-                        setCategory('bundles');
-                        previewBundle3D(FF2026_BUNDLES[0]);
-                      }}
-                      className="px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/20 text-xs font-bold text-white cursor-pointer"
-                    >
-                      Pacotes
-                    </button>
+                <div className="relative rounded-xl overflow-hidden border border-amber-400/65 bg-slate-950">
+                  <img
+                    src={SHOP_ART.mysteryBanner}
+                    alt="Destaque Loja Misteriosa"
+                    referrerPolicy="no-referrer"
+                    className="absolute inset-0 w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#070b14] via-[#070b14]/75 to-[#070b14]/35" />
+                  <div className="relative p-3.5 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-amber-300">
+                        DESTAQUE TEMPORADA 2026
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-rose-500 text-white text-[9px] font-black">
+                        ATÉ 90% OFF
+                      </span>
+                    </div>
+                    <h3 className="font-display text-base font-black text-white">Loja Misteriosa Aberta!</h3>
+                    <p className="text-xs text-slate-200">
+                      Gire a roleta de desconto pessoal para liberar Heróis 3D e Skins Evo HDR com até 90% de desconto.
+                    </p>
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUiClick();
+                          setCategory('mystery');
+                        }}
+                        className="flex-1 py-2 rounded-lg bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 font-display text-xs font-black tracking-wider cursor-pointer"
+                      >
+                        ABRIR LOJA MISTERIOSA
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUiClick();
+                          setCategory('bundles');
+                          previewBundle3D(FF2026_BUNDLES[0]);
+                        }}
+                        className="px-3 py-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-white/25 text-xs font-bold text-white cursor-pointer"
+                      >
+                        Pacotes
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -743,42 +803,60 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
                   </button>
                 </div>
 
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {FF2026_BUNDLES.slice(0, 3).map((b) => {
                     const rarity = RARITY_META[b.rarity];
                     const ownedAll = b.itemKeys.every((k) => inventory.own.includes(k));
                     const savePct = Math.round(((b.originalDiamonds - b.bundleDiamonds) / b.originalDiamonds) * 100);
+                    const heroVis = getShopItemVisual(`hr${b.heroIdx}`);
+                    const wpnVis = getShopItemVisual(`ws${b.weaponSkinIdx}`);
                     return (
                       <div
                         key={b.id}
                         onClick={() => previewBundle3D(b)}
-                        className={`rounded-xl p-3 border transition-all cursor-pointer ${rarity.border} ${rarity.bg} hover:brightness-110`}
+                        className={`rounded-xl p-2.5 border transition-all cursor-pointer ${rarity.border} ${rarity.bg} hover:brightness-110`}
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <span className={`text-[9px] font-black uppercase ${rarity.text}`}>{rarity.label}</span>
+                        <div className="flex items-start gap-2.5">
+                          <div className="relative shrink-0">
+                            <ShopItemThumb
+                              src={heroVis.image}
+                              alt={b.name}
+                              className="w-16 h-16 rounded-lg border border-white/20"
+                              imgClassName="w-full h-full object-cover object-top"
+                            />
+                            <ShopItemThumb
+                              src={wpnVis.image}
+                              alt="Arma do Pacote"
+                              filter={wpnVis.filter}
+                              className="w-7 h-7 rounded-md border border-amber-300/80 absolute -bottom-1 -right-1 shadow-md"
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className={`text-[9px] font-black uppercase ${rarity.text}`}>{rarity.label}</span>
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/25 border border-emerald-400/50 text-emerald-200 text-[10px] font-black shrink-0">
+                                -{savePct}%
+                              </span>
+                            </div>
                             <div className="font-display text-sm font-black text-white truncate">{b.name}</div>
                             <div className="text-[11px] text-slate-300 line-clamp-1">{b.tagline}</div>
+                            <div className="mt-2 flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 text-xs font-mono-num">
+                                <span className="line-through text-slate-400 text-[11px]">{b.originalDiamonds}</span>
+                                <span className="text-sky-300 font-black">{b.bundleDiamonds} Dimas</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleBuyBundle(b);
+                                }}
+                                className="px-3 py-1 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black cursor-pointer"
+                              >
+                                {ownedAll ? 'Equipar Kit' : 'Comprar Kit'}
+                              </button>
+                            </div>
                           </div>
-                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/25 border border-emerald-400/50 text-emerald-200 text-[10px] font-black shrink-0">
-                            -{savePct}%
-                          </span>
-                        </div>
-                        <div className="mt-2.5 flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 text-xs font-mono-num">
-                            <span className="line-through text-slate-400 text-[11px]">{b.originalDiamonds}</span>
-                            <span className="text-sky-300 font-black">💎 {b.bundleDiamonds}</span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleBuyBundle(b);
-                            }}
-                            className="px-3 py-1 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black cursor-pointer"
-                          >
-                            {ownedAll ? 'Equipar Kit' : 'Comprar Kit'}
-                          </button>
                         </div>
                       </div>
                     );
@@ -801,46 +879,54 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
                   {dailyDeals.map((deal) => {
                     const meta = describeShopItemMeta(deal.key);
                     const rarity = getItemRarity(deal.key);
+                    const vis = getShopItemVisual(deal.key);
                     const owned = inventory.own.includes(deal.key);
                     return (
                       <div
                         key={deal.key}
                         onClick={() => previewItem3D(deal.key)}
-                        className={`rounded-xl p-3 border cursor-pointer transition-all ${rarity.border} ${rarity.bg} ${
+                        className={`rounded-xl p-2.5 border cursor-pointer transition-all flex items-center gap-2.5 ${rarity.border} ${rarity.bg} ${
                           selectedKey === deal.key ? 'ring-2 ring-amber-300' : ''
                         }`}
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
+                        <ShopItemThumb
+                          src={vis.image}
+                          alt={vis.alt}
+                          filter={vis.filter}
+                          className="w-16 h-16 rounded-lg border border-white/15"
+                          imgClassName="w-full h-full object-cover object-top"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
                               <span className={`text-[9px] font-black ${rarity.text}`}>{rarity.label}</span>
-                              <span className="text-[9px] text-slate-400">· {meta.categoryLabel}</span>
+                              <span className="text-[9px] text-slate-400 truncate">· {meta.categoryLabel}</span>
                             </div>
-                            <div className="font-display text-sm font-bold text-white truncate">{meta.name}</div>
-                          </div>
-                          <span className="px-1.5 py-0.5 rounded bg-rose-500 text-white text-[10px] font-black shrink-0">
-                            -{deal.discountPct}%
-                          </span>
-                        </div>
-                        <div className="mt-2 flex items-center justify-between gap-2">
-                          <div className="text-xs font-mono-num">
-                            <span className="line-through text-slate-400 mr-1.5">{deal.originalPrice}</span>
-                            <span className={deal.currency === 'd' ? 'text-sky-300 font-black' : 'text-amber-300 font-black'}>
-                              {deal.currency === 'd' ? '💎' : '🪙'} {deal.salePrice}
+                            <span className="px-1.5 py-0.5 rounded bg-rose-500 text-white text-[10px] font-black shrink-0">
+                              -{deal.discountPct}%
                             </span>
                           </div>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleBuyCatalogKey(deal.key, deal.salePrice, deal.currency);
-                            }}
-                            className={`px-3 py-1 rounded-md text-[11px] font-black cursor-pointer ${
-                              owned ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/50' : 'bg-amber-400 text-slate-950'
-                            }`}
-                          >
-                            {owned ? 'Equipar' : 'Comprar'}
-                          </button>
+                          <div className="font-display text-sm font-bold text-white truncate">{meta.name}</div>
+                          <div className="mt-1.5 flex items-center justify-between gap-2">
+                            <div className="text-xs font-mono-num">
+                              <span className="line-through text-slate-400 mr-1.5">{deal.originalPrice}</span>
+                              <span className={deal.currency === 'd' ? 'text-sky-300 font-black' : 'text-amber-300 font-black'}>
+                                {deal.salePrice} {deal.currency === 'd' ? 'Dimas' : 'Ouro'}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleBuyCatalogKey(deal.key, deal.salePrice, deal.currency);
+                              }}
+                              className={`px-3 py-1 rounded-md text-[11px] font-black cursor-pointer ${
+                                owned ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/50' : 'bg-amber-400 text-slate-950'
+                              }`}
+                            >
+                              {owned ? 'Equipar' : 'Comprar'}
+                            </button>
+                          </div>
                         </div>
                       </div>
                     );
@@ -852,37 +938,46 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
             {/* LOJA MISTERIOSA (UP TO 90% OFF) */}
             {category === 'mystery' && (
               <div className="space-y-3">
-                <div className="rounded-xl p-4 bg-gradient-to-br from-rose-950 via-purple-950/80 to-slate-950 border border-rose-400/60 text-center space-y-2.5">
-                  <div className="text-[10px] font-black uppercase tracking-[0.18em] text-rose-300">
-                    LOJA MISTERIOSA · DESCONTO PESSOAL
+                <div className="relative rounded-xl overflow-hidden border border-rose-400/60 bg-slate-950 text-center">
+                  <img
+                    src={SHOP_ART.mysteryBanner}
+                    alt="Loja Misteriosa"
+                    referrerPolicy="no-referrer"
+                    className="absolute inset-0 w-full h-full object-cover opacity-55"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-b from-[#1a0614]/80 via-[#0e0717]/82 to-[#090d18]/95" />
+                  <div className="relative p-4 space-y-2.5">
+                    <div className="text-[10px] font-black uppercase tracking-[0.18em] text-rose-300">
+                      LOJA MISTERIOSA · DESCONTO PESSOAL
+                    </div>
+                    {mysteryState.discountPct === null ? (
+                      <>
+                        <div className="font-mono-num text-4xl font-black text-amber-300 drop-shadow">
+                          {spinningMystery ? `${mysteryRollPreview}% OFF` : '? % OFF'}
+                        </div>
+                        <p className="text-xs text-slate-200">
+                          Gire a roleta gratuita de hoje e descubra seu desconto exclusivo de até 90%.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleSpinMysteryShop}
+                          disabled={spinningMystery}
+                          className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 text-slate-950 font-display text-sm font-black tracking-wider cursor-pointer disabled:opacity-70"
+                        >
+                          {spinningMystery ? 'GIRANDO ROLETA...' : 'GIRAR DESCONTO GRÁTIS!'}
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <div className="font-mono-num text-3xl font-black text-emerald-300">
+                          {mysteryState.discountPct}% OFF DESBLOQUEADO!
+                        </div>
+                        <p className="text-[11px] text-slate-300">
+                          Válido hoje ({countdown}) em todos os itens VIP abaixo.
+                        </p>
+                      </>
+                    )}
                   </div>
-                  {mysteryState.discountPct === null ? (
-                    <>
-                      <div className="font-mono-num text-4xl font-black text-amber-300 drop-shadow">
-                        {spinningMystery ? `${mysteryRollPreview}% OFF` : '? % OFF'}
-                      </div>
-                      <p className="text-xs text-slate-200">
-                        Gire a roleta gratuita de hoje e descubra seu desconto exclusivo de até 90%!
-                      </p>
-                      <button
-                        type="button"
-                        onClick={handleSpinMysteryShop}
-                        disabled={spinningMystery}
-                        className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 text-slate-950 font-display text-sm font-black tracking-wider cursor-pointer disabled:opacity-70"
-                      >
-                        {spinningMystery ? 'GIRANDO ROLETA...' : 'GIRAR DESCONTO GRÁTIS!'}
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <div className="font-mono-num text-3xl font-black text-emerald-300">
-                        {mysteryState.discountPct}% OFF DESBLOQUEADO!
-                      </div>
-                      <p className="text-[11px] text-slate-300">
-                        Válido hoje ({countdown}) em todos os itens VIP abaixo.
-                      </p>
-                    </>
-                  )}
                 </div>
 
                 {mysteryState.discountPct !== null && (
@@ -894,43 +989,51 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
                       const salePrice = Math.max(5, Math.round((baseCost * (100 - mysteryState.discountPct!)) / 100));
                       const meta = describeShopItemMeta(key);
                       const rarity = getItemRarity(key);
+                      const vis = getShopItemVisual(key);
                       const owned = inventory.own.includes(key);
                       return (
                         <div
                           key={key}
                           onClick={() => previewItem3D(key)}
-                          className={`rounded-xl p-3 border cursor-pointer ${rarity.border} ${rarity.bg} ${
+                          className={`rounded-xl p-2.5 border cursor-pointer flex items-center gap-2.5 ${rarity.border} ${rarity.bg} ${
                             selectedKey === key ? 'ring-2 ring-rose-300' : ''
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="min-w-0">
+                          <ShopItemThumb
+                            src={vis.image}
+                            alt={vis.alt}
+                            filter={vis.filter}
+                            className="w-16 h-16 rounded-lg border border-white/15"
+                            imgClassName="w-full h-full object-cover object-top"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
                               <span className={`text-[9px] font-black ${rarity.text}`}>{rarity.label}</span>
-                              <div className="font-display text-sm font-bold text-white truncate">{meta.name}</div>
-                            </div>
-                            <span className="px-1.5 py-0.5 rounded bg-rose-500 text-white text-[10px] font-black">
-                              -{mysteryState.discountPct}%
-                            </span>
-                          </div>
-                          <div className="mt-2 flex items-center justify-between">
-                            <div className="text-xs font-mono-num">
-                              <span className="line-through text-slate-400 mr-1.5">{baseCost}</span>
-                              <span className="text-emerald-300 font-black">
-                                {cur === 'd' ? '💎' : '🪙'} {salePrice}
+                              <span className="px-1.5 py-0.5 rounded bg-rose-500 text-white text-[10px] font-black">
+                                -{mysteryState.discountPct}%
                               </span>
                             </div>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleBuyCatalogKey(key, salePrice, cur, true);
-                              }}
-                              className={`px-3 py-1 rounded-md text-[11px] font-black cursor-pointer ${
-                                owned ? 'bg-emerald-500/25 text-emerald-200' : 'bg-rose-500 hover:bg-rose-400 text-white'
-                              }`}
-                            >
-                              {owned ? 'Equipar' : 'Resgatar'}
-                            </button>
+                            <div className="font-display text-sm font-bold text-white truncate">{meta.name}</div>
+                            <div className="mt-1.5 flex items-center justify-between">
+                              <div className="text-xs font-mono-num">
+                                <span className="line-through text-slate-400 mr-1.5">{baseCost}</span>
+                                <span className="text-emerald-300 font-black">
+                                  {salePrice} {cur === 'd' ? 'Dimas' : 'Ouro'}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleBuyCatalogKey(key, salePrice, cur, true);
+                                }}
+                                className={`px-3 py-1 rounded-md text-[11px] font-black cursor-pointer ${
+                                  owned ? 'bg-emerald-500/25 text-emerald-200' : 'bg-rose-500 hover:bg-rose-400 text-white'
+                                }`}
+                              >
+                                {owned ? 'Equipar' : 'Resgatar'}
+                              </button>
+                            </div>
                           </div>
                         </div>
                       );
@@ -947,6 +1050,8 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
                   const rarity = RARITY_META[b.rarity];
                   const ownedAll = b.itemKeys.every((k) => inventory.own.includes(k));
                   const savePct = Math.round(((b.originalDiamonds - b.bundleDiamonds) / b.originalDiamonds) * 100);
+                  const heroVis = getShopItemVisual(`hr${b.heroIdx}`);
+                  const wpnVis = getShopItemVisual(`ws${b.weaponSkinIdx}`);
                   return (
                     <div
                       key={b.id}
@@ -955,37 +1060,62 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
                         selectedBundle?.id === b.id ? 'ring-2 ring-amber-300' : ''
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-1.5">
-                            <Package className="w-3.5 h-3.5 text-amber-300" />
-                            <span className={`text-[9px] font-black ${rarity.text}`}>{rarity.label}</span>
-                          </div>
-                          <div className="font-display text-sm font-black text-white mt-0.5">{b.name}</div>
-                          <div className="text-[11px] text-slate-300">{b.tagline}</div>
+                      <div className="flex items-start gap-2.5">
+                        <div className="relative shrink-0">
+                          <ShopItemThumb
+                            src={heroVis.image}
+                            alt={b.name}
+                            className="w-16 h-16 rounded-lg border border-white/20"
+                            imgClassName="w-full h-full object-cover object-top"
+                          />
+                          <ShopItemThumb
+                            src={wpnVis.image}
+                            alt="Skin do Pacote"
+                            filter={wpnVis.filter}
+                            className="w-7 h-7 rounded-md border border-amber-300/80 absolute -bottom-1 -right-1 shadow-md"
+                          />
                         </div>
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/25 border border-emerald-400/50 text-emerald-200 text-[10px] font-black shrink-0">
-                          -{savePct}%
-                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5">
+                              <Package className="w-3.5 h-3.5 text-amber-300" />
+                              <span className={`text-[9px] font-black ${rarity.text}`}>{rarity.label}</span>
+                            </div>
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/25 border border-emerald-400/50 text-emerald-200 text-[10px] font-black shrink-0">
+                              -{savePct}%
+                            </span>
+                          </div>
+                          <div className="font-display text-sm font-black text-white mt-0.5 truncate">{b.name}</div>
+                          <div className="text-[11px] text-slate-300 line-clamp-2">{b.tagline}</div>
+                        </div>
                       </div>
-                      <div className="mt-2 flex flex-wrap gap-1">
-                        {b.itemKeys.map((k) => (
-                          <span
-                            key={k}
-                            className={`px-1.5 py-0.5 rounded text-[9px] font-semibold border ${
-                              inventory.own.includes(k)
-                                ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
-                                : 'bg-slate-950/70 border-white/10 text-slate-300'
-                            }`}
-                          >
-                            {itemDisplayName(k)}
-                          </span>
-                        ))}
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        {b.itemKeys.map((k) => {
+                          const kv = getShopItemVisual(k);
+                          return (
+                            <span
+                              key={k}
+                              className={`pl-1 pr-1.5 py-0.5 rounded text-[9px] font-semibold border flex items-center gap-1 ${
+                                inventory.own.includes(k)
+                                  ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                                  : 'bg-slate-950/70 border-white/10 text-slate-300'
+                              }`}
+                            >
+                              <ShopItemThumb
+                                src={kv.image}
+                                alt={kv.alt}
+                                filter={kv.filter}
+                                className="w-4 h-4 rounded-sm"
+                              />
+                              <span>{itemDisplayName(k)}</span>
+                            </span>
+                          );
+                        })}
                       </div>
                       <div className="mt-2.5 flex items-center justify-between">
                         <div className="text-xs font-mono-num">
                           <span className="line-through text-slate-400 mr-1.5">{b.originalDiamonds}</span>
-                          <span className="text-sky-300 font-black">💎 {b.bundleDiamonds}</span>
+                          <span className="text-sky-300 font-black">{b.bundleDiamonds} Dimas</span>
                         </div>
                         <button
                           type="button"
@@ -1004,12 +1134,13 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
               </div>
             )}
 
-            {/* PERSONAGENS 3D */}
+            {/* PERSONAGENS 3D — WITH REAL HERO PORTRAITS */}
             {category === 'heroes' && (
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2.5">
                 {heroKeys.map((key) => {
                   const meta = describeShopItemMeta(key);
                   const rarity = getItemRarity(key);
+                  const vis = getShopItemVisual(key);
                   const price = SHOP_CATALOG[key];
                   const owned = inventory.own.includes(key) || key === 'hr1';
                   const equipped = loadout.hr === meta.heroIdx;
@@ -1017,50 +1148,66 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
                     <div
                       key={key}
                       onClick={() => previewItem3D(key)}
-                      className={`rounded-xl p-2.5 border cursor-pointer transition-all flex flex-col justify-between gap-2 ${rarity.border} ${rarity.bg} ${
+                      className={`group rounded-xl overflow-hidden border cursor-pointer transition-all flex flex-col justify-between ${rarity.border} ${rarity.bg} ${
                         selectedKey === key ? 'ring-2 ring-amber-300' : ''
                       }`}
                     >
-                      <div>
-                        <div className="flex items-center justify-between gap-1">
-                          <span className={`text-[8px] font-black ${rarity.text}`}>{rarity.label}</span>
-                          {equipped && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
-                        </div>
-                        <div className="font-display text-xs font-black text-white truncate mt-0.5">{meta.name}</div>
-                        <div className="text-[10px] text-slate-300 line-clamp-1">{meta.subtitle}</div>
+                      <div className="relative aspect-[4/3] bg-slate-950 overflow-hidden">
+                        <ShopItemThumb
+                          src={vis.image}
+                          alt={meta.name}
+                          className="w-full h-full rounded-none"
+                          imgClassName="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-200"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-[#070d18] via-transparent to-black/30" />
+                        <span className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/85 text-[8px] font-black ${rarity.text}`}>
+                          {rarity.label}
+                        </span>
+                        {equipped && (
+                          <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-emerald-400 text-slate-950 flex items-center justify-center">
+                            <Check className="w-3 h-3" />
+                          </span>
+                        )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleBuyCatalogKey(key);
-                        }}
-                        className={`w-full py-1 rounded-md text-[10px] font-black cursor-pointer ${
-                          equipped
-                            ? 'bg-emerald-500/25 border border-emerald-400/50 text-emerald-200'
+                      <div className="p-2 flex flex-col justify-between gap-2 flex-1">
+                        <div>
+                          <div className="font-display text-xs font-black text-white truncate">{meta.name}</div>
+                          <div className="text-[10px] text-slate-300 line-clamp-1">{meta.subtitle}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleBuyCatalogKey(key);
+                          }}
+                          className={`w-full py-1 rounded-md text-[10px] font-black cursor-pointer ${
+                            equipped
+                              ? 'bg-emerald-500/25 border border-emerald-400/50 text-emerald-200'
+                              : owned
+                                ? 'bg-sky-500/25 border border-sky-400/50 text-sky-200'
+                                : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                          }`}
+                        >
+                          {equipped
+                            ? 'Equipado'
                             : owned
-                              ? 'bg-sky-500/25 border border-sky-400/50 text-sky-200'
-                              : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
-                        }`}
-                      >
-                        {equipped
-                          ? 'Equipado'
-                          : owned
-                            ? 'Equipar'
-                            : `${price?.[1] === 'd' ? '💎' : '🪙'} ${price?.[0] ?? 150}`}
-                      </button>
+                              ? 'Equipar'
+                              : `${price?.[0] ?? 150} ${price?.[1] === 'd' ? 'Dimas' : 'Ouro'}`}
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
               </div>
             )}
 
-            {/* ARSENAL EVO & SKINS */}
+            {/* ARSENAL EVO & SKINS — WITH WEAPON IMAGES */}
             {category === 'weapons' && (
               <div className="space-y-2">
                 {weaponKeys.map((key) => {
                   const meta = describeShopItemMeta(key);
                   const rarity = getItemRarity(key);
+                  const vis = getShopItemVisual(key);
                   const price = SHOP_CATALOG[key];
                   const owned = inventory.own.includes(key);
                   const equipped = loadout.ws === meta.weaponSkinIdx;
@@ -1070,55 +1217,63 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
                     <div
                       key={key}
                       onClick={() => previewItem3D(key)}
-                      className={`rounded-xl p-2.5 border cursor-pointer transition-all ${rarity.border} ${rarity.bg} ${
+                      className={`rounded-xl p-2 border cursor-pointer transition-all flex items-center gap-2.5 ${rarity.border} ${rarity.bg} ${
                         selectedKey === key ? 'ring-2 ring-amber-300' : ''
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className={`text-[9px] font-black ${rarity.text}`}>{rarity.label}</span>
-                          <div className="font-display text-xs font-black text-white truncate">{meta.name}</div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleBuyCatalogKey(key);
-                          }}
-                          className={`px-2.5 py-1 rounded-md text-[10px] font-black shrink-0 cursor-pointer ${
-                            equipped
-                              ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/50'
+                      <ShopItemThumb
+                        src={vis.image}
+                        alt={meta.name}
+                        filter={vis.filter}
+                        className="w-16 h-14 rounded-lg border border-white/15"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className={`text-[9px] font-black ${rarity.text}`}>{rarity.label}</span>
+                            <div className="font-display text-xs font-black text-white truncate">{meta.name}</div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleBuyCatalogKey(key);
+                            }}
+                            className={`px-2.5 py-1 rounded-md text-[10px] font-black shrink-0 cursor-pointer ${
+                              equipped
+                                ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/50'
+                                : owned
+                                  ? 'bg-sky-500/25 text-sky-200 border border-sky-400/50'
+                                  : 'bg-amber-400 text-slate-950'
+                            }`}
+                          >
+                            {equipped
+                              ? 'Equipada'
                               : owned
-                                ? 'bg-sky-500/25 text-sky-200 border border-sky-400/50'
-                                : 'bg-amber-400 text-slate-950'
-                          }`}
-                        >
-                          {equipped
-                            ? 'Equipada'
-                            : owned
-                              ? 'Equipar'
-                              : `${price?.[1] === 'd' ? '💎' : '🪙'} ${price?.[0] ?? 120}`}
-                        </button>
-                      </div>
-                      {attrs.length > 0 && (
-                        <div className="mt-1.5 flex flex-wrap gap-1.5">
-                          {attrs.map((a) => (
-                            <span
-                              key={a.label}
-                              className="px-1.5 py-0.5 rounded bg-slate-950/70 border border-white/10 text-[9px] font-bold text-emerald-300"
-                            >
-                              {a.label} {a.delta}
-                            </span>
-                          ))}
+                                ? 'Equipar'
+                                : `${price?.[0] ?? 120} ${price?.[1] === 'd' ? 'Dimas' : 'Ouro'}`}
+                          </button>
                         </div>
-                      )}
+                        {attrs.length > 0 && (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {attrs.map((a) => (
+                              <span
+                                key={a.label}
+                                className="px-1.5 py-0.5 rounded bg-slate-950/70 border border-white/10 text-[9px] font-bold text-emerald-300"
+                              >
+                                {a.label} {a.delta}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
               </div>
             )}
 
-            {/* COLEÇÃO */}
+            {/* COLEÇÃO — PARAQUEDAS, BANNERS, AVATARES, EMOTES WITH IMAGES */}
             {category === 'collection' && (
               <div className="space-y-2.5">
                 <div className="grid grid-cols-4 gap-1">
@@ -1147,34 +1302,49 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
                     </button>
                   ))}
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-2.5">
                   {collectionKeys.map((key) => {
                     const meta = describeShopItemMeta(key);
                     const rarity = getItemRarity(key);
+                    const vis = getShopItemVisual(key);
                     const price = SHOP_CATALOG[key];
                     const owned = inventory.own.includes(key);
                     return (
                       <div
                         key={key}
                         onClick={() => previewItem3D(key)}
-                        className={`rounded-xl p-2.5 border cursor-pointer flex flex-col justify-between gap-2 ${rarity.border} ${rarity.bg}`}
+                        className={`group rounded-xl overflow-hidden border cursor-pointer flex flex-col justify-between ${rarity.border} ${rarity.bg} ${
+                          selectedKey === key ? 'ring-2 ring-sky-300' : ''
+                        }`}
                       >
-                        <div>
-                          <span className={`text-[8px] font-black ${rarity.text}`}>{rarity.label}</span>
-                          <div className="font-display text-xs font-bold text-white truncate">{meta.name}</div>
+                        <div className="relative aspect-[4/3] bg-slate-950 overflow-hidden">
+                          <ShopItemThumb
+                            src={vis.image}
+                            alt={meta.name}
+                            filter={vis.filter}
+                            className="w-full h-full rounded-none"
+                            imgClassName="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-200"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-[#070d18] via-transparent to-black/30" />
+                          <span className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/85 text-[8px] font-black ${rarity.text}`}>
+                            {rarity.label}
+                          </span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleBuyCatalogKey(key);
-                          }}
-                          className={`w-full py-1 rounded-md text-[10px] font-black cursor-pointer ${
-                            owned ? 'bg-emerald-500/25 text-emerald-200' : 'bg-amber-400 text-slate-950'
-                          }`}
-                        >
-                          {owned ? 'Equipar' : `${price?.[1] === 'd' ? '💎' : '🪙'} ${price?.[0] ?? 50}`}
-                        </button>
+                        <div className="p-2 flex flex-col gap-2">
+                          <div className="font-display text-xs font-bold text-white truncate">{meta.name}</div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleBuyCatalogKey(key);
+                            }}
+                            className={`w-full py-1 rounded-md text-[10px] font-black cursor-pointer ${
+                              owned ? 'bg-emerald-500/25 text-emerald-200' : 'bg-amber-400 text-slate-950'
+                            }`}
+                          >
+                            {owned ? 'Equipar' : `${price?.[0] ?? 50} ${price?.[1] === 'd' ? 'Dimas' : 'Ouro'}`}
+                          </button>
+                        </div>
                       </div>
                     );
                   })}
@@ -1182,45 +1352,65 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
               </div>
             )}
 
-            {/* TROCA POR ESTILHAÇOS */}
+            {/* TROCA POR ESTILHAÇOS — WITH IMAGES */}
             {category === 'shards' && (
               <div className="space-y-2.5">
-                <div className="rounded-xl p-3 bg-purple-950/60 border border-purple-400/50 flex items-center justify-between">
-                  <div>
-                    <div className="text-xs font-black text-purple-200">Seus Estilhaços Míticos</div>
-                    <div className="text-[11px] text-slate-300">Ganhe girando no Sorte Royale ou enviando presentes</div>
+                <div className="rounded-xl p-3 bg-purple-950/60 border border-purple-400/50 flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <ShopItemThumb
+                      src={SHOP_ART.shardsVault}
+                      alt="Estilhaços Míticos"
+                      className="w-11 h-11 rounded-lg border border-purple-300/60"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-black text-purple-200">Seus Estilhaços Míticos</div>
+                      <div className="text-[11px] text-slate-300">Ganhe no Sorte Royale ou enviando presentes</div>
+                    </div>
                   </div>
-                  <div className="font-mono-num text-xl font-black text-purple-200">✨ {walletExtras.shards}</div>
+                  <div className="font-mono-num text-xl font-black text-purple-200 shrink-0">{walletExtras.shards}</div>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-2.5">
                   {SHARD_EXCHANGE_CATALOG.map((item) => {
                     const meta = describeShopItemMeta(item.key);
                     const rarity = RARITY_META[item.rarity];
+                    const vis = getShopItemVisual(item.key);
                     const owned = inventory.own.includes(item.key);
                     return (
                       <div
                         key={item.key}
                         onClick={() => previewItem3D(item.key)}
-                        className={`rounded-xl p-2.5 border cursor-pointer flex flex-col justify-between gap-2 ${rarity.border} ${rarity.bg}`}
+                        className={`group rounded-xl overflow-hidden border cursor-pointer flex flex-col justify-between ${rarity.border} ${rarity.bg}`}
                       >
-                        <div>
-                          <span className={`text-[8px] font-black ${rarity.text}`}>{rarity.label}</span>
-                          <div className="font-display text-xs font-bold text-white truncate">{meta.name}</div>
+                        <div className="relative aspect-[4/3] bg-slate-950 overflow-hidden">
+                          <ShopItemThumb
+                            src={vis.image}
+                            alt={meta.name}
+                            filter={vis.filter}
+                            className="w-full h-full rounded-none"
+                            imgClassName="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-200"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-[#070d18] via-transparent to-black/30" />
+                          <span className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/85 text-[8px] font-black ${rarity.text}`}>
+                            {rarity.label}
+                          </span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleShardExchange(item.key, item.shardCost);
-                          }}
-                          className={`w-full py-1 rounded-md text-[10px] font-black cursor-pointer ${
-                            owned
-                              ? 'bg-emerald-500/25 text-emerald-200'
-                              : 'bg-purple-400 hover:bg-purple-300 text-slate-950'
-                          }`}
-                        >
-                          {owned ? 'Equipar' : `✨ ${item.shardCost} Estilhaços`}
-                        </button>
+                        <div className="p-2 flex flex-col gap-2">
+                          <div className="font-display text-xs font-bold text-white truncate">{meta.name}</div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleShardExchange(item.key, item.shardCost);
+                            }}
+                            className={`w-full py-1 rounded-md text-[10px] font-black cursor-pointer ${
+                              owned
+                                ? 'bg-emerald-500/25 text-emerald-200'
+                                : 'bg-purple-400 hover:bg-purple-300 text-slate-950'
+                            }`}
+                          >
+                            {owned ? 'Equipar' : `${item.shardCost} Estilhaços`}
+                          </button>
+                        </div>
                       </div>
                     );
                   })}
@@ -1228,13 +1418,13 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
               </div>
             )}
 
-            {/* ENVIAR PRESENTE */}
+            {/* ENVIAR PRESENTE — WITH ITEM IMAGES */}
             {category === 'gifts' && (
               <div className="space-y-3">
                 <div className="rounded-xl p-3 bg-slate-950/90 border border-pink-400/40 space-y-2">
                   <div className="flex items-center gap-1.5 text-xs font-black text-pink-300">
                     <Gift className="w-4 h-4" />
-                    <span>Enviar Presente para Amigo (+120 XP & +10 Estilhaços)</span>
+                    <span>Enviar Presente para Amigo (+120 XP &amp; +10 Estilhaços)</span>
                   </div>
                   {friends.length > 0 ? (
                     <select
@@ -1263,16 +1453,26 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
                   {['hr4', 'hr1', 'hr20', 'ws16', 'ws18', 'em1', 'ps8'].map((key) => {
                     const meta = describeShopItemMeta(key);
                     const rarity = getItemRarity(key);
+                    const vis = getShopItemVisual(key);
                     const price = SHOP_CATALOG[key]?.[1] === 'd' ? SHOP_CATALOG[key][0] : 90;
                     return (
                       <div
                         key={key}
                         onClick={() => previewItem3D(key)}
-                        className={`rounded-xl p-2.5 border cursor-pointer flex items-center justify-between gap-2 ${rarity.border} ${rarity.bg}`}
+                        className={`rounded-xl p-2 border cursor-pointer flex items-center justify-between gap-2.5 ${rarity.border} ${rarity.bg}`}
                       >
-                        <div className="min-w-0">
-                          <span className={`text-[9px] font-black ${rarity.text}`}>{rarity.label}</span>
-                          <div className="font-display text-xs font-bold text-white truncate">{meta.name}</div>
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <ShopItemThumb
+                            src={vis.image}
+                            alt={meta.name}
+                            filter={vis.filter}
+                            className="w-12 h-12 rounded-lg border border-white/15"
+                            imgClassName="w-full h-full object-cover object-top"
+                          />
+                          <div className="min-w-0">
+                            <span className={`text-[9px] font-black ${rarity.text}`}>{rarity.label}</span>
+                            <div className="font-display text-xs font-bold text-white truncate">{meta.name}</div>
+                          </div>
                         </div>
                         <button
                           type="button"
@@ -1280,9 +1480,9 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
                             e.stopPropagation();
                             handleSendGift(key);
                           }}
-                          className="px-2.5 py-1 rounded-md bg-pink-500 hover:bg-pink-400 text-white text-[10px] font-black shrink-0 cursor-pointer"
+                          className="px-2.5 py-1.5 rounded-md bg-pink-500 hover:bg-pink-400 text-white text-[10px] font-black shrink-0 cursor-pointer"
                         >
-                          🎁 💎 {price}
+                          Enviar · {price} Dimas
                         </button>
                       </div>
                     );

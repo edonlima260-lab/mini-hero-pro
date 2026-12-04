@@ -366,14 +366,40 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
     dx: 0,
     dy: 0,
   });
-  const [joyVisual, setJoyVisual] = useState<{ active: boolean; ox: number; oy: number; dx: number; dy: number }>({
-    active: false,
-    ox: 0,
-    oy: 0,
-    dx: 0,
-    dy: 0,
-  });
+  const joyActiveRingRef = useRef<HTMLDivElement | null>(null);
+  const joyKnobRef = useRef<HTMLDivElement | null>(null);
+  const joyIdleGuideRef = useRef<HTMLDivElement | null>(null);
+  const updateJoyDom = (active: boolean, ox: number, oy: number, dx: number, dy: number) => {
+    const ring = joyActiveRingRef.current;
+    const knob = joyKnobRef.current;
+    const idle = joyIdleGuideRef.current;
+    if (ring) {
+      ring.style.opacity = active ? '1' : '0';
+      if (active) {
+        ring.style.transform = `translate3d(${ox - 56}px, ${oy - 56}px, 0)`;
+      }
+    }
+    if (knob) {
+      knob.style.transform = active ? `translate3d(${dx}px, ${dy}px, 0)` : 'translate3d(0px, 0px, 0)';
+    }
+    if (idle) {
+      idle.style.opacity = active ? '0' : '1';
+    }
+  };
   const lookTouch = useRef<{ id: number | null; x: number; y: number }>({ id: null, x: 0, y: 0 });
+
+  useEffect(() => {
+    if (hud.paused || hud.spectator?.active) {
+      if (joyState.current.id !== null) {
+        joyState.current.id = null;
+        joyState.current.dx = 0;
+        joyState.current.dy = 0;
+        updateJoyDom(false, 0, 0, 0, 0);
+        onTouchJoystick(0, 0, false);
+      }
+      lookTouch.current.id = null;
+    }
+  }, [hud.paused, hud.spectator?.active, onTouchJoystick]);
 
   useEffect(() => {
     onBindMinimap(minimapRef.current);
@@ -1185,9 +1211,14 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
         <>
           <div
             data-hud-interactive="true"
-            className="pointer-events-auto fixed left-0 bottom-0 top-14 w-1/2 z-[1]"
+            className="pointer-events-auto touch-none fixed left-0 bottom-0 top-14 w-1/2 z-[1]"
             onPointerDown={(e) => {
               if (joyState.current.id !== null) return;
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // ignore unsupported capture
+              }
               if (hudCustom.joystickMode === 'fixed') {
                 const { ox, oy } = getFixedJoystickOrigin();
                 let dx = e.clientX - ox;
@@ -1198,13 +1229,13 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                   dy *= 52 / dist;
                 }
                 joyState.current = { id: e.pointerId, ox, oy, dx, dy };
-                setJoyVisual({ active: true, ox, oy, dx, dy });
+                updateJoyDom(true, ox, oy, dx, dy);
                 const norm = Math.min(1, dist / 52);
                 const ang = Math.atan2(dy, dx);
                 onTouchJoystick(norm > 0.1 ? Math.cos(ang) * norm : 0, norm > 0.1 ? Math.sin(ang) * norm : 0, norm > 0.9);
               } else {
                 joyState.current = { id: e.pointerId, ox: e.clientX, oy: e.clientY, dx: 0, dy: 0 };
-                setJoyVisual({ active: true, ox: e.clientX, oy: e.clientY, dx: 0, dy: 0 });
+                updateJoyDom(true, e.clientX, e.clientY, 0, 0);
               }
             }}
             onPointerMove={(e) => {
@@ -1218,29 +1249,40 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
               }
               joyState.current.dx = dx;
               joyState.current.dy = dy;
-              setJoyVisual({ active: true, ox: joyState.current.ox, oy: joyState.current.oy, dx, dy });
+              updateJoyDom(true, joyState.current.ox, joyState.current.oy, dx, dy);
               const norm = Math.min(1, dist / 52);
               const ang = Math.atan2(dy, dx);
               onTouchJoystick(norm > 0.1 ? Math.cos(ang) * norm : 0, norm > 0.1 ? Math.sin(ang) * norm : 0, norm > 0.9);
             }}
             onPointerUp={(e) => {
               if (e.pointerId !== joyState.current.id) return;
+              try {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+              } catch {
+                // ignore
+              }
               joyState.current.id = null;
-              setJoyVisual({ active: false, ox: 0, oy: 0, dx: 0, dy: 0 });
+              updateJoyDom(false, 0, 0, 0, 0);
               onTouchJoystick(0, 0, false);
             }}
-            onPointerCancel={() => {
+            onPointerCancel={(e) => {
+              if (e.pointerId !== joyState.current.id && joyState.current.id !== null) return;
               joyState.current.id = null;
-              setJoyVisual({ active: false, ox: 0, oy: 0, dx: 0, dy: 0 });
+              updateJoyDom(false, 0, 0, 0, 0);
               onTouchJoystick(0, 0, false);
             }}
           />
 
           <div
             data-hud-interactive="true"
-            className="pointer-events-auto fixed right-0 bottom-0 top-14 w-1/2 z-[1]"
+            className="pointer-events-auto touch-none fixed right-0 bottom-0 top-14 w-1/2 z-[1]"
             onPointerDown={(e) => {
               if (lookTouch.current.id !== null) return;
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // ignore
+              }
               lookTouch.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
             }}
             onPointerMove={(e) => {
@@ -1250,25 +1292,32 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
               lookTouch.current.y = e.clientY;
             }}
             onPointerUp={(e) => {
-              if (e.pointerId === lookTouch.current.id) lookTouch.current.id = null;
+              if (e.pointerId === lookTouch.current.id) {
+                try {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                } catch {
+                  // ignore
+                }
+                lookTouch.current.id = null;
+              }
             }}
             onPointerCancel={() => {
               lookTouch.current.id = null;
             }}
           />
 
-          {/* Active Dynamic Virtual Joystick Visual */}
-          {joyVisual.active && (
+          {/* Active Dynamic Virtual Joystick Visual (Zero-React-Render GPU Transform Layer) */}
+          <div
+            ref={joyActiveRingRef}
+            className="fixed top-0 left-0 z-[15] w-28 h-28 rounded-full border-2 bg-black/25 pointer-events-none will-change-transform"
+            style={{ opacity: 0, transform: 'translate3d(-999px, -999px, 0)', borderColor: accent }}
+          >
             <div
-              className="fixed z-[15] w-28 h-28 -ml-14 -mt-14 rounded-full border-2 bg-black/25 pointer-events-none"
-              style={{ left: joyVisual.ox, top: joyVisual.oy, borderColor: accent }}
-            >
-              <div
-                className="w-11 h-11 rounded-full bg-white/85 absolute left-1/2 top-1/2 -ml-[22px] -mt-[22px] shadow-md"
-                style={{ transform: `translate(${joyVisual.dx}px, ${joyVisual.dy}px)` }}
-              />
-            </div>
-          )}
+              ref={joyKnobRef}
+              className="w-11 h-11 rounded-full bg-white/85 absolute left-1/2 top-1/2 -ml-[22px] -mt-[22px] shadow-md will-change-transform"
+              style={{ transform: 'translate3d(0px, 0px, 0)' }}
+            />
+          </div>
         </>
       )}
 
@@ -2497,11 +2546,12 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
 
           {!isSpectating && loadout.touchHud && !hud.paused && (
             <div className="grid grid-flow-col auto-cols-max items-end gap-2.5">
-              {/* Idle Virtual Joystick Guide */}
-              {!joyVisual.active && hudLayout.joystick.visible && (() => {
+              {/* Idle Virtual Joystick Guide (opacity toggled via ref with zero React re-renders) */}
+              {hudLayout.joystick.visible && (() => {
                 const mod = getGridModStyle('joystick', 'bottom left', 56, 56);
                 return (
                   <div
+                    ref={joyIdleGuideRef}
                     className={`${mod.isFreeform ? 'fixed z-10' : 'relative'} w-22 h-22 sm:w-24 sm:h-24 rounded-full border-2 border-dashed bg-black/20 pointer-events-none flex items-center justify-center`}
                     style={{ ...mod.style, borderColor: `${accent}88` }}
                   >
@@ -4232,7 +4282,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
 
                 <div>
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-                    Clima Ao Vivo (Free Fire MAX)
+                    Clima Ao Vivo (Ultra MAX)
                   </div>
                   <div className="grid grid-cols-3 gap-1.5">
                     {WEATHER_PRESETS.map((label, idx) => {
@@ -4460,7 +4510,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
       {hud.training?.active && !hud.paused && (
         <div
           data-hud-interactive="true"
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-[28] pointer-events-auto max-w-[95vw] rounded-xl border border-emerald-400/45 bg-slate-950/88 backdrop-blur-md px-3.5 py-2 shadow-xl space-y-1.5"
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-[28] pointer-events-auto max-w-[95vw] rounded-xl border border-emerald-400/45 bg-slate-950/94 px-3.5 py-2 shadow-xl space-y-1.5"
         >
           <div className="flex flex-wrap items-center justify-center gap-3 text-[11px] font-mono-num">
             <span className="font-black text-emerald-300 uppercase tracking-wider">🎯 ILHA DE TREINO</span>

@@ -12,7 +12,9 @@ import {
   type ShopWalletExtras,
   type VaultOutfitPreset,
 } from '../game/ff2026ShopSystem';
+import { SHOP_ART, getShopItemVisual } from '../game/shopItemImages';
 import type { EmoteId, LoadoutConfig, PlayerInventory } from '../game/types';
+import { ShopItemThumb } from './ShopItemThumb';
 
 interface LobbyVaultAndEventsModalProps {
   open: boolean;
@@ -102,7 +104,6 @@ export const LobbyVaultAndEventsModal: React.FC<LobbyVaultAndEventsModalProps> =
     notify(`${preset.name} equipada no Lobby!`);
   };
 
-  // Cumulative recharge progress reflects tracked recharges + diamonds balance + orders
   const rechargeProgressDiamonds = Math.max(
     walletExtras.cumulativeRechargeDiamonds,
     inventory.d,
@@ -136,8 +137,17 @@ export const LobbyVaultAndEventsModal: React.FC<LobbyVaultAndEventsModalProps> =
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/85 flex items-center justify-center p-3 sm:p-5 select-none">
-      <div className="w-full max-w-3xl max-h-[90dvh] rounded-2xl bg-[#09111f] border border-sky-400/35 shadow-2xl flex flex-col overflow-hidden">
+    <div
+      className="pointer-events-auto fixed inset-0 z-[60] bg-slate-950/88 flex items-center justify-center p-3 sm:p-5 select-none"
+      onClick={() => {
+        onUiClick();
+        onClose();
+      }}
+    >
+      <div
+        className="w-full max-w-3xl max-h-[90dvh] rounded-2xl bg-[#09111f] border border-sky-400/35 shadow-2xl flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <div className="px-4 sm:px-5 py-3.5 border-b border-white/10 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -147,14 +157,17 @@ export const LobbyVaultAndEventsModal: React.FC<LobbyVaultAndEventsModalProps> =
                 onUiClick();
                 setMode('vault');
               }}
-              className={`px-3 py-1.5 rounded-lg border text-xs font-display font-black tracking-wider flex items-center gap-1.5 cursor-pointer ${
+              className={`pr-3 pl-1.5 py-1.5 rounded-lg border text-xs font-display font-black tracking-wider flex items-center gap-2 cursor-pointer ${
                 mode === 'vault'
                   ? 'bg-sky-500/25 border-sky-400 text-sky-100'
                   : 'bg-slate-900 border-white/10 text-slate-300'
               }`}
             >
-              <Layers className="w-3.5 h-3.5" />
-              <span>COFRE & PRESETS</span>
+              <ShopItemThumb src={SHOP_ART.lobbyVault} alt="Cofre" className="w-6 h-6 rounded" />
+              <span className="flex items-center gap-1">
+                <Layers className="w-3.5 h-3.5" />
+                COFRE &amp; PRESETS
+              </span>
             </button>
             <button
               type="button"
@@ -162,14 +175,17 @@ export const LobbyVaultAndEventsModal: React.FC<LobbyVaultAndEventsModalProps> =
                 onUiClick();
                 setMode('events');
               }}
-              className={`px-3 py-1.5 rounded-lg border text-xs font-display font-black tracking-wider flex items-center gap-1.5 cursor-pointer ${
+              className={`pr-3 pl-1.5 py-1.5 rounded-lg border text-xs font-display font-black tracking-wider flex items-center gap-2 cursor-pointer ${
                 mode === 'events'
                   ? 'bg-amber-500/25 border-amber-400 text-amber-100'
                   : 'bg-slate-900 border-white/10 text-slate-300'
               }`}
             >
-              <Gift className="w-3.5 h-3.5" />
-              <span>EVENTOS 2026</span>
+              <ShopItemThumb src={SHOP_ART.lobbyEvents} alt="Eventos" className="w-6 h-6 rounded" />
+              <span className="flex items-center gap-1">
+                <Gift className="w-3.5 h-3.5" />
+                EVENTOS 2026
+              </span>
             </button>
           </div>
           <button
@@ -202,36 +218,57 @@ export const LobbyVaultAndEventsModal: React.FC<LobbyVaultAndEventsModalProps> =
                     const heroName = HEROES[Math.max(0, p.hr - 1)]?.n || 'Herói';
                     const gunName = WEAPONS[p.pri]?.n || 'M4A1';
                     const skinName = WEAPON_SKINS[p.ws]?.n || 'Padrão';
+                    const heroVisual = getShopItemVisual(`hr${p.hr}`);
+                    const skinVisual = getShopItemVisual(`ws${p.ws}`);
                     return (
                       <div
                         key={p.slot}
-                        className="rounded-xl p-3 bg-slate-950/90 border border-white/12 flex flex-col justify-between gap-2.5"
+                        className="rounded-xl overflow-hidden bg-slate-950/90 border border-white/12 flex flex-col justify-between"
                       >
-                        <div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-black uppercase text-amber-300">PRESET #{p.slot}</span>
-                            <span className="text-[10px] text-slate-400">{gunName}</span>
-                          </div>
-                          <div className="font-display text-sm font-bold text-white mt-0.5 truncate">{heroName}</div>
-                          <div className="text-[11px] text-slate-400 truncate">Skin: {skinName}</div>
+                        <div className="relative h-24 bg-slate-900 overflow-hidden">
+                          <ShopItemThumb
+                            src={heroVisual.image}
+                            alt={heroName}
+                            className="w-full h-full rounded-none"
+                            imgClassName="w-full h-full object-cover object-top"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/35 to-transparent" />
+                          <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-slate-950/85 text-[10px] font-black uppercase text-amber-300">
+                            PRESET #{p.slot}
+                          </span>
+                          <ShopItemThumb
+                            src={skinVisual.image}
+                            alt={skinName}
+                            filter={skinVisual.filter}
+                            className="absolute bottom-2 right-2 w-10 h-10 rounded-lg border border-sky-400/60 shadow-lg"
+                          />
                         </div>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleApplyPreset(p)}
-                            className="flex-1 py-1.5 rounded-md bg-sky-500/25 hover:bg-sky-500/35 border border-sky-400/50 text-sky-100 text-[11px] font-black cursor-pointer"
-                          >
-                            Equipar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleSavePreset(p.slot)}
-                            className="px-2 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                            title="Salvar visual atual neste preset"
-                          >
-                            <Save className="w-3 h-3" />
-                            <span>Salvar</span>
-                          </button>
+                        <div className="p-3 space-y-2.5">
+                          <div>
+                            <div className="flex items-center justify-between gap-1">
+                              <div className="font-display text-sm font-bold text-white truncate">{heroName}</div>
+                              <span className="text-[10px] text-sky-300 font-semibold shrink-0">{gunName}</span>
+                            </div>
+                            <div className="text-[11px] text-slate-400 truncate">Skin: {skinName}</div>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleApplyPreset(p)}
+                              className="flex-1 py-1.5 rounded-md bg-sky-500/25 hover:bg-sky-500/35 border border-sky-400/50 text-sky-100 text-[11px] font-black cursor-pointer"
+                            >
+                              Equipar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSavePreset(p.slot)}
+                              className="px-2 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                              title="Salvar visual atual neste preset"
+                            >
+                              <Save className="w-3 h-3" />
+                              <span>Salvar</span>
+                            </button>
+                          </div>
                         </div>
                       </div>
                     );
@@ -241,9 +278,9 @@ export const LobbyVaultAndEventsModal: React.FC<LobbyVaultAndEventsModalProps> =
 
               <div>
                 <h3 className="font-display text-sm font-black uppercase tracking-wider text-amber-300 mb-2">
-                  Emotes & Poses de Entrada no Lobby
+                  Emotes &amp; Poses de Entrada no Lobby
                 </h3>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                   {EMOTES.map((em) => {
                     const owned = isEmoteOwned(em, inventory.own);
                     return (
@@ -256,15 +293,22 @@ export const LobbyVaultAndEventsModal: React.FC<LobbyVaultAndEventsModalProps> =
                           onPlayEmote?.(em.id);
                           onClose();
                         }}
-                        className={`p-2.5 rounded-xl border text-left transition-all ${
+                        className={`p-2 rounded-xl border text-left transition-all flex items-center gap-2.5 ${
                           owned
                             ? 'bg-slate-900/90 border-amber-400/35 hover:border-amber-400 text-white cursor-pointer'
                             : 'bg-slate-950/60 border-white/8 text-slate-500 opacity-60 cursor-not-allowed'
                         }`}
                       >
-                        <div className="text-xs font-bold truncate">{em.name}</div>
-                        <div className="text-[10px] text-amber-300/90 mt-0.5">
-                          {owned ? '▶ Acionar no Lobby' : 'Desbloqueie na Loja'}
+                        <ShopItemThumb
+                          src={em.image}
+                          alt={em.name}
+                          className="w-12 h-12 rounded-lg border border-white/15"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold truncate">{em.name}</div>
+                          <div className="text-[10px] text-amber-300/90 mt-0.5">
+                            {owned ? 'Acionar no Lobby' : 'Desbloqueie na Loja'}
+                          </div>
                         </div>
                       </button>
                     );
@@ -273,9 +317,16 @@ export const LobbyVaultAndEventsModal: React.FC<LobbyVaultAndEventsModalProps> =
               </div>
 
               <div className="rounded-xl p-3 bg-slate-950/80 border border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-slate-300">
-                  Total no Cofre: <strong className="text-white">{inventory.own.length} itens exclusivos</strong>
-                </span>
+                <div className="flex items-center gap-2.5">
+                  <ShopItemThumb
+                    src={SHOP_ART.rewardsVault}
+                    alt="Cofre de Recursos"
+                    className="w-9 h-9 rounded-lg border border-purple-400/40"
+                  />
+                  <span className="text-slate-300">
+                    Total no Cofre: <strong className="text-white">{inventory.own.length} itens exclusivos</strong>
+                  </span>
+                </div>
                 <div className="flex items-center gap-3 font-mono-num font-bold">
                   <span className="text-purple-300 flex items-center gap-1">
                     <Sparkles className="w-3.5 h-3.5" /> {walletExtras.shards} Estilhaços
@@ -290,29 +341,45 @@ export const LobbyVaultAndEventsModal: React.FC<LobbyVaultAndEventsModalProps> =
 
           {mode === 'events' && (
             <>
-              {/* Login 7 Dias Card */}
-              <div className="rounded-xl p-4 bg-gradient-to-r from-sky-950/85 via-indigo-950/75 to-slate-950 border border-sky-400/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <Calendar className="w-6 h-6 text-sky-300 shrink-0 mt-0.5" />
-                  <div>
-                    <div className="text-[10px] font-black uppercase tracking-widest text-sky-300">EVENTO DIÁRIO</div>
-                    <h3 className="font-display text-base font-black text-white">Login Premiado 7 Dias</h3>
-                    <p className="text-xs text-slate-200">
-                      Entre todo dia para resgatar Ouro, Diamantes, Skin Ouro Real e o Grande Prêmio Lendário do Dia 7!
-                    </p>
+              {/* Login 7 Dias Banner with Image */}
+              <div className="relative rounded-xl overflow-hidden border border-sky-400/50 bg-slate-950">
+                <img
+                  src={SHOP_ART.dailyLogin}
+                  alt="Login Premiado 7 Dias"
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 w-full h-full object-cover opacity-45"
+                />
+                <div className="absolute inset-0 bg-gradient-to-r from-[#061022]/95 via-[#09162e]/85 to-[#061022]/70" />
+                <div className="relative p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <ShopItemThumb
+                      src={SHOP_ART.dailyLogin}
+                      alt="Recompensa Diária"
+                      className="w-14 h-14 rounded-xl border border-sky-300/60"
+                    />
+                    <div>
+                      <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-sky-300">
+                        <Calendar className="w-3.5 h-3.5" />
+                        <span>EVENTO DIÁRIO</span>
+                      </div>
+                      <h3 className="font-display text-base font-black text-white">Login Premiado 7 Dias</h3>
+                      <p className="text-xs text-slate-200">
+                        Entre todo dia para resgatar Ouro, Diamantes, Skin Ouro Real e o Grande Prêmio do Dia 7.
+                      </p>
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUiClick();
+                      onClose();
+                      onOpenDailyCheckin();
+                    }}
+                    className="px-4 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-display text-xs font-black tracking-wider shrink-0 cursor-pointer"
+                  >
+                    ABRIR LOGIN 7 DIAS
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onUiClick();
-                    onClose();
-                    onOpenDailyCheckin();
-                  }}
-                  className="px-4 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-display text-xs font-black tracking-wider shrink-0 cursor-pointer"
-                >
-                  ABRIR LOGIN 7 DIAS
-                </button>
               </div>
 
               {/* Recarga Acumulada */}
@@ -323,7 +390,7 @@ export const LobbyVaultAndEventsModal: React.FC<LobbyVaultAndEventsModalProps> =
                       <Crown className="w-4 h-4" /> Recarga Acumulada 2026
                     </h3>
                     <p className="text-[11px] text-slate-300">
-                      Progresso atual: <strong className="text-sky-300">💎 {rechargeProgressDiamonds} Dimas</strong>
+                      Progresso atual: <strong className="text-sky-300">{rechargeProgressDiamonds} Dimas</strong>
                     </p>
                   </div>
                   <button
@@ -344,10 +411,13 @@ export const LobbyVaultAndEventsModal: React.FC<LobbyVaultAndEventsModalProps> =
                   {RECHARGE_MILESTONES.map((m) => {
                     const claimed = walletExtras.claimedRechargeMilestones.includes(m.id);
                     const unlocked = rechargeProgressDiamonds >= m.targetDiamonds;
+                    const vis = m.unlockKey
+                      ? getShopItemVisual(m.unlockKey)
+                      : getShopItemVisual(undefined, m.coupon100 ? 'coupon' : 'shards');
                     return (
                       <div
                         key={m.id}
-                        className={`rounded-xl p-3 border flex flex-col justify-between gap-2 ${
+                        className={`rounded-xl p-3 border flex flex-col justify-between gap-2.5 ${
                           claimed
                             ? 'bg-emerald-950/35 border-emerald-400/40'
                             : unlocked
@@ -355,13 +425,27 @@ export const LobbyVaultAndEventsModal: React.FC<LobbyVaultAndEventsModalProps> =
                               : 'bg-slate-950/85 border-white/10'
                         }`}
                       >
-                        <div>
-                          <div className="flex items-center justify-between text-[10px] font-mono-num font-bold">
-                            <span className="text-sky-300">META 💎 {m.targetDiamonds}</span>
-                            {claimed && <span className="text-emerald-300 flex items-center gap-0.5"><Check className="w-3 h-3" /> Resgatado</span>}
+                        <div className="flex items-start gap-2.5">
+                          <ShopItemThumb
+                            src={vis.image}
+                            alt={m.title}
+                            filter={vis.filter}
+                            className="w-14 h-14 rounded-lg border border-white/15"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between text-[10px] font-mono-num font-bold">
+                              <span className="text-sky-300">META {m.targetDiamonds} Dimas</span>
+                              {claimed && (
+                                <span className="text-emerald-300 flex items-center gap-0.5">
+                                  <Check className="w-3 h-3" /> Resgatado
+                                </span>
+                              )}
+                            </div>
+                            <div className="font-display text-xs font-black text-white mt-0.5 leading-snug">
+                              {m.title}
+                            </div>
+                            <div className="text-[11px] text-slate-300 line-clamp-2">{m.subtitle}</div>
                           </div>
-                          <div className="font-display text-xs font-black text-white mt-0.5">{m.title}</div>
-                          <div className="text-[11px] text-slate-300">{m.subtitle}</div>
                         </div>
                         <button
                           type="button"
@@ -379,7 +463,7 @@ export const LobbyVaultAndEventsModal: React.FC<LobbyVaultAndEventsModalProps> =
                             ? 'Resgatado'
                             : unlocked
                               ? 'Resgatar Bônus Agora'
-                              : `Faltam ${m.targetDiamonds - rechargeProgressDiamonds} 💎`}
+                              : `Faltam ${m.targetDiamonds - rechargeProgressDiamonds} Dimas`}
                         </button>
                       </div>
                     );

@@ -102,10 +102,12 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
     const doHardReload = () => {
       try {
         const nextUrl = new URL(window.location.href);
+        nextUrl.pathname = '/';
+        nextUrl.searchParams.delete('site');
         nextUrl.searchParams.set('_v', String(Date.now()));
         window.location.replace(nextUrl.toString());
       } catch {
-        window.location.reload();
+        window.location.replace('/');
       }
     };
 

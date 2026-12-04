@@ -240,35 +240,35 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
         onImageReady={() => setImageReady(true)}
       />
 
-      {/* Top Navigation / Quick Actions Bar */}
-      <header className="relative z-10 flex items-center justify-between gap-2 sm:gap-3 mhp-safe-top mhp-safe-x pt-7 pb-2 sm:px-8 sm:pt-7">
-        <div className="flex items-center gap-2 text-xs sm:text-sm text-amber-200 font-semibold min-w-0">
+      {/* Compact Top Navigation / Quick Actions Bar */}
+      <header className="relative z-10 flex items-center justify-between gap-2 mhp-safe-top mhp-safe-x pt-2.5 pb-1 sm:px-6 sm:pt-3">
+        <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-amber-200 font-semibold min-w-0">
           <span className="font-display font-bold tracking-wide text-white whitespace-nowrap">
             Mini Hero Pro
           </span>
           <span className="text-white/35" aria-hidden="true">·</span>
-          <span className="text-amber-300/95 truncate">{APP_VERSION} · Edição Natal</span>
+          <span className="text-amber-300/95 truncate">{APP_VERSION}</span>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm text-slate-200 font-semibold shrink-0">
+        <div className="flex items-center gap-1.5 text-[11px] text-slate-200 font-semibold shrink-0">
           {appUpdateState?.updateAvailable ? (
             <button
               type="button"
               onClick={reopenAppUpdatePrompt}
-              className="h-9 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-[0_0_20px_rgba(251,191,36,0.5)] transition-colors"
+              className="h-7 px-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer shadow-[0_0_14px_rgba(251,191,36,0.45)] transition-colors"
               title="Permitir atualização e carregar novos arquivos"
             >
-              <Download className="w-4 h-4" />
-              <span>Atualizar {appUpdateState.latestVersion || 'App'}</span>
+              <Download className="w-3.5 h-3.5" />
+              <span>Atualizar</span>
             </button>
           ) : (
             <button
               type="button"
               onClick={() => void checkForAppUpdate({ openPromptIfAvailable: true })}
-              className="h-9 px-2.5 rounded-lg bg-[#08101f]/88 border border-white/15 hover:border-sky-400/60 text-xs font-bold text-slate-200 hover:text-white flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+              className="h-7 px-2 rounded-lg bg-[#08101f]/88 border border-white/15 hover:border-sky-400/60 text-[11px] font-bold text-slate-200 hover:text-white flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
               title="Verificar novas atualizações do jogo"
             >
-              <RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${appUpdateState?.checking ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3 h-3 text-sky-400 ${appUpdateState?.checking ? 'animate-spin' : ''}`} />
               <span className="hidden lg:inline">Atualizações</span>
             </button>
           )}
@@ -277,27 +277,27 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
             <button
               type="button"
               onClick={() => void install()}
-              className="h-9 px-3 rounded-lg bg-emerald-500/20 border border-emerald-400/55 hover:bg-emerald-500/30 text-xs font-bold text-emerald-200 flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+              className="h-7 px-2.5 rounded-lg bg-emerald-500/20 border border-emerald-400/55 hover:bg-emerald-500/30 text-[11px] font-bold text-emerald-200 flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
               title="Baixar e instalar o aplicativo Mini Hero Pro no seu aparelho"
             >
-              <Smartphone className="w-4 h-4 text-emerald-300" />
-              <span className="hidden sm:inline">Instalar App</span>
+              <Smartphone className="w-3.5 h-3.5 text-emerald-300" />
+              <span className="hidden sm:inline">Instalar</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={toggleAudioMute}
-            className="h-9 px-2.5 sm:px-3 rounded-lg bg-[#08101f]/88 border border-white/15 hover:border-amber-400/70 text-xs font-bold text-white flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+            className="h-7 px-2 rounded-lg bg-[#08101f]/88 border border-white/15 hover:border-amber-400/70 text-[11px] font-bold text-white flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
             title={audioMuted ? 'Ativar áudio natalino' : 'Silenciar áudio'}
           >
             {audioMuted ? (
-              <VolumeX className="w-4 h-4 text-rose-400" />
+              <VolumeX className="w-3.5 h-3.5 text-rose-400" />
             ) : (
-              <Volume2 className="w-4 h-4 text-amber-300" />
+              <Volume2 className="w-3.5 h-3.5 text-amber-300" />
             )}
             <span className="hidden md:inline">
-              {audioMuted ? 'Áudio Off' : audioUnlocked ? 'Som Natal' : 'Ativar Som'}
+              {audioMuted ? 'Off' : audioUnlocked ? 'Som' : 'Ativar'}
             </span>
           </button>
 
@@ -308,32 +308,32 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
                 stopAudioEngine();
                 onOpenWebsite();
               }}
-              className="h-9 px-2.5 sm:px-3 rounded-lg bg-[#08101f]/88 border border-white/15 hover:border-amber-400/70 text-xs font-bold text-slate-200 hover:text-white flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+              className="h-7 px-2 rounded-lg bg-[#08101f]/88 border border-white/15 hover:border-amber-400/70 text-[11px] font-bold text-slate-200 hover:text-white flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
               title="Abrir site oficial e download Beta Android/iOS"
             >
-              <Globe className="w-4 h-4 text-amber-400" />
+              <Globe className="w-3.5 h-3.5 text-amber-400" />
               <span className="hidden md:inline">Site Beta</span>
             </button>
           )}
 
-          <span className="hidden lg:inline-flex items-center gap-1.5 text-emerald-300 whitespace-nowrap">
-            <Wifi className="w-3.5 h-3.5" />
-            {mpConnected ? `${onlineCount} online` : 'Modo Local'}
+          <span className="hidden lg:inline-flex items-center gap-1 text-emerald-300 whitespace-nowrap">
+            <Wifi className="w-3 h-3" />
+            {mpConnected ? `${onlineCount} online` : 'Local'}
           </span>
 
-          <span className="hidden sm:inline-flex items-center gap-1.5 text-slate-100 whitespace-nowrap">
-            <Shield className="w-3.5 h-3.5 text-amber-400" />
+          <span className="hidden sm:inline-flex items-center gap-1 text-slate-100 whitespace-nowrap">
+            <Shield className="w-3 h-3 text-amber-400" />
             <span className={hasElitePass ? 'elite-pass-name font-bold' : ''}>{playerName}</span>
             {playerId && (
-              <span className="hidden xl:inline font-mono-num text-[11px] text-sky-300">{playerId}</span>
+              <span className="hidden xl:inline font-mono-num text-[10px] text-sky-300">{playerId}</span>
             )}
           </span>
         </div>
       </header>
 
-      {/* Center Compact Entry Auth Card (Positioned cleanly so the sunset battle art shines) */}
-      <main className="relative z-10 flex-1 flex flex-col items-center justify-end sm:justify-center text-center px-4 overflow-y-auto py-2">
-        <div className="max-w-md w-full flex flex-col items-center mt-auto sm:my-auto">
+      {/* Center Ultra-Compact Entry Auth Card */}
+      <main className="relative z-10 flex-1 flex flex-col items-center justify-end text-center px-3 overflow-y-auto py-1">
+        <div className="max-w-[300px] w-full flex flex-col items-center mt-auto">
           <EntryAuthCard
             isReady={isReady}
             progress={progress}
@@ -346,15 +346,15 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
             }}
           />
 
-          <div className="mt-2 text-[11px] sm:text-xs text-slate-200/90 font-medium drop-shadow">
-            Battle Royale {TOTAL_MATCH_PLAYERS}P · 5 Arenas 4v4 · Ilha de Treino · Salas X1
+          <div className="mt-1 text-[9px] text-slate-200/85 font-medium drop-shadow">
+            BR {TOTAL_MATCH_PLAYERS}P · 5 Arenas 4v4 · Treino · Salas X1
           </div>
         </div>
       </main>
 
-      {/* Bottom Animated Christmas Loading Bar Dock */}
-      <footer className="relative z-10 mhp-safe-x mhp-safe-bottom pb-5 sm:px-10 sm:pb-7">
-        <div className="max-w-2xl mx-auto rounded-2xl bg-[#070d1a]/94 border border-amber-400/35 px-4 py-3 sm:px-6 sm:py-4 shadow-[0_12px_40px_rgba(0,0,0,0.65)]">
+      {/* Bottom Ultra-Compact Loading Bar Dock */}
+      <footer className="relative z-10 mhp-safe-x mhp-safe-bottom pb-2 sm:px-6 sm:pb-3">
+        <div className="max-w-[290px] sm:max-w-sm mx-auto rounded-xl bg-[#070d1a]/92 border border-amber-400/35 px-3 py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.6)]">
           <ChristmasProgressBar
             progress={progress}
             label={isReady ? 'PRONTO PARA BATALHA' : 'CARREGANDO…'}

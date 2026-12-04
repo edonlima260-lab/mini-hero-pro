@@ -177,6 +177,42 @@ export interface ShopBundleDef {
 
 export const FF2026_BUNDLES: ShopBundleDef[] = [
   {
+    id: 'bundle_sentinela_scifi_real',
+    name: 'Pacote Sentinela Sci-Fi UE5',
+    tagline: 'Armadura Titânio Neon + Arma Vórtice Quântico + Avatar Exclusivo',
+    rarity: 'mythic',
+    heroIdx: 29,
+    weaponSkinIdx: 31,
+    itemKeys: ['hr29', 'ws31', 'ps4', 'av33', 'em1'],
+    originalDiamonds: 780,
+    bundleDiamonds: 419,
+    accentHex: '#22d3ee',
+  },
+  {
+    id: 'bundle_operador_tatico_ue5',
+    name: 'Pacote Operador Tático UE5',
+    tagline: 'Forças Especiais Multicam + M4A1 Selva + Paraquedas + Emote',
+    rarity: 'mythic',
+    heroIdx: 26,
+    weaponSkinIdx: 33,
+    itemKeys: ['hr26', 'ws33', 'ps2', 'bn6', 'em1'],
+    originalDiamonds: 690,
+    bundleDiamonds: 379,
+    accentHex: '#84cc16',
+  },
+  {
+    id: 'bundle_soldado_elite_tier1',
+    name: 'Pacote Soldado de Elite Tier 1',
+    tagline: 'Operador Noturno NVG 4 Lentes + MP5 Carbono + Banner Guerra',
+    rarity: 'mythic',
+    heroIdx: 27,
+    weaponSkinIdx: 37,
+    itemKeys: ['hr27', 'ws37', 'ps6', 'bn8', 'em5'],
+    originalDiamonds: 720,
+    bundleDiamonds: 399,
+    accentHex: '#38bdf8',
+  },
+  {
     id: 'bundle_lobo_max',
     name: 'Pacote Lobo Alfa MAX',
     tagline: 'Operador 3D GLB + Skin Evo HDR + Paraquedas + Emote Booyah',
@@ -437,7 +473,7 @@ export interface RoyalePrizeDef {
 }
 
 export const OURO_ROYALE_PRIZES: RoyalePrizeDef[] = [
-  { id: 'or_grand', label: 'Agente Urbana 2026 (Herói 3D)', rarity: 'legendary', unlockKey: 'hr22', grandPrize: true },
+  { id: 'or_grand', label: 'Sombra Urbana (Herói 3D)', rarity: 'legendary', unlockKey: 'hr7', grandPrize: true },
   { id: 'or_ws1', label: 'Skin Tática Camuflada', rarity: 'epic', unlockKey: 'ws9' },
   { id: 'or_ps', label: 'Paraquedas Águia Dourada', rarity: 'epic', unlockKey: 'ps6' },
   { id: 'or_em', label: 'Emote Flexão Tática', rarity: 'epic', unlockKey: 'em4' },
@@ -460,7 +496,7 @@ export const ARMA_ROYALE_PRIZES: RoyalePrizeDef[] = [
 ];
 
 export const FADED_WHEEL_PRIZES: RoyalePrizeDef[] = [
-  { id: 'fw_grand', label: 'Comandante Blindado Mítico', rarity: 'mythic', unlockKey: 'hr23', grandPrize: true },
+  { id: 'fw_grand', label: 'Agente Terno Branco Mítico', rarity: 'mythic', unlockKey: 'hr10', grandPrize: true },
   { id: 'fw_sub', label: 'M4A1 Fênix Infernal Royale', rarity: 'mythic', unlockKey: 'ws41' },
   { id: 'fw_em', label: 'Emote Moonwalk Lendário', rarity: 'legendary', unlockKey: 'em3' },
   { id: 'fw_ps', label: 'Paraquedas Relâmpago', rarity: 'epic', unlockKey: 'ps12' },

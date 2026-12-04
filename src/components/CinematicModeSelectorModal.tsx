@@ -392,26 +392,42 @@ export const CinematicModeSelectorModal: React.FC<CinematicModeSelectorModalProp
             </div>
 
             <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                  Clima da Ilha
+                  Clima da Ilha (MAX)
                 </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onUiClick();
-                    onUpdateLoadout({ dynamicWeather: !loadout.dynamicWeather });
-                  }}
-                  className={`text-[11px] font-bold px-2.5 py-0.5 rounded border transition-colors cursor-pointer ${
-                    loadout.dynamicWeather
-                      ? 'bg-sky-500/20 border-sky-400/60 text-sky-200'
-                      : 'bg-slate-950 border-white/10 text-slate-400'
-                  }`}
-                >
-                  Clima Dinâmico: {loadout.dynamicWeather ? 'Ativo' : 'Fixo'}
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUiClick();
+                      onUpdateLoadout({ maxGraphics: loadout.maxGraphics === false });
+                    }}
+                    className={`text-[11px] font-bold px-2.5 py-0.5 rounded border transition-colors cursor-pointer ${
+                      loadout.maxGraphics !== false
+                        ? 'bg-amber-500/20 border-amber-400/70 text-amber-200'
+                        : 'bg-slate-950 border-white/10 text-slate-400'
+                    }`}
+                  >
+                    Gráficos MAX: {loadout.maxGraphics !== false ? 'ON' : 'OFF'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUiClick();
+                      onUpdateLoadout({ dynamicWeather: !loadout.dynamicWeather });
+                    }}
+                    className={`text-[11px] font-bold px-2.5 py-0.5 rounded border transition-colors cursor-pointer ${
+                      loadout.dynamicWeather
+                        ? 'bg-sky-500/20 border-sky-400/60 text-sky-200'
+                        : 'bg-slate-950 border-white/10 text-slate-400'
+                    }`}
+                  >
+                    Dinâmico: {loadout.dynamicWeather ? 'Ativo' : 'Fixo'}
+                  </button>
+                </div>
               </div>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                 {WEATHER_PRESETS.map((label, idx) => (
                   <button
                     key={label}
@@ -420,7 +436,7 @@ export const CinematicModeSelectorModal: React.FC<CinematicModeSelectorModalProp
                       onUiClick();
                       onUpdateLoadout({ wx: idx });
                     }}
-                    className={`py-2 px-2 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                    className={`py-2 px-2 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer truncate ${
                       loadout.wx === idx
                         ? 'bg-sky-500/20 border-sky-400 text-sky-200'
                         : 'bg-slate-950/80 border-white/10 text-slate-300 hover:border-white/25'

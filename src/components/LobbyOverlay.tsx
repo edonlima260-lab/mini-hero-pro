@@ -3,6 +3,8 @@ import { triggerArchiveDownload } from '../utils/downloadArchive';
 import {
   ArrowLeft,
   Award,
+  CalendarCheck2,
+  Camera,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -17,6 +19,8 @@ import {
   Download,
   Flame,
   Gem,
+  Gift,
+  KeyRound,
   Loader2,
   Lock,
   Mail,
@@ -31,6 +35,7 @@ import {
   SlidersHorizontal,
   Smartphone,
   Smile,
+  Snowflake,
   Sparkles,
   Swords,
   Trophy,
@@ -42,6 +47,8 @@ import {
   Wifi,
   WifiOff,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import {
   APP_VERSION,
@@ -77,6 +84,7 @@ import {
   LobbyCameraMode,
   LobbyTab,
   MapId,
+  OnlinePlayerSummary,
   PlayerInventory,
 } from '../game/types';
 import {
@@ -116,6 +124,25 @@ import lobbyNewsPassImg from '../assets/images/lobby_news_tactical_pass_17958764
 import lobbyNewsOutfitsImg from '../assets/images/lobby_news_new_outfits_1795876484709.jpg';
 import { CustomRoomModal } from './CustomRoomModal';
 import { ClanModal } from './ClanModal';
+import { DailyCheckinModal } from './DailyCheckinModal';
+import { LobbyLeaderboardModal } from './LobbyLeaderboardModal';
+import { MailboxCodiguinModal } from './MailboxCodiguinModal';
+import { SquadTeamModal } from './SquadTeamModal';
+import { LobbyPhotoModeDock } from './LobbyPhotoModeDock';
+import {
+  OFFICIAL_MAILBOX_ITEMS,
+  type CodiguinDef,
+  type DailyCheckinDayDef,
+  type LobbyMailItem,
+  type LobbyRewardGrant,
+  canClaimDailyCheckinToday,
+  countUnclaimedLobbyMail,
+  getTodayDateKey,
+  loadDailyCheckinState,
+  loadLobbyMailboxState,
+  saveDailyCheckinState,
+  saveLobbyMailboxState,
+} from '../game/lobbySystems';
 import type { CustomRoomRules } from '../game/types';
 
 interface LobbyOverlayProps {
@@ -125,6 +152,7 @@ interface LobbyOverlayProps {
   squadIds: string[];
   squadLeaderId?: string | null;
   localPlayerId?: string;
+  onlinePlayers?: OnlinePlayerSummary[];
   onlinePlayersCount?: number;
   pendingRequestsCount?: number;
   unreadNotificationsCount?: number;
@@ -138,6 +166,8 @@ interface LobbyOverlayProps {
   onBuyItem: (key: string) => { ok: boolean; message: string };
   onBuyPremiumPass: () => { ok: boolean; message: string };
   onCreditRecharge?: (reward: RechargeCreditReward) => void;
+  onGrantLobbyReward?: (reward: LobbyRewardGrant) => { ok: boolean; message: string };
+  onJoinByTeamCode?: (code: string) => { ok: boolean; message: string };
   partnershipPass?: PartnershipPassState;
   onBuyPartnershipPass?: () => { ok: boolean; message: string };
   onClaimPartnershipTier?: (tier: number) => { ok: boolean; message: string };
@@ -152,6 +182,11 @@ interface LobbyOverlayProps {
   onPreviewHero?: (heroIdx: number | null) => void;
   onClearPreview?: () => void;
   onLobbyCameraModeChange?: (mode: LobbyCameraMode) => void;
+  onAdjustLobbyZoom?: (delta: number) => void;
+  onRotateLobbyHero?: (deltaRad: number) => void;
+  onResetLobbyCamera?: () => void;
+  onSetLobbyChristmasMode?: (enabled: boolean) => void;
+  onCaptureLobbyPhoto?: () => string | null;
   onOpenWebsite?: () => void;
   onPlayEmote?: (id: EmoteId) => void;
   onStopEmote?: () => void;
@@ -190,6 +225,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   squadIds,
   squadLeaderId: _squadLeaderId,
   localPlayerId: _localPlayerId,
+  onlinePlayers = [],
   onlinePlayersCount = 1,
   pendingRequestsCount = 0,
   unreadNotificationsCount = 0,
@@ -203,6 +239,8 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   onBuyItem,
   onBuyPremiumPass,
   onCreditRecharge,
+  onGrantLobbyReward,
+  onJoinByTeamCode,
   partnershipPass,
   onBuyPartnershipPass,
   onClaimPartnershipTier,
@@ -217,6 +255,11 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   onPreviewHero,
   onClearPreview,
   onLobbyCameraModeChange,
+  onAdjustLobbyZoom,
+  onRotateLobbyHero,
+  onResetLobbyCamera,
+  onSetLobbyChristmasMode,
+  onCaptureLobbyPhoto,
   onOpenWebsite,
   onPlayEmote,
   onStopEmote,
@@ -237,6 +280,16 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   const [cloudModalOpen, setCloudModalOpen] = useState(false);
   const [customRoomOpen, setCustomRoomOpen] = useState(false);
   const [clanModalOpen, setClanModalOpen] = useState(false);
+  const [dailyCheckinOpen, setDailyCheckinOpen] = useState(false);
+  const [checkinState, setCheckinState] = useState(() => loadDailyCheckinState());
+  const [leaderboardOpen, setLeaderboardOpen] = useState(false);
+  const [mailboxOpen, setMailboxOpen] = useState(false);
+  const [mailboxInitialTab, setMailboxInitialTab] = useState<'mail' | 'codiguin'>('mail');
+  const [mailboxState, setMailboxState] = useState(() => loadLobbyMailboxState());
+  const [squadTeamOpen, setSquadTeamOpen] = useState(false);
+  const [localSquadReady, setLocalSquadReady] = useState(false);
+  const [photoMode, setPhotoMode] = useState(false);
+  const [christmasSceneEnabled, setChristmasSceneEnabled] = useState(true);
   const [activeTab, setActiveTab] = useState<LobbyTab>('lobby');
   const [passSubTab, setPassSubTab] = useState<'elite' | 'partnership'>('elite');
   const [shopSection, setShopSection] = useState<
@@ -263,6 +316,8 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   const [brokenRoyaleLogo, setBrokenRoyaleLogo] = useState(false);
   const [brokenHeroPortraits, setBrokenHeroPortraits] = useState<Record<number, boolean>>({});
   const shopCatalogRef = useRef<HTMLDivElement | null>(null);
+  const dailyCanClaim = canClaimDailyCheckinToday(checkinState);
+  const unclaimedMailCount = countUnclaimedLobbyMail(mailboxState);
   const hasPendingServerUpdate = Boolean(serverAppVersion && serverAppVersion !== APP_VERSION);
   const royaleState = getActiveDimasRoyaleState(nowMs);
   const hasRoyaleLegendaryEquipped = Boolean(WEAPON_SKINS[loadout.ws]?.isRoyaleLegendary);
@@ -487,10 +542,135 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
       ? HEROES[loadout.hr - 1]?.n || 'Operador'
       : 'Operador Tático';
 
+  // Allow exiting Photo Mode cleanly with Escape key
+  useEffect(() => {
+    if (!photoMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPhotoMode(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [photoMode]);
+
+  const handleClaimDailyToday = (dayDef: DailyCheckinDayDef) => {
+    if (!canClaimDailyCheckinToday(checkinState)) return;
+    const nextClaimedDays = checkinState.claimedDays >= 7 ? 1 : checkinState.claimedDays + 1;
+    const nextState = {
+      claimedDays: nextClaimedDays,
+      lastClaimDateKey: getTodayDateKey(),
+      totalClaimedCount: checkinState.totalClaimedCount + 1,
+    };
+    setCheckinState(nextState);
+    saveDailyCheckinState(nextState);
+    const res = onGrantLobbyReward?.({
+      coins: dayDef.coins,
+      diamonds: dayDef.diamonds,
+      xp: dayDef.xp,
+      unlockItemKey: dayDef.unlockItemKey,
+      unlockItemLabel: dayDef.unlockItemLabel,
+      sourceLabel: `Check-in Dia ${dayDef.day}`,
+    });
+    showToast(res?.message || `Dia ${dayDef.day} resgatado!`);
+  };
+
+  const handleClaimMailItem = (mail: LobbyMailItem) => {
+    if (mailboxState.claimedMailIds.includes(mail.id)) return;
+    const nextState = {
+      ...mailboxState,
+      claimedMailIds: [...mailboxState.claimedMailIds, mail.id],
+    };
+    setMailboxState(nextState);
+    saveLobbyMailboxState(nextState);
+    const res = onGrantLobbyReward?.({
+      coins: mail.coins,
+      diamonds: mail.diamonds,
+      xp: mail.xp,
+      unlockItemKey: mail.unlockItemKey,
+      unlockItemLabel: mail.unlockItemLabel,
+      sourceLabel: mail.title,
+    });
+    showToast(res?.message || 'Presente resgatado!');
+  };
+
+  const handleClaimAllMail = () => {
+    const claimedSet = new Set(mailboxState.claimedMailIds);
+    const pending = OFFICIAL_MAILBOX_ITEMS.filter((m) => !claimedSet.has(m.id));
+    if (pending.length === 0) return;
+    const totalCoins = pending.reduce((sum, m) => sum + m.coins, 0);
+    const totalDiamonds = pending.reduce((sum, m) => sum + m.diamonds, 0);
+    const totalXp = pending.reduce((sum, m) => sum + m.xp, 0);
+    const nextState = {
+      ...mailboxState,
+      claimedMailIds: Array.from(new Set([...mailboxState.claimedMailIds, ...pending.map((m) => m.id)])),
+    };
+    setMailboxState(nextState);
+    saveLobbyMailboxState(nextState);
+    const res = onGrantLobbyReward?.({
+      coins: totalCoins,
+      diamonds: totalDiamonds,
+      xp: totalXp,
+      sourceLabel: `Correio (${pending.length} presentes)`,
+    });
+    showToast(res?.message || 'Todos os presentes foram resgatados!');
+  };
+
+  const handleRedeemCodiguin = (def: CodiguinDef): { ok: boolean; message: string } => {
+    if (mailboxState.redeemedCodes.includes(def.code)) {
+      return { ok: false, message: `Código ${def.code} já utilizado nesta conta.` };
+    }
+    const nextState = {
+      ...mailboxState,
+      redeemedCodes: [...mailboxState.redeemedCodes, def.code],
+    };
+    setMailboxState(nextState);
+    saveLobbyMailboxState(nextState);
+    const res = onGrantLobbyReward?.({
+      coins: def.coins,
+      diamonds: def.diamonds,
+      xp: def.xp,
+      unlockItemKey: def.unlockItemKey,
+      unlockItemLabel: def.unlockItemLabel,
+      sourceLabel: `Codiguin ${def.code}`,
+    });
+    const msg = res?.message || `Codiguin ${def.code} resgatado com sucesso!`;
+    showToast(msg);
+    return { ok: true, message: msg };
+  };
+
+  const handleToggleChristmasScene = () => {
+    const next = !christmasSceneEnabled;
+    setChristmasSceneEnabled(next);
+    onSetLobbyChristmasMode?.(next);
+    showToast(next ? 'Clima de Natal 3D ativado no Hangar!' : 'Clima de Natal 3D desativado.');
+  };
+
+  const handleCapturePhoto = () => {
+    const dataUrl = onCaptureLobbyPhoto?.();
+    if (!dataUrl) {
+      showToast('Não foi possível capturar a imagem 3D agora.');
+      return;
+    }
+    try {
+      const link = document.createElement('a');
+      link.href = dataUrl;
+      link.download = `mini-hero-pro-${(displayNick || 'heroi').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast('Foto do seu personagem salva em PNG!');
+    } catch {
+      showToast('Captura gerada com sucesso.');
+    }
+  };
+
+  const hideLobbyHud = activeTab === 'lobby' && photoMode;
+
   return (
     <div className="fixed inset-0 z-20 w-full max-w-full overflow-hidden pointer-events-none flex flex-col justify-between pt-[var(--sat)] pb-[var(--sab)] pl-[var(--sal)] pr-[var(--sar)]">
       {/* Crisp 60FPS Projected Native HTML Lobby Nameplates (Zero WebGL Blur) */}
-      {activeTab === 'lobby' && (
+      {activeTab === 'lobby' && !hideLobbyHud && (
         <div
           ref={onLobbyNameplateMount}
           className="fixed inset-0 z-10 pointer-events-none overflow-hidden"
@@ -517,6 +697,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
               </div>
               <span className="text-[9px] font-bold uppercase tracking-[1.2px] text-amber-300/90 mt-0.5 leading-none whitespace-nowrap">
                 {activeHeroName}
+                {localSquadReady ? ' · PRONTO' : ''}
               </span>
             </div>
           </div>
@@ -543,7 +724,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
       )}
 
       {/* Top Bar: Clean Hangar HUD on 'lobby', Navigation Strip on sub-tabs */}
-      {activeTab === 'lobby' ? (
+      {hideLobbyHud ? null : activeTab === 'lobby' ? (
         <header className="relative z-20 flex items-start justify-between gap-2 sm:gap-3 px-2.5 sm:px-5 pt-2.5 sm:pt-4 hud-contain">
           {/* Top Left: Real Avatar + Equipped Banner Profile Card + Quick Recharge (+) */}
           <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
@@ -840,6 +1021,71 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
               )}
             </button>
 
+            {/* Daily 7-Day Check-in Button */}
+            <button
+              type="button"
+              onClick={() => {
+                onUiClick();
+                setDailyCheckinOpen(true);
+              }}
+              title="Check-in Diário (7 Dias de Recompensas)"
+              className="relative w-9 h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 hover:border-amber-400/60 text-amber-300 flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <CalendarCheck2 className="w-4 h-4" />
+              {dailyCanClaim && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-mono-num font-black flex items-center justify-center leading-none">
+                  1
+                </span>
+              )}
+            </button>
+
+            {/* Global Leaderboard Button */}
+            <button
+              type="button"
+              onClick={() => {
+                onUiClick();
+                setLeaderboardOpen(true);
+              }}
+              title="Placar Global (Ranking de Patentes, Vitórias e Abates)"
+              className="w-9 h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 hover:border-amber-400/60 text-amber-300 flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <Trophy className="w-4 h-4" />
+            </button>
+
+            {/* Mailbox & Codiguin Button */}
+            <button
+              type="button"
+              onClick={() => {
+                onUiClick();
+                setMailboxInitialTab('mail');
+                setMailboxOpen(true);
+              }}
+              title="Correio Oficial & Resgate de Codiguin"
+              className="relative w-9 h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 hover:border-amber-400/60 text-sky-300 flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <Gift className="w-4 h-4" />
+              {unclaimedMailCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-slate-950 text-[10px] font-mono-num font-black flex items-center justify-center leading-none">
+                  {unclaimedMailCount}
+                </span>
+              )}
+            </button>
+
+            {/* Photo / Clean Lobby Mode Button */}
+            <button
+              type="button"
+              onClick={() => {
+                onUiClick();
+                setEmoteWheelOpen(false);
+                setModeDrawerOpen(false);
+                setPhotoMode(true);
+              }}
+              title="Modo Foto / Lobby Limpo (Ocultar menus e girar 360°)"
+              className="w-9 h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 hover:border-sky-400/60 text-slate-200 hover:text-sky-200 flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <Camera className="w-4 h-4" />
+            </button>
+
             {onOpenNotifications && (
               <button
                 type="button"
@@ -847,7 +1093,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   onUiClick();
                   onOpenNotifications();
                 }}
-                title="Correio & Notificações"
+                title="Notificações do Jogo"
                 className="relative w-9 h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 hover:border-amber-400/50 text-amber-300 flex items-center justify-center transition-colors cursor-pointer"
               >
                 <Mail className="w-4 h-4" />
@@ -971,7 +1217,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
       {/* Main Content Area */}
       <div className="relative flex-1 min-h-0 flex items-center justify-between px-2.5 sm:px-5 py-2 overflow-hidden">
         {/* HANGAR LOBBY HUD (Unobstructed 3D Hangar Center, Flex-Aligned Rails Never Collide with Header/Footer) */}
-        {activeTab === 'lobby' && (
+        {activeTab === 'lobby' && !hideLobbyHud && (
           <>
             {/* Left Vertical Hangar Navigation Stack */}
             <aside className="pointer-events-auto flex flex-col gap-1.5 sm:gap-2 w-[104px] sm:w-[132px] z-10 hud-contain">
@@ -3172,7 +3418,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
       )}
 
       {/* Bottom Hangar Action Bar (Lobby Tab Only) */}
-      {activeTab === 'lobby' && (
+      {activeTab === 'lobby' && !hideLobbyHud && (
         <footer className="relative z-10 flex items-end justify-between gap-2.5 sm:gap-3 px-2.5 sm:px-5 pb-2.5 sm:pb-4 hud-contain">
           {/* Bottom Left: Hangar Status Hint + Quick Emotes Wheel + Squad Quick Strip */}
           <div className="pointer-events-auto relative flex flex-wrap items-center gap-1.5 sm:gap-2 max-w-[64%] min-w-0">
@@ -3286,45 +3532,92 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
               </div>
             )}
 
+            <div className="inline-flex items-center gap-1 rounded-lg bg-[#0f141e]/94 border border-white/14 p-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onUiClick();
+                  onTriggerHeroPose?.();
+                }}
+                className="px-2.5 py-1.5 rounded-md hover:bg-[#192336] text-slate-300 hover:text-amber-200 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer truncate"
+                title="Arraste o personagem para girar em 360° ou toque para pose"
+              >
+                360° · Pose
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onUiClick();
+                  onAdjustLobbyZoom?.(-0.35);
+                }}
+                className="w-7 h-7 rounded-md hover:bg-[#192336] text-sky-300 flex items-center justify-center cursor-pointer transition-colors"
+                title="Aproximar câmera na arma/herói"
+                aria-label="Zoom +"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onUiClick();
+                  onAdjustLobbyZoom?.(0.35);
+                }}
+                className="w-7 h-7 rounded-md hover:bg-[#192336] text-sky-300 flex items-center justify-center cursor-pointer transition-colors"
+                title="Afastar câmera do hangar"
+                aria-label="Zoom -"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onUiClick();
+                  handleToggleChristmasScene();
+                }}
+                className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer transition-colors ${
+                  christmasSceneEnabled
+                    ? 'bg-sky-500/25 text-sky-200'
+                    : 'hover:bg-[#192336] text-slate-400'
+                }`}
+                title={christmasSceneEnabled ? 'Clima de Natal 3D Ativo (toque para desligar)' : 'Ativar Clima de Natal 3D'}
+                aria-label="Clima de Natal 3D"
+              >
+                <Snowflake className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => {
                 onUiClick();
-                onTriggerHeroPose?.();
+                setSquadTeamOpen(true);
               }}
-              className="px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-lg bg-[#0f141e]/94 hover:bg-[#192336] border border-white/14 text-slate-300 hover:text-amber-200 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer truncate"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                localSquadReady
+                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200 hover:bg-emerald-500/30'
+                  : 'bg-[#0f141e]/94 hover:bg-[#192336] border-sky-400/40 text-sky-200'
+              }`}
+              title="Painel do Esquadrão · Marcar Pronto & Código de Equipe"
             >
-              Hangar 3D · Arraste para girar
+              <Users className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                Equipe ({1 + squadFriends.length}/4){localSquadReady ? ' · Pronto' : ''}
+              </span>
             </button>
 
-            {squadFriends.length > 0 && (
-              <div className="flex items-center gap-1.5 bg-[#0f141e]/94 border border-sky-400/35 rounded-lg px-2.5 py-1.5">
-                <Users className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                <span className="text-[11px] font-bold text-sky-200">
-                  Squad ({1 + squadFriends.length}/4)
-                </span>
-                {squadFriends.map((ally) => (
-                  <span
-                    key={ally.id}
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/20 text-[10px] font-semibold text-white"
-                  >
-                    {ally.verified && <VerifiedVBadge size="xs" />}
-                    <span className="truncate max-w-[70px]">{ally.nick}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onUiClick();
-                        onKickSquadMember(ally.playerId || ally.id);
-                      }}
-                      title="Remover do esquadrão"
-                      className="text-slate-300 hover:text-rose-300 cursor-pointer"
-                    >
-                      <X className="w-2.5 h-2.5" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                onUiClick();
+                setMailboxInitialTab('codiguin');
+                setMailboxOpen(true);
+              }}
+              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-[#0f141e]/94 hover:bg-[#192336] border border-amber-400/35 hover:border-amber-400 text-amber-300 text-xs font-bold transition-colors cursor-pointer"
+              title="Resgatar Codiguin promocional no Lobby"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>Codiguin</span>
+            </button>
 
             <button
               type="button"
@@ -3775,6 +4068,93 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
         onOpenCloudAuth={() => setCloudModalOpen(true)}
         onUiClick={onUiClick}
       />
+
+      {dailyCheckinOpen && (
+        <DailyCheckinModal
+          checkinState={checkinState}
+          onClaimToday={handleClaimDailyToday}
+          onClose={() => setDailyCheckinOpen(false)}
+          onUiClick={onUiClick}
+        />
+      )}
+
+      {leaderboardOpen && (
+        <LobbyLeaderboardModal
+          localPlayerId={_localPlayerId || 'MHP-PLAYER'}
+          localNick={displayNick}
+          localLevel={passLevel}
+          localRp={currentRp}
+          localWins={inventory.st.w}
+          localKills={inventory.st.k}
+          localMatches={inventory.st.p}
+          localVerified={Boolean(loadout.vf)}
+          onlinePlayers={onlinePlayers}
+          onOpenCloudLogin={() => setCloudModalOpen(true)}
+          onClose={() => setLeaderboardOpen(false)}
+          onUiClick={onUiClick}
+        />
+      )}
+
+      {mailboxOpen && (
+        <MailboxCodiguinModal
+          mailboxState={mailboxState}
+          initialTab={mailboxInitialTab}
+          onClaimMail={handleClaimMailItem}
+          onClaimAllMail={handleClaimAllMail}
+          onRedeemCodiguin={handleRedeemCodiguin}
+          onClose={() => setMailboxOpen(false)}
+          onUiClick={onUiClick}
+        />
+      )}
+
+      {squadTeamOpen && (
+        <SquadTeamModal
+          localPlayerId={_localPlayerId || 'MHP-PLAYER'}
+          localNick={displayNick}
+          localLevel={passLevel}
+          localHeroLabel={activeHeroName}
+          localReady={localSquadReady}
+          squadFriends={squadFriends}
+          squadLeaderId={_squadLeaderId ?? null}
+          onToggleLocalReady={() => {
+            const nextReady = !localSquadReady;
+            setLocalSquadReady(nextReady);
+            if (nextReady) {
+              onTriggerHeroPose?.();
+              showToast('Você está PRONTO para a partida!');
+            }
+          }}
+          onJoinByTeamCode={(code) =>
+            onJoinByTeamCode
+              ? onJoinByTeamCode(code)
+              : { ok: false, message: 'Conexão multiplayer indisponível no momento.' }
+          }
+          onKickSquadMember={onKickSquadMember}
+          onOpenFriends={onOpenFriends}
+          onCopyInviteLink={onCopyInviteLink}
+          onClose={() => setSquadTeamOpen(false)}
+          onUiClick={onUiClick}
+        />
+      )}
+
+      {hideLobbyHud && (
+        <LobbyPhotoModeDock
+          christmasEnabled={christmasSceneEnabled}
+          onRotateLeft={() => onRotateLobbyHero?.(-0.65)}
+          onRotateRight={() => onRotateLobbyHero?.(0.65)}
+          onZoomIn={() => onAdjustLobbyZoom?.(-0.35)}
+          onZoomOut={() => onAdjustLobbyZoom?.(0.35)}
+          onResetCamera={() => {
+            onResetLobbyCamera?.();
+            onTriggerHeroPose?.();
+          }}
+          onTriggerPose={() => onTriggerHeroPose?.()}
+          onToggleChristmas={handleToggleChristmasScene}
+          onCapturePhoto={handleCapturePhoto}
+          onExitPhotoMode={() => setPhotoMode(false)}
+          onUiClick={onUiClick}
+        />
+      )}
     </div>
   );
 });

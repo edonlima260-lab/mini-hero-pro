@@ -20,6 +20,7 @@ import {
   RankTierInfo,
   SavedHudSlot,
   SavedHudSlotId,
+  VendingShopItemHud,
   WeaponDef,
   WeaponSkinDef,
   WeeklyMissionProgress,
@@ -1497,7 +1498,58 @@ export const TIME_PRESETS: [string, number][] = [
   ['Ciclo 24h', 0],
 ];
 
-export const WEATHER_PRESETS = ['Limpo', 'Nublado', 'Chuvoso'];
+export const WEATHER_PRESETS = [
+  'Dia Tropical MAX',
+  'Pôr do Sol MAX',
+  'Tempestade',
+  'Neblina Tática',
+  'Neve & Geada',
+];
+
+export const VENDING_SHOP_ITEMS: VendingShopItemHud[] = [
+  {
+    id: 'vest3',
+    name: 'Colete Blindado Nv.3',
+    detail: 'Restaura 100% do colete + blindagem reforçada',
+    cost: 200,
+    accent: '#38bdf8',
+  },
+  {
+    id: 'medkit2',
+    name: 'Kit Médico Tático x2',
+    detail: '+2 Kits Médicos imediatos na mochila',
+    cost: 150,
+    accent: '#10b981',
+  },
+  {
+    id: 'gloo3',
+    name: 'Parede de Gelo x3',
+    detail: '+3 Paredes de Gelo para cobertura rápida',
+    cost: 180,
+    accent: '#22d3ee',
+  },
+  {
+    id: 'ammo_pack',
+    name: 'Pacote de Munição MAX',
+    detail: '+120 munições para a arma equipada',
+    cost: 120,
+    accent: '#f59e0b',
+  },
+  {
+    id: 'frags2',
+    name: 'Kit Granada & Fumaça',
+    detail: '+2 Granadas de Fragmentação + 2 Fumaças',
+    cost: 140,
+    accent: '#f97316',
+  },
+  {
+    id: 'uav_drone',
+    name: 'Drone Scanner UAV',
+    detail: '+1 Drone tático para revelar inimigos',
+    cost: 250,
+    accent: '#a855f7',
+  },
+];
 
 // Loja — Heróis 3D GLB + Arsenal Evolutivo HDR + Skins Realistas + 13 Paraquedas Reais
 export const SHOP_CATALOG: Record<string, [number, 'g' | 'd']> = {
@@ -2337,6 +2389,7 @@ export const DEFAULT_LOADOUT: LoadoutConfig = {
   unityPostProcess: !isCoarsePointer,
   unityBloom: !isCoarsePointer,
   unityReflections: true,
+  maxGraphics: true,
   sens: 1,
   sensFirstPerson: 1,
   sensThirdPerson: 1,

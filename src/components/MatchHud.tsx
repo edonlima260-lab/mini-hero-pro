@@ -85,6 +85,7 @@ import {
   HudSnapshot,
   KillFeedItem,
   LoadoutConfig,
+  VendingShopItemHud,
 } from '../game/types';
 import { BannerPlate } from './BannerPlate';
 import { FloatingDamageLayer } from './FloatingDamageLayer';
@@ -219,6 +220,8 @@ interface MatchHudProps {
   onPlayEmote?: (id: EmoteId) => void;
   onPeek?: (dir: -1 | 0 | 1) => void;
   onHoldBreath?: (active: boolean) => void;
+  onBuyVendingItem?: (itemId: VendingShopItemHud['id']) => boolean | void;
+  onCloseVending?: () => void;
 }
 
 export const MatchHud: React.FC<MatchHudProps> = React.memo(({
@@ -296,6 +299,8 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
   onPlayEmote,
   onPeek,
   onHoldBreath,
+  onBuyVendingItem,
+  onCloseVending,
 }) => {
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const teammateOverlayRef = useRef<HTMLDivElement | null>(null);
@@ -1600,6 +1605,15 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                     {hud.weatherLabel}
                     {hud.visibilityPct < 95 ? ` · ${hud.visibilityPct}%` : ''}
                   </span>
+                  {!hud.clash?.active && typeof hud.matchTokens === 'number' && (
+                    <>
+                      <span className="text-white/20">|</span>
+                      <span className="inline-flex items-center gap-1 text-amber-300 font-bold whitespace-nowrap" title="Moedas FF para Máquina de Venda">
+                        <Coins className="w-3 h-3 shrink-0" />
+                        {hud.matchTokens}
+                      </span>
+                    </>
+                  )}
                   <span className="text-white/20">|</span>
                   <span className={`whitespace-nowrap ${hud.outsideZone ? 'text-red-400 font-bold' : 'text-emerald-300'}`}>
                     {hud.outsideZone
@@ -3813,6 +3827,107 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
           </div>
         );
       })()}
+
+      {/* Jump Pad (Catapulta) Flight Indicator */}
+      {hud.jumpPadFlying && !hud.paused && (
+        <div className="pointer-events-none fixed top-24 left-1/2 -translate-x-1/2 z-[28]">
+          <div className="px-4 py-1.5 rounded-lg bg-[#081322]/90 border border-cyan-400/70 text-cyan-200 text-xs font-extrabold uppercase tracking-widest flex items-center gap-2 shadow-lg">
+            <Zap className="w-4 h-4 text-amber-400" />
+            <span>Catapulta Ativa · Voo Tático</span>
+          </div>
+        </div>
+      )}
+
+      {/* In-Match FF Vending Machine Kiosk Modal */}
+      {hud.vendingOpen && !hud.paused && hud.vendingItems && (
+        <div
+          data-hud-interactive="true"
+          onPointerDown={(e) => e.stopPropagation()}
+          className="pointer-events-auto fixed inset-0 z-[36] bg-black/75 flex items-center justify-center p-3 sm:p-5"
+        >
+          <div className="w-full max-w-2xl bg-[#09101d] border border-sky-400/60 rounded-xl overflow-hidden shadow-2xl flex flex-col max-h-[85dvh]">
+            <div className="flex items-center justify-between gap-3 px-4 py-3 bg-[#0e192d] border-b border-sky-400/30">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <ShoppingBag className="w-5 h-5 text-sky-400 shrink-0" />
+                  <h3 className="font-display text-base sm:text-lg font-extrabold text-white tracking-wide uppercase truncate">
+                    Máquina de Venda FF · {hud.vendingLocationName || 'Ilha'}
+                  </h3>
+                </div>
+                <p className="text-[11px] text-slate-300 mt-0.5">
+                  Ganhe Moedas FF eliminando inimigos (+150) e sobrevivendo na ilha.
+                </p>
+              </div>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/50 text-amber-300 font-mono-num font-extrabold text-sm">
+                  <Coins className="w-4 h-4" />
+                  <span>{hud.matchTokens ?? 0}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUiClick?.();
+                    onCloseVending?.();
+                  }}
+                  className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                  aria-label="Fechar Máquina de Venda"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-3 sm:p-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5 overflow-y-auto">
+              {hud.vendingItems.map((item) => {
+                const canAfford = (hud.matchTokens ?? 0) >= item.cost;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={!canAfford}
+                    onClick={() => {
+                      onUiClick?.();
+                      onBuyVendingItem?.(item.id);
+                    }}
+                    className={`text-left p-3 rounded-xl border transition-all flex items-center justify-between gap-3 ${
+                      canAfford
+                        ? 'bg-[#101c31] border-white/15 hover:border-sky-400/70 hover:bg-[#14233d] cursor-pointer'
+                        : 'bg-[#0b1322] border-white/5 opacity-50 cursor-not-allowed'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-extrabold text-white truncate" style={{ color: item.accent }}>
+                        {item.name}
+                      </div>
+                      <div className="text-[11px] text-slate-300 mt-0.5 leading-snug">
+                        {item.detail}
+                      </div>
+                    </div>
+                    <div className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-300 font-mono-num text-xs font-extrabold">
+                      <Coins className="w-3.5 h-3.5" />
+                      <span>{item.cost}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="px-4 py-2.5 bg-[#070d18] border-t border-white/10 flex items-center justify-between text-[11px] text-slate-400">
+              <span>Pressione {formatKeyLabel(loadout.keybinds.interact)} ou clique em Fechar para voltar ao combate</span>
+              <button
+                type="button"
+                onClick={() => {
+                  onUiClick?.();
+                  onCloseVending?.();
+                }}
+                className="px-3.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs cursor-pointer"
+              >
+                Voltar ao Combate
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 4v4 Weapon & Gear Shop Modal */}
       {hud.clash?.active && hud.clash.shopOpen && !hud.paused && (() => {

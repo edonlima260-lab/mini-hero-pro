@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import type { BakedUnityCharacterMaps } from './unityCharacterBaker';
 
-/** Shared live weather uniform driven by GameEngine so characters glisten realistically in rain */
+/** Shared live weather uniforms driven by GameEngine so characters & terrain react dynamically to rain, snow/frost & MAX vibrancy */
 export const unityCharacterWeatherUniforms = {
   uRainWetness: { value: 0.0 },
+  uSnowCover: { value: 0.0 },
+  uMaxVibrancy: { value: 1.0 },
 };
 
 export interface WebGLFloatTextureSupport {
@@ -533,6 +535,8 @@ export function upgradeToGtaCharacterMaterial(
     shader.uniforms.uGtaArmored = { value: armoredFlag };
     shader.uniforms.uGtaLeather = { value: leatherFlag };
     shader.uniforms.uRainWetness = unityCharacterWeatherUniforms.uRainWetness;
+    shader.uniforms.uSnowCover = unityCharacterWeatherUniforms.uSnowCover;
+    shader.uniforms.uMaxVibrancy = unityCharacterWeatherUniforms.uMaxVibrancy;
 
     shader.fragmentShader =
       `
@@ -540,6 +544,8 @@ export function upgradeToGtaCharacterMaterial(
       uniform float uGtaArmored;
       uniform float uGtaLeather;
       uniform float uRainWetness;
+      uniform float uSnowCover;
+      uniform float uMaxVibrancy;
       ` + shader.fragmentShader;
 
     // 1. Live Rain Wetness + Per-Pixel Skin/Leather/Cloth Micro-Roughness Refinement
@@ -586,15 +592,26 @@ export function upgradeToGtaCharacterMaterial(
           gl_FragColor.rgb += vec3(0.16, 0.13, 0.11) * pow(1.0 - ndotv, 3.6) * (0.35 + 0.65 * gtaLuma);
         }
 
-        // Key Rim + Cool Sky Grazing Fill + Wet Rain Specular Rim
+        // Key Rim + Cool Sky Grazing Fill + Wet Rain Specular Rim + Free Fire MAX Clarity Boost
         float upMask = smoothstep(-0.25, 0.85, nView.y);
+        float maxBoost = clamp(uMaxVibrancy, 0.85, 1.35);
         vec3 rimColor = mix(vec3(0.48, 0.74, 1.0), vec3(1.0, 0.91, 0.76), upMask * 0.62);
-        float rimStrength = (mix(0.26, 0.46, uGtaArmored) + uGtaLeather * 0.10 + clamp(uRainWetness, 0.0, 1.0) * 0.28) * (0.35 + 0.65 * gtaLuma);
+        float rimStrength = (mix(0.28, 0.50, uGtaArmored) + uGtaLeather * 0.12 + clamp(uRainWetness, 0.0, 1.0) * 0.30) * (0.35 + 0.65 * gtaLuma) * maxBoost;
         gl_FragColor.rgb += rimColor * fresnelRim * rimStrength * (0.4 + 0.6 * upMask);
 
-        // Subtle lower-hemisphere grounded ambient occlusion
-        float groundCavity = mix(0.89, 1.03, smoothstep(-0.65, 0.45, nView.y));
+        // Frost dusting on upward-facing helmet/shoulders/gear during Neve & Geada climate
+        float charSnow = clamp(uSnowCover, 0.0, 1.0) * smoothstep(0.48, 0.92, nView.y) * (1.0 - gtaSkinMask * 0.85);
+        if (charSnow > 0.01) {
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.86, 0.92, 0.98), charSnow * 0.44);
+        }
+
+        // Subtle lower-hemisphere grounded ambient occlusion + MAX micro-saturation clarity
+        float groundCavity = mix(0.89, 1.04, smoothstep(-0.65, 0.45, nView.y));
         gl_FragColor.rgb *= groundCavity;
+        if (maxBoost > 1.02) {
+          float cLum = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+          gl_FragColor.rgb = mix(vec3(cLum), gl_FragColor.rgb, 1.08);
+        }
       }
       #include <dithering_fragment>
       `,

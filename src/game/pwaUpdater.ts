@@ -45,10 +45,21 @@ export interface AppUpdateState {
   lastCheckedAt: number | null;
 }
 
+export interface PostUpdateLaunchInfo {
+  version: string;
+  buildId: string | null;
+}
+
 const INSTALLED_VERSION_KEY = 'mhp_installed_app_version';
 const INSTALLED_BUILD_KEY = 'mhp_installed_build_id';
 const APPLIED_STAMP_KEY = 'mhp_auto_applied_build';
+const APPLIED_VERSION_KEY = 'mhp_auto_applied_version';
+const APPLIED_BUILD_KEY = 'mhp_auto_applied_build_id';
 const APPLIED_TS_KEY = 'mhp_auto_applied_ts';
+const POST_UPDATE_LAUNCH_KEY = 'mhp_post_update_launch';
+
+const RECENTLY_APPLIED_WINDOW_MS = 120_000;
+const SW_COOLDOWN_WINDOW_MS = 20_000;
 
 function parseSemverTuple(raw: string | null | undefined): [number, number, number] | null {
   if (!raw) return null;
@@ -75,10 +86,94 @@ export function detectStandalonePwa(): boolean {
   );
 }
 
+function getRecentlyAppliedInfo(): {
+  ts: number;
+  stamp: string | null;
+  version: string | null;
+  buildId: string | null;
+} | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const rawTs = sessionStorage.getItem(APPLIED_TS_KEY);
+    if (!rawTs) return null;
+    const ts = Number(rawTs);
+    if (!Number.isFinite(ts) || Date.now() - ts > RECENTLY_APPLIED_WINDOW_MS) {
+      return null;
+    }
+    return {
+      ts,
+      stamp: sessionStorage.getItem(APPLIED_STAMP_KEY),
+      version: sessionStorage.getItem(APPLIED_VERSION_KEY),
+      buildId: sessionStorage.getItem(APPLIED_BUILD_KEY),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function wasRecentlyApplied(candidateVersion: string | null | undefined, candidateBuildId: string | null | undefined): boolean {
+  const info = getRecentlyAppliedInfo();
+  if (!info) return false;
+
+  const cleanVer = candidateVersion?.trim() || null;
+  const cleanBuild = candidateBuildId?.trim() || null;
+
+  // Within the first 20s immediately after permitting an update, avoid re-opening the modal
+  // for the same update package so the game always boots cleanly.
+  if (Date.now() - info.ts < SW_COOLDOWN_WINDOW_MS) {
+    if (!cleanVer && !cleanBuild) return true;
+  }
+  if (cleanBuild && info.buildId && cleanBuild === info.buildId) {
+    return true;
+  }
+  if (cleanVer && info.version && cleanVer === info.version) {
+    return true;
+  }
+  if (cleanVer && cleanBuild && info.stamp === `ver_${cleanVer}_${cleanBuild}`) {
+    return true;
+  }
+  return false;
+}
+
+export function consumePostUpdateLaunch(): PostUpdateLaunchInfo | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('_v')) {
+      url.searchParams.delete('_v');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    }
+  } catch {
+    // ignore URL cleanup errors
+  }
+
+  try {
+    const raw = sessionStorage.getItem(POST_UPDATE_LAUNCH_KEY);
+    if (!raw) return null;
+    sessionStorage.removeItem(POST_UPDATE_LAUNCH_KEY);
+    const parsed = JSON.parse(raw) as { version?: string; buildId?: string | null; ts?: number };
+    if (typeof parsed?.ts === 'number' && Date.now() - parsed.ts > RECENTLY_APPLIED_WINDOW_MS) {
+      return null;
+    }
+    return {
+      version: typeof parsed?.version === 'string' && parsed.version.trim() ? parsed.version.trim() : APP_VERSION,
+      buildId: typeof parsed?.buildId === 'string' && parsed.buildId.trim() ? parsed.buildId.trim() : null,
+    };
+  } catch {
+    try {
+      sessionStorage.removeItem(POST_UPDATE_LAUNCH_KEY);
+    } catch {
+      // ignore
+    }
+    return null;
+  }
+}
+
 let updateSwCallback: ((reloadPage?: boolean) => Promise<void>) | null = null;
 let swRegistrationRef: ServiceWorkerRegistration | null = null;
 let initialized = false;
 let userPermittedActivation = false;
+let reloadTriggered = false;
 
 const listeners = new Set<(state: AppUpdateState) => void>();
 
@@ -105,6 +200,18 @@ function emit(): void {
       // ignore subscriber errors
     }
   });
+}
+
+function triggerSinglePostUpdateReload(targetVersion: string): void {
+  if (reloadTriggered || typeof window === 'undefined') return;
+  reloadTriggered = true;
+  try {
+    const nextUrl = new URL(window.location.href);
+    nextUrl.searchParams.set('_v', `${targetVersion}_${Date.now()}`);
+    window.location.replace(nextUrl.toString());
+  } catch {
+    window.location.reload();
+  }
 }
 
 export function getAppUpdateState(): AppUpdateState {
@@ -156,6 +263,20 @@ export function notifyServerVersionDetected(payload: {
 }): void {
   const nextVer = typeof payload.appVersion === 'string' && payload.appVersion.trim() ? payload.appVersion.trim() : null;
   const nextBuildId = typeof payload.buildId === 'string' && payload.buildId.trim() ? payload.buildId.trim() : null;
+
+  if (wasRecentlyApplied(nextVer, nextBuildId)) {
+    state = {
+      ...state,
+      latestVersion: nextVer || state.latestVersion,
+      latestBuildId: nextBuildId || state.latestBuildId,
+      updateAvailable: false,
+      promptOpen: false,
+      lastCheckedAt: Date.now(),
+    };
+    emit();
+    return;
+  }
+
   const semverOutdated = isVersionNewer(APP_VERSION, nextVer);
 
   let storedBuildDiffers = false;
@@ -202,8 +323,9 @@ export async function checkForAppUpdate(options?: { openPromptIfAvailable?: bool
     }
     const manifest = await fetchUpdateManifest();
     if (manifest) {
-      const semverOutdated = isVersionNewer(APP_VERSION, manifest.appVersion);
-      const hasUpdate = Boolean(state.swUpdateReady || semverOutdated);
+      const suppressed = wasRecentlyApplied(manifest.appVersion, manifest.buildId);
+      const semverOutdated = !suppressed && isVersionNewer(APP_VERSION, manifest.appVersion);
+      const hasUpdate = !suppressed && Boolean(state.swUpdateReady || semverOutdated);
       state = {
         ...state,
         checking: false,
@@ -211,7 +333,7 @@ export async function checkForAppUpdate(options?: { openPromptIfAvailable?: bool
         latestBuildId: manifest.buildId,
         manifest,
         updateAvailable: hasUpdate,
-        promptOpen: hasUpdate && (options?.openPromptIfAvailable || !state.dismissed) ? true : state.promptOpen,
+        promptOpen: hasUpdate && (options?.openPromptIfAvailable || !state.dismissed) ? true : false,
         lastCheckedAt: Date.now(),
       };
       emit();
@@ -244,6 +366,10 @@ export function initPwaUpdater(): void {
     updateSwCallback = registerSW({
       immediate: true,
       onNeedRefresh() {
+        // Avoid re-prompting immediately after the user just allowed and applied an update
+        if (wasRecentlyApplied(state.latestVersion, state.latestBuildId)) {
+          return;
+        }
         state = {
           ...state,
           swUpdateReady: true,
@@ -254,6 +380,19 @@ export function initPwaUpdater(): void {
         emit();
         void fetchUpdateManifest().then((manifest) => {
           if (manifest) {
+            if (wasRecentlyApplied(manifest.appVersion, manifest.buildId)) {
+              state = {
+                ...state,
+                manifest,
+                latestVersion: manifest.appVersion || state.latestVersion,
+                latestBuildId: manifest.buildId || state.latestBuildId,
+                swUpdateReady: false,
+                updateAvailable: false,
+                promptOpen: false,
+              };
+              emit();
+              return;
+            }
             state = {
               ...state,
               manifest,
@@ -286,9 +425,7 @@ export function initPwaUpdater(): void {
   if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!userPermittedActivation) return;
-      const nextUrl = new URL(window.location.href);
-      nextUrl.searchParams.set('_v', `${state.latestVersion || APP_VERSION}_${Date.now()}`);
-      window.location.replace(nextUrl.toString());
+      triggerSinglePostUpdateReload(state.latestVersion || APP_VERSION);
     });
   }
 
@@ -350,7 +487,7 @@ export async function applyPermittedAppUpdate(
     });
 
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = window.setTimeout(() => controller?.abort(), 5000);
+    const timer = window.setTimeout(() => controller?.abort(), 4500);
     try {
       const sep = file.path.includes('?') ? '&' : '?';
       const bustUrl = `${file.path}${sep}_upd=${encodeURIComponent(manifest?.buildId || String(Date.now()))}`;
@@ -396,12 +533,19 @@ export async function applyPermittedAppUpdate(
   const targetVersion = manifest?.appVersion || state.latestVersion || APP_VERSION;
   const targetBuildId = manifest?.buildId || state.latestBuildId || `ts_${Date.now()}`;
   const stamp = `ver_${targetVersion}_${targetBuildId}`;
+  const nowTs = Date.now();
 
   try {
     localStorage.setItem(INSTALLED_VERSION_KEY, targetVersion);
     localStorage.setItem(INSTALLED_BUILD_KEY, targetBuildId);
     sessionStorage.setItem(APPLIED_STAMP_KEY, stamp);
-    sessionStorage.setItem(APPLIED_TS_KEY, String(Date.now()));
+    sessionStorage.setItem(APPLIED_VERSION_KEY, targetVersion);
+    sessionStorage.setItem(APPLIED_BUILD_KEY, targetBuildId);
+    sessionStorage.setItem(APPLIED_TS_KEY, String(nowTs));
+    sessionStorage.setItem(
+      POST_UPDATE_LAUNCH_KEY,
+      JSON.stringify({ version: targetVersion, buildId: targetBuildId, ts: nowTs }),
+    );
   } catch {
     // ignore storage errors
   }
@@ -425,12 +569,12 @@ export async function applyPermittedAppUpdate(
     totalBytes,
   });
 
-  // Activate waiting service worker if available, otherwise reload cleanly with cache bust
+  // Activate waiting service worker without forcing duplicate reload inside registerSW
   if (updateSwCallback && state.swUpdateReady) {
     try {
-      await updateSwCallback(true);
+      await updateSwCallback(false);
     } catch {
-      // continue to explicit navigation fallback
+      // continue to explicit navigation
     }
   } else if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
     try {
@@ -452,22 +596,31 @@ export async function applyPermittedAppUpdate(
   emitProgress({
     stage: 'reloading',
     percent: 100,
-    currentFileLabel: 'Atualização concluída! Reiniciando o jogo…',
+    currentFileLabel: 'Atualização concluída! Iniciando o jogo normalmente…',
     completedFiles: totalFiles,
     totalFiles,
     downloadedBytes: totalBytes,
     totalBytes,
   });
 
-  await new Promise((resolve) => window.setTimeout(resolve, 420));
+  await new Promise((resolve) => window.setTimeout(resolve, 260));
 
-  try {
-    const nextUrl = new URL(window.location.href);
-    nextUrl.searchParams.set('_v', `${targetVersion}_${Date.now()}`);
-    window.location.replace(nextUrl.toString());
-  } catch {
-    window.location.reload();
-  }
+  // Trigger one clean reload so the freshly downloaded assets take effect immediately
+  triggerSinglePostUpdateReload(targetVersion);
+
+  // Fallback safeguard: if a sandboxed WebView delays or blocks navigation, close modal and boot normally
+  await new Promise((resolve) => window.setTimeout(resolve, 900));
+  state = {
+    ...state,
+    currentVersion: targetVersion,
+    latestVersion: targetVersion,
+    latestBuildId: targetBuildId,
+    swUpdateReady: false,
+    updateAvailable: false,
+    promptOpen: false,
+    dismissed: false,
+  };
+  emit();
 }
 
 export function getFallbackHighlights(): string[] {

@@ -95,6 +95,10 @@ export class LobbyHangarStage {
   private targetParallaxX = 0;
   private targetParallaxY = 0;
 
+  private readonly christmasDecorGroup = new THREE.Group();
+  private christmasEnabled = true;
+  private zoomOffset = 0;
+  private targetZoomOffset = 0;
   private readonly disposableGeometries: THREE.BufferGeometry[] = [];
   private readonly disposableMaterials: THREE.Material[] = [];
   private readonly disposableTextures: THREE.Texture[] = [];
@@ -707,8 +711,56 @@ void main(){
           tree.add(bulb);
         }
 
-        this.group.add(tree);
+        this.christmasDecorGroup.add(tree);
       }
+
+      // Festive 3D wrapped gift boxes stacked near the foreground pine trees (multi-part box + cross ribbons)
+      const giftBoxGeo = this.trackGeo(new THREE.BoxGeometry(0.46, 0.38, 0.46));
+      const ribbonXGeo = this.trackGeo(new THREE.BoxGeometry(0.49, 0.40, 0.08));
+      const ribbonZGeo = this.trackGeo(new THREE.BoxGeometry(0.08, 0.40, 0.49));
+      const bowGeo = this.trackGeo(new THREE.TorusGeometry(0.075, 0.025, 6, 10));
+      const giftWrapMats = [
+        this.trackMat(new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.48, metalness: 0.12 })),
+        this.trackMat(new THREE.MeshStandardMaterial({ color: 0x059669, roughness: 0.52, metalness: 0.1 })),
+        this.trackMat(new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.46, metalness: 0.16 })),
+      ];
+      const ribbonGoldMat = this.trackMat(
+        new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.25, metalness: 0.72 }),
+      );
+      const giftSpots: [number, number, number, number, number][] = [
+        [-4.55, -3.55, 1.0, 0.35, 0],
+        [-4.02, -3.22, 0.78, -0.45, 1],
+        [-4.35, -3.38, 0.62, 0.2, 2],
+        [5.25, -3.75, 1.05, -0.3, 1],
+        [4.72, -3.42, 0.82, 0.5, 0],
+      ];
+      for (let gIdx = 0; gIdx < giftSpots.length; gIdx++) {
+        const [gx, gz, gScale, gRot, matIdx] = giftSpots[gIdx];
+        const gift = new THREE.Group();
+        gift.position.set(gx, gIdx === 2 ? 0.38 : 0, gz);
+        gift.rotation.y = gRot;
+        gift.scale.setScalar(gScale);
+        const body = new THREE.Mesh(giftBoxGeo, giftWrapMats[matIdx]);
+        body.position.y = 0.19;
+        gift.add(body);
+        const rx = new THREE.Mesh(ribbonXGeo, ribbonGoldMat);
+        rx.position.y = 0.19;
+        gift.add(rx);
+        const rz = new THREE.Mesh(ribbonZGeo, ribbonGoldMat);
+        rz.position.y = 0.19;
+        gift.add(rz);
+        const bowL = new THREE.Mesh(bowGeo, ribbonGoldMat);
+        bowL.position.set(-0.06, 0.41, 0);
+        bowL.rotation.y = 0.4;
+        gift.add(bowL);
+        const bowR = new THREE.Mesh(bowGeo, ribbonGoldMat);
+        bowR.position.set(0.06, 0.41, 0);
+        bowR.rotation.y = -0.4;
+        gift.add(bowR);
+        this.christmasDecorGroup.add(gift);
+      }
+
+      this.group.add(this.christmasDecorGroup);
     }
 
     // 4c. Frost-Tipped Living Perimeter Airfield Grass (1 single InstancedMesh draw call, GPU animated!)
@@ -1838,15 +1890,17 @@ void main(){
       trailAttr.needsUpdate = true;
     }
 
-    // 8. Hero-close framing in lobby & Split-Screen Armory showcase modes
+    // 8. Hero-close framing in lobby & Split-Screen Armory showcase modes + smooth interactive zoom
+    this.zoomOffset = THREE.MathUtils.damp(this.zoomOffset, this.targetZoomOffset, 9.0, safeDt);
     const squadPull =
       this.cameraLayoutMode === 'lobby' ? (squadCount === 0 ? 0 : squadCount === 1 ? 0.95 : 1.75) : 0;
     const isDesktopWide = typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
-    let targetCamX = 0.08 + driftX * 0.16 - squadPull * 0.42;
-    let targetCamY = 1.64 + driftY * 0.1 + squadPull * 0.18;
-    let targetCamZ = 3.55 + squadPull * 1.15;
+    const zoomFactor = this.cameraLayoutMode === 'lobby' ? this.zoomOffset : 0;
+    let targetCamX = 0.08 + driftX * 0.16 - squadPull * 0.42 - zoomFactor * 0.18;
+    let targetCamY = 1.64 + driftY * 0.1 + squadPull * 0.18 + zoomFactor * 0.14;
+    let targetCamZ = Math.max(1.85, 3.55 + squadPull * 1.15 + zoomFactor * 1.15);
     let targetLookX = 0.72 - squadPull * 0.34;
-    let targetLookY = 1.24 + squadPull * 0.06;
+    let targetLookY = 1.24 + squadPull * 0.06 - zoomFactor * 0.08;
 
     if (this.cameraLayoutMode === 'armory_hero') {
       // Shift look target rightward on desktop so the 3D Hero sits cleanly centered in the LEFT 60% showcase
@@ -1884,6 +1938,30 @@ void main(){
 
   public setCameraLayoutMode(mode: LobbyCameraMode): void {
     this.cameraLayoutMode = mode;
+  }
+
+  public adjustZoom(delta: number): void {
+    this.targetZoomOffset = THREE.MathUtils.clamp(this.targetZoomOffset + delta, -1.25, 1.15);
+  }
+
+  public setZoom(level: number): void {
+    this.targetZoomOffset = THREE.MathUtils.clamp(level, -1.25, 1.15);
+  }
+
+  public resetView(): void {
+    this.targetZoomOffset = 0;
+  }
+
+  public setChristmasMode(enabled: boolean): void {
+    this.christmasEnabled = enabled;
+    this.snowPoints.visible = enabled;
+    this.santaGroup.visible = enabled;
+    this.santaTrailPoints.visible = enabled;
+    this.christmasDecorGroup.visible = enabled;
+  }
+
+  public isChristmasMode(): boolean {
+    return this.christmasEnabled;
   }
 
   public dispose(scene: THREE.Scene): void {

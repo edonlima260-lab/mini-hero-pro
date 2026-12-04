@@ -17,11 +17,13 @@ import { isClientVersionOutdated } from './components/UpdateBanner';
 import { useFirebase } from './contexts/FirebaseContext';
 import {
   type AppUpdateState,
+  consumePostUpdateLaunch,
   getAppUpdateState,
   notifyServerVersionDetected,
   reopenAppUpdatePrompt,
   subscribeAppUpdateState,
 } from './game/pwaUpdater';
+import type { LobbyRewardGrant } from './game/lobbySystems';
 import {
   APP_VERSION,
   BASE_CHARACTERS,
@@ -228,6 +230,7 @@ export default function App() {
   const [pendingInviteIds, setPendingInviteIds] = useState<string[]>([]);
   const [friendsOpen, setFriendsOpen] = useState(false);
   const [engineReady, setEngineReady] = useState(false);
+  const [postUpdateLaunch] = useState(() => consumePostUpdateLaunch());
   const initialRoute = useMemo(() => {
     if (typeof window === 'undefined') {
       return { startPhase: 'loading' as GamePhase, initialGuide: null as 'android' | 'ios' | null };
@@ -246,11 +249,13 @@ export default function App() {
         : pathLower === `/${GAME_SLUG}/ios`
           ? 'ios'
           : null;
+    // After the player permits an update, always start the game normally instead of returning to the landing page
+    const shouldForceGameBoot = Boolean(postUpdateLaunch || initialInviteParams.inviterId);
     return {
-      startPhase: (wantsWebsite && !initialInviteParams.inviterId ? 'website' : 'loading') as GamePhase,
+      startPhase: (wantsWebsite && !shouldForceGameBoot ? 'website' : 'loading') as GamePhase,
       initialGuide: guide,
     };
-  }, [initialInviteParams.inviterId]);
+  }, [initialInviteParams.inviterId, postUpdateLaunch]);
   const [phase, setPhase] = useState<GamePhase>(initialRoute.startPhase);
   const [christmasVideoDone, setChristmasVideoDone] = useState(false);
   const [introDropState, setIntroDropState] = useState<IntroDropHudState>({
@@ -674,7 +679,7 @@ export default function App() {
         forcePrompt: clientOutdated,
       });
 
-      if (!clientOutdated) return;
+      if (!clientOutdated || !getAppUpdateState().updateAvailable) return;
 
       const label = nextVersion || 'nova versão';
       const inActiveMatch =
@@ -768,6 +773,17 @@ export default function App() {
       reopenAppUpdatePrompt();
     }
   }, [phase]);
+
+  useEffect(() => {
+    if (!postUpdateLaunch) return;
+    setAutoUpdatingLabel(null);
+    setServerToast(`Atualização ${postUpdateLaunch.version} aplicada! Jogo iniciado normalmente.`);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setServerToast(null);
+    }, 3600);
+  }, [postUpdateLaunch]);
 
   const clearMatchmakingTimers = useCallback(() => {
     if (matchmakingIntervalRef.current !== null) {
@@ -1742,6 +1758,49 @@ export default function App() {
     };
   }, [inventory, partnershipPass]);
 
+  const handleGrantLobbyReward = useCallback(
+    (reward: LobbyRewardGrant): { ok: boolean; message: string } => {
+      const prev = inventoryRef.current;
+      const ownSet = new Set(prev.own);
+      let bonusCoins = Math.max(0, Math.floor(reward.coins ?? 0));
+      let bonusDiamonds = Math.max(0, Math.floor(reward.diamonds ?? 0));
+      const bonusXp = Math.max(0, Math.floor(reward.xp ?? 0));
+      let unlockedNewItem = false;
+
+      if (reward.unlockItemKey) {
+        if (ownSet.has(reward.unlockItemKey)) {
+          // Convert duplicate exclusive reward into extra diamonds so player never loses value
+          bonusDiamonds += 300;
+        } else {
+          ownSet.add(reward.unlockItemKey);
+          unlockedNewItem = true;
+        }
+      }
+
+      const nextInv: PlayerInventory = {
+        ...prev,
+        g: prev.g + bonusCoins,
+        d: prev.d + bonusDiamonds,
+        xp: prev.xp + bonusXp,
+        own: Array.from(ownSet),
+      };
+      setInventory(nextInv);
+      saveInventory(nextInv);
+      engineRef.current?.playPassPurchaseChime();
+
+      const parts: string[] = [];
+      if (bonusDiamonds > 0) parts.push(`+${bonusDiamonds} Dimas`);
+      if (bonusCoins > 0) parts.push(`+${bonusCoins} Ouro`);
+      if (bonusXp > 0) parts.push(`+${bonusXp} XP`);
+      if (unlockedNewItem && reward.unlockItemLabel) parts.push(reward.unlockItemLabel);
+      return {
+        ok: true,
+        message: `${reward.sourceLabel}: ${parts.join(' · ') || 'Recompensa resgatada!'}`,
+      };
+    },
+    [],
+  );
+
   const handleClaimPartnershipTier = useCallback(
     (tierNum: number): { ok: boolean; message: string } => {
       const def = getPartnershipById(partnershipPass.activeId);
@@ -2025,6 +2084,73 @@ export default function App() {
     }
     setPendingInviteIds((prev) => prev.filter((pid) => pid !== id));
   }, []);
+
+  const handleJoinByTeamCode = useCallback(
+    (rawCode: string): { ok: boolean; message: string } => {
+      const cleaned = extractFriendQuery(rawCode).toUpperCase();
+      if (!cleaned) {
+        return { ok: false, message: 'Digite um código de equipe válido (ex: MHP-7A4K9).' };
+      }
+      if (cleaned === localPlayerId.toUpperCase()) {
+        return { ok: false, message: 'Este já é o seu próprio código de equipe! Compartilhe com um amigo.' };
+      }
+      const matchedOnline = onlinePlayers.find(
+        (op) =>
+          op.playerId.toUpperCase() === cleaned ||
+          op.nick.toUpperCase() === cleaned,
+      );
+      if (matchedOnline && mpRef.current?.isConnected()) {
+        setPendingInviteIds((prev) =>
+          prev.includes(matchedOnline.playerId) ? prev : [...prev, matchedOnline.playerId],
+        );
+        mpRef.current.sendSquadInvite(matchedOnline.playerId, {
+          gameFormat: loadoutRef.current.gameFormat,
+          mapId: loadoutRef.current.mapId,
+          matchMode: loadoutRef.current.matchMode,
+        });
+        return {
+          ok: true,
+          message: `Convite de esquadrão enviado para ${matchedOnline.nick} (${matchedOnline.playerId})!`,
+        };
+      }
+      const matchedFriend = friendsRef.current.find(
+        (f) =>
+          (f.playerId || '').toUpperCase() === cleaned ||
+          f.id.toUpperCase() === cleaned ||
+          f.nick.toUpperCase() === cleaned,
+      );
+      if (matchedFriend) {
+        const targetId = matchedFriend.playerId || matchedFriend.id;
+        if (matchedFriend.isReal && mpRef.current?.isConnected()) {
+          mpRef.current.sendSquadInvite(targetId, {
+            gameFormat: loadoutRef.current.gameFormat,
+            mapId: loadoutRef.current.mapId,
+            matchMode: loadoutRef.current.matchMode,
+          });
+          return { ok: true, message: `Convite online enviado para ${matchedFriend.nick}!` };
+        }
+        setSquadIds((prev) => (prev.includes(targetId) || prev.length >= 3 ? prev : [...prev, targetId]));
+        return { ok: true, message: `${matchedFriend.nick} entrou no seu esquadrão!` };
+      }
+      if (mpRef.current?.isConnected() && /^MHP-[A-Z0-9]{4,8}$/.test(cleaned)) {
+        mpRef.current.sendSquadInvite(cleaned, {
+          gameFormat: loadoutRef.current.gameFormat,
+          mapId: loadoutRef.current.mapId,
+          matchMode: loadoutRef.current.matchMode,
+        });
+        void mpRef.current.sendFriendRequest(cleaned).catch(() => {});
+        return {
+          ok: true,
+          message: `Solicitação de equipe enviada para o código ${cleaned}!`,
+        };
+      }
+      return {
+        ok: false,
+        message: `Jogador "${cleaned}" não encontrado online agora. Verifique o código MHP-XXXX e tente novamente.`,
+      };
+    },
+    [localPlayerId, onlinePlayers],
+  );
 
   const handleKickSquadMember = useCallback(
     (id: string) => {
@@ -2384,6 +2510,9 @@ export default function App() {
       toggleClashShop: () => engineRef.current?.toggleClashShop(),
       buyClashItem: (itemId: string) => engineRef.current?.buyClashItem(itemId),
       skipClashBuy: () => engineRef.current?.skipClashBuyPhase(),
+      buyVendingItem: (itemId: 'vest3' | 'medkit2' | 'gloo3' | 'ammo_pack' | 'frags2' | 'uav_drone') =>
+        engineRef.current?.buyVendingItem(itemId),
+      closeVending: () => engineRef.current?.closeVendingMachine(),
       toggleSprint: () => engineRef.current?.toggleSprint(),
       peek: (dir: -1 | 0 | 1) => engineRef.current?.setPeek(dir),
       holdBreath: (active: boolean) => engineRef.current?.setHoldBreath(active),
@@ -2406,6 +2535,11 @@ export default function App() {
       switchTrainingWeapon: (weaponIndex: number) => engineRef.current?.switchTrainingWeapon(weaponIndex),
       setLobbyCameraMode: (mode: 'lobby' | 'armory_hero' | 'armory_weapon') =>
         engineRef.current?.setLobbyCameraMode(mode),
+      adjustLobbyZoom: (delta: number) => engineRef.current?.adjustLobbyZoom(delta),
+      rotateLobbyHero: (deltaRad: number) => engineRef.current?.rotateLobbyHero(deltaRad),
+      resetLobbyCamera: () => engineRef.current?.resetLobbyCamera(),
+      setLobbyChristmasMode: (enabled: boolean) => engineRef.current?.setLobbyChristmasMode(enabled),
+      captureLobbyPhoto: () => engineRef.current?.captureLobbyPhotoDataUrl() ?? null,
     }),
     [],
   );
@@ -2563,6 +2697,7 @@ export default function App() {
       {phase === 'loading' && !christmasVideoDone && (
         <ChristmasLoadingVideo
           engineReady={engineReady}
+          paused={Boolean(appUpdateState.updateAvailable && appUpdateState.promptOpen)}
           onComplete={() => setChristmasVideoDone(true)}
         />
       )}
@@ -2570,6 +2705,19 @@ export default function App() {
       <AppUpdatePromptModal
         updateState={appUpdateState}
         inActiveMatch={phase === 'playing' || phase === 'intro_drop' || phase === 'matchmaking'}
+        onUpdateReadyToStart={() => {
+          setAutoUpdatingLabel(null);
+          if (phaseRef.current === 'website') {
+            setChristmasVideoDone(false);
+            setPhase('loading');
+          }
+          setServerToast('Atualização aplicada! Iniciando o jogo normalmente.');
+          if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+          toastTimerRef.current = window.setTimeout(() => {
+            toastTimerRef.current = null;
+            setServerToast(null);
+          }, 3400);
+        }}
       />
 
       {phase === 'loading' && christmasVideoDone && (
@@ -2626,6 +2774,7 @@ export default function App() {
             squadIds={squadIds}
             squadLeaderId={squadLeaderId}
             localPlayerId={localPlayerId}
+            onlinePlayers={onlinePlayers}
             onlinePlayersCount={Math.max(1, onlinePlayers.length)}
             pendingRequestsCount={incomingFriendReqs.length + incomingSquadInvites.length}
             unreadNotificationsCount={unreadNotificationsCount}
@@ -2639,6 +2788,8 @@ export default function App() {
             onBuyItem={handleBuyItem}
             onBuyPremiumPass={handleBuyPremiumPass}
             onCreditRecharge={handleCreditRecharge}
+            onGrantLobbyReward={handleGrantLobbyReward}
+            onJoinByTeamCode={handleJoinByTeamCode}
             partnershipPass={partnershipPass}
             onBuyPartnershipPass={handleBuyPartnershipPass}
             onClaimPartnershipTier={handleClaimPartnershipTier}
@@ -2653,6 +2804,11 @@ export default function App() {
             onPreviewHero={engineActions.previewHero}
             onClearPreview={engineActions.clearPreview}
             onLobbyCameraModeChange={engineActions.setLobbyCameraMode}
+            onAdjustLobbyZoom={engineActions.adjustLobbyZoom}
+            onRotateLobbyHero={engineActions.rotateLobbyHero}
+            onResetLobbyCamera={engineActions.resetLobbyCamera}
+            onSetLobbyChristmasMode={engineActions.setLobbyChristmasMode}
+            onCaptureLobbyPhoto={engineActions.captureLobbyPhoto}
             onOpenWebsite={handleOpenWebsite}
             onPlayEmote={engineActions.playEmote}
             onStopEmote={engineActions.stopEmote}
@@ -2792,6 +2948,8 @@ export default function App() {
             onPickupNearbyLoot={engineActions.pickupNearbyLoot}
             ownedItems={inventory.own}
             onPlayEmote={engineActions.playEmote}
+            onBuyVendingItem={engineActions.buyVendingItem}
+            onCloseVending={engineActions.closeVending}
           />
         </HudErrorBoundary>
       )}

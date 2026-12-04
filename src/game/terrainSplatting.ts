@@ -824,6 +824,8 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
     shader.uniforms.uTerrainHalf = { value: terrainHalf };
     shader.uniforms.uTileScale = { value: isClash ? 0.145 : 0.125 };
     shader.uniforms.uRainWetness = unityCharacterWeatherUniforms.uRainWetness;
+    shader.uniforms.uSnowCover = unityCharacterWeatherUniforms.uSnowCover;
+    shader.uniforms.uMaxVibrancy = unityCharacterWeatherUniforms.uMaxVibrancy;
 
     if (useArray && textureArray) {
       shader.uniforms.uTerrainArray = { value: textureArray };
@@ -856,6 +858,8 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
       uniform float uTerrainHalf;
       uniform float uTileScale;
       uniform float uRainWetness;
+      uniform float uSnowCover;
+      uniform float uMaxVibrancy;
       ${samplerDecl}
       varying vec3 vTerrainWPos;
 
@@ -947,9 +951,24 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
         float rainWet = clamp(uRainWetness, 0.0, 1.0);
         float totalWet = clamp(max(shoreWet, rainWet * (0.45 + 0.35 * (b.g + b.a))), 0.0, 0.92);
 
-        blendedCol *= mix(1.0, 0.70, shoreWet * 0.80 + rainWet * 0.16);
+        blendedCol *= mix(1.0, 0.66, shoreWet * 0.80 + rainWet * 0.20);
         blendedCol = mix(blendedCol, blendedCol * vec3(0.46, 0.72, 0.78), submergeDepth * 0.78);
-        tSplatRough = mix(tSplatRough, 0.34, totalWet * 0.78);
+        tSplatRough = mix(tSplatRough, 0.24, totalWet * 0.84);
+
+        // Frost & snow dusting during Neve & Geada climate (accumulates naturally on hills, grass & rock ridges)
+        float snowAmt = clamp(uSnowCover, 0.0, 1.0);
+        if (snowAmt > 0.01) {
+          float snowHeightMask = smoothstep(-0.08, 0.45, vTerrainWPos.y) * (0.45 + 0.55 * tSplatHeight);
+          float snowMask = clamp(snowAmt * snowHeightMask * (0.68 + 0.32 * macroB), 0.0, 0.82);
+          blendedCol = mix(blendedCol, vec3(0.84, 0.90, 0.96), snowMask);
+          tSplatRough = mix(tSplatRough, 0.42, snowMask * 0.7);
+        }
+
+        // Free Fire MAX subtle micro-vibrancy boost (richer emerald foliage & golden sand without oversaturation)
+        if (uMaxVibrancy > 1.01) {
+          float lum = dot(blendedCol, vec3(0.2126, 0.7152, 0.0722));
+          blendedCol = mix(vec3(lum), blendedCol, 1.14);
+        }
 
         diffuseColor.rgb = blendedCol;
       }

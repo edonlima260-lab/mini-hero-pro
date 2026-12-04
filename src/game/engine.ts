@@ -43,6 +43,7 @@ import {
   TACTICAL_LOOT_THEMES,
   TIME_PRESETS,
   TOTAL_MATCH_PLAYERS,
+  VENDING_SHOP_ITEMS,
   WEAPONS,
   WEAPON_CURATED_SKINS,
   WEAPON_SKINS,
@@ -155,8 +156,9 @@ import {
   SpectatorHudState,
   SquadTeammateHud,
   ThermalTargetHud,
+  VendingShopItemHud,
 } from './types';
-import { ColliderBox, DoorObj, WorldData, buildWorld, disposeWorld } from './world';
+import { ColliderBox, DoorObj, VendingMachineDef, WorldData, buildWorld, disposeWorld } from './world';
 
 // Shared zero-allocation tactical ping assets (eliminates GPU geometry/material leak on ping expiry)
 const _sharedPingDiamondGeo = new THREE.OctahedronGeometry(0.42, 0);
@@ -515,16 +517,23 @@ interface WeatherProfile {
   sunMult: number;
   hemiMult: number;
   rainAlpha: number;
+  snowAlpha: number;
+  snowCover: number;
+  sunsetWarmth: number;
   aiSightScale: number;
 }
 
 const WEATHER_PROFILES: WeatherProfile[] = [
-  // 0: Limpo
-  { fogNear: 68, fogFar: 280, camFarScale: 1.0, grayMix: 0, tintHex: 0x94a3b8, cloudCover: 0.38, sunMult: 1.0, hemiMult: 1.0, rainAlpha: 0, aiSightScale: 1.0 },
-  // 1: Nublado
-  { fogNear: 40, fogFar: 215, camFarScale: 0.92, grayMix: 0.52, tintHex: 0x8f9aa6, cloudCover: 0.78, sunMult: 0.52, hemiMult: 0.86, rainAlpha: 0, aiSightScale: 0.9 },
-  // 2: Chuvoso
-  { fogNear: 24, fogFar: 155, camFarScale: 0.78, grayMix: 0.76, tintHex: 0x7b8794, cloudCover: 0.92, sunMult: 0.34, hemiMult: 0.82, rainAlpha: 0.58, aiSightScale: 0.76 },
+  // 0: Dia Tropical MAX (Vibrant crisp daylight)
+  { fogNear: 78, fogFar: 320, camFarScale: 1.06, grayMix: 0, tintHex: 0x94a3b8, cloudCover: 0.34, sunMult: 1.08, hemiMult: 1.04, rainAlpha: 0, snowAlpha: 0, snowCover: 0, sunsetWarmth: 0, aiSightScale: 1.0 },
+  // 1: Pôr do Sol MAX (Golden-coral cinematic sunset)
+  { fogNear: 58, fogFar: 260, camFarScale: 1.0, grayMix: 0.34, tintHex: 0xf59e6c, cloudCover: 0.56, sunMult: 0.94, hemiMult: 0.92, rainAlpha: 0, snowAlpha: 0, snowCover: 0, sunsetWarmth: 1.0, aiSightScale: 0.94 },
+  // 2: Tempestade (Heavy rain, lightning, glistening wet ground)
+  { fogNear: 24, fogFar: 158, camFarScale: 0.78, grayMix: 0.76, tintHex: 0x6c7c8e, cloudCover: 0.94, sunMult: 0.34, hemiMult: 0.80, rainAlpha: 0.64, snowAlpha: 0, snowCover: 0, sunsetWarmth: 0, aiSightScale: 0.76 },
+  // 3: Neblina Tática (Dense atmospheric mist & tension)
+  { fogNear: 16, fogFar: 118, camFarScale: 0.72, grayMix: 0.64, tintHex: 0x9fb0c2, cloudCover: 0.82, sunMult: 0.52, hemiMult: 0.88, rainAlpha: 0, snowAlpha: 0, snowCover: 0, sunsetWarmth: 0, aiSightScale: 0.72 },
+  // 4: Neve & Geada (GPU drifting snowflakes + frosted ground & hills)
+  { fogNear: 32, fogFar: 190, camFarScale: 0.86, grayMix: 0.44, tintHex: 0xcbe0f5, cloudCover: 0.72, sunMult: 0.72, hemiMult: 0.98, rainAlpha: 0, snowAlpha: 0.78, snowCover: 0.74, sunsetWarmth: 0, aiSightScale: 0.85 },
 ];
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
@@ -737,6 +746,7 @@ export class GameEngine {
   private lobbySquadHasWeapons: boolean[] = [];
   private lobbyYaw = Math.PI - 0.24;
   private lobbyPrevYaw = Math.PI - 0.24;
+  private lobbyYawVelocity = 0;
   private lobbyTurnRate = 0;
   private playerPrevYaw = 0;
   private playerBodyYaw = 0;
@@ -947,7 +957,16 @@ export class GameEngine {
   private currentAiSightScale = 1;
   private currentVisibilityPct = 100;
   private currentRenderDistMeters = 260;
-  private currentWeatherLabel = 'Limpo';
+  private currentWeatherLabel = 'Dia Tropical MAX';
+  private matchTokens = 250;
+  private vendingOpen = false;
+  private activeVendingMachine: VendingMachineDef | null = null;
+  private nearbyVendingMachine: VendingMachineDef | null = null;
+  private jumpPadAirTimer = 0;
+  private jumpPadCooldown = 0;
+  private jumpPadVx = 0;
+  private jumpPadVz = 0;
+  private tokenSurvivalTick = 0;
   private muzzleFlashTimer = 0;
   private weaponVfxTimer = 0;
   private lobbyVfxTimer = 0;
@@ -1419,7 +1438,13 @@ export class GameEngine {
     ) {
       this.applyQuality();
     }
-    if (prev.tm !== next.tm || prev.wx !== next.wx || prev.vd !== next.vd || prev.dynamicWeather !== next.dynamicWeather) {
+    if (
+      prev.tm !== next.tm ||
+      prev.wx !== next.wx ||
+      prev.vd !== next.vd ||
+      prev.dynamicWeather !== next.dynamicWeather ||
+      prev.maxGraphics !== next.maxGraphics
+    ) {
       this.applyTimeAndWeather();
     }
     if (this.inMatch && this.player && this.player.w >= 0) {
@@ -1658,18 +1683,22 @@ export class GameEngine {
   }
 
   private pickNextWeather(current: number): number {
-    // Dynamic weather cycles strictly across Limpo (0), Nublado (1), and Chuvoso (2)
-    const pool = [0, 1, 2].filter((idx) => idx !== current);
+    // Dynamic weather cycles across all 5 Free Fire MAX climates
+    const pool = [0, 1, 2, 3, 4].filter((idx) => idx !== current);
     return pool[Math.floor(Math.random() * pool.length)] ?? 0;
   }
 
   private announceWeatherShift(nextIdx: number): void {
-    if (nextIdx === 2) {
-      this.setBanner('🌧 Tempo chuvoso · Chuva avançando sobre a ilha');
+    if (nextIdx === 4) {
+      this.setBanner('❄ Neve & Geada · Flocos caindo e terreno congelando!');
+    } else if (nextIdx === 3) {
+      this.setBanner('🌫 Neblina Tática · Visibilidade reduzida na ilha');
+    } else if (nextIdx === 2) {
+      this.setBanner('⛈ Tempestade MAX · Chuva intensa, raios e solo molhado!');
     } else if (nextIdx === 1) {
-      this.setBanner('☁ Tempo nublado · Nuvens cobrindo o mapa');
+      this.setBanner('🌅 Pôr do Sol MAX · Luz dourada cinematográfica no horizonte');
     } else {
-      this.setBanner('☀ Céu limpo · Visibilidade total restaurada');
+      this.setBanner('☀ Dia Tropical MAX · Céu cristalino e visibilidade máxima');
     }
   }
 
@@ -1695,17 +1724,29 @@ export class GameEngine {
     const sunMult = mixN(pFrom.sunMult, pTo.sunMult);
     const hemiMult = mixN(pFrom.hemiMult, pTo.hemiMult);
     const rainAlpha = mixN(pFrom.rainAlpha, pTo.rainAlpha);
+    const snowAlpha = mixN(pFrom.snowAlpha, pTo.snowAlpha);
+    const snowCover = mixN(pFrom.snowCover, pTo.snowCover);
+    const sunsetWarmth = mixN(pFrom.sunsetWarmth, pTo.sunsetWarmth);
     this.currentRainAlpha = rainAlpha;
     const aiSightScale = mixN(pFrom.aiSightScale, pTo.aiSightScale);
     const camFarScale = mixN(pFrom.camFarScale, pTo.camFarScale);
 
+    // Late safe-zone tension: subtle wind/atmosphere surge in final circles
+    const lateCircleTension = this.inMatch && !this.clashActive ? Math.max(0, Math.min(1, (220 - this.zoneRadius) / 180)) : 0;
+    const maxGfxOn = this.loadout.maxGraphics !== false;
+
     const dayLum = lerpedNum(5);
-    _wxTint.setHex(pFrom.tintHex).lerp(_c3.setHex(pTo.tintHex), s).multiplyScalar(0.32 + 0.68 * dayLum);
+    _wxTint.setHex(pFrom.tintHex).lerp(_c3.setHex(pTo.tintHex), s).multiplyScalar(0.34 + 0.66 * dayLum);
     const mixW = (cc: THREE.Color) => (grayMix > 0.001 ? cc.lerp(_wxTint, grayMix) : cc);
 
     const k1 = mixW(lerpedCol(1, _skyK1));
     const k2 = mixW(lerpedCol(2, _skyK2));
     const k3 = mixW(lerpedCol(3, _skyK3));
+    if (sunsetWarmth > 0.02) {
+      k1.lerp(_c3.setHex(0x283668), sunsetWarmth * 0.55);
+      k2.lerp(_c3.setHex(0xe87b4a), sunsetWarmth * 0.72);
+      k3.lerp(_c3.setHex(0xffc07a), sunsetWarmth * 0.76);
+    }
 
     this.world.skyUniforms.top.value.copy(k1);
     this.world.skyUniforms.mid.value.copy(k2);
@@ -1726,16 +1767,19 @@ export class GameEngine {
     const gust = this.inMatch
       ? Math.sin(this.matchTime * 0.45) * 0.08 + Math.sin(this.matchTime * 1.13) * 0.04
       : 0;
-    const vdScale = [0.7, 1, 1.45][this.loadout.vd];
+    const vdScale = [0.72, 1.02, 1.48][this.loadout.vd];
     const fogNearBase = mixN(pFrom.fogNear, pTo.fogNear);
-    const fogFarBase = mixN(pFrom.fogFar, pTo.fogFar);
-    const gustMod = Math.max(0.76, 1 - gust * (fogNearBase < 18 ? 1.35 : 0.4));
+    const fogFarBase = mixN(pFrom.fogFar, pTo.fogFar) * (1 - lateCircleTension * 0.14);
+    const gustMod = Math.max(0.76, 1 - gust * (fogNearBase < 20 ? 1.35 : 0.4));
     const computedFogFar = Math.max(24, fogFarBase * vdScale * gustMod);
 
     const fog = this.scene.fog;
     const applyMatchFog = fog instanceof THREE.Fog && !this.lobbyHangar?.isActive;
     if (applyMatchFog) {
       fog.color.copy(mixW(lerpedCol(6, _wxFog)));
+      if (sunsetWarmth > 0.02) {
+        fog.color.lerp(_c3.setHex(0xe89b6e), sunsetWarmth * 0.65);
+      }
     }
 
     const baseCamFar = [950, 1500, 2100][this.loadout.vd];
@@ -1767,24 +1811,31 @@ export class GameEngine {
     this.currentVisibilityPct = Math.max(15, Math.min(100, Math.round(aiSightScale * 100)));
     this.currentRenderDistMeters = Math.round(computedFogFar);
     const activeIdx = s >= 0.5 ? this.weatherTo : this.weatherFrom;
-    this.currentWeatherLabel = WEATHER_PRESETS[activeIdx] || 'Limpo';
+    this.currentWeatherLabel = WEATHER_PRESETS[activeIdx] || 'Dia Tropical MAX';
 
     const day = lerpedNum(4);
-    const an = ((h - 6) / 12) * Math.PI;
-    // Photorealistic daylight sun-to-sky contrast (crisp sunlit highlights + grounded cool shadow depth)
-    this.hemiLight.color.copy(k2).lerp(_c3.setHex(0xffffff), 0.28);
-    this.hemiLight.groundColor.setHex(0x4b4a3a).lerp(_c3.setHex(0x1b2434), Math.max(0, 1 - dayLum * 1.4));
-    this.hemiLight.intensity = (0.16 + 0.54 * dayLum) * hemiMult;
-    this.sunLight.intensity = Math.max(0.14, day * 1.16 * sunMult);
-    const envScale = (0.18 + 0.78 * dayLum) * (0.48 + 0.52 * hemiMult);
+    const effectiveH = sunsetWarmth > 0.02 ? THREE.MathUtils.lerp(h, 18.2, sunsetWarmth * 0.85) : h;
+    const an = ((effectiveH - 6) / 12) * Math.PI;
+    // Free Fire MAX sunlit contrast: punchy warm key sun + grounded hemisphere fill + rim highlight
+    this.hemiLight.color.copy(k2).lerp(_c3.setHex(0xffffff), maxGfxOn ? 0.32 : 0.26);
+    this.hemiLight.groundColor.setHex(snowCover > 0.2 ? 0x6b7c8e : 0x4b4a3a).lerp(_c3.setHex(0x1b2434), Math.max(0, 1 - dayLum * 1.4));
+    this.hemiLight.intensity = (0.18 + 0.56 * dayLum) * hemiMult * (maxGfxOn ? 1.05 : 1.0);
+    this.sunLight.intensity = Math.max(0.16, Math.max(day, sunsetWarmth * 0.78) * (maxGfxOn ? 1.24 : 1.14) * sunMult);
+    const envScale = (0.20 + 0.80 * dayLum) * (0.48 + 0.52 * hemiMult) * (maxGfxOn ? 1.08 : 1.0);
     this.scene.environmentIntensity = this.baseEnvIntensity * envScale;
-    this.rimLight.intensity = this.baseRimIntensity * (0.28 + 0.65 * dayLum);
-    const baseExp = this.loadout.q === 3 ? 1.05 : this.loadout.q === 2 ? 1.02 : 0.97;
+    this.rimLight.intensity = this.baseRimIntensity * (0.30 + 0.68 * dayLum) * (maxGfxOn ? 1.18 : 1.0);
+    const baseExp = (this.loadout.q === 3 ? 1.06 : this.loadout.q === 2 ? 1.03 : 0.98) * (maxGfxOn ? 1.04 : 1.0);
     const weatherExposureBoost = 1.0 + (1.0 - sunMult) * 0.12 + Math.max(0, 1 - dayLum) * 0.08;
     this.renderer.toneMappingExposure = baseExp * weatherExposureBoost;
     _c1.setHex(0x93a8de).lerp(_c2.setHex(0xfff4df), Math.min(1, day * 1.6));
+    if (sunsetWarmth > 0.02) {
+      _c1.lerp(_c2.setHex(0xff9e5e), sunsetWarmth * 0.78);
+    } else if (snowCover > 0.1) {
+      _c1.lerp(_c2.setHex(0xdceeff), snowCover * 0.45);
+    }
     this.sunLight.color.copy(_c1);
-    this.sunDir.set(Math.cos(an) * 70, 28 + 62 * Math.max(0, Math.sin(an)), 42);
+    this.world.waterUniforms.uWaterSunColor.value.copy(_c1);
+    this.sunDir.set(Math.cos(an) * 70, (28 + 62 * Math.max(0, Math.sin(an))) * (1 - sunsetWarmth * 0.52), 42);
 
     const night = Math.max(0, 1 - day * 2.5);
     this.currentNight = night;
@@ -1804,9 +1855,13 @@ export class GameEngine {
 
     this.world.rainLines.visible = rainAlpha > 0.03;
     this.world.weatherUniforms.uRainOpacity.value = rainAlpha;
+    this.world.snowPoints.visible = snowAlpha > 0.03;
+    this.world.weatherUniforms.uSnowOpacity.value = snowAlpha;
     this.world.foliageUniforms.uWindStrength.value =
-      1.0 + rainAlpha * 1.55 + (cloudCover > 0.65 ? 0.35 : 0);
+      1.0 + rainAlpha * 1.55 + snowAlpha * 0.65 + lateCircleTension * 0.75 + (cloudCover > 0.65 ? 0.35 : 0);
     unityCharacterWeatherUniforms.uRainWetness.value = rainAlpha;
+    unityCharacterWeatherUniforms.uSnowCover.value = snowCover;
+    unityCharacterWeatherUniforms.uMaxVibrancy.value = maxGfxOn ? 1.15 : 1.0;
   }
 
   private computeSpatialAudio(sx: number, sz: number): { pan: number; dist: number } {
@@ -2757,6 +2812,15 @@ export class GameEngine {
       this.headshots = 0;
       this.damageDealt = 0;
       this.matchTime = 0;
+      this.matchTokens = 250;
+      this.vendingOpen = false;
+      this.activeVendingMachine = null;
+      this.nearbyVendingMachine = null;
+      this.jumpPadAirTimer = 0;
+      this.jumpPadCooldown = 0;
+      this.jumpPadVx = 0;
+      this.jumpPadVz = 0;
+      this.tokenSurvivalTick = 0;
       this.dropTimer = 55;
       this.dropIdCounter = 1;
       this.deathLootIdCounter = 10000;
@@ -5461,6 +5525,7 @@ export class GameEngine {
 
       if (by === this.player) {
         this.kills++;
+        this.matchTokens += 150;
         if (isHeadshot) this.headshots++;
         this.sound.killStinger();
         this.setBanner(`☠ ${z.g.skinName} eliminado!${isHeadshot ? ' (HEADSHOT)' : ''}`);
@@ -5910,6 +5975,7 @@ export class GameEngine {
 
       if (by === this.player && e !== this.player) {
         this.kills++;
+        this.matchTokens += 150;
         this.killBannerTimer = isRoyaleLegendaryKill ? 2.35 : 1.8;
         this.killBannerGoldenSkull = isRoyaleLegendaryKill;
         this.killBannerSkinName = isRoyaleLegendaryKill ? killerSkin?.n || '' : '';
@@ -7071,6 +7137,25 @@ export class GameEngine {
       }
       return;
     }
+    if (this.vendingOpen) {
+      this.closeVendingMachine();
+      return;
+    }
+    if (this.nearbyVendingMachine) {
+      this.vendingOpen = true;
+      this.activeVendingMachine = this.nearbyVendingMachine;
+      this.fireHeld = false;
+      if (document.pointerLockElement) {
+        try {
+          document.exitPointerLock();
+        } catch {
+          // ignore
+        }
+      }
+      this.sound.uiClick();
+      this.emitHud();
+      return;
+    }
     for (const z of this.world.ziplines) {
       for (const s of [0, 1]) {
         const a = s ? z.b : z.a;
@@ -7081,6 +7166,52 @@ export class GameEngine {
         }
       }
     }
+  }
+
+  public closeVendingMachine(): void {
+    if (!this.vendingOpen) return;
+    this.vendingOpen = false;
+    this.activeVendingMachine = null;
+    this.emitHud();
+  }
+
+  public buyVendingItem(itemId: VendingShopItemHud['id']): boolean {
+    if (!this.inMatch || !this.player || !this.vendingOpen) return false;
+    const item = VENDING_SHOP_ITEMS.find((it) => it.id === itemId);
+    if (!item) return false;
+    if (this.matchTokens < item.cost) {
+      this.setBanner(`🪙 Moedas FF insuficientes (${this.matchTokens}/${item.cost})`);
+      this.sound.tone(180, 0.14, 'sawtooth', 0.08);
+      return false;
+    }
+    const p = this.player;
+    const caps = this.getBackpackCaps();
+    this.matchTokens -= item.cost;
+    if (itemId === 'vest3') {
+      p.ar = Math.max(p.ar, 120);
+      this.setBanner('🛡 Colete Blindado Nv.3 equipado na Máquina de Venda!');
+    } else if (itemId === 'medkit2') {
+      p.med = Math.min(caps.maxMedkits, p.med + 2);
+      this.setBanner('➕ +2 Kits Médicos Táticos comprados!');
+    } else if (itemId === 'gloo3') {
+      p.ic = Math.min(caps.maxIceWalls, p.ic + 3);
+      this.setBanner('🧊 +3 Paredes de Gelo adicionadas!');
+    } else if (itemId === 'ammo_pack') {
+      const cal = p.w >= 0 ? getWeaponCaliber(p.w) : '5.56mm';
+      p.ammoReserve[cal] = Math.min(caps.maxAmmoPerCaliber, (p.ammoReserve[cal] ?? 0) + 120);
+      this.setBanner(`🔫 +120 munições (${cal}) compradas!`);
+    } else if (itemId === 'frags2') {
+      p.gr = Math.min(caps.maxGrenades, p.gr + 2);
+      p.smokeGr = Math.min(caps.maxSmokes, p.smokeGr + 2);
+      this.setBanner('💣 +2 Granadas + 2 Fumaças adicionadas!');
+    } else if (itemId === 'uav_drone') {
+      this.playerDrones = Math.min(caps.maxDrones, this.playerDrones + 1);
+      this.setBanner('🛸 +1 Drone Scanner UAV pronto para lançamento!');
+    }
+    this.sound.tone(740, 0.09, 'triangle', 0.12);
+    this.sound.tone(980, 0.14, 'triangle', 0.11);
+    this.emitHud();
+    return true;
   }
 
   private jumpFromPlane(): void {
@@ -7593,6 +7724,37 @@ export class GameEngine {
     this.lobbyHangar?.setCameraLayoutMode(mode);
   }
 
+  public adjustLobbyZoom(delta: number): void {
+    this.lobbyHangar?.adjustZoom(delta);
+  }
+
+  public rotateLobbyHero(deltaRad: number): void {
+    this.lobbyYawVelocity += deltaRad * 4.5;
+  }
+
+  public resetLobbyCamera(): void {
+    this.lobbyYaw = Math.PI - 0.24;
+    this.lobbyYawVelocity = 0;
+    this.lobbyHangar?.resetView();
+    if (this.lobbyPreview) {
+      this.lobbyPreview.rotation.y = this.lobbyYaw;
+    }
+  }
+
+  public setLobbyChristmasMode(enabled: boolean): void {
+    this.lobbyHangar?.setChristmasMode(enabled);
+  }
+
+  public captureLobbyPhotoDataUrl(): string | null {
+    if (this.disposed) return null;
+    try {
+      this.renderer.render(this.scene, this.camera);
+      return this.renderer.domElement.toDataURL('image/png');
+    } catch {
+      return null;
+    }
+  }
+
   public pickupNearbyGroundLoot(uid: string): void {
     if (!this.inMatch || !this.player || this.player.hp <= 0 || this.player.air > 0 || this.player.veh) return;
     const p = this.player;
@@ -8102,6 +8264,13 @@ export class GameEngine {
     this.matchTime += dt;
     this.skyCanvasTimer += dt;
     if (p.regen && p.hp > 0) p.hp = Math.min(p.maxHp ?? 100, p.hp + p.regen * dt);
+    if (!this.clashActive && p.hp > 0 && !p.air) {
+      this.tokenSurvivalTick += dt;
+      if (this.tokenSurvivalTick >= 15) {
+        this.tokenSurvivalTick = 0;
+        this.matchTokens += 25;
+      }
+    }
 
     // Procedural dynamic weather cycle progression (throttled sky rebuilds to avoid per-frame CPU/GPU stalls)
     if (this.loadout.dynamicWeather) {
@@ -9505,9 +9674,43 @@ export class GameEngine {
             targetVz = driveZ * driveSpeed;
           }
         }
-        const velDamp = this.slideTimer > 0 ? 18 : !hasInput ? 16 : this.playerPivotBlend > 0.24 ? 19 : 13;
-        this.playerVelX = THREE.MathUtils.damp(this.playerVelX, targetVx, velDamp, dt);
-        this.playerVelZ = THREE.MathUtils.damp(this.playerVelZ, targetVz, velDamp, dt);
+        // Tactical Jump Pad (Catapulta) flight physics & automatic launch trigger
+        if (this.jumpPadCooldown > 0) this.jumpPadCooldown = Math.max(0, this.jumpPadCooldown - dt);
+        if (this.jumpPadAirTimer > 0) {
+          this.jumpPadAirTimer = Math.max(0, this.jumpPadAirTimer - dt);
+          this.playerVelX = THREE.MathUtils.damp(this.playerVelX, this.jumpPadVx, 2.2, dt);
+          this.playerVelZ = THREE.MathUtils.damp(this.playerVelZ, this.jumpPadVz, 2.2, dt);
+        } else {
+          const velDamp = this.slideTimer > 0 ? 18 : !hasInput ? 16 : this.playerPivotBlend > 0.24 ? 19 : 13;
+          this.playerVelX = THREE.MathUtils.damp(this.playerVelX, targetVx, velDamp, dt);
+          this.playerVelZ = THREE.MathUtils.damp(this.playerVelZ, targetVz, velDamp, dt);
+          // Trigger launch when stepping on any Tactical Jump Pad (Catapulta)
+          if (this.jumpPadCooldown <= 0 && !p.downed && !p.air && this.world.jumpPads.length > 0) {
+            for (let ji = 0; ji < this.world.jumpPads.length; ji++) {
+              const jp = this.world.jumpPads[ji];
+              const jdx = p.x - jp.x;
+              const jdz = p.z - jp.z;
+              if (jdx * jdx + jdz * jdz < 3.6 && Math.abs(p.y - jp.y) < 1.8) {
+                this.jumpPadCooldown = 1.6;
+                this.jumpPadAirTimer = 2.4;
+                this.jumpPadVx = jp.dirX * jp.launchSpeed;
+                this.jumpPadVz = jp.dirZ * jp.launchSpeed;
+                this.playerVelX = this.jumpPadVx;
+                this.playerVelZ = this.jumpPadVz;
+                p.vy = jp.launchVy;
+                p.y = jp.y + 0.55;
+                p.cr = 0;
+                this.slideTimer = 0;
+                this.landingGraceTimer = Math.max(this.landingGraceTimer, 2.6);
+                this.sound.playParachuteWhoosh();
+                this.sound.tone(360, 0.22, 'triangle', 0.14);
+                this.camShake = Math.max(this.camShake, 0.24);
+                this.setBanner(`🚀 ${jp.label} ativada!`);
+                break;
+              }
+            }
+          }
+        }
 
         const prevPx = p.x;
         const prevPz = p.z;
@@ -9576,6 +9779,7 @@ export class GameEngine {
         }
         nowAir = !isSwimmingNow && p.y > effectiveFloorY + 0.14;
         if (p.wasAir && !nowAir) {
+          this.jumpPadAirTimer = 0;
           p.landSquash = 0.28;
           this.bodycamLandDip = Math.max(this.bodycamLandDip, 0.14);
           const surfL = this.detectSurfaceAt(p.x, p.y, p.z);
@@ -11939,6 +12143,7 @@ export class GameEngine {
 
     if (isMeKiller) {
       this.kills++;
+      this.matchTokens += 150;
       this.killBannerTimer = isRoyaleLegendaryKill ? 2.35 : 1.8;
       this.killBannerGoldenSkull = isRoyaleLegendaryKill;
       this.killBannerSkinName = isRoyaleLegendaryKill ? killerSkin?.n || '' : '';
@@ -12853,6 +13058,26 @@ export class GameEngine {
       }
     }
 
+    // 10. Tactical Jump Pads (cyan rings) & FF Vending Machines (amber-blue squares)
+    for (const jp of this.world.jumpPads) {
+      mc.fillStyle = '#22d3ee';
+      mc.beginPath();
+      mc.arc(X(jp.x), Y(jp.z), 4.2, 0, Math.PI * 2);
+      mc.fill();
+      mc.strokeStyle = '#fbbf24';
+      mc.lineWidth = 1.4;
+      mc.stroke();
+    }
+    for (const vm of this.world.vendingMachines) {
+      const vx = X(vm.x);
+      const vy = Y(vm.z);
+      mc.fillStyle = '#0ea5e9';
+      mc.fillRect(vx - 4, vy - 4, 8, 8);
+      mc.strokeStyle = '#fbbf24';
+      mc.lineWidth = 1.5;
+      mc.strokeRect(vx - 4, vy - 4, 8, 8);
+    }
+
     this.staticMapCanvas = canvas;
   }
 
@@ -13672,9 +13897,10 @@ export class GameEngine {
         -s * (hasWeapon ? (ads ? 0.04 : sprint ? 0.12 : 0.09) : sprint ? 0.22 : 0.15) +
         (hasWeapon ? -0.14 : 0) -
         mStrafe * 0.12;
-      ubRz = c * (sprint ? 0.045 : 0.028) - mStrafe * 0.1;
+      const turnBank = THREE.MathUtils.clamp((ctx?.turnRate ?? 0) * (sprint ? 0.08 : 0.045), -0.18, 0.18);
+      ubRz = c * (sprint ? 0.045 : 0.028) - mStrafe * 0.1 - turnBank;
       hdRx = -ubRx * 0.82 + bounce2 * 0.018;
-      hdRy = -ubRy * 0.78 + mStrafe * 0.08;
+      hdRy = -ubRy * 0.78 + mStrafe * 0.08 + turnBank * 0.45;
 
       if (hasWeapon) {
         if (ads || firing) {
@@ -14087,6 +14313,24 @@ export class GameEngine {
       }
     }
 
+    let nearVm: VendingMachineDef | null = null;
+    if (!p.air && !p.veh && !p.zip) {
+      for (let i = 0; i < this.world.vendingMachines.length; i++) {
+        const vm = this.world.vendingMachines[i];
+        const dx = vm.x - p.x;
+        const dz = vm.z - p.z;
+        if (dx * dx + dz * dz < 20.25) {
+          nearVm = vm;
+          break;
+        }
+      }
+    }
+    this.nearbyVendingMachine = nearVm;
+    if (this.vendingOpen && !nearVm) {
+      this.vendingOpen = false;
+      this.activeVendingMachine = null;
+    }
+
     const ik = formatKeyLabel(this.loadout.keybinds.interact);
     let promptText = '';
     if (p.air === 1) promptText = `${ik} / Espaço: Saltar da Aeronave`;
@@ -14117,6 +14361,7 @@ export class GameEngine {
     }
     else if (p.nDoor) promptText = `${ik}: ${p.nDoor.open ? 'Fechar Porta' : 'Abrir Porta'}`;
     else if (nv) promptText = `${ik}: Dirigir ${nv.car === 2 ? 'helicóptero' : nv.car === 1 ? 'carro' : 'moto'}`;
+    else if (nearVm) promptText = `${ik}: ${this.vendingOpen ? 'Fechar Máquina de Venda' : `Máquina de Venda (${nearVm.locationName})`}`;
     else if (nz) promptText = `${ik}: Usar tirolesa`;
     else if (p.hid) promptText = 'Escondido no arbusto';
 
@@ -14413,7 +14658,7 @@ export class GameEngine {
         sheltered: this.isActorSheltered(p),
       },
       promptText,
-      canInteract: Boolean(nv || nz || p.veh || p.zip || p.air || p.nw || p.nd || p.nDeathLoot || p.nDoor),
+      canInteract: Boolean(nv || nz || nearVm || p.veh || p.zip || p.air || p.nw || p.nd || p.nDeathLoot || p.nDoor),
       cameraMode: this.cameraMode,
       crosshairSpread: (p.L ? 8 : 0) + p.kick * 12 + (p.ads ? -4 : 0) + (p.cr ? -2 : 0),
       hitMarker: this.hitMarker,
@@ -14525,6 +14770,11 @@ export class GameEngine {
       spectatorsCount: this.spectatorsCount,
       matchLikes: this.matchLikes,
       activeEmoteId: this.matchEmoteId,
+      matchTokens: this.matchTokens,
+      vendingOpen: this.vendingOpen,
+      vendingItems: this.vendingOpen ? VENDING_SHOP_ITEMS : undefined,
+      vendingLocationName: this.activeVendingMachine?.locationName,
+      jumpPadFlying: this.jumpPadAirTimer > 0.05,
       spectator: spectatorState,
       clash: this.clashActive
         ? {
@@ -14994,7 +15244,9 @@ export class GameEngine {
       const ny = -(e.clientY / Math.max(1, window.innerHeight) - 0.5);
       this.lobbyHangar?.setPointerNormalized(nx, ny);
       if (this.lobbyDragging) {
-        this.lobbyYaw += (e.clientX - this.lobbyDragX) * 0.012;
+        const dx = e.clientX - this.lobbyDragX;
+        this.lobbyYaw += dx * 0.012;
+        this.lobbyYawVelocity = Math.max(-14, Math.min(14, dx * 0.18));
         this.lobbyDragX = e.clientX;
         if (this.lobbyPreview) this.lobbyPreview.rotation.y = this.lobbyYaw;
       }
@@ -15028,6 +15280,14 @@ export class GameEngine {
     if (e.pointerType === 'mouse' && e.button === 0) {
       this.fireHeld = false;
     }
+  };
+
+  private onWheel = (e: WheelEvent): void => {
+    if (this.inMatch) return;
+    if (e.target !== this.renderer.domElement) return;
+    e.preventDefault();
+    const step = Math.sign(e.deltaY) * 0.22;
+    this.lobbyHangar?.adjustZoom(step);
   };
 
   private onContextMenu = (e: MouseEvent): void => {
@@ -15068,6 +15328,7 @@ export class GameEngine {
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
     window.addEventListener('pointercancel', this.onPointerUp);
+    window.addEventListener('wheel', this.onWheel, { passive: false });
     window.addEventListener('contextmenu', this.onContextMenu);
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
@@ -15248,12 +15509,17 @@ export class GameEngine {
         }
       }
 
-      // GPU-accelerated zero-upload rain weather animation + dynamic thunderstorm sheet lightning
-      if (this.world.rainLines.visible) {
+      // GPU-accelerated zero-upload rain & snow weather animation + dynamic thunderstorm sheet lightning
+      if (this.world.rainLines.visible || this.world.snowPoints.visible) {
         this.world.weatherUniforms.uTime.value += dt;
         this.world.weatherUniforms.uWindX.value =
           0.22 + Math.sin(this.world.weatherUniforms.uTime.value * 0.42) * 0.14;
-        this.world.rainLines.position.set(this.camera.position.x, 0, this.camera.position.z);
+        if (this.world.rainLines.visible) {
+          this.world.rainLines.position.set(this.camera.position.x, 0, this.camera.position.z);
+        }
+        if (this.world.snowPoints.visible) {
+          this.world.snowPoints.position.set(this.camera.position.x, 0, this.camera.position.z);
+        }
       }
       if (this.inMatch && !this.paused && this.currentRainAlpha > 0.35) {
         const bolt = stepStormLightning(this.stormLightning, this.currentRainAlpha, dt);
@@ -15368,6 +15634,12 @@ export class GameEngine {
 
         if (this.lobbyPreview) {
           if (!this.lobbyDragging) {
+            if (Math.abs(this.lobbyYawVelocity) > 0.005) {
+              this.lobbyYaw += this.lobbyYawVelocity * dt;
+              this.lobbyYawVelocity *= Math.exp(-5.8 * dt);
+            } else {
+              this.lobbyYawVelocity = 0;
+            }
             const gentleSway = Math.sin(now * 0.00075) * 0.055;
             this.lobbyPreview.rotation.y = this.lobbyYaw + gentleSway;
           }
@@ -15654,6 +15926,7 @@ export class GameEngine {
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
     window.removeEventListener('pointercancel', this.onPointerUp);
+    window.removeEventListener('wheel', this.onWheel);
     window.removeEventListener('contextmenu', this.onContextMenu);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);

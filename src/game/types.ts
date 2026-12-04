@@ -382,6 +382,7 @@ export interface LoadoutConfig {
   unityPostProcess?: boolean;
   unityBloom?: boolean;
   unityReflections?: boolean;
+  maxGraphics?: boolean;
   sens: number;
   sensFirstPerson: number;
   sensThirdPerson: number;
@@ -804,6 +805,14 @@ export interface ClashHudState {
   arenaName?: string;
 }
 
+export interface VendingShopItemHud {
+  id: 'vest3' | 'medkit2' | 'gloo3' | 'ammo_pack' | 'frags2' | 'uav_drone';
+  name: string;
+  detail: string;
+  cost: number;
+  accent: string;
+}
+
 export interface NearbyThreatCue {
   id: string;
   relRad: number;
@@ -952,6 +961,11 @@ export interface HudSnapshot {
   clash?: ClashHudState;
   nearbyLoot?: NearbyGroundLootHud[];
   activeEmoteId?: EmoteId | null;
+  matchTokens?: number;
+  vendingOpen?: boolean;
+  vendingItems?: VendingShopItemHud[];
+  vendingLocationName?: string;
+  jumpPadFlying?: boolean;
 }
 
 export type LobbyCameraMode = 'lobby' | 'armory_hero' | 'armory_weapon';

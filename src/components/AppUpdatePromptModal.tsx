@@ -22,6 +22,7 @@ import { AnimatedGameLogo } from './AnimatedGameLogo';
 interface AppUpdatePromptModalProps {
   updateState: AppUpdateState;
   inActiveMatch: boolean;
+  onUpdateReadyToStart?: () => void;
 }
 
 function formatBytesMb(bytes: number): string {
@@ -34,6 +35,7 @@ function formatBytesMb(bytes: number): string {
 export const AppUpdatePromptModal: React.FC<AppUpdatePromptModalProps> = ({
   updateState,
   inActiveMatch,
+  onUpdateReadyToStart,
 }) => {
   const [updating, setUpdating] = useState(false);
   const [progress, setProgress] = useState<AppUpdateProgress | null>(null);
@@ -65,6 +67,8 @@ export const AppUpdatePromptModal: React.FC<AppUpdatePromptModalProps> = ({
       await applyPermittedAppUpdate((next) => {
         setProgress(next);
       });
+      setUpdating(false);
+      onUpdateReadyToStart?.();
     } catch (err) {
       setUpdating(false);
       setErrorMsg(
@@ -76,7 +80,7 @@ export const AppUpdatePromptModal: React.FC<AppUpdatePromptModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[140] bg-slate-950/88 backdrop-blur-md flex items-center justify-center p-4 pointer-events-auto">
+    <div className="fixed inset-0 z-[140] bg-slate-950/92 flex items-center justify-center p-4 pointer-events-auto">
       <div className="w-full max-w-lg rounded-2xl bg-[#0b1322] border border-amber-400/45 shadow-[0_24px_80px_rgba(0,0,0,0.85)] overflow-hidden text-slate-100">
         {/* Header */}
         <div className="relative px-5 py-4 bg-gradient-to-r from-[#131f36] via-[#0f182a] to-[#131f36] border-b border-white/10 flex items-center justify-between gap-3">
@@ -156,7 +160,7 @@ export const AppUpdatePromptModal: React.FC<AppUpdatePromptModalProps> = ({
               <div className="rounded-xl bg-emerald-500/10 border border-emerald-400/30 px-3.5 py-2.5 text-[11px] text-emerald-200 flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span>
-                  Ao permitir, o aplicativo baixará os arquivos novos e recarregará sem perder seu progresso ou conta.
+                  Ao permitir, os novos arquivos serão carregados e o jogo iniciará normalmente sem perder sua conta ou progresso.
                 </span>
               </div>
 
@@ -167,7 +171,7 @@ export const AppUpdatePromptModal: React.FC<AppUpdatePromptModalProps> = ({
                   className="flex-1 h-12 px-5 rounded-xl bg-gradient-to-b from-amber-300 via-amber-400 to-amber-500 hover:from-amber-200 hover:to-amber-400 active:scale-[0.99] text-slate-950 font-display font-black text-xs sm:text-sm uppercase tracking-wider flex items-center justify-center gap-2 shadow-[0_0_28px_rgba(251,191,36,0.45)] cursor-pointer transition-all"
                 >
                   <Download className="w-4 h-4" />
-                  <span>Permitir Atualização &amp; Carregar Arquivos</span>
+                  <span>Permitir Atualização &amp; Iniciar Jogo</span>
                 </button>
                 <button
                   type="button"
@@ -239,7 +243,7 @@ export const AppUpdatePromptModal: React.FC<AppUpdatePromptModalProps> = ({
                   }`}
                 >
                   <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>3. Pronto</span>
+                  <span>3. Iniciando</span>
                 </div>
               </div>
             </div>

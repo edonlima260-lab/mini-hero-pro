@@ -6,6 +6,7 @@ import { ChristmasProgressBar, ChristmasSunsetBackdrop } from './ChristmasSunset
 
 interface ChristmasLoadingVideoProps {
   engineReady: boolean;
+  paused?: boolean;
   onComplete: () => void;
 }
 
@@ -35,6 +36,7 @@ const CHRISTMAS_BELL_NOTES: { time: number; freq: number; dur: number }[] = [
 
 export const ChristmasLoadingVideo: React.FC<ChristmasLoadingVideoProps> = ({
   engineReady,
+  paused = false,
   onComplete,
 }) => {
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -42,6 +44,8 @@ export const ChristmasLoadingVideo: React.FC<ChristmasLoadingVideoProps> = ({
   const finishedRef = useRef(false);
   const engineReadyRef = useRef(engineReady);
   engineReadyRef.current = engineReady;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
 
   const [progress, setProgress] = useState(0);
   const [stageIdx, setStageIdx] = useState(0);
@@ -133,7 +137,7 @@ export const ChristmasLoadingVideo: React.FC<ChristmasLoadingVideoProps> = ({
   }, []);
 
   const finishIntro = useCallback(() => {
-    if (finishedRef.current) return;
+    if (finishedRef.current || pausedRef.current) return;
     finishedRef.current = true;
     setExiting(true);
     stopAudio();
@@ -165,14 +169,22 @@ export const ChristmasLoadingVideo: React.FC<ChristmasLoadingVideoProps> = ({
   }, [ensureAudio, stopAudio]);
 
   useEffect(() => {
-    const startPerf = performance.now();
+    let lastFramePerf = performance.now();
+    let elapsed = 0;
     let nextNoteIdx = 0;
     let rafId = 0;
     let lastSync = 0;
 
     const tick = (now: number) => {
       rafId = window.requestAnimationFrame(tick);
-      const elapsed = (now - startPerf) / 1000;
+      const dt = Math.min(0.1, Math.max(0, (now - lastFramePerf) / 1000));
+      lastFramePerf = now;
+
+      if (pausedRef.current) {
+        return;
+      }
+
+      elapsed += dt;
 
       while (
         nextNoteIdx < CHRISTMAS_BELL_NOTES.length &&
@@ -242,7 +254,8 @@ export const ChristmasLoadingVideo: React.FC<ChristmasLoadingVideoProps> = ({
           <button
             type="button"
             onClick={finishIntro}
-            className="min-h-[40px] px-4 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-display text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors shadow-[0_0_24px_rgba(251,191,36,0.35)]"
+            disabled={paused}
+            className="min-h-[40px] px-4 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-display text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors shadow-[0_0_24px_rgba(251,191,36,0.35)]"
           >
             <span>Entrar</span>
             <FastForward className="w-4 h-4" />
@@ -255,8 +268,8 @@ export const ChristmasLoadingVideo: React.FC<ChristmasLoadingVideoProps> = ({
         <div className="max-w-2xl mx-auto rounded-2xl bg-[#070d1a]/94 border border-amber-400/35 px-4 py-3.5 sm:px-6 sm:py-4 shadow-[0_12px_40px_rgba(0,0,0,0.65)]">
           <ChristmasProgressBar
             progress={progress}
-            label="CARREGANDO…"
-            sublabel={STAGE_MESSAGES[stageIdx]}
+            label={paused ? 'ATUALIZAÇÃO DISPONÍVEL' : 'CARREGANDO…'}
+            sublabel={paused ? 'Aguardando sua permissão para atualizar e iniciar o jogo…' : STAGE_MESSAGES[stageIdx]}
             rightText={`${progress}%`}
           />
         </div>

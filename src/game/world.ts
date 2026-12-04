@@ -124,6 +124,27 @@ export interface ZiplineDef {
   b: [number, number, number];
 }
 
+export interface JumpPadDef {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  dirX: number;
+  dirZ: number;
+  launchSpeed: number;
+  launchVy: number;
+  label: string;
+}
+
+export interface VendingMachineDef {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+  locationName: string;
+}
+
 export interface BushSpot {
   x: number;
   z: number;
@@ -171,6 +192,8 @@ export interface WorldData {
   lajeLootSpots: [number, number, number][];
   bushes: BushSpot[];
   ziplines: ZiplineDef[];
+  jumpPads: JumpPadDef[];
+  vendingMachines: VendingMachineDef[];
   treePositions: [number, number, number][];
   hills: [number, number, number, number, number?][];
   lakes: LakeDef[];
@@ -184,6 +207,7 @@ export interface WorldData {
   waterUniforms: {
     uWaterTime: { value: number };
     uWaterSunDir: { value: THREE.Vector3 };
+    uWaterSunColor: { value: THREE.Color };
   };
   foliageUniforms: {
     uFoliageTime: { value: number };
@@ -233,11 +257,14 @@ export interface WorldData {
   weatherUniforms: {
     uTime: { value: number };
     uRainOpacity: { value: number };
+    uSnowOpacity: { value: number };
     uWindX: { value: number };
   };
   rainLines: THREE.LineSegments;
   rainMaterial: THREE.ShaderMaterial;
   rainPositions: Float32Array;
+  snowPoints: THREE.Points;
+  snowMaterial: THREE.ShaderMaterial;
   skyCanvas: HTMLCanvasElement;
   skyTexture: THREE.CanvasTexture;
   zoneMesh: THREE.Mesh;
@@ -2092,6 +2119,7 @@ export function buildWorld(
   const waterUniforms = {
     uWaterTime: { value: 0 },
     uWaterSunDir: { value: new THREE.Vector3(0.5, 0.85, 0.3).normalize() },
+    uWaterSunColor: { value: new THREE.Color(0xfff4df) },
   };
   const foliageUniforms = {
     uFoliageTime: { value: 0 },
@@ -2103,30 +2131,41 @@ export function buildWorld(
   const weatherUniforms = {
     uTime: { value: 0 },
     uRainOpacity: { value: 0 },
+    uSnowOpacity: { value: 0 },
     uWindX: { value: 0.24 },
   };
 
-  const createRealWaterMaterial = (colorHex: number, opacity: number, waveScale: number, repeatTex: boolean) => {
+  const createRealWaterMaterial = (
+    colorHex: number,
+    opacity: number,
+    waveScale: number,
+    repeatTex: boolean,
+    foamMode: 'sea' | 'lake' | 'river' = 'sea',
+  ) => {
     const mat = new THREE.MeshStandardMaterial({
       color: colorHex,
       map: repeatTex ? waterTexture : undefined,
-      roughness: 0.08,
-      metalness: 0.42,
-      envMapIntensity: 1.55,
+      roughness: 0.06,
+      metalness: 0.44,
+      envMapIntensity: 1.68,
       transparent: true,
       opacity,
     });
-    mat.customProgramCacheKey = () => `real-water-${waveScale}`;
+    const foamId = foamMode === 'river' ? 2 : foamMode === 'lake' ? 1 : 0;
+    mat.customProgramCacheKey = () => `real-water-max-${waveScale}-${foamId}`;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uWaterTime = waterUniforms.uWaterTime;
       shader.uniforms.uWaterSunDir = waterUniforms.uWaterSunDir;
+      shader.uniforms.uWaterSunColor = waterUniforms.uWaterSunColor;
+      shader.uniforms.uHalfIsland = { value: H };
 
       shader.vertexShader =
-        `uniform float uWaterTime;\nvarying vec3 vWaterWorldPos;\n` + shader.vertexShader;
+        `uniform float uWaterTime;\nvarying vec3 vWaterWorldPos;\nvarying vec2 vWaterLocalUv;\n` + shader.vertexShader;
       shader.vertexShader = shader.vertexShader.replace(
         '#include <begin_vertex>',
         `
         #include <begin_vertex>
+        vWaterLocalUv = uv;
         vec4 wPos = modelMatrix * vec4(transformed, 1.0);
         vWaterWorldPos = wPos.xyz;
         float waveH = sin(wPos.x * 0.28 + uWaterTime * 1.9) * cos(wPos.z * 0.24 - uWaterTime * 1.4) * ${waveScale.toFixed(3)}
@@ -2136,7 +2175,7 @@ export function buildWorld(
       );
 
       shader.fragmentShader =
-        `uniform float uWaterTime;\nuniform vec3 uWaterSunDir;\nvarying vec3 vWaterWorldPos;\n` +
+        `uniform float uWaterTime;\nuniform vec3 uWaterSunDir;\nuniform vec3 uWaterSunColor;\nuniform float uHalfIsland;\nvarying vec3 vWaterWorldPos;\nvarying vec2 vWaterLocalUv;\n` +
         shader.fragmentShader;
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <color_fragment>',
@@ -2144,20 +2183,38 @@ export function buildWorld(
         #include <color_fragment>
         float cw1 = sin(vWaterWorldPos.x * 0.45 + uWaterTime * 1.8) * cos(vWaterWorldPos.z * 0.38 - uWaterTime * 1.5);
         float cw2 = sin(vWaterWorldPos.x * 1.15 - uWaterTime * 2.4 + sin(vWaterWorldPos.z * 0.8)) * 0.5;
-        float caustic = smoothstep(0.3, 1.0, (cw1 + cw2) * 0.5 + 0.5);
-        float crestFoam = smoothstep(0.76, 0.98, caustic) * 0.34;
+        float caustic = smoothstep(0.28, 1.0, (cw1 + cw2) * 0.5 + 0.5);
+        float crestFoam = smoothstep(0.76, 0.98, caustic) * 0.32;
+        // Animated Free Fire MAX shoreline surf foam around beaches, lakes & riverbanks
+        float shoreBand = 0.0;
+        ${
+          foamId === 2
+            ? `float bankDist = min(vWaterLocalUv.x, 1.0 - vWaterLocalUv.x);
+               float foamWave = sin(vWaterLocalUv.y * 14.0 - uWaterTime * 3.1 + sin(vWaterWorldPos.x * 0.3)) * 0.5 + 0.5;
+               shoreBand = (1.0 - smoothstep(0.02, 0.22, bankDist)) * (0.48 + 0.52 * foamWave);`
+            : foamId === 1
+              ? `float radDist = length(vWaterLocalUv - vec2(0.5)) * 2.0;
+                 float foamWave = sin(radDist * 26.0 - uWaterTime * 2.8 + cw1 * 2.0) * 0.5 + 0.5;
+                 shoreBand = smoothstep(0.74, 0.97, radDist) * (0.45 + 0.55 * foamWave);`
+              : `float islandEdge = max(abs(vWaterWorldPos.x), abs(vWaterWorldPos.z));
+                 float surfZone = 1.0 - smoothstep(1.0, 22.0, abs(islandEdge - (uHalfIsland + 18.0)));
+                 float surfLine = sin((islandEdge - uHalfIsland) * 0.85 - uWaterTime * 2.6 + cw1 * 1.4) * 0.5 + 0.5;
+                 shoreBand = surfZone * smoothstep(0.35, 0.92, surfLine) * 0.72;`
+        }
         vec3 viewW = normalize(cameraPosition - vWaterWorldPos);
         float dHxW = cos(vWaterWorldPos.x * 0.55 + uWaterTime * 2.1) * 0.09 + cos((vWaterWorldPos.x - vWaterWorldPos.z) * 1.35 + uWaterTime * 3.1) * 0.05;
         float dHzW = sin(vWaterWorldPos.z * 0.52 - uWaterTime * 1.9) * 0.09 + sin((vWaterWorldPos.x + vWaterWorldPos.z) * 1.25 - uWaterTime * 2.7) * 0.05;
         vec3 waveN = normalize(vec3(-dHxW, 1.0, -dHzW));
-        float fresnel = pow(1.0 - max(dot(viewW, waveN), 0.0), 3.4);
+        float fresnel = pow(1.0 - max(dot(viewW, waveN), 0.0), 3.2);
         vec3 sunDirW = normalize(uWaterSunDir);
         vec3 halfVec = normalize(viewW + sunDirW);
-        float sunVis = smoothstep(0.0, 0.22, sunDirW.y);
-        float sunSpec = (pow(max(dot(waveN, halfVec), 0.0), 96.0) * 1.15 + pow(max(dot(waveN, halfVec), 0.0), 22.0) * 0.16) * sunVis;
-        vec3 baseWater = mix(diffuseColor.rgb * 0.76, diffuseColor.rgb * 1.26 + vec3(0.06, 0.17, 0.20), caustic);
-        vec3 skyTint = mix(vec3(0.16, 0.24, 0.38), vec3(0.58, 0.80, 0.98), sunVis);
-        diffuseColor.rgb = mix(baseWater, skyTint, fresnel * 0.46) + vec3(0.86, 0.95, 1.0) * crestFoam + vec3(1.0, 0.94, 0.80) * sunSpec;
+        float sunVis = smoothstep(-0.04, 0.24, sunDirW.y);
+        float sunSpec = (pow(max(dot(waveN, halfVec), 0.0), 110.0) * 1.38 + pow(max(dot(waveN, halfVec), 0.0), 20.0) * 0.24) * sunVis;
+        vec3 baseWater = mix(diffuseColor.rgb * 0.74, diffuseColor.rgb * 1.30 + vec3(0.06, 0.20, 0.24), caustic);
+        vec3 skyTint = mix(vec3(0.18, 0.25, 0.40), vec3(0.58, 0.82, 0.99) * (0.65 + 0.35 * uWaterSunColor), sunVis);
+        vec3 foamColor = mix(vec3(0.84, 0.94, 1.0), vec3(1.0, 0.96, 0.90), clamp(1.0 - sunDirW.y * 2.2, 0.0, 0.65));
+        diffuseColor.rgb = mix(baseWater, skyTint, fresnel * 0.48) + foamColor * (crestFoam + shoreBand * 0.58) + uWaterSunColor * sunSpec;
+        diffuseColor.a = clamp(diffuseColor.a + shoreBand * 0.22, 0.0, 0.98);
         `,
       );
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -2194,7 +2251,7 @@ export function buildWorld(
 
   // Crystal-clear semi-transparent lake & river water surfaces floating cleanly at WATER_LEVEL (-0.18)
   // over the real sculpted underwater beds baked into UnifiedSplatTerrain (eliminates 2x extra disc draw calls!)
-  const lakeWaterMat = createRealWaterMaterial(0x16a4be, 0.64, 0.022, false);
+  const lakeWaterMat = createRealWaterMaterial(0x16a4be, 0.64, 0.022, false, 'lake');
   lakeWaterMat.depthWrite = false;
   const lakeReedGeoParts: THREE.BufferGeometry[] = [];
   const lakeReedTransforms: [number, number, number][] = [];
@@ -2295,7 +2352,7 @@ export function buildWorld(
       return g;
     };
 
-    const riverWaterMat = createRealWaterMaterial(isTropical ? 0x1ac0d4 : 0x179cc0, 0.62, 0.020, false);
+    const riverWaterMat = createRealWaterMaterial(isTropical ? 0x1ac0d4 : 0x179cc0, 0.62, 0.020, false, 'river');
     riverWaterMat.depthWrite = false;
     const riverWaterMesh = new THREE.Mesh(buildOrientedRiverRibbon(5.5, WATER_LEVEL), riverWaterMat);
     riverWaterMesh.castShadow = false;
@@ -6496,6 +6553,14 @@ export function buildWorld(
   if (ZQ.length > 0) {
     const zipPoleGeo = new THREE.CylinderGeometry(0.35, 0.35, 1.0, 8);
     const zipPoleMat = new THREE.MeshStandardMaterial({ color: 0x90a4ae, roughness: 0.4, metalness: 0.6 });
+    const zipBeaconGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.22, 10);
+    const zipBeaconMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.9,
+      roughness: 0.3,
+      metalness: 0.4,
+    });
     const zipCableMat = new THREE.LineBasicMaterial({ color: 0x222222 });
     for (const q of ZQ) {
       const ya = groundHeight(q[0], q[1]) + 9.5;
@@ -6509,6 +6574,9 @@ export function buildWorld(
         m.scale.set(1, p[1], 1);
         m.castShadow = false;
         worldGroup.add(m);
+        const cap = new THREE.Mesh(zipBeaconGeo, zipBeaconMat);
+        cap.position.set(p[0], p[1] + 0.14, p[2]);
+        worldGroup.add(cap);
       }
       worldGroup.add(
         new THREE.Line(
@@ -6516,6 +6584,148 @@ export function buildWorld(
           zipCableMat,
         ),
       );
+    }
+  }
+
+  // =========================================================================
+  // FREE FIRE MAX MAP UPGRADE: Tactical Jump Pads (Catapultas) & Vending Machines
+  // =========================================================================
+  const jumpPads: JumpPadDef[] = [];
+  const vendingMachines: VendingMachineDef[] = [];
+
+  if (!isClash) {
+    const rawJumpPads: Array<[string, number, number, number, number, number, number, string]> = isBermuda
+      ? [
+          ['jp_peak', 54, -22, -0.78, 0.62, 30, 21.5, 'Catapulta Peak → Clock Tower'],
+          ['jp_clock', -112, 48, 0.85, -0.52, 29, 20.5, 'Catapulta Clock Tower → Peak'],
+          ['jp_factory', 92, 342, -0.65, -0.76, 30, 21.0, 'Catapulta Factory → Bimasakti'],
+          ['jp_mill', 462, -425, -0.72, 0.69, 31, 22.0, 'Catapulta Mill → Riverside'],
+          ['jp_pochinok', -125, 318, 0.62, -0.78, 29, 20.5, 'Catapulta Pochinok → Centro'],
+        ]
+      : isNovoRecomeco
+        ? [
+            ['jp_nr_city', 12, -32, -0.82, 0.57, 30, 21.0, 'Catapulta Cidade → Morro'],
+            ['jp_nr_favela', -258, 12, 0.92, -0.39, 31, 22.0, 'Catapulta Favela → Centro'],
+            ['jp_nr_porto', 22, 392, 0.12, -0.99, 30, 21.0, 'Catapulta Porto Sul → Cidade'],
+            ['jp_nr_delegacia', 198, 134, -0.76, -0.65, 29, 20.5, 'Catapulta Delegacia → Centro'],
+          ]
+        : [
+            ['jp_tr_oeste', -138, -14, 0.98, 0.16, 31, 21.5, 'Catapulta Vila Oeste → Leste'],
+            ['jp_tr_leste', 138, 22, -0.98, -0.18, 31, 21.5, 'Catapulta Vila Leste → Oeste'],
+            ['jp_tr_porto_w', -182, 208, 0.88, -0.47, 30, 21.0, 'Catapulta Porto Oeste → Ponte'],
+            ['jp_tr_norte', -28, -162, 0.86, 0.51, 30, 21.0, 'Catapulta Ponte Norte → Rio'],
+          ];
+
+    const jpBaseGeo = new THREE.CylinderGeometry(1.85, 2.25, 0.34, 16);
+    const jpRingGeo = new THREE.TorusGeometry(1.58, 0.11, 8, 24);
+    jpRingGeo.rotateX(Math.PI / 2);
+    const jpCoreGeo = new THREE.CylinderGeometry(1.18, 1.32, 0.12, 16);
+    const jpArrowGeo = new THREE.ConeGeometry(0.45, 0.95, 4);
+    jpArrowGeo.rotateX(Math.PI / 2);
+
+    const jpBaseMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.72 });
+    const jpGlowMat = new THREE.MeshStandardMaterial({
+      color: 0x22d3ee,
+      emissive: 0x06b6d4,
+      emissiveIntensity: 1.4,
+      roughness: 0.25,
+      metalness: 0.25,
+    });
+    const jpAmberMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 1.15,
+      roughness: 0.3,
+      metalness: 0.3,
+    });
+
+    for (const [id, x, z, dirX, dirZ, launchSpeed, launchVy, label] of rawJumpPads) {
+      const y = Math.max(0.02, groundHeight(x, z));
+      const dLen = Math.hypot(dirX, dirZ) || 1;
+      jumpPads.push({ id, x, y, z, dirX: dirX / dLen, dirZ: dirZ / dLen, launchSpeed, launchVy, label });
+
+      const grp = new THREE.Group();
+      grp.position.set(x, y, z);
+      const base = new THREE.Mesh(jpBaseGeo, jpBaseMat);
+      base.position.y = 0.17;
+      grp.add(base);
+      const core = new THREE.Mesh(jpCoreGeo, jpGlowMat);
+      core.position.y = 0.35;
+      grp.add(core);
+      const ring = new THREE.Mesh(jpRingGeo, jpAmberMat);
+      ring.position.y = 0.44;
+      grp.add(ring);
+      const arrow = new THREE.Mesh(jpArrowGeo, jpAmberMat);
+      arrow.position.set((dirX / dLen) * 1.15, 0.56, (dirZ / dLen) * 1.15);
+      arrow.rotation.y = Math.atan2(dirX, dirZ);
+      grp.add(arrow);
+      worldGroup.add(grp);
+    }
+
+    const rawVendings: Array<[string, number, number, number, string]> = isBermuda
+      ? [
+          ['vm_clock', -126, 26, 0.4, 'Clock Tower'],
+          ['vm_peak', 68, -42, -0.6, 'Peak'],
+          ['vm_bima', -24, 162, 1.2, 'Bimasakti Strip'],
+          ['vm_factory', 102, 355, 2.4, 'Factory'],
+          ['vm_pochinok', -138, 336, 0.2, 'Pochinok'],
+          ['vm_mill', 480, -445, -1.4, 'Mill'],
+        ]
+      : isNovoRecomeco
+        ? [
+            ['vm_nr_city', 28, -22, 0.2, 'Cidade Central'],
+            ['vm_nr_favela', -282, 18, 1.3, 'Favela do Morro'],
+            ['vm_nr_delegacia', 214, 140, -0.9, 'Delegacia Central'],
+            ['vm_nr_porto', 28, 412, 3.0, 'Porto Sul'],
+            ['vm_nr_vila', 352, -18, -1.5, 'Vila Leste'],
+          ]
+        : [
+            ['vm_tr_oeste', -164, -18, 1.2, 'Vila Oeste'],
+            ['vm_tr_leste', 164, 18, -1.2, 'Vila Leste'],
+            ['vm_tr_porto_w', -204, 212, 0.6, 'Porto Oeste'],
+            ['vm_tr_porto_e', 204, 218, -0.6, 'Porto Leste'],
+          ];
+
+    const vmBodyGeo = new THREE.BoxGeometry(1.42, 2.35, 1.05);
+    const vmScreenGeo = new THREE.PlaneGeometry(0.96, 1.18);
+    const vmSignGeo = new THREE.BoxGeometry(1.36, 0.34, 0.26);
+    const vmBodyMat = new THREE.MeshStandardMaterial({ color: 0x0f2547, roughness: 0.38, metalness: 0.68 });
+    const vmScreenMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 1.35,
+      roughness: 0.18,
+      metalness: 0.2,
+    });
+    const vmSignMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 1.25,
+      roughness: 0.25,
+      metalness: 0.4,
+    });
+
+    for (const [id, x, z, rotY, locationName] of rawVendings) {
+      const y = Math.max(0.02, groundHeight(x, z));
+      vendingMachines.push({ id, x, y, z, rotY, locationName });
+
+      const vg = new THREE.Group();
+      vg.position.set(x, y, z);
+      vg.rotation.y = rotY;
+      const body = new THREE.Mesh(vmBodyGeo, vmBodyMat);
+      body.position.y = 1.18;
+      vg.add(body);
+      const scr = new THREE.Mesh(vmScreenGeo, vmScreenMat);
+      scr.position.set(0, 1.32, 0.54);
+      vg.add(scr);
+      const sign = new THREE.Mesh(vmSignGeo, vmSignMat);
+      sign.position.set(0, 2.52, 0.22);
+      vg.add(sign);
+      worldGroup.add(vg);
+      const vmCol: ColliderBox = Object.assign([x - 0.74, z - 0.56, x + 0.74, z + 0.56, y + 2.36] as [number, number, number, number, number], {
+        minY: y,
+      });
+      colliders.push(vmCol);
     }
   }
 
@@ -6697,6 +6907,62 @@ void main(){
   rainLines.visible = false;
   worldGroup.add(rainLines);
 
+  // GPU-animated drifting snowflakes for "Neve & Geada" climate (zero per-frame JS vertex updates!)
+  const snowCount = 520;
+  const snowPositions = new Float32Array(snowCount * 3);
+  const snowSeeds = new Float32Array(snowCount);
+  for (let i = 0; i < snowCount; i++) {
+    snowPositions[i * 3] = rnd(-30, 30);
+    snowPositions[i * 3 + 1] = rnd(0, 26);
+    snowPositions[i * 3 + 2] = rnd(-30, 30);
+    snowSeeds[i] = rnd(0, 6.283);
+  }
+  const snowGeo = new THREE.BufferGeometry();
+  snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPositions, 3));
+  snowGeo.setAttribute('aSeed', new THREE.BufferAttribute(snowSeeds, 1));
+  const snowMaterial = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: weatherUniforms.uTime,
+      uOpacity: weatherUniforms.uSnowOpacity,
+      uWindX: weatherUniforms.uWindX,
+    },
+    vertexShader: `
+      uniform float uTime;
+      uniform float uWindX;
+      attribute float aSeed;
+      varying float vAlpha;
+      void main() {
+        vec3 p = position;
+        float fallY = mod(p.y - uTime * (2.6 + fract(aSeed) * 1.4), 26.0);
+        p.y = fallY;
+        p.x = mod(p.x + uTime * uWindX * 2.2 + sin(uTime * 1.3 + aSeed) * 1.35 + 30.0, 60.0) - 30.0;
+        p.z = mod(p.z + cos(uTime * 1.1 + aSeed * 1.4) * 1.15 + 30.0, 60.0) - 30.0;
+        float dFade = 1.0 - smoothstep(14.0, 30.0, length(p.xz));
+        vAlpha = dFade * smoothstep(0.0, 2.2, fallY) * (0.55 + 0.45 * sin(aSeed * 3.1));
+        vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
+        gl_PointSize = clamp((38.0 + fract(aSeed * 7.3) * 28.0) / max(1.0, -mvPos.z), 2.0, 7.5);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: `
+      uniform float uOpacity;
+      varying float vAlpha;
+      void main() {
+        vec2 c = gl_PointCoord - vec2(0.5);
+        float r = dot(c, c);
+        if (r > 0.25) discard;
+        float soft = smoothstep(0.25, 0.04, r);
+        gl_FragColor = vec4(0.92, 0.96, 1.0, soft * vAlpha * uOpacity);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+  });
+  const snowPoints = new THREE.Points(snowGeo, snowMaterial);
+  snowPoints.frustumCulled = false;
+  snowPoints.visible = false;
+  worldGroup.add(snowPoints);
+
   // Safe zone cylinder (hidden until scaled & positioned during an active match)
   const zoneMesh = new THREE.Mesh(
     new THREE.CylinderGeometry(1, 1, 90, 64, 1, true),
@@ -6770,7 +7036,7 @@ void main(){
 
   // Freeze static world object matrices to avoid unnecessary per-frame transform recalculation
   for (const obj of worldGroup.children) {
-    if (obj === skyDome || obj === rainLines || obj === zoneMesh) continue;
+    if (obj === skyDome || obj === rainLines || obj === snowPoints || obj === zoneMesh) continue;
     obj.traverse((child) => {
       child.matrixAutoUpdate = false;
       child.updateMatrix();
@@ -7534,6 +7800,8 @@ void main(){
     lajeLootSpots,
     bushes,
     ziplines,
+    jumpPads,
+    vendingMachines,
     treePositions,
     hills,
     lakes,
@@ -7570,6 +7838,8 @@ void main(){
     rainLines,
     rainMaterial,
     rainPositions,
+    snowPoints,
+    snowMaterial,
     skyCanvas,
     skyTexture,
     zoneMesh,

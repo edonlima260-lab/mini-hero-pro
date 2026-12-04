@@ -10,7 +10,6 @@ import {
   EyeOff,
   FolderOpen,
   MapPin,
-  Maximize2,
   Mic,
   Monitor,
   Palette,
@@ -396,7 +395,6 @@ export const HudCustomizer: React.FC<HudCustomizerProps> = ({
             <Pause className="w-3 h-3 text-white" />
             <Camera className="w-3 h-3 text-white" />
             <MapPin className="w-3 h-3" style={{ color: hudCustom.accentColor }} />
-            <Maximize2 className="w-3 h-3 text-sky-300" />
             <span className="text-[9px] font-mono-num text-emerald-300 font-bold">120</span>
           </div>
         );

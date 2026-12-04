@@ -20,11 +20,9 @@ import {
   HeartPulse,
   LogOut,
   MapPin,
-  Maximize2,
   Megaphone,
   Mic,
   MicOff,
-  Minimize2,
   Package,
   Pause,
   Play,
@@ -63,7 +61,6 @@ import {
   mergeHudLayout,
   resolveRankTier,
 } from '../game/constants';
-import { enterFullscreen, isFullscreenActive } from '../game/fullscreen';
 import { VerifiedVBadge } from './VerifiedVBadge';
 import {
   CLASSIC_MODE_EMBLEM_URL,
@@ -149,8 +146,6 @@ interface MatchHudProps {
   killFeed: KillFeedItem[];
   damageNumbers: DamageNumberItem[];
   notifications: GameNotificationItem[];
-  isFullscreen?: boolean;
-  onToggleFullscreen?: () => void;
   onUiClick?: () => void;
   onBindMinimap: (canvas: HTMLCanvasElement | null) => void;
   onBindTeammateOverlay?: (el: HTMLDivElement | null) => void;
@@ -232,8 +227,6 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
   killFeed,
   damageNumbers,
   notifications,
-  isFullscreen: isFullscreenProp,
-  onToggleFullscreen,
   onUiClick,
   onBindMinimap,
   onBindTeammateOverlay,
@@ -312,7 +305,6 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
   const [brokenEmoteImgs, setBrokenEmoteImgs] = useState<Record<string, boolean>>({});
   const [clashFeedback, setClashFeedback] = useState<string | null>(null);
   const [clashCategory, setClashCategory] = useState<'all' | 'weapon' | 'armor' | 'gear'>('all');
-  const [localFullscreen, setLocalFullscreen] = useState(() => isFullscreenActive());
   const [failedDropImages, setFailedDropImages] = useState<Record<string, boolean>>({});
   const [crestBroken, setCrestBroken] = useState(false);
   const [bannerBroken, setBannerBroken] = useState(false);
@@ -450,18 +442,6 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
   }, [hud.paused, customizerOpen]);
 
   useEffect(() => {
-    const syncFs = () => setLocalFullscreen(isFullscreenActive());
-    document.addEventListener('fullscreenchange', syncFs);
-    document.addEventListener('webkitfullscreenchange', syncFs);
-    window.addEventListener('resize', syncFs);
-    return () => {
-      document.removeEventListener('fullscreenchange', syncFs);
-      document.removeEventListener('webkitfullscreenchange', syncFs);
-      window.removeEventListener('resize', syncFs);
-    };
-  }, []);
-
-  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() === loadout.keybinds.map) {
         setMapExpanded((v) => !v);
@@ -470,17 +450,6 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [loadout.keybinds.map]);
-
-  const fullscreenOn = isFullscreenProp ?? localFullscreen;
-  const handleFullscreenClick = () => {
-    onUiClick?.();
-    if (onToggleFullscreen) {
-      onToggleFullscreen();
-    } else {
-      const isTouch = window.matchMedia?.('(pointer:coarse)').matches ?? false;
-      void enterFullscreen(isTouch).then(setLocalFullscreen);
-    }
-  };
 
   const hudLayout = mergeHudLayout(loadout.hudLayout);
   const hudCustom = mergeHudCustom(loadout.hudCustom);
@@ -660,21 +629,48 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
 
   return (
     <div className="fixed inset-0 z-20 pointer-events-none select-none overflow-hidden">
-      {/* Damage Vignette */}
+      {/* Realistic Radial Crimson-Edge Impact Vignette (keeps center sightline crisp) */}
       {hud.damageFlash > 0.01 && (
         <div
-          className="fixed inset-0 bg-red-600 pointer-events-none transition-opacity duration-75"
-          style={{ opacity: hud.damageFlash * 0.42 }}
+          className="fixed inset-0 pointer-events-none transition-opacity duration-75"
+          style={{
+            opacity: Math.min(1, hud.damageFlash * 1.15),
+            background:
+              'radial-gradient(ellipse at center, rgba(185,28,28,0) 44%, rgba(153,27,27,0.34) 76%, rgba(127,29,29,0.72) 100%)',
+            boxShadow: 'inset 0 0 64px rgba(220,38,38,0.55)',
+          }}
         />
       )}
 
-      {/* Directional Damage Indicator */}
+      {/* Sleek Curved Tactical Directional Damage Arc */}
       {hud.damageDirectionRad !== null && (
         <div
-          className="fixed left-1/2 top-1/2 w-60 h-60 -ml-[120px] -mt-[120px] pointer-events-none"
+          className="fixed left-1/2 top-1/2 w-56 h-56 sm:w-64 sm:h-64 -ml-28 -mt-28 sm:-ml-32 sm:-mt-32 pointer-events-none"
           style={{ transform: `rotate(${hud.damageDirectionRad}rad)` }}
         >
-          <div className="mx-auto w-0 h-0 border-l-[14px] border-r-[14px] border-b-[26px] border-l-transparent border-r-transparent border-b-red-500 drop-shadow-[0_0_8px_rgba(239,68,68,0.9)]" />
+          <svg
+            viewBox="0 0 200 200"
+            className="w-full h-full drop-shadow-[0_0_12px_rgba(239,68,68,0.92)]"
+            aria-hidden="true"
+          >
+            <path
+              d="M 52 24 A 88 88 0 0 1 148 24"
+              fill="none"
+              stroke="url(#dmgArcGrad)"
+              strokeWidth="10"
+              strokeLinecap="round"
+            />
+            <polygon points="100,4 91,18 109,18" fill="#fca5a5" />
+            <defs>
+              <linearGradient id="dmgArcGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="rgba(239,68,68,0)" />
+                <stop offset="35%" stopColor="rgba(239,68,68,0.95)" />
+                <stop offset="50%" stopColor="rgba(254,202,202,1)" />
+                <stop offset="65%" stopColor="rgba(239,68,68,0.95)" />
+                <stop offset="100%" stopColor="rgba(239,68,68,0)" />
+              </linearGradient>
+            </defs>
+          </svg>
         </div>
       )}
 
@@ -1326,7 +1322,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
           Adapts seamlessly across Mobile Portrait, Mobile Landscape, Tablet & Desktop
           ======================================================================== */}
       <div className="match-hud-grid fixed inset-0 z-10 pointer-events-none">
-        {/* GRID AREA: TOP-LEFT — Tactical Actions + Fullscreen + Live FPS & Ping */}
+        {/* GRID AREA: TOP-LEFT — Tactical Actions + Live FPS & Ping */}
         <div className="match-hud-area-top-left">
           {hudLayout.actions.visible && (() => {
             const mod = getGridModStyle('actions', 'top left', 84, 24);
@@ -1376,18 +1372,6 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                   >
                     <MapPin className="w-3.5 h-3.5" />
                     <span className="font-mono-num hidden 2xl:inline">[{formatKeyLabel(loadout.keybinds.ping)}]</span>
-                  </button>
-                  <button
-                    data-hud-interactive="true"
-                    onClick={handleFullscreenClick}
-                    className={`pointer-events-auto w-7 h-7 sm:w-8 sm:h-8 rounded border flex items-center justify-center transition-colors cursor-pointer ${
-                      fullscreenOn
-                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300 hover:border-emerald-300'
-                        : 'bg-slate-900/90 border-white/15 text-sky-300 hover:border-sky-400/70'
-                    }`}
-                    title={fullscreenOn ? 'Tela Cheia Permanente Ativa' : 'Ativar Tela Cheia Permanente'}
-                  >
-                    <Maximize2 className="w-3.5 h-3.5" />
                   </button>
                   {!isSpectating && hud.airState === 0 && !hud.inVehicle && (
                     <div className="relative">
@@ -4327,18 +4311,6 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                     }`}
                   >
                     Atirar Esquerdo: {hudLayout.touchFireLeft.visible ? 'Ativo' : 'Oculto'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleFullscreenClick}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded border text-xs font-semibold cursor-pointer ${
-                      fullscreenOn
-                        ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
-                        : 'bg-slate-900 border-white/10 text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    <Maximize2 className="w-3.5 h-3.5" />
-                    <span>Tela Cheia: {fullscreenOn ? 'Permanente' : 'Ativar'}</span>
                   </button>
                 </div>
 

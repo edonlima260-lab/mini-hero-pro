@@ -65,9 +65,6 @@ import { GameEngine, IntroDropHudState } from './game/engine';
 import {
   enterFullscreen,
   installPermanentFullscreen,
-  isFullscreenActive,
-  isIosDevice,
-  isStandaloneDisplayMode,
 } from './game/fullscreen';
 import { MultiplayerClient } from './game/multiplayer';
 import {
@@ -284,7 +281,6 @@ export default function App() {
   const [serverToast, setServerToast] = useState<string | null>(null);
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   const [realPlayersCount, setRealPlayersCount] = useState(1);
-  const [isFullscreen, setIsFullscreen] = useState<boolean>(() => isFullscreenActive());
   const [appNotifications, setAppNotifications] = useState<AppNotificationItem[]>([]);
   const [notifInboxOpen, setNotifInboxOpen] = useState(false);
   const [pendingSquadLaunch, setPendingSquadLaunch] = useState<SquadMatchLaunchEvent | null>(null);
@@ -801,9 +797,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const teardownPermanentFullscreen = installPermanentFullscreen((active) => {
-      setIsFullscreen(active);
-    });
+    const teardownPermanentFullscreen = installPermanentFullscreen();
     return () => {
       teardownPermanentFullscreen();
       Object.values(inviteTimersRef.current).forEach((id) => window.clearTimeout(id));
@@ -813,16 +807,6 @@ export default function App() {
       clearMatchmakingTimers();
     };
   }, [clearMatchmakingTimers]);
-
-  const handleToggleFullscreen = useCallback(() => {
-    const isTouch = window.matchMedia?.('(pointer:coarse)').matches ?? false;
-    void enterFullscreen(isTouch).then((active) => {
-      setIsFullscreen(active);
-      if (!active && isIosDevice() && !isStandaloneDisplayMode()) {
-        pushToast("No iPhone/iPad: toque em Compartilhar e 'Adicionar à Tela de Início' para tela cheia real!");
-      }
-    });
-  }, [pushToast]);
 
   // Multiplayer WebSocket Client (/ws/game)
   useEffect(() => {
@@ -2833,8 +2817,6 @@ export default function App() {
             unreadNotificationsCount={unreadNotificationsCount}
             mpConnected={mpConnected}
             mpLatencyMs={mpLatencyMs}
-            isFullscreen={isFullscreen}
-            onToggleFullscreen={handleToggleFullscreen}
             onOpenNotifications={handleOpenNotifications}
             onCopyInviteLink={handleCopyInviteLink}
             onUpdateLoadout={handleUpdateLoadout}
@@ -2934,8 +2916,6 @@ export default function App() {
             killFeed={killFeed}
             damageNumbers={damageNumbers}
             notifications={notifications}
-            isFullscreen={isFullscreen}
-            onToggleFullscreen={handleToggleFullscreen}
             onUiClick={engineActions.uiClick}
             onBindMinimap={bindMinimap}
             onBindTeammateOverlay={bindTeammateOverlay}

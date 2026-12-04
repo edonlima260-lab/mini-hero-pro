@@ -7,6 +7,7 @@ const _fwd = new THREE.Vector3(0, 0, 1);
 const _nrm = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _col = new THREE.Color();
+const _emberCol = new THREE.Color(0xff7b29);
 
 interface BouncingShell {
   active: boolean;
@@ -87,6 +88,15 @@ interface FootprintRecord {
   mirror: number;
   life: number;
   maxLife: number;
+}
+
+interface AmbientMote {
+  ox: number;
+  oy: number;
+  oz: number;
+  phase: number;
+  speed: number;
+  scale: number;
 }
 
 function makeBulletHoleTexture(): THREE.CanvasTexture {
@@ -265,6 +275,13 @@ export class RealismEffectsSystem {
   private rippleCap: number;
   private rippleCursor = 0;
 
+  // 8. Atmospheric floating dust / sun motes / late-zone embers (1 single draw call)
+  private moteMesh: THREE.InstancedMesh;
+  private moteMat: THREE.MeshBasicMaterial;
+  private motes: AmbientMote[] = [];
+  private moteCap: number;
+  private moteTime = 0;
+
   private textures: THREE.Texture[] = [];
   private geometries: THREE.BufferGeometry[] = [];
   private materials: THREE.Material[] = [];
@@ -281,6 +298,7 @@ export class RealismEffectsSystem {
     this.trackCap = isMobile ? 80 : 160;
     this.footCap = isMobile ? 32 : 64;
     this.rippleCap = isMobile ? 18 : 36;
+    this.moteCap = isMobile ? 22 : 48;
 
     // 1. Bullet decals
     const bulletTex = makeBulletHoleTexture();
@@ -432,9 +450,34 @@ export class RealismEffectsSystem {
       });
     }
 
+    // 8. Atmospheric sunlit dust motes / late-circle embers (ultra-light 1 draw call)
+    const moteGeo = new THREE.OctahedronGeometry(0.038, 0);
+    const moteMat = new THREE.MeshBasicMaterial({
+      color: 0xfff0cc,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.moteMat = moteMat;
+    this.moteMesh = new THREE.InstancedMesh(moteGeo, moteMat, this.moteCap);
+    this.moteMesh.frustumCulled = false;
+    this.moteMesh.renderOrder = 3;
+    this.root.add(this.moteMesh);
+    for (let i = 0; i < this.moteCap; i++) {
+      this.motes.push({
+        ox: (Math.random() - 0.5) * 26,
+        oy: 0.4 + Math.random() * 6.5,
+        oz: (Math.random() - 0.5) * 26,
+        phase: Math.random() * Math.PI * 2,
+        speed: 0.45 + Math.random() * 0.9,
+        scale: 0.55 + Math.random() * 0.95,
+      });
+    }
+
     this.textures.push(bulletTex, trackTex, footTex, rippleTex);
-    this.geometries.push(decalGeo, shellGeo, puffGeo, splinterGeo, trackGeo, footGeo, rippleGeo);
-    this.materials.push(decalMat, shellMat, puffMat, splinterMat, trackMat, footMat, rippleMat);
+    this.geometries.push(decalGeo, shellGeo, puffGeo, splinterGeo, trackGeo, footGeo, rippleGeo, moteGeo);
+    this.materials.push(decalMat, shellMat, puffMat, splinterMat, trackMat, footMat, rippleMat, moteMat);
     this.clear();
   }
 
@@ -788,6 +831,153 @@ export class RealismEffectsSystem {
       sp.sz = 0.7 + Math.random() * 1.1;
     }
     this.spawnPuff(x, y, z, 0, 0.9, 0, 0.55, 1.7, 0.65, 0xb89668, 0.2, 0.91);
+  }
+
+  /**
+   * Emits lightweight terrain dust puffs on hard sprint steps, sudden braking, slides, or high landings.
+   */
+  public spawnFootDust(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vz: number,
+    surface: 'road' | 'grass' | 'sand' | 'water' | 'wood' | 'snow' | 'metal',
+    strength = 1.0,
+  ): void {
+    if (surface === 'water') {
+      this.spawnWaterSplash(x, y, z, strength * 0.95);
+      return;
+    }
+    if (surface === 'metal' || surface === 'wood') return;
+    const color =
+      surface === 'sand'
+        ? 0xd6bd8d
+        : surface === 'snow'
+          ? 0xedf6ff
+          : surface === 'road'
+            ? 0x9ca3af
+            : 0x8d7b60;
+    const count = strength > 1.35 ? 3 : 1;
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spread = strength > 1.35 ? 1.45 * strength : 0.45;
+      this.spawnPuff(
+        x + (Math.random() - 0.5) * 0.26,
+        y + 0.08,
+        z + (Math.random() - 0.5) * 0.26,
+        vx * 0.16 + Math.cos(ang) * spread,
+        (0.42 + Math.random() * 0.48) * Math.min(1.6, strength),
+        vz * 0.16 + Math.sin(ang) * spread,
+        0.22 * Math.min(1.5, strength),
+        0.82 * Math.min(1.8, strength),
+        0.48 + Math.random() * 0.25,
+        color,
+        0.18,
+        0.92,
+      );
+    }
+  }
+
+  /**
+   * Spawns surface-aware bullet impact material plumes (cement cloud, dirt clod, hot metal smoke, sawdust, or water splash).
+   */
+  public spawnSurfaceImpact(
+    x: number,
+    y: number,
+    z: number,
+    nx: number,
+    ny: number,
+    nz: number,
+    surface: 'road' | 'grass' | 'sand' | 'water' | 'wood' | 'snow' | 'metal',
+  ): void {
+    if (surface === 'water') {
+      this.spawnWaterSplash(x, y, z, 0.95);
+      return;
+    }
+    if (surface === 'wood') {
+      this.spawnWoodSplinters(x, y, z, 3, 2.5);
+      return;
+    }
+    const color =
+      surface === 'metal'
+        ? 0xffc870
+        : surface === 'sand'
+          ? 0xd9c293
+          : surface === 'snow'
+            ? 0xf2f8ff
+            : surface === 'grass'
+              ? 0x7b694e
+              : 0xb4bac2;
+    const puffCount = surface === 'metal' ? 1 : 2;
+    for (let i = 0; i < puffCount; i++) {
+      this.spawnPuff(
+        x + nx * 0.05,
+        y + ny * 0.05,
+        z + nz * 0.05,
+        nx * (1.2 + Math.random() * 1.1) + (Math.random() - 0.5) * 0.7,
+        ny * (0.9 + Math.random() * 0.9) + 0.45,
+        nz * (1.2 + Math.random() * 1.1) + (Math.random() - 0.5) * 0.7,
+        surface === 'metal' ? 0.14 : 0.22,
+        surface === 'metal' ? 0.48 : 0.85,
+        surface === 'metal' ? 0.26 : 0.48,
+        color,
+        surface === 'grass' || surface === 'sand' ? -2.2 : 0.25,
+        0.91,
+      );
+    }
+  }
+
+  /**
+   * Updates atmospheric floating dust / sun motes / late-Safe-Zone embers in a single zero-GC pass.
+   */
+  public updateAmbientMotes(
+    dt: number,
+    cx: number,
+    cy: number,
+    cz: number,
+    windX: number,
+    lateTension: number,
+    visible: boolean,
+  ): void {
+    this.moteMesh.visible = visible;
+    if (!visible) return;
+    this.moteTime += dt;
+
+    // Tint shifts smoothly from warm golden sunlit dust -> fiery late-circle embers
+    if (lateTension > 0.25) {
+      _col.setHex(0xfff0cc).lerp(_emberCol, Math.min(1, (lateTension - 0.25) * 1.35));
+      this.moteMat.color.copy(_col);
+      this.moteMat.opacity = 0.34 + lateTension * 0.24;
+    } else {
+      this.moteMat.color.setHex(0xfff0cc);
+      this.moteMat.opacity = 0.28;
+    }
+
+    const span = 26;
+    const half = span * 0.5;
+    const t = this.moteTime;
+    const rise = 0.14 + lateTension * 0.52;
+
+    for (let i = 0; i < this.moteCap; i++) {
+      const m = this.motes[i];
+      m.ox += (windX * 0.45 + Math.sin(t * 0.6 + m.phase) * 0.18) * dt;
+      m.oy += (rise + Math.cos(t * 0.8 + m.phase) * 0.12) * dt;
+      m.oz += Math.cos(t * 0.55 + m.phase) * 0.16 * dt;
+
+      // Wrap seamlessly around player box
+      const wx = ((((m.ox - cx + half) % span) + span) % span) - half + cx;
+      const wz = ((((m.oz - cz + half) % span) + span) % span) - half + cz;
+      const wy = cy - 0.6 + ((((m.oy) % 7.0) + 7.0) % 7.0);
+
+      const pulse = 0.65 + 0.35 * Math.sin(t * (2.0 + m.speed) + m.phase);
+      _dummy.position.set(wx, wy, wz);
+      _dummy.rotation.set(t * m.speed, t * 0.7, m.phase);
+      _dummy.scale.setScalar(m.scale * pulse * (1 + lateTension * 0.35));
+      _dummy.updateMatrix();
+      this.moteMesh.setMatrixAt(i, _dummy.matrix);
+    }
+    this.moteMesh.instanceMatrix.needsUpdate = true;
   }
 
   /**

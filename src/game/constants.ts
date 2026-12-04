@@ -2122,7 +2122,7 @@ export const HUD_MODULE_META: HudModuleMeta[] = [
   { id: 'minimap', label: 'Minimapa Tático', description: 'Radar da ilha e marcações do esquadrão' },
   { id: 'status', label: 'Vida e Blindagem', description: 'HP, colete, kit médico, gelo, granada e drone' },
   { id: 'weapons', label: 'Armas e Munição', description: 'Cartucho ativo e barra de 3 slots de armas' },
-  { id: 'actions', label: 'Ações & Tela Cheia', description: 'Pausa, câmera, ping, tela cheia e FPS' },
+  { id: 'actions', label: 'Ações & FPS', description: 'Pausa, câmera, ping e FPS' },
   { id: 'voice', label: 'Chat de Voz', description: 'Controles de microfone e proximidade' },
   { id: 'killFeed', label: 'Feed de Abates', description: 'Registro de eliminações da partida' },
   { id: 'squad', label: 'Painel do Esquadrão', description: 'Vida e áudio dos aliados em equipe' },

@@ -112,6 +112,12 @@ export class SoundEngine {
     lastPopAt: number;
   } | null = null;
   private nearbyVehicleEmitters = new Map<string, SpatialVehicleEmitter>();
+  private lastImpactSfxMs = 0;
+  private skydiveWind: {
+    src: AudioBufferSourceNode;
+    flt: BiquadFilterNode;
+    gain: GainNode;
+  } | null = null;
 
   public enabled = true;
   public musicEnabled = true;
@@ -2275,7 +2281,7 @@ export class SoundEngine {
     this.tone(86, 0.28, 'sine', 0.28);
   }
 
-  public hitMarker(headshot: boolean): void {
+  public hitMarker(headshot: boolean, armored = false): void {
     if (!this.enabled) return;
     try {
       const c = this.getCtx();
@@ -2285,25 +2291,286 @@ export class SoundEngine {
         const t = c.currentTime;
         const src = c.createBufferSource();
         src.buffer = buf;
-        src.playbackRate.value = headshot ? 1.75 : 1.18;
+        src.playbackRate.value = headshot ? 1.82 : armored ? 1.42 : 1.16;
         const bp = c.createBiquadFilter();
         bp.type = 'bandpass';
-        bp.Q.value = headshot ? 3.2 : 1.8;
-        bp.frequency.setValueAtTime(headshot ? 3100 : 1450, t);
+        bp.Q.value = headshot ? 3.8 : armored ? 3.0 : 1.7;
+        bp.frequency.setValueAtTime(headshot ? 3250 : armored ? 2050 : 1380, t);
         const g = c.createGain();
-        g.gain.setValueAtTime(headshot ? 0.3 : 0.16, t);
-        g.gain.exponentialRampToValueAtTime(0.001, t + (headshot ? 0.085 : 0.055));
+        g.gain.setValueAtTime(headshot ? 0.34 : armored ? 0.22 : 0.16, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + (headshot ? 0.095 : 0.058));
         src.connect(bp);
         bp.connect(g);
         g.connect(dest);
-        src.start(t, 0, 0.095);
+        src.start(t, 0, 0.1);
+
+        // Distinct metallic helmet dink (headshot) or ceramic/kevlar vest thump (armored body)
+        if (headshot) {
+          const ping = c.createOscillator();
+          const pg = c.createGain();
+          ping.type = 'triangle';
+          ping.frequency.setValueAtTime(2680, t);
+          ping.frequency.exponentialRampToValueAtTime(1820, t + 0.085);
+          pg.gain.setValueAtTime(0.16, t);
+          pg.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
+          ping.connect(pg);
+          pg.connect(dest);
+          ping.start(t);
+          ping.stop(t + 0.1);
+        } else if (armored) {
+          const plate = c.createOscillator();
+          const pg = c.createGain();
+          plate.type = 'square';
+          plate.frequency.setValueAtTime(640, t);
+          plate.frequency.exponentialRampToValueAtTime(260, t + 0.048);
+          const lp = c.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.value = 1400;
+          pg.gain.setValueAtTime(0.12, t);
+          pg.gain.exponentialRampToValueAtTime(0.001, t + 0.052);
+          plate.connect(lp);
+          lp.connect(pg);
+          pg.connect(dest);
+          plate.start(t);
+          plate.stop(t + 0.06);
+        }
       }
     } catch {
       // ignore
     }
-    this.tone(headshot ? 1640 : 940, 0.052, 'triangle', headshot ? 0.14 : 0.08);
+    this.tone(headshot ? 1640 : armored ? 1120 : 920, 0.052, 'triangle', headshot ? 0.14 : 0.08);
     if (headshot) {
-      setTimeout(() => this.tone(2420, 0.048, 'sine', 0.11), 22);
+      setTimeout(() => this.tone(2460, 0.052, 'sine', 0.11), 22);
+    }
+  }
+
+  /**
+   * Surface-aware ballistic impact sound (metal ricochet ping, concrete crack, dirt thud, wood snap, water splash).
+   */
+  public playBulletImpact(
+    surface: 'metal' | 'concrete' | 'dirt' | 'wood' | 'water' | 'snow',
+    pan = 0,
+    distMeters = 8,
+  ): void {
+    if (!this.enabled || distMeters > 85) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastImpactSfxMs < 55) return;
+    this.lastImpactSfxMs = nowMs;
+    try {
+      const c = this.getCtx();
+      const dest = this.getDest();
+      const buf = this.getNoiseBuffer();
+      if (!c || !dest || !buf || c.state !== 'running') return;
+
+      const atten = Math.max(0.06, Math.min(1, 1 - distMeters / 85));
+      const t = c.currentTime;
+      let outNode: AudioNode = dest;
+      if (Math.abs(pan) > 0.02 && typeof c.createStereoPanner === 'function') {
+        const p = c.createStereoPanner();
+        p.pan.value = Math.max(-0.9, Math.min(0.9, pan));
+        p.connect(dest);
+        outNode = p;
+      }
+
+      if (surface === 'metal') {
+        const osc = c.createOscillator();
+        const g = c.createGain();
+        const base = 2400 + Math.random() * 1400;
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(base, t);
+        osc.frequency.exponentialRampToValueAtTime(base * 0.42, t + 0.14);
+        g.gain.setValueAtTime(0.14 * atten, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+        osc.connect(g);
+        g.connect(outNode);
+        osc.start(t);
+        osc.stop(t + 0.16);
+      } else if (surface === 'water') {
+        const src = c.createBufferSource();
+        src.buffer = buf;
+        const bp = c.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.Q.value = 1.6;
+        bp.frequency.setValueAtTime(980, t);
+        bp.frequency.exponentialRampToValueAtTime(2400, t + 0.11);
+        const g = c.createGain();
+        g.gain.setValueAtTime(0.18 * atten, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+        src.connect(bp);
+        bp.connect(g);
+        g.connect(outNode);
+        src.start(t, Math.random() * 0.4, 0.18);
+      } else {
+        const src = c.createBufferSource();
+        src.buffer = buf;
+        const flt = c.createBiquadFilter();
+        flt.type = surface === 'concrete' ? 'bandpass' : 'lowpass';
+        flt.Q.value = surface === 'concrete' ? 1.8 : 0.9;
+        const startHz =
+          surface === 'concrete' ? 2250 : surface === 'wood' ? 1280 : surface === 'snow' ? 920 : 620;
+        flt.frequency.setValueAtTime(startHz * (0.9 + Math.random() * 0.2), t);
+        flt.frequency.exponentialRampToValueAtTime(160, t + 0.085);
+        const g = c.createGain();
+        g.gain.setValueAtTime((surface === 'concrete' ? 0.15 : 0.13) * atten, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+        src.connect(flt);
+        flt.connect(g);
+        g.connect(outNode);
+        src.start(t, Math.random() * 0.5, 0.1);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  /**
+   * Authentic mechanical weapon swap foley (tactical sling rustle + metallic bolt/safety click).
+   */
+  public playWeaponSwap(weaponIndex: number): void {
+    if (!this.enabled) return;
+    try {
+      const c = this.getCtx();
+      const dest = this.getCategoryBus('weapons') || this.getDest();
+      const buf = this.getNoiseBuffer();
+      if (!c || !dest || !buf) return;
+      const t = c.currentTime;
+      const isHeavy = weaponIndex === 5 || weaponIndex === 6 || weaponIndex === 10 || weaponIndex === 11 || weaponIndex === 14 || weaponIndex === 15;
+      const isLight = weaponIndex === 3 || weaponIndex === 4 || weaponIndex === 9 || weaponIndex === 12 || weaponIndex === 13;
+
+      // Cloth/sling draw brush
+      const cloth = c.createBufferSource();
+      cloth.buffer = buf;
+      const bp = c.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.2;
+      bp.frequency.setValueAtTime(isHeavy ? 680 : 1080, t);
+      bp.frequency.exponentialRampToValueAtTime(420, t + 0.11);
+      const cg = c.createGain();
+      cg.gain.setValueAtTime(0.085, t);
+      cg.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+      cloth.connect(bp);
+      bp.connect(cg);
+      cg.connect(dest);
+      cloth.start(t, 0.12, 0.13);
+
+      // Metallic receiver / safety click
+      const clickT = t + (isHeavy ? 0.095 : 0.055);
+      const clk = c.createOscillator();
+      const kg = c.createGain();
+      clk.type = 'triangle';
+      const baseHz = isHeavy ? 960 : isLight ? 1920 : 1420;
+      clk.frequency.setValueAtTime(baseHz, clickT);
+      clk.frequency.exponentialRampToValueAtTime(baseHz * 0.45, clickT + 0.036);
+      kg.gain.setValueAtTime(isHeavy ? 0.12 : 0.09, clickT);
+      kg.gain.exponentialRampToValueAtTime(0.001, clickT + 0.042);
+      clk.connect(kg);
+      kg.connect(dest);
+      clk.start(clickT);
+      clk.stop(clickT + 0.048);
+    } catch {
+      // ignore
+    }
+  }
+
+  /**
+   * Metallic grenade safety pin pull + lever click.
+   */
+  public playGrenadePin(): void {
+    if (!this.enabled) return;
+    try {
+      const c = this.getCtx();
+      const dest = this.getCategoryBus('weapons') || this.getDest();
+      if (!c || !dest) return;
+      const t = c.currentTime;
+      const pin = c.createOscillator();
+      const pg = c.createGain();
+      pin.type = 'triangle';
+      pin.frequency.setValueAtTime(3400, t);
+      pin.frequency.exponentialRampToValueAtTime(2200, t + 0.045);
+      pg.gain.setValueAtTime(0.12, t);
+      pg.gain.exponentialRampToValueAtTime(0.001, t + 0.052);
+      pin.connect(pg);
+      pg.connect(dest);
+      pin.start(t);
+      pin.stop(t + 0.056);
+
+      const spoon = c.createOscillator();
+      const sg = c.createGain();
+      spoon.type = 'sine';
+      spoon.frequency.setValueAtTime(1950, t + 0.06);
+      spoon.frequency.exponentialRampToValueAtTime(1150, t + 0.11);
+      sg.gain.setValueAtTime(0.08, t + 0.06);
+      sg.gain.exponentialRampToValueAtTime(0.001, t + 0.115);
+      spoon.connect(sg);
+      sg.connect(dest);
+      spoon.start(t + 0.06);
+      spoon.stop(t + 0.12);
+    } catch {
+      // ignore
+    }
+  }
+
+  /**
+   * Continuous rushing airflow during skydive (swells with vertical dive speed) and soft canopy wind under parachute.
+   */
+  public updateSkydiveWind(active: boolean, speedNorm: number, isParachute: boolean): void {
+    if (!active || !this.enabled) {
+      if (this.skydiveWind) {
+        try {
+          const c = this.ctx;
+          if (c) {
+            this.skydiveWind.gain.gain.setTargetAtTime(0.0001, c.currentTime, 0.06);
+          }
+          const ref = this.skydiveWind;
+          this.skydiveWind = null;
+          setTimeout(() => {
+            try {
+              ref.src.stop();
+              ref.src.disconnect();
+              ref.flt.disconnect();
+              ref.gain.disconnect();
+            } catch {
+              // ignore
+            }
+          }, 180);
+        } catch {
+          this.skydiveWind = null;
+        }
+      }
+      return;
+    }
+
+    try {
+      const c = this.getCtx();
+      const dest = this.getDest();
+      const buf = this.getNoiseBuffer();
+      if (!c || !dest || !buf || c.state !== 'running') return;
+
+      if (!this.skydiveWind) {
+        const src = c.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        const flt = c.createBiquadFilter();
+        flt.type = 'bandpass';
+        flt.Q.value = 0.72;
+        flt.frequency.value = 360;
+        const gain = c.createGain();
+        gain.gain.value = 0.001;
+        src.connect(flt);
+        flt.connect(gain);
+        gain.connect(dest);
+        src.start();
+        this.skydiveWind = { src, flt, gain };
+      }
+
+      const now = c.currentTime;
+      const spd = Math.max(0, Math.min(1.2, speedNorm));
+      const targetFreq = isParachute ? 290 + spd * 190 : 340 + spd * 640;
+      const targetVol = isParachute ? 0.055 + spd * 0.045 : 0.11 + spd * 0.16;
+      this.skydiveWind.flt.frequency.setTargetAtTime(targetFreq, now, 0.09);
+      this.skydiveWind.gain.gain.setTargetAtTime(targetVol, now, 0.09);
+    } catch {
+      // ignore
     }
   }
 
@@ -3257,6 +3524,7 @@ export class SoundEngine {
   public dispose(): void {
     this.setLobbyMusic(false);
     this.setAmbience(false);
+    this.updateSkydiveWind(false, 0, false);
     this.updateVehicleEngine(null);
     this.clearNearbyVehicles();
     if (this.ctx) {

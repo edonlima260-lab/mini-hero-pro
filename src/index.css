@@ -1796,9 +1796,102 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mhp-xmas-progress-fill {
-    animation: none;
+  .mhp-xmas-progress-fill,
+  .mhp-xmas-logo-float,
+  .mhp-xmas-logo-sheen,
+  .mhp-xmas-star-twinkle,
+  .mhp-xmas-ambient-flake {
+    animation: none !important;
   }
 }
+
+@keyframes mhpXmasLogoFloat {
+  0%,
+  100% {
+    transform: perspective(760px) translate3d(0px, 0px, 0px) rotateX(1.2deg) rotateY(-1.8deg) scale(1);
+    filter: drop-shadow(0 8px 22px rgba(220, 38, 38, 0.42)) drop-shadow(0 0 14px rgba(251, 191, 36, 0.34));
+  }
+  50% {
+    transform: perspective(760px) translate3d(0px, -4px, 6px) rotateX(-1deg) rotateY(1.8deg) scale(1.024);
+    filter: drop-shadow(0 12px 28px rgba(239, 68, 68, 0.56)) drop-shadow(0 0 22px rgba(253, 224, 71, 0.52));
+  }
+}
+
+@keyframes mhpXmasLogoSheen {
+  0%,
+  62% {
+    transform: translateX(-140%) skewX(-24deg);
+    opacity: 0;
+  }
+  72% {
+    opacity: 0.72;
+  }
+  86% {
+    transform: translateX(230%) skewX(-24deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(230%) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+@keyframes mhpXmasStarTwinkle {
+  0%,
+  100% {
+    opacity: 0.28;
+    transform: scale(0.65) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.28) rotate(45deg);
+  }
+}
+
+@keyframes mhpXmasAmbientFlake {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.85;
+  }
+  88% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translate3d(var(--flake-drift, 24px), 108vh, 0) rotate(220deg);
+    opacity: 0;
+  }
+}
+
+.mhp-xmas-logo-float {
+  animation: mhpXmasLogoFloat 4.8s ease-in-out infinite;
+  will-change: transform, filter;
+}
+
+.mhp-xmas-logo-sheen {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 250, 220, 0.14) 30%,
+    rgba(255, 255, 255, 0.58) 50%,
+    rgba(254, 215, 170, 0.16) 70%,
+    transparent 100%
+  );
+  animation: mhpXmasLogoSheen 5.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.mhp-xmas-star-twinkle {
+  animation: mhpXmasStarTwinkle 2.1s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.mhp-xmas-ambient-flake {
+  animation: mhpXmasAmbientFlake var(--flake-dur, 10s) linear var(--flake-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
 
 

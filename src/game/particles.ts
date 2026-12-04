@@ -642,9 +642,25 @@ export class ParticleSystem {
     isActorHit: boolean,
     isHeadshot: boolean,
     density: ParticleDensityLevel = 2,
+    surface?: 'metal' | 'concrete' | 'dirt' | 'wood' | 'water' | 'snow',
   ): void {
     const mult = QUALITY_MULTIPLIER[density];
-    const sparkCount = Math.max(2, Math.round((isActorHit ? (isHeadshot ? 7 : 4) : 4) * mult));
+    const isMetal = !isActorHit && surface === 'metal';
+    const isDirt = !isActorHit && surface === 'dirt';
+    const isWood = !isActorHit && surface === 'wood';
+    const isSnow = !isActorHit && surface === 'snow';
+    const isWater = !isActorHit && surface === 'water';
+
+    const baseCount = isActorHit
+      ? isHeadshot
+        ? 7
+        : 4
+      : isMetal
+        ? 7
+        : isWater
+          ? 5
+          : 4;
+    const sparkCount = Math.max(2, Math.round(baseCount * mult));
     for (let i = 0; i < sparkCount; i++) {
       const col = isActorHit
         ? isHeadshot
@@ -654,34 +670,58 @@ export class ParticleSystem {
           : i % 2 === 0
             ? 0xf87171
             : 0xdc2626
-        : i % 2 === 0
-          ? 0xfde68a
-          : 0xf59e0b;
-      const mat = this.acquireAdditiveMaterial(col, 0.94);
-      const m = this.acquireMesh('spark', mat);
+        : isMetal
+          ? i % 3 === 0
+            ? 0xffffff
+            : i % 2 === 0
+              ? 0xfde047
+              : 0xf97316
+          : isWater
+            ? i % 2 === 0
+              ? 0xe0f7ff
+              : 0xbae6fd
+            : isSnow
+              ? 0xf8fafc
+              : isDirt
+                ? i % 2 === 0
+                  ? 0x8b7355
+                  : 0xb89f78
+                : isWood
+                  ? i % 2 === 0
+                    ? 0xb68652
+                    : 0x8a5a2b
+                  : i % 2 === 0
+                    ? 0xe2e8f0
+                    : 0xf59e0b;
+
+      const useOpaqueChip = !isActorHit && (isDirt || isWood || (surface === 'concrete' && i % 2 === 1));
+      const mat = useOpaqueChip ? this.getOpaqueMaterial(col) : this.acquireAdditiveMaterial(col, 0.94);
+      const kind: ParticleKind = useOpaqueChip ? 'cube' : 'spark';
+      const m = this.acquireMesh(kind, mat);
       m.position.copy(pos);
       const ang = rnd(0, Math.PI * 2);
-      const horiz = rnd(2.2, isHeadshot ? 7.5 : 5.2);
-      const vy = rnd(1.5, 5.5);
+      const horiz = rnd(isMetal ? 3.4 : 2.0, isHeadshot || isMetal ? 8.2 : 5.2);
+      const vy = rnd(isWater ? 2.8 : 1.5, isMetal || isWater ? 6.4 : 5.2);
       this.pushParticle({
         m,
         mat,
-        pooledType: 'additive',
-        kind: 'spark',
+        pooledType: useOpaqueChip ? 'opaque' : 'additive',
+        kind,
         vx: Math.cos(ang) * horiz,
         vy,
         vz: Math.sin(ang) * horiz,
-        gravity: 16,
-        drag: 2.2,
-        life: 0.24,
-        maxLife: 0.24,
-        startScale: isHeadshot ? 0.85 : 0.62,
-        endScale: 0.1,
-        startOpacity: 0.94,
+        gravity: isWater ? 14 : 17,
+        drag: isMetal ? 1.4 : 2.3,
+        life: isMetal ? 0.28 : 0.24,
+        maxLife: isMetal ? 0.28 : 0.24,
+        startScale: isHeadshot ? 0.85 : isMetal ? 0.78 : useOpaqueChip ? 0.56 : 0.62,
+        endScale: 0.08,
+        startOpacity: useOpaqueChip ? 1 : 0.94,
       });
     }
-    if (!isActorHit && density >= 1) {
-      const dustMat = this.acquireSmokeMaterial(0x94a3b8, 0.34);
+    if (!isActorHit && !isWater && density >= 1) {
+      const dustCol = isDirt ? 0x9c8664 : isSnow ? 0xe2f1ff : isWood ? 0xb48a5a : isMetal ? 0xcbd5e1 : 0xa1a8b3;
+      const dustMat = this.acquireSmokeMaterial(dustCol, isMetal ? 0.26 : 0.38);
       const dust = this.acquireMesh('smoke', dustMat);
       dust.position.copy(pos);
       dust.scale.setScalar(0.24);
@@ -693,13 +733,13 @@ export class ParticleSystem {
         vx: rnd(-0.6, 0.6),
         vy: rnd(0.8, 1.8),
         vz: rnd(-0.6, 0.6),
-        gravity: 0.5,
+        gravity: isDirt ? 1.8 : 0.4,
         drag: 2.0,
-        life: 0.34,
-        maxLife: 0.34,
+        life: 0.36,
+        maxLife: 0.36,
         startScale: 0.24,
-        endScale: 0.85,
-        startOpacity: 0.34,
+        endScale: isMetal ? 0.65 : 0.92,
+        startOpacity: isMetal ? 0.26 : 0.38,
       });
     }
   }

@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { triggerArchiveDownload } from '../utils/downloadArchive';
 import {
   ArrowLeft,
   Award,
@@ -16,7 +15,6 @@ import {
   CreditCard,
   Crown,
   Diamond,
-  Download,
   Flame,
   Gem,
   Gift,
@@ -24,8 +22,6 @@ import {
   Loader2,
   Lock,
   Mail,
-  Maximize2,
-  Minimize2,
   Newspaper,
   Play,
   Plus,
@@ -33,7 +29,6 @@ import {
   Shield,
   ShoppingBag,
   SlidersHorizontal,
-  Smartphone,
   Smile,
   Snowflake,
   Sparkles,
@@ -170,8 +165,6 @@ interface LobbyOverlayProps {
   unreadNotificationsCount?: number;
   mpConnected?: boolean;
   mpLatencyMs?: number | null;
-  isFullscreen?: boolean;
-  onToggleFullscreen?: () => void;
   onOpenNotifications?: () => void;
   onCopyInviteLink?: () => void;
   onUpdateLoadout: (next: LoadoutConfig) => void;
@@ -231,6 +224,76 @@ const HANGAR_MODES: { format: GameFormat; label: string; shortMeta: string }[] =
 
 const REALISTIC_WEAPON_SKIN_INDICES = [8, 9, 10, 11, 12, 32, 33, 34, 35, 36, 37, 38, 39];
 
+const LOBBY_CHRISTMAS_ART_URL = '/assets/aistudio/Lobby_Natalina_do_MiniHeroPro_ab042254.png';
+const EDON_DEV_BANNER_URL = '/assets/aistudio/Jogo_em_Desenvolvimento__EDON_Festivo_300d98aa.png';
+
+const AMBIENT_SNOWFLAKES = [
+  { left: '6%', size: 5, dur: '9.5s', delay: '0s', drift: '28px' },
+  { left: '16%', size: 3.5, dur: '12.2s', delay: '-3.1s', drift: '-22px' },
+  { left: '28%', size: 4.5, dur: '10.6s', delay: '-6.4s', drift: '32px' },
+  { left: '41%', size: 3, dur: '13.4s', delay: '-1.8s', drift: '-18px' },
+  { left: '54%', size: 5.5, dur: '8.9s', delay: '-4.9s', drift: '26px' },
+  { left: '67%', size: 4, dur: '11.4s', delay: '-7.2s', drift: '-28px' },
+  { left: '79%', size: 5, dur: '9.8s', delay: '-2.5s', drift: '22px' },
+  { left: '91%', size: 3.5, dur: '12.6s', delay: '-5.6s', drift: '-24px' },
+];
+
+const AnimatedChristmasLogo: React.FC<{ variant?: 'hero' | 'compact' }> = React.memo(({ variant = 'hero' }) => {
+  const isHero = variant === 'hero';
+  return (
+    <div
+      className={
+        isHero
+          ? 'mhp-xmas-logo-float relative select-none pointer-events-none w-[142px] sm:w-[196px] lg:w-[258px] aspect-[16/9]'
+          : 'mhp-xmas-logo-float relative select-none pointer-events-none w-[86px] sm:w-[108px] aspect-[16/9] shrink-0'
+      }
+      aria-label="Mini Hero Pro Edição Natal"
+    >
+      {/* Feathered 8K Christmas MINIHEROPRO Logo framed seamlessly from top-left crest of official lobby art */}
+      <div
+        className="relative w-full h-full overflow-hidden rounded-xl"
+        style={{
+          WebkitMaskImage:
+            'radial-gradient(ellipse 88% 82% at 48% 48%, #000 58%, rgba(0,0,0,0.68) 78%, transparent 100%)',
+          maskImage:
+            'radial-gradient(ellipse 88% 82% at 48% 48%, #000 58%, rgba(0,0,0,0.68) 78%, transparent 100%)',
+        }}
+      >
+        <img
+          src={LOBBY_CHRISTMAS_ART_URL}
+          alt="Mini Hero Pro Natal"
+          draggable={false}
+          className="w-full h-full object-cover object-left-top scale-[2.32] origin-top-left select-none"
+        />
+        {/* Sweeping specular glossy sheen */}
+        <div
+          aria-hidden="true"
+          className="mhp-xmas-logo-sheen absolute inset-y-0 left-0 w-[42%] pointer-events-none"
+        />
+      </div>
+
+      {/* Real-time 8K optical twinkling star flares around the crown & Santa hat */}
+      <span
+        aria-hidden="true"
+        className="mhp-xmas-star-twinkle absolute top-[6%] left-[44%] w-2.5 h-2.5 rounded-full bg-amber-200 shadow-[0_0_10px_2px_rgba(254,240,138,0.95)]"
+        style={{ animationDelay: '0s' }}
+      />
+      <span
+        aria-hidden="true"
+        className="mhp-xmas-star-twinkle absolute top-[18%] right-[12%] w-2 h-2 rounded-full bg-red-300 shadow-[0_0_9px_2px_rgba(248,113,113,0.9)]"
+        style={{ animationDelay: '0.75s' }}
+      />
+      {isHero && (
+        <span
+          aria-hidden="true"
+          className="mhp-xmas-star-twinkle absolute bottom-[20%] left-[12%] w-2 h-2 rounded-full bg-sky-100 shadow-[0_0_10px_2px_rgba(186,230,253,0.95)]"
+          style={{ animationDelay: '1.35s' }}
+        />
+      )}
+    </div>
+  );
+});
+
 export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   loadout,
   inventory,
@@ -244,8 +307,6 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   unreadNotificationsCount = 0,
   mpConnected = false,
   mpLatencyMs = null,
-  isFullscreen = false,
-  onToggleFullscreen,
   onOpenNotifications,
   onCopyInviteLink,
   onUpdateLoadout,
@@ -274,7 +335,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   onResetLobbyCamera,
   onSetLobbyChristmasMode,
   onCaptureLobbyPhoto,
-  onOpenWebsite,
+  onOpenWebsite: _onOpenWebsite,
   onPlayEmote,
   onStopEmote,
   onLobbyNameplateMount,
@@ -319,7 +380,6 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [rankEmblemFailed, setRankEmblemFailed] = useState(false);
-  const [downloadingUnity, setDownloadingUnity] = useState(false);
   const [brokenEventBanners, setBrokenEventBanners] = useState<Record<string, boolean>>({});
   const [newsModalOpen, setNewsModalOpen] = useState(false);
   const [activeNewsIdx, setActiveNewsIdx] = useState(0);
@@ -384,6 +444,27 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   };
 
   const lobbyNewsItems = [
+    {
+      id: 'edon_dev' as const,
+      tabLabel: 'EDON · Dev',
+      kicker: 'PROJETO OFICIAL · EM DESENVOLVIMENTO',
+      title: 'Jogo Sendo Desenvolvido por EDON',
+      summary:
+        'Mini Hero Pro está sendo desenvolvido continuamente por EDON com foco em gráficos 8K realistas, clima natalino vivo, combate fluido e novidades constantes para a comunidade.',
+      highlights: [
+        'Desenvolvimento oficial por EDON com atualizações frequentes e otimização de FPS',
+        'Lobby natalino realista com neve 3D, árvores piscando e novos modos de jogo',
+        'Novas armas, mapas, skins exclusivas e eventos especiais chegando em breve',
+      ],
+      ctaLabel: 'Explorar Loja 2026',
+      image: EDON_DEV_BANNER_URL,
+      logoImg: undefined,
+      imageAlt: 'Jogo sendo desenvolvido por EDON — Banner Oficial Natalino',
+      fallbackGradient: 'from-red-950 via-amber-950 to-slate-950',
+      accentText: 'text-amber-300',
+      accentBorder: 'border-red-400/80',
+      ctaStyle: 'bg-gradient-to-r from-red-500 via-amber-400 to-yellow-300 hover:from-red-400 hover:to-yellow-200 text-slate-950',
+    },
     {
       id: 'royale' as const,
       tabLabel: `Dimas Royale · ${royaleState.daysLeft}d`,
@@ -476,7 +557,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
 
   useEffect(() => {
     if (hasPendingServerUpdate) {
-      setActiveNewsIdx(1);
+      setActiveNewsIdx(2);
     }
   }, [hasPendingServerUpdate]);
 
@@ -488,11 +569,13 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
     return () => window.clearInterval(id);
   }, [activeTab, newsModalOpen, dimasRoyaleOpen, lobbyNewsItems.length]);
 
-  const handleNewsCta = (id: 'royale' | 'update' | 'pass' | 'outfits') => {
+  const handleNewsCta = (id: 'edon_dev' | 'royale' | 'update' | 'pass' | 'outfits') => {
     onUiClick();
     setNewsModalOpen(false);
     setModeDrawerOpen(false);
-    if (id === 'royale') {
+    if (id === 'edon_dev') {
+      openShop2026('featured');
+    } else if (id === 'royale') {
       setDimasRoyaleOpen(true);
     } else if (id === 'update') {
       if (hasPendingServerUpdate && onForceUpdate) {
@@ -723,6 +806,47 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
 
   return (
     <div className="fixed inset-0 z-20 w-full max-w-full overflow-hidden pointer-events-none flex flex-col justify-between pt-[var(--sat)] pb-[var(--sab)] pl-[var(--sal)] pr-[var(--sar)]">
+      {/* Full-Lobby Christmas Backdrop Atmosphere on Non-3D Secondary Tabs (Perfil, Passe, Eventos, Carreira, Config) */}
+      {christmasSceneEnabled && activeTab !== 'lobby' && activeTab !== 'armory' && activeTab !== 'shop' && (
+        <div aria-hidden="true" className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
+          <img
+            src={LOBBY_CHRISTMAS_ART_URL}
+            alt=""
+            className="w-full h-full object-cover object-center opacity-32 scale-105 blur-[3px] select-none"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#070f20]/82 via-[#091428]/76 to-[#060b16]/90" />
+        </div>
+      )}
+
+      {/* Subtle Hardware-Accelerated Falling Snow Overlay across all Lobby Tabs */}
+      {christmasSceneEnabled && !hideLobbyHud && (
+        <div aria-hidden="true" className="fixed inset-0 z-[15] pointer-events-none overflow-hidden">
+          {AMBIENT_SNOWFLAKES.map((f, idx) => (
+            <span
+              key={idx}
+              className="mhp-xmas-ambient-flake absolute -top-3 rounded-full bg-white/85 shadow-[0_0_8px_rgba(224,242,254,0.9)]"
+              style={
+                {
+                  left: f.left,
+                  width: `${f.size}px`,
+                  height: `${f.size}px`,
+                  '--flake-dur': f.dur,
+                  '--flake-delay': f.delay,
+                  '--flake-drift': f.drift,
+                } as React.CSSProperties
+              }
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Floating Animated 8K Christmas MINIHEROPRO Logo Crest in Main Lobby Hangar Sky */}
+      {activeTab === 'lobby' && !hideLobbyHud && (
+        <div className="fixed z-[16] pointer-events-none left-[122px] sm:left-[148px] lg:left-[180px] top-[46px] sm:top-[58px] lg:top-[68px] [@media(max-height:460px)]:top-[40px] [@media(max-height:460px)]:left-[118px]">
+          <AnimatedChristmasLogo variant="hero" />
+        </div>
+      )}
+
       {/* Crisp 60FPS Projected Native HTML Lobby Nameplates (Zero WebGL Blur) */}
       {activeTab === 'lobby' && !hideLobbyHud && (
         <div
@@ -1181,42 +1305,28 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
             >
               {loadout.sd ? <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> : <VolumeX className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-400" />}
             </button>
-
-            {/* Fullscreen Toggle */}
-            {onToggleFullscreen && (
-              <button
-                type="button"
-                onClick={() => {
-                  onUiClick();
-                  onToggleFullscreen();
-                }}
-                title={isFullscreen ? 'Tela Cheia Permanente Ativa' : 'Ativar Tela Cheia Permanente'}
-                className={`hidden md:flex w-7 h-7 sm:w-8 sm:h-8 lg:w-9 lg:h-9 rounded-lg border items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                  isFullscreen
-                    ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300 hover:bg-emerald-500/25'
-                    : 'bg-[#0f141e]/88 hover:bg-[#192336] border-white/15 text-sky-300 hover:text-white'
-                }`}
-              >
-                <Maximize2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              </button>
-            )}
           </div>
         </header>
       ) : (
-        <header className="pointer-events-auto w-full min-w-0 flex items-center justify-between gap-2 lg:gap-4 px-3 sm:px-5 py-2.5 bg-[#0a111c]/95 border-b border-white/10">
-          <button
-            type="button"
-            onClick={() => {
-              onUiClick();
-              onClearPreview?.();
-              setActiveTab('lobby');
-              onTriggerHeroPose?.();
-            }}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-amber-400/18 hover:bg-amber-400/30 border border-amber-400/50 text-amber-200 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Voltar ao Hangar</span>
-          </button>
+        <header className="relative z-20 pointer-events-auto w-full min-w-0 flex items-center justify-between gap-2 lg:gap-4 px-3 sm:px-5 py-2 bg-[#0a111c]/95 border-b border-amber-400/20 shadow-[0_6px_24px_rgba(0,0,0,0.5)]">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                onUiClick();
+                onClearPreview?.();
+                setActiveTab('lobby');
+                onTriggerHeroPose?.();
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-amber-400/18 hover:bg-amber-400/30 border border-amber-400/50 text-amber-200 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Voltar ao Hangar</span>
+            </button>
+            <div className="hidden sm:flex items-center">
+              <AnimatedChristmasLogo variant="compact" />
+            </div>
+          </div>
 
           <nav className="flex-1 min-w-0 flex items-center justify-start xl:justify-center gap-1 sm:gap-1.5 overflow-x-auto game-scroll">
             {NAV_TABS.filter((t) => t.id !== 'lobby').map((t) => {
@@ -1479,10 +1589,14 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                       setModeDrawerOpen(false);
                       setNewsModalOpen(true);
                     }}
-                    className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-display font-extrabold tracking-wider text-amber-300 hover:text-amber-200 cursor-pointer"
+                    className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-display font-extrabold tracking-wider text-amber-300 hover:text-amber-200 cursor-pointer min-w-0"
                   >
-                    <Newspaper className="w-3.5 h-3.5 shrink-0" />
-                    <span>{hasPendingServerUpdate ? 'ATUALIZAÇÃO' : `ANÚNCIOS · ${APP_VERSION}`}</span>
+                    <img
+                      src={EDON_DEV_BANNER_URL}
+                      alt="EDON"
+                      className="w-5 h-3.5 rounded-[3px] object-cover border border-amber-400/60 shrink-0"
+                    />
+                    <span className="truncate">{hasPendingServerUpdate ? 'ATUALIZAÇÃO' : `ANÚNCIOS · ${APP_VERSION}`}</span>
                   </button>
                   <div className="flex items-center gap-1">
                     {lobbyNewsItems.map((item, idx) => (
@@ -1513,7 +1627,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                       setNewsModalOpen(true);
                     }
                   }}
-                  className="group relative block [@media(max-height:540px)]:hidden w-full aspect-[16/9] overflow-hidden text-left cursor-pointer bg-slate-950"
+                  className="group relative block w-full aspect-[16/9] overflow-hidden text-left cursor-pointer bg-slate-950"
                 >
                   {!brokenNewsImgs[activeNewsItem.id] ? (
                     <img
@@ -1528,7 +1642,13 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   ) : (
                     <div className={`w-full h-full bg-gradient-to-br ${activeNewsItem.fallbackGradient}`} />
                   )}
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#060a12] via-[#060a12]/48 to-transparent" />
+                  <div
+                    className={`absolute inset-0 bg-gradient-to-t ${
+                      activeNewsItem.id === 'edon_dev'
+                        ? 'from-[#060a12]/72 via-transparent to-transparent'
+                        : 'from-[#060a12] via-[#060a12]/48 to-transparent'
+                    }`}
+                  />
                   {activeNewsItem.logoImg && !brokenRoyaleLogo && (
                     <div className="absolute top-1.5 right-1.5 w-8 h-8 rounded-lg overflow-hidden border border-amber-400/85 bg-slate-950 shadow-[0_0_12px_rgba(245,158,11,0.65)]">
                       <img
@@ -1540,14 +1660,16 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                       />
                     </div>
                   )}
-                  <div className="absolute inset-x-0 bottom-0 p-2 sm:p-2.5">
-                    <div className={`text-[9px] font-extrabold uppercase tracking-wider truncate ${activeNewsItem.accentText}`}>
-                      {activeNewsItem.tabLabel}
+                  {activeNewsItem.id !== 'edon_dev' && (
+                    <div className="absolute inset-x-0 bottom-0 p-2 sm:p-2.5">
+                      <div className={`text-[9px] font-extrabold uppercase tracking-wider truncate ${activeNewsItem.accentText}`}>
+                        {activeNewsItem.tabLabel}
+                      </div>
+                      <div className="font-display text-[11px] sm:text-xs font-extrabold text-white leading-tight line-clamp-2 mt-0.5">
+                        {activeNewsItem.title}
+                      </div>
                     </div>
-                    <div className="font-display text-[11px] sm:text-xs font-extrabold text-white leading-tight line-clamp-2 mt-0.5">
-                      {activeNewsItem.title}
-                    </div>
-                  </div>
+                  )}
                 </button>
                 {hasPendingServerUpdate && onForceUpdate && (
                   <button
@@ -3490,57 +3612,6 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                         <strong className="text-white block mb-1">Resumo dos Controles no PC:</strong>
                         WASD mover · Shift correr · Espaço pular / abrir paraquedas · {formatKeyLabel(loadout.keybinds.crouch)} agachar · Clique esquerdo atirar · Botão direito / {formatKeyLabel(loadout.keybinds.ads)} mirar · {formatKeyLabel(loadout.keybinds.reload)} recarregar · 1/2/3 trocar arma · {formatKeyLabel(loadout.keybinds.iceWall)} parede de gelo · {formatKeyLabel(loadout.keybinds.grenade)} granada · {formatKeyLabel(loadout.keybinds.smokeGrenade)} fumaça · {formatKeyLabel(loadout.keybinds.medkit)} kit médico · {formatKeyLabel(loadout.keybinds.ping)} marcar inimigo (ping) · {formatKeyLabel(loadout.keybinds.interact)} interagir · {formatKeyLabel(loadout.keybinds.camera)} trocar câmera · X zoom · N silenciador (após loot) · {formatKeyLabel(loadout.keybinds.map)} expandir mapa · Esc pausar.
                       </div>
-
-                      <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 bg-slate-950/70 border border-indigo-400/25 rounded-lg p-3.5">
-                        <div>
-                          <div className="text-xs font-bold text-indigo-300 flex items-center gap-1.5">
-                            <Download className="w-4 h-4" />
-                            Projeto Completo Unity 6 Hub (.zip)
-                          </div>
-                          <p className="text-[11px] text-slate-400 mt-0.5">
-                            Baixe o pacote completo pronto para abrir e jogar direto no Unity Hub.
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={downloadingUnity}
-                          onClick={() => {
-                            onUiClick();
-                            void triggerArchiveDownload(
-                              '/api/export/unity.zip',
-                              `MiniHeroPro-Unity6-${serverAppVersion || APP_VERSION}.zip`,
-                              (busy) => setDownloadingUnity(busy),
-                            );
-                          }}
-                          className="px-3.5 py-2 rounded-md bg-indigo-500/25 hover:bg-indigo-500/40 disabled:opacity-60 border border-indigo-400/50 text-indigo-100 text-xs font-extrabold tracking-wide cursor-pointer transition-colors"
-                        >
-                          {downloadingUnity ? 'Baixando (.zip)...' : 'Baixar Unity 6 (.zip)'}
-                        </button>
-                      </div>
-
-                      {onOpenWebsite && (
-                        <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 bg-slate-950/70 border border-amber-400/20 rounded-lg p-3.5">
-                          <div>
-                            <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
-                              <Smartphone className="w-4 h-4" />
-                              Site Oficial & Download Beta (Android / iOS)
-                            </div>
-                            <p className="text-[11px] text-slate-400 mt-0.5">
-                              Baixe o app no celular, registre seu teste Beta ou envie feedback técnico.
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onUiClick();
-                              onOpenWebsite();
-                            }}
-                            className="px-3.5 py-2 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold tracking-wide cursor-pointer transition-colors"
-                          >
-                            Abrir Portal Beta
-                          </button>
-                        </div>
-                      )}
                     </>
                   )}
 
@@ -4106,7 +4177,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
               </div>
 
               {/* Visual Switcher Strip */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 pt-2 border-t border-white/10">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-2.5 pt-2 border-t border-white/10">
                 {lobbyNewsItems.map((item, idx) => {
                   const selected = idx === activeNewsIdx;
                   return (

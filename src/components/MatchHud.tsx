@@ -1697,7 +1697,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                       : 'bg-amber-400/15 border-amber-400/60 text-amber-300'
                   }`}
                 >
-                  00:{String(Math.max(0, prematchData.secondsLeft)).padStart(2, '0')}
+                  {`${String(Math.floor(Math.max(0, prematchData.secondsLeft) / 60)).padStart(2, '0')}:${String(Math.max(0, prematchData.secondsLeft) % 60).padStart(2, '0')}`}
                 </div>
 
                 {onSkipPrematchWait && (

@@ -146,7 +146,7 @@ export const LobbyVideoLoadScreen: React.FC<LobbyVideoLoadScreenProps> = ({
             }
             sublabel={
               mode === 'matchmaking' && safeTotal > 8
-                ? `Lobby 30s com Placar EDON · ${MATCHMAKING_TIPS[tipIdx]}`
+                ? `Lobby 1 min com Placar EDON · ${MATCHMAKING_TIPS[tipIdx]}`
                 : `Gelo [${formatKeyLabel(iceWallKey)}] · ${MATCHMAKING_TIPS[tipIdx]}`
             }
           />

@@ -26,11 +26,49 @@ export interface SpawnIslandOptions {
   totalSeconds: number;
 }
 
+const EDON_PANEL_LOGO_URL = '/assets/aistudio/Jogo_em_Desenvolvimento__EDON_Festivo_300d98aa.png';
+
+let cachedEdonLogoImg: HTMLImageElement | null = null;
+let cachedEdonLogoLoaded = false;
+
+function getEdonLogoImage(onLoad?: () => void): HTMLImageElement | null {
+  if (typeof window === 'undefined') return null;
+  if (!cachedEdonLogoImg) {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      cachedEdonLogoLoaded = true;
+      onLoad?.();
+    };
+    img.src = EDON_PANEL_LOGO_URL;
+    cachedEdonLogoImg = img;
+  } else if (cachedEdonLogoLoaded) {
+    return cachedEdonLogoImg;
+  } else if (onLoad) {
+    const prev = cachedEdonLogoImg.onload;
+    cachedEdonLogoImg.onload = (ev) => {
+      cachedEdonLogoLoaded = true;
+      if (typeof prev === 'function') prev.call(cachedEdonLogoImg!, ev);
+      onLoad();
+    };
+  }
+  return cachedEdonLogoLoaded ? cachedEdonLogoImg : null;
+}
+
+/**
+ * Formats seconds as MM:SS (e.g. 60 -> "01:00", 59 -> "00:59").
+ */
+function formatCountdownMMSS(totalSec: number): string {
+  const sec = Math.max(0, Math.ceil(totalSec));
+  const mins = Math.floor(sec / 60);
+  const rem = sec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
 /**
  * Draws the giant 1024x512 Stadium LED Jumbotron Scoreboard texture featuring:
- * - Official Mini Hero Pro crest & metallic title
- * - Prominent "EM DESENVOLVIMENTO POR EDON" developer banner
- * - Live player count, map/mode, and 30-second boarding countdown
+ * - The full-bleed festive "JOGO SENDO DESENVOLVIDO POR EDON" artwork
+ * - Sleek bottom stadium HUD strip with live player count, map/mode, and 1-minute countdown
  */
 function drawEdonScoreboard(
   ctx: CanvasRenderingContext2D,
@@ -41,289 +79,104 @@ function drawEdonScoreboard(
   totalPlayers: number,
   mapName: string,
   modeLabel: string,
+  logoImg: HTMLImageElement | null,
 ): void {
   const sec = Math.max(0, Math.ceil(secondsLeft));
   const urgent = sec <= 5;
+  const barH = 92;
+  const artH = h - barH;
 
-  // Deep obsidian stadium LED backdrop with subtle radial spotlight glow
+  // Deep obsidian stadium LED backdrop (fallback while logo image loads)
   const bg = ctx.createLinearGradient(0, 0, 0, h);
   bg.addColorStop(0, '#071124');
-  bg.addColorStop(0.45, '#0b1830');
+  bg.addColorStop(0.5, '#0c1830');
   bg.addColorStop(1, '#050b16');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  // Warm golden top halo behind the logo
-  const halo = ctx.createRadialGradient(w * 0.5, 92, 16, w * 0.5, 110, 360);
-  halo.addColorStop(0, urgent ? 'rgba(239, 68, 68, 0.32)' : 'rgba(251, 191, 36, 0.28)');
-  halo.addColorStop(0.6, 'rgba(56, 189, 248, 0.08)');
-  halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = halo;
-  ctx.fillRect(0, 0, w, h);
-
-  // Subtle LED scanline texture
-  ctx.fillStyle = 'rgba(255,255,255,0.025)';
-  for (let y = 0; y < h; y += 6) {
-    ctx.fillRect(0, y, w, 2);
+  // Full-bleed EDON Festive Logo filling the main LED display cleanly
+  if (logoImg && logoImg.naturalWidth > 0 && logoImg.naturalHeight > 0) {
+    const imgRatio = logoImg.naturalWidth / logoImg.naturalHeight;
+    const targetRatio = w / artH;
+    let sx = 0;
+    let sy = 0;
+    let sw = logoImg.naturalWidth;
+    let sh = logoImg.naturalHeight;
+    if (imgRatio > targetRatio) {
+      sw = logoImg.naturalHeight * targetRatio;
+      sx = (logoImg.naturalWidth - sw) * 0.5;
+    } else {
+      sh = logoImg.naturalWidth / targetRatio;
+      sy = (logoImg.naturalHeight - sh) * 0.42;
+    }
+    ctx.drawImage(logoImg, sx, sy, sw, sh, 0, 0, w, artH);
+  } else {
+    ctx.fillStyle = '#fef08a';
+    ctx.font = '900 54px "Chakra Petch", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('JOGO SENDO DESENVOLVIDO POR EDON', w * 0.5, artH * 0.5);
   }
+
+  // Subtle vignette fade into bottom stadium scoreboard bar
+  const fadeGrad = ctx.createLinearGradient(0, artH - 42, 0, artH);
+  fadeGrad.addColorStop(0, 'rgba(5, 11, 22, 0)');
+  fadeGrad.addColorStop(1, 'rgba(5, 11, 22, 0.96)');
+  ctx.fillStyle = fadeGrad;
+  ctx.fillRect(0, artH - 42, w, 42);
+
+  // Sleek bottom live stadium telemetry strip
+  ctx.fillStyle = '#060d1c';
+  ctx.fillRect(0, artH, w, barH);
+
+  // Glowing golden/urgent separator hairline
+  ctx.fillStyle = urgent ? '#f87171' : '#f59e0b';
+  ctx.fillRect(0, artH, w, 4);
+
+  // 3 compact live columns along the bottom bar
+  const colW = w / 3;
+  const drawStripCell = (idx: number, label: string, value: string, valColor: string) => {
+    const cx = colW * idx + colW * 0.5;
+    if (idx > 0) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.fillRect(colW * idx, artH + 14, 2, barH - 28);
+    }
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '700 16px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, cx, artH + 26);
+
+    ctx.fillStyle = valColor;
+    ctx.font = '900 34px "JetBrains Mono", "Chakra Petch", monospace';
+    ctx.fillText(value, cx, artH + 62);
+  };
+
+  drawStripCell(0, 'JOGADORES NA ILHA', `${playersReady}/${totalPlayers}`, '#38bdf8');
+  drawStripCell(
+    1,
+    sec <= 0 ? 'DECOLANDO AGORA!' : 'EMBARQUE NO AVIÃO',
+    formatCountdownMMSS(sec),
+    urgent ? '#fb7185' : '#fde047',
+  );
+  drawStripCell(2, `MODO ${modeLabel.toUpperCase()}`, mapName.toUpperCase().slice(0, 14), '#34d399');
 
   // Outer gold metallic stadium frame
   ctx.strokeStyle = urgent ? '#f87171' : '#f59e0b';
   ctx.lineWidth = 8;
-  ctx.strokeRect(14, 14, w - 28, h - 28);
-
-  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(26, 26, w - 52, h - 52);
-
-  // Corner tactical accent brackets
-  const corners: [number, number, number, number][] = [
-    [22, 22, 1, 1],
-    [w - 22, 22, -1, 1],
-    [22, h - 22, 1, -1],
-    [w - 22, h - 22, -1, -1],
-  ];
-  ctx.strokeStyle = '#fde047';
-  ctx.lineWidth = 5;
-  for (const [cx, cy, sx, sy] of corners) {
-    ctx.beginPath();
-    ctx.moveTo(cx, cy + sy * 34);
-    ctx.lineTo(cx, cy);
-    ctx.lineTo(cx + sx * 34, cy);
-    ctx.stroke();
-  }
-
-  // ===== TOP: OFFICIAL MINI HERO PRO CREST LOGO =====
-  const logoCx = w * 0.5;
-  const shieldY = 74;
-
-  // Stylized Golden Winged Emblem behind title
-  ctx.save();
-  ctx.translate(logoCx, shieldY);
-
-  // Wings
-  const wingGrad = ctx.createLinearGradient(-190, 0, 190, 0);
-  wingGrad.addColorStop(0, 'rgba(251, 191, 36, 0.12)');
-  wingGrad.addColorStop(0.35, '#f59e0b');
-  wingGrad.addColorStop(0.5, '#fef08a');
-  wingGrad.addColorStop(0.65, '#f59e0b');
-  wingGrad.addColorStop(1, 'rgba(251, 191, 36, 0.12)');
-  ctx.fillStyle = wingGrad;
-  for (const dir of [-1, 1]) {
-    ctx.beginPath();
-    ctx.moveTo(dir * 38, -8);
-    ctx.lineTo(dir * 188, -22);
-    ctx.lineTo(dir * 162, -6);
-    ctx.lineTo(dir * 134, 4);
-    ctx.lineTo(dir * 38, 12);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // Center tactical shield
-  ctx.beginPath();
-  ctx.moveTo(0, -34);
-  ctx.lineTo(30, -20);
-  ctx.lineTo(24, 14);
-  ctx.lineTo(0, 32);
-  ctx.lineTo(-24, 14);
-  ctx.lineTo(-30, -20);
-  ctx.closePath();
-  const shieldGrad = ctx.createLinearGradient(0, -34, 0, 32);
-  shieldGrad.addColorStop(0, '#fde047');
-  shieldGrad.addColorStop(0.5, '#f59e0b');
-  shieldGrad.addColorStop(1, '#b45309');
-  ctx.fillStyle = shieldGrad;
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = '#ffffff';
-  ctx.stroke();
-
-  // Inner star / crosshair glyph inside shield
-  ctx.fillStyle = '#09111f';
-  ctx.font = '900 26px "Chakra Petch", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('M', 0, 1);
-  ctx.restore();
-
-  // Main Title: MINI HERO PRO
-  const titleGrad = ctx.createLinearGradient(0, 114, 0, 178);
-  titleGrad.addColorStop(0, '#ffffff');
-  titleGrad.addColorStop(0.52, '#fef08a');
-  titleGrad.addColorStop(1, '#f59e0b');
-  ctx.fillStyle = titleGrad;
-  ctx.font = '900 62px "Chakra Petch", "Plus Jakarta Sans", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.shadowColor = 'rgba(245, 158, 11, 0.55)';
-  ctx.shadowBlur = 18;
-  ctx.fillText('MINI HERO PRO', logoCx, 146);
-  ctx.shadowBlur = 0;
-
-  // ===== DEVELOPER CREDIT BAR: EM DESENVOLVIMENTO POR EDON =====
-  const barW = 680;
-  const barH = 54;
-  const barX = (w - barW) * 0.5;
-  const barY = 190;
-
-  const devBg = ctx.createLinearGradient(barX, barY, barX + barW, barY);
-  devBg.addColorStop(0, 'rgba(245, 158, 11, 0.08)');
-  devBg.addColorStop(0.18, 'rgba(245, 158, 11, 0.28)');
-  devBg.addColorStop(0.5, 'rgba(251, 191, 36, 0.36)');
-  devBg.addColorStop(0.82, 'rgba(245, 158, 11, 0.28)');
-  devBg.addColorStop(1, 'rgba(245, 158, 11, 0.08)');
-  ctx.fillStyle = devBg;
-  ctx.fillRect(barX, barY, barW, barH);
-
-  ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(barX, barY, barW, barH);
-
-  ctx.fillStyle = '#fef9c3';
-  ctx.font = '800 30px "Chakra Petch", "Plus Jakarta Sans", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('EM DESENVOLVIMENTO POR EDON', logoCx, barY + barH * 0.5 + 1);
-
-  // ===== LIVE SCOREBOARD PANELS (3 COLUMNS) =====
-  const rowY = 272;
-  const boxH = 154;
-  const colW = 286;
-  const gap = 22;
-  const startX = (w - (colW * 3 + gap * 2)) * 0.5;
-
-  const drawPanel = (x: number, title: string, value: string, sub: string, valColor: string, accentBorder: string) => {
-    ctx.fillStyle = 'rgba(6, 13, 26, 0.90)';
-    ctx.fillRect(x, rowY, colW, boxH);
-    ctx.strokeStyle = accentBorder;
-    ctx.lineWidth = 2.5;
-    ctx.strokeRect(x, rowY, colW, boxH);
-
-    // Subtle top glow line
-    ctx.fillStyle = accentBorder;
-    ctx.fillRect(x, rowY, colW, 5);
-
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '700 18px "Plus Jakarta Sans", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(title, x + colW * 0.5, rowY + 32);
-
-    ctx.fillStyle = valColor;
-    ctx.font = '900 56px "JetBrains Mono", monospace';
-    ctx.fillText(value, x + colW * 0.5, rowY + 86);
-
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '600 16px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(sub, x + colW * 0.5, rowY + 132);
-  };
-
-  // Column 1: Players in lobby
-  drawPanel(
-    startX,
-    'JOGADORES NA ILHA',
-    `${playersReady}/${totalPlayers}`,
-    'TODOS OS OPERADORES PRONTOS',
-    '#38bdf8',
-    'rgba(56, 189, 248, 0.72)',
-  );
-
-  // Column 2: 30s Countdown Timer
-  const timerStr = `00:${String(sec).padStart(2, '0')}`;
-  drawPanel(
-    startX + colW + gap,
-    'EMBARQUE NO AVIÃO',
-    timerStr,
-    sec <= 0 ? 'DECOLANDO AGORA!' : urgent ? 'PREPARE-SE PARA EMBARCAR!' : 'LOBBY DE AQUECIMENTO',
-    urgent ? '#fb7185' : '#fde047',
-    urgent ? 'rgba(244, 63, 94, 0.92)' : 'rgba(251, 191, 36, 0.85)',
-  );
-
-  // Column 3: Map & Mode
-  drawPanel(
-    startX + (colW + gap) * 2,
-    'DESTINO DA PARTIDA',
-    mapName.toUpperCase().slice(0, 12),
-    `MODO ${modeLabel.toUpperCase()} · BATTLE ROYALE`,
-    '#34d399',
-    'rgba(52, 211, 153, 0.72)',
-  );
-
-  // Bottom ticker strip
-  ctx.fillStyle = 'rgba(255,255,255,0.06)';
-  ctx.fillRect(42, h - 62, w - 84, 30);
-  ctx.fillStyle = '#e2e8f0';
-  ctx.font = '700 17px "Plus Jakarta Sans", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(
-    'MINI HERO PRO  ·  CRIADO & DESENVOLVIDO POR EDON  ·  LOOT NAS CASAS & LAJES  ·  BOA SORTE!',
-    logoCx,
-    h - 47,
-  );
+  ctx.strokeRect(4, 4, w - 8, h - 8);
 }
 
 /**
- * Draws side wing vertical banners ("MINI HERO PRO · EDON")
+ * Loads the official festive EDON logo texture for the left & right wing LED panels.
  */
-function createSideBannerTexture(maxAnisotropy: number, sideLabel: string): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 512;
-  const ctx = c.getContext('2d');
-  if (ctx) {
-    const bg = ctx.createLinearGradient(0, 0, 0, 512);
-    bg.addColorStop(0, '#09152a');
-    bg.addColorStop(0.5, '#132445');
-    bg.addColorStop(1, '#070e1c');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, 256, 512);
-
-    ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 8;
-    ctx.strokeRect(10, 10, 236, 492);
-
-    // Golden chevron stripes
-    ctx.fillStyle = 'rgba(251, 191, 36, 0.16)';
-    for (let y = 36; y < 480; y += 64) {
-      ctx.beginPath();
-      ctx.moveTo(20, y + 26);
-      ctx.lineTo(128, y);
-      ctx.lineTo(236, y + 26);
-      ctx.lineTo(236, y + 40);
-      ctx.lineTo(128, y + 14);
-      ctx.lineTo(20, y + 40);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    ctx.fillStyle = '#fde047';
-    ctx.font = '900 34px "Chakra Petch", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('MINI', 128, 130);
-    ctx.fillText('HERO', 128, 174);
-    ctx.fillText('PRO', 128, 218);
-
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(46, 248, 164, 3);
-
-    ctx.fillStyle = '#38bdf8';
-    ctx.font = '800 22px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('BY', 128, 294);
-
-    ctx.fillStyle = '#fbbf24';
-    ctx.font = '900 44px "Chakra Petch", sans-serif';
-    ctx.fillText('EDON', 128, 352);
-
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '700 18px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(sideLabel, 128, 428);
-  }
-  const tex = new THREE.CanvasTexture(c);
+function createEdonWingPanelTexture(maxAnisotropy: number): THREE.Texture {
+  const loader = new THREE.TextureLoader();
+  const tex = loader.load(EDON_PANEL_LOGO_URL);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = Math.min(8, maxAnisotropy);
-  tex.needsUpdate = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   return tex;
 }
 
@@ -597,22 +450,34 @@ export function buildSpawnIsland(opts: SpawnIslandOptions): SpawnIslandHandle {
   boardCanvas.width = 1024;
   boardCanvas.height = 512;
   const boardCtx = boardCanvas.getContext('2d');
-  if (boardCtx) {
+  let latestSec = opts.totalSeconds;
+  let latestPlayersReady = opts.totalPlayers;
+  let latestTotalPlayers = opts.totalPlayers;
+  let disposed = false;
+
+  const boardTex = trackTex(new THREE.CanvasTexture(boardCanvas));
+  boardTex.colorSpace = THREE.SRGBColorSpace;
+  boardTex.anisotropy = Math.min(8, opts.maxAnisotropy);
+
+  const redrawMainPanel = () => {
+    if (disposed || !boardCtx) return;
+    const img = getEdonLogoImage(() => {
+      if (!disposed) redrawMainPanel();
+    });
     drawEdonScoreboard(
       boardCtx,
       1024,
       512,
-      opts.totalSeconds,
-      opts.totalPlayers,
-      opts.totalPlayers,
+      latestSec,
+      latestPlayersReady,
+      latestTotalPlayers,
       opts.mapName,
       opts.modeLabel,
+      img,
     );
-  }
-  const boardTex = trackTex(new THREE.CanvasTexture(boardCanvas));
-  boardTex.colorSpace = THREE.SRGBColorSpace;
-  boardTex.anisotropy = Math.min(8, opts.maxAnisotropy);
-  boardTex.needsUpdate = true;
+    boardTex.needsUpdate = true;
+  };
+  redrawMainPanel();
 
   const screenGeo = trackGeo(new THREE.PlaneGeometry(21.6, 10.4));
   const screenMat = trackMat(
@@ -624,22 +489,41 @@ export function buildSpawnIsland(opts: SpawnIslandOptions): SpawnIslandHandle {
   screenMesh.position.set(0, 8.5, 0.62);
   boardGroup.add(screenMesh);
 
-  // Side vertical glowing EDON wing banners
-  const leftBannerTex = trackTex(createSideBannerTexture(opts.maxAnisotropy, 'RANK & CLÁSSICO'));
-  const rightBannerTex = trackTex(createSideBannerTexture(opts.maxAnisotropy, '8K ULTRA 3D'));
-  const bannerGeo = trackGeo(new THREE.PlaneGeometry(3.8, 7.6));
+  // Left & Right Widescreen EDON Logo LED Panels (Panels 2 & 3 flanking the giant central panel!)
+  const wingPanelTex = trackTex(createEdonWingPanelTexture(opts.maxAnisotropy));
+  const wingBezelGeo = trackGeo(new THREE.BoxGeometry(8.4, 5.1, 0.55));
+  const wingTrimGeo = trackGeo(new THREE.BoxGeometry(8.56, 0.16, 0.62));
+  const wingScreenGeo = trackGeo(new THREE.PlaneGeometry(7.9, 4.5));
+  const wingPillarGeo = trackGeo(new THREE.BoxGeometry(0.65, 8.4, 0.65));
+  const wingPanelMat = trackMat(new THREE.MeshBasicMaterial({ map: wingPanelTex, side: THREE.DoubleSide }));
 
-  const leftBannerMat = trackMat(new THREE.MeshBasicMaterial({ map: leftBannerTex, side: THREE.DoubleSide }));
-  const leftBanner = new THREE.Mesh(bannerGeo, leftBannerMat);
-  leftBanner.position.set(-14.6, 7.2, 1.4);
-  leftBanner.rotation.y = 0.28;
-  boardGroup.add(leftBanner);
+  for (const side of [-1, 1] as const) {
+    const wingGroup = new THREE.Group();
+    wingGroup.position.set(side * 16.4, 0, 2.2);
+    wingGroup.rotation.y = -side * 0.28;
 
-  const rightBannerMat = trackMat(new THREE.MeshBasicMaterial({ map: rightBannerTex, side: THREE.DoubleSide }));
-  const rightBanner = new THREE.Mesh(bannerGeo, rightBannerMat);
-  rightBanner.position.set(14.6, 7.2, 1.4);
-  rightBanner.rotation.y = -0.28;
-  boardGroup.add(rightBanner);
+    const wingPillar = new THREE.Mesh(wingPillarGeo, darkSteelMat);
+    wingPillar.position.set(0, 4.2, -0.15);
+    wingGroup.add(wingPillar);
+
+    const wingBezel = new THREE.Mesh(wingBezelGeo, darkSteelMat);
+    wingBezel.position.set(0, 8.4, 0);
+    wingGroup.add(wingBezel);
+
+    const wingTopTrim = new THREE.Mesh(wingTrimGeo, goldTrimMat);
+    wingTopTrim.position.set(0, 11.0, 0);
+    wingGroup.add(wingTopTrim);
+
+    const wingBotTrim = new THREE.Mesh(wingTrimGeo, goldTrimMat);
+    wingBotTrim.position.set(0, 5.8, 0);
+    wingGroup.add(wingBotTrim);
+
+    const wingScreen = new THREE.Mesh(wingScreenGeo, wingPanelMat);
+    wingScreen.position.set(0, 8.4, 0.31);
+    wingGroup.add(wingScreen);
+
+    boardGroup.add(wingGroup);
+  }
 
   root.add(boardGroup);
 
@@ -913,21 +797,15 @@ export function buildSpawnIsland(opts: SpawnIslandOptions): SpawnIslandHandle {
     if (boardCtx && (secInt !== lastDrawnSec || playersReady !== lastDrawnPlayers)) {
       lastDrawnSec = secInt;
       lastDrawnPlayers = playersReady;
-      drawEdonScoreboard(
-        boardCtx,
-        1024,
-        512,
-        secInt,
-        playersReady,
-        totalPlayers,
-        opts.mapName,
-        opts.modeLabel,
-      );
-      boardTex.needsUpdate = true;
+      latestSec = secInt;
+      latestPlayersReady = playersReady;
+      latestTotalPlayers = totalPlayers;
+      redrawMainPanel();
     }
   };
 
   const dispose = (): void => {
+    disposed = true;
     for (const g of geometries) g.dispose();
     for (const m of materials) m.dispose();
     for (const t of textures) t.dispose();

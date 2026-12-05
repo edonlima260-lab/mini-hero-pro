@@ -747,7 +747,7 @@ export class GameEngine {
   private prematchActive = false;
   private prematchBoarding = false;
   private prematchTimer = 0;
-  private prematchTotalSeconds = 30;
+  private prematchTotalSeconds = 60;
   private prematchLastBeepSec = -1;
   private prematchElapsed = 0;
   private prematchHiddenWorldObjs: THREE.Object3D[] = [];
@@ -4103,12 +4103,12 @@ export class GameEngine {
       } catch {
         // voice optional on restricted browsers
       }
-      // Enter the 30-second 3D Pre-Match Lobby Island with all players & giant EDON Scoreboard before boarding the plane!
+      // Enter the 1-minute 3D Pre-Match Lobby Island with all players & giant EDON panels before boarding the plane!
       this.enterPrematchLobby();
       this.sendLocalMultiplayerState(true);
       const modeBanner = isRankedMatch ? '⚔️ RANKEADA · ' : '';
       const onlineBanner = this.activeRoomId ? `🌐 ${this.activeRoomId} · ` : '';
-      this.setBanner(`${onlineBanner}${modeBanner}🏟️ Lobby Pré-Partida · Embarque na aeronave em 30s!`);
+      this.setBanner(`${onlineBanner}${modeBanner}🏟️ Lobby Pré-Partida · Embarque na aeronave em 1 min!`);
       this.emitHud();
       return true;
     } catch (err) {
@@ -4144,11 +4144,11 @@ export class GameEngine {
       modeLabel,
       maxAnisotropy: this.renderer.capabilities.getMaxAnisotropy(),
       totalPlayers: this.actors.length,
-      totalSeconds: 30,
+      totalSeconds: 60,
     });
     this.scene.add(this.spawnIsland.root);
 
-    // Hide main world & ground entities during 30s pre-match so the Spawn Island runs at locked 60-120 FPS!
+    // Hide main world & ground entities during 60s pre-match so the Spawn Island runs at locked 60-120 FPS!
     this.world.worldGroup.visible = false;
     if (this.world.skyDome) {
       this.scene.add(this.world.skyDome);
@@ -4174,8 +4174,8 @@ export class GameEngine {
 
     this.prematchActive = true;
     this.prematchBoarding = false;
-    this.prematchTimer = 30;
-    this.prematchTotalSeconds = 30;
+    this.prematchTimer = 60;
+    this.prematchTotalSeconds = 60;
     this.prematchLastBeepSec = 6;
     this.prematchElapsed = 0;
 

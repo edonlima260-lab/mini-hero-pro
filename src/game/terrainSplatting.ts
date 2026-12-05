@@ -788,9 +788,9 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
     typeof window !== 'undefined' &&
     (Boolean(window.matchMedia?.('(pointer:coarse)').matches) ||
       /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
-  const LAYER_SZ = isMobileTerrain ? 256 : 384;
+  const LAYER_SZ = isMobileTerrain ? 384 : 512;
   const layerPixels = generateTerrainLayerPixels(LAYER_SZ, isBermuda);
-  const clampedAniso = Math.min(isMobileTerrain ? 4 : 8, Math.max(1, maxAniso));
+  const clampedAniso = Math.min(isMobileTerrain ? 8 : 16, Math.max(1, maxAniso));
 
   let textureArray: THREE.DataArrayTexture | null = null;
   const fallbackTextures: THREE.DataTexture[] = [];
@@ -828,7 +828,7 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
   }
 
   const splatMap = buildWorldSplatMap({
-    size: useFullHeightfield ? 384 : 256,
+    size: useFullHeightfield ? 512 : 384,
     terrainHalf,
     halfGround,
     isClash,
@@ -842,13 +842,13 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
 
   const material = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.92,
-    metalness: 0.01,
-    envMapIntensity: 0.24,
+    roughness: 0.90,
+    metalness: 0.02,
+    envMapIntensity: 0.42,
   });
 
   const useArray = Boolean(textureArray);
-  material.customProgramCacheKey = () => (useArray ? 'terrain-texarray-splat-v2' : 'terrain-2dsplat-v2');
+  material.customProgramCacheKey = () => (useArray ? 'terrain-texarray-splat-8k-v3' : 'terrain-2dsplat-8k-v3');
 
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSplatMap = { value: splatMap };
@@ -967,38 +967,51 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
         float macroB = sin(wp.x * 0.053 - wp.y * 0.041) * 0.5 + 0.5;
         float macroShade = mix(0.87, 1.11, macroA * 0.32 + macroB * 0.36 + 0.32);
 
+        // 8K close-up procedural micro-grain (crisp grass blades, quartz sand & rock pores up close!)
+        float tCamDist = length(vViewPosition);
+        float microFade = 1.0 - smoothstep(14.0, 78.0, tCamDist);
+        float tMicroGrain = 0.0;
+        if (microFade > 0.01) {
+          float g1 = fract(sin(dot(floor(wp * 6.5), vec2(127.1, 311.7))) * 43758.5453);
+          float g2 = sin(wp.x * 9.4 + sin(wp.y * 7.8) * 1.3) * cos(wp.y * 8.9 - cos(wp.x * 6.7));
+          tMicroGrain = ((g1 - 0.5) * 0.14 + g2 * 0.07) * microFade;
+        }
+
         // Warm sunlit straw tint in drier grass zones
-        c0 *= mix(vec3(1.0), vec3(1.10, 1.04, 0.90), smoothstep(0.15, 0.65, w.g + w.b) * 0.55);
+        c0 *= mix(vec3(1.0), vec3(1.12, 1.05, 0.88), smoothstep(0.15, 0.65, w.g + w.b) * 0.58);
 
-        vec3 blendedCol = (c0 * b.r + c1 * b.g + c2 * b.b + c3 * b.a) * macroShade;
-        tSplatHeight = t0.a * b.r + t1.a * b.g + t2.a * b.b + t3.a * b.a;
+        vec3 blendedCol = (c0 * b.r + c1 * b.g + c2 * b.b + c3 * b.a) * (macroShade + tMicroGrain);
+        tSplatHeight = clamp(t0.a * b.r + t1.a * b.g + t2.a * b.b + t3.a * b.a + tMicroGrain * 0.65, 0.0, 1.0);
 
-        // Per-biome physical roughness (Grass 0.94, Dirt 0.90, Sand 0.87, Rock 0.83)
-        tSplatRough = b.r * 0.94 + b.g * 0.90 + b.b * 0.87 + b.a * 0.83;
+        // Subtle crevice AO darkening in deep height pockets for 8K depth pop
+        blendedCol *= mix(0.86, 1.08, smoothstep(0.16, 0.84, tSplatHeight));
+
+        // Per-biome physical roughness (Grass 0.92, Dirt 0.88, Sand 0.84, Rock 0.78)
+        tSplatRough = b.r * 0.92 + b.g * 0.88 + b.b * 0.84 + b.a * 0.78;
 
         // Wet shoreline sand + deep submerged riverbed/lakebed attenuation & aqua-teal color absorption
-        float shoreWet = smoothstep(-0.02, -0.36, vTerrainWPos.y) * (b.b + b.g * 0.65 + b.a * 0.55);
+        float shoreWet = smoothstep(-0.02, -0.38, vTerrainWPos.y) * (b.b + b.g * 0.65 + b.a * 0.55);
         float submergeDepth = smoothstep(-0.18, -2.15, vTerrainWPos.y);
         float rainWet = clamp(uRainWetness, 0.0, 1.0);
-        float totalWet = clamp(max(shoreWet, rainWet * (0.45 + 0.35 * (b.g + b.a))), 0.0, 0.92);
+        float totalWet = clamp(max(shoreWet, rainWet * (0.48 + 0.35 * (b.g + b.a))), 0.0, 0.94);
 
-        blendedCol *= mix(1.0, 0.66, shoreWet * 0.80 + rainWet * 0.20);
-        blendedCol = mix(blendedCol, blendedCol * vec3(0.46, 0.72, 0.78), submergeDepth * 0.78);
-        tSplatRough = mix(tSplatRough, 0.24, totalWet * 0.84);
+        blendedCol *= mix(1.0, 0.64, shoreWet * 0.82 + rainWet * 0.22);
+        blendedCol = mix(blendedCol, blendedCol * vec3(0.42, 0.74, 0.80), submergeDepth * 0.80);
+        tSplatRough = mix(tSplatRough, 0.18, totalWet * 0.88);
 
         // Frost & snow dusting during Neve & Geada climate (accumulates naturally on hills, grass & rock ridges)
         float snowAmt = clamp(uSnowCover, 0.0, 1.0);
         if (snowAmt > 0.01) {
           float snowHeightMask = smoothstep(-0.08, 0.45, vTerrainWPos.y) * (0.45 + 0.55 * tSplatHeight);
           float snowMask = clamp(snowAmt * snowHeightMask * (0.68 + 0.32 * macroB), 0.0, 0.82);
-          blendedCol = mix(blendedCol, vec3(0.84, 0.90, 0.96), snowMask);
-          tSplatRough = mix(tSplatRough, 0.42, snowMask * 0.7);
+          blendedCol = mix(blendedCol, vec3(0.86, 0.92, 0.98), snowMask);
+          tSplatRough = mix(tSplatRough, 0.36, snowMask * 0.72);
         }
 
-        // Free Fire MAX subtle micro-vibrancy boost (richer emerald foliage & golden sand without oversaturation)
+        // 8K photorealistic natural vibrancy & depth balance
         if (uMaxVibrancy > 1.01) {
           float lum = dot(blendedCol, vec3(0.2126, 0.7152, 0.0722));
-          blendedCol = mix(vec3(lum), blendedCol, 1.14);
+          blendedCol = mix(vec3(lum), blendedCol, 1.18);
         }
 
         diffuseColor.rgb = blendedCol;
@@ -1019,11 +1032,11 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
       `
       #include <normal_fragment_maps>
       {
-        // Fade micro-bump smoothly with distance to prevent far-field specular shimmering on mobile
+        // Crisp 8K relief normal perturbation that fades smoothly at long range to prevent shimmering
         float camDist = length(vViewPosition);
-        float bumpFade = 1.0 - smoothstep(42.0, 145.0, camDist);
+        float bumpFade = 1.0 - smoothstep(48.0, 165.0, camDist);
         if (bumpFade > 0.01) {
-          normal = perturbTerrainNormal(-vViewPosition, normal, tSplatHeight, 0.34 * bumpFade);
+          normal = perturbTerrainNormal(-vViewPosition, normal, tSplatHeight, 0.52 * bumpFade);
         }
       }
       `,

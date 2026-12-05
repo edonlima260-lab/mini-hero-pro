@@ -1556,13 +1556,14 @@ export class GameEngine {
       return Math.min(dpr, isMobileGpu ? 1.85 : 2.0);
     }
     const is120 = (this.loadout.targetFps ?? 120) >= 120;
+    // Crisp 8K-ready resolution scaling (DRS protects FPS smoothly if frame time rises)
     const caps = isMobileGpu
       ? is120
-        ? [0.45, 0.55, 0.65, 0.75]
-        : [0.46, 0.58, 0.68, 0.78]
+        ? [0.55, 0.70, 0.86, 1.04]
+        : [0.58, 0.74, 0.90, 1.12]
       : is120
-        ? [0.75, 0.92, 1.05, 1.25]
-        : [0.80, 0.96, 1.10, 1.30];
+        ? [0.85, 1.05, 1.25, 1.50]
+        : [0.90, 1.10, 1.32, 1.62];
     return Math.min(dpr, caps[this.loadout.q] ?? 1);
   }
 
@@ -1611,24 +1612,33 @@ export class GameEngine {
     this.renderer.setPixelRatio(this.getPixelRatioBase() * this.drs);
     this.handleResize();
     const isMobileGpu = isCoarse || this.isAndroid || this.isIos;
-    // Never run a full second-pass real-time shadow map on mobile GPUs (+40-60% FPS while walking & skydiving!)
+    // Keep shadow map on desktop High/Ultra (mobile relies on fast 8K AO + directional PBR lighting for locked FPS)
     this.sunLight.castShadow = !this.isSoftwareGl && !isMobileGpu && this.loadout.sh && this.perfAutoTier < 2 && q >= 2;
     this.renderer.shadowMap.enabled = this.sunLight.castShadow;
-    // Always use hardware-accelerated PCFShadowMap (avoids heavy 9-tap PCFSoftShadowMap stalls on integrated GPUs)
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = !this.sunLight.castShadow;
     const wantReflections = this.loadout.unityReflections ?? true;
-    // Skip expensive per-pixel PMREM IBL cubemap sampling during active mobile matches (+30% GPU fill-rate!)
-    const useSceneEnv = wantReflections && (!isMobileGpu || !this.inMatch);
+    // Real HDR PBR environment reflections active on High & Ultra for BOTH mobile and desktop!
+    const useSceneEnv = wantReflections && (!isMobileGpu || !this.inMatch || q >= 2);
     this.scene.environment = useSceneEnv ? this.unityPbrEnv : null;
-    this.baseEnvIntensity = useSceneEnv ? (q === 3 ? 0.96 : q === 2 ? 0.86 : 0.74) : 0;
-    this.baseRimIntensity = wantReflections ? (q >= 2 ? 0.44 : 0.32) : 0.22;
-    // Fast ACES on mobile GPUs, AgX Filmic on desktop High/Ultra
-    this.renderer.toneMapping = !isMobileGpu && q >= 2 ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = q === 3 ? 1.10 : q === 2 ? 1.06 : 1.02;
+    this.baseEnvIntensity = useSceneEnv
+      ? isMobileGpu && this.inMatch
+        ? q === 3
+          ? 0.84
+          : 0.68
+        : q === 3
+          ? 1.08
+          : q === 2
+            ? 0.94
+            : 0.78
+      : 0;
+    this.baseRimIntensity = wantReflections ? (q >= 3 ? 0.56 : q >= 2 ? 0.46 : 0.34) : 0.24;
+    // Filmic AgX tone mapping on High/Ultra desktop and Ultra mobile for realistic highlights & deep shadows
+    this.renderer.toneMapping =
+      q >= 3 || (!isMobileGpu && q >= 2) ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = q === 3 ? 1.12 : q === 2 ? 1.07 : 1.03;
     const allowPost = !this.isSoftwareGl && !isCoarse && !this.isAndroid && !this.isIos && this.perfAutoTier === 0;
     if (this.ssaoPass) {
-      // Engine 6 FPS boost: SSAO runs only in Ultra 60fps matches (never wastes GPU passes in Lobby or 120fps competitive mode)
       this.ssaoPass.enabled =
         allowPost &&
         !is120 &&
@@ -1636,40 +1646,38 @@ export class GameEngine {
         q >= 3 &&
         Boolean(this.loadout.unityPostProcess ?? true);
       this.ssaoPass.sampleCount = 6;
-      this.ssaoPass.intensity = 0.62;
-      this.ssaoPass.radius = 1.42;
-      this.ssaoPass.maxDistance = 120;
+      this.ssaoPass.intensity = 0.68;
+      this.ssaoPass.radius = 1.48;
+      this.ssaoPass.maxDistance = 128;
     }
     if (this.bloomPass) {
-      // Bloom adds 11 full-screen blur passes: keep enabled ONLY on Ultra 60fps desktop matches for stutter-free frame pacing
       this.bloomPass.enabled =
         allowPost &&
         !this.lobbyHangar?.isActive &&
         !is120 &&
         q >= 3 &&
         Boolean(this.loadout.unityBloom ?? true);
-      // Higher threshold prevents weapon glare & text smear while keeping real fire/muzzle accents crisp
-      this.bloomPass.threshold = 1.36;
-      this.bloomPass.strength = q === 3 ? 0.16 : 0.10;
-      this.bloomPass.radius = q === 3 ? 0.24 : 0.18;
+      this.bloomPass.threshold = 1.32;
+      this.bloomPass.strength = q === 3 ? 0.18 : 0.11;
+      this.bloomPass.radius = q === 3 ? 0.26 : 0.18;
     }
     if (this.tacticalPostPass) {
       this.tacticalPostPass.enabled =
         allowPost && q >= 2 && !this.lobbyHangar?.isActive && Boolean(this.loadout.unityPostProcess ?? true);
-      this.tacticalPostPass.uniforms.uSharpness.value = q === 3 ? 0.42 : q === 2 ? 0.34 : 0.24;
-      this.tacticalPostPass.uniforms.uSaturation.value = q === 3 ? 1.06 : q === 2 ? 1.03 : 1.0;
-      this.tacticalPostPass.uniforms.uHdrBoost.value = q === 3 ? 1.08 : q === 2 ? 1.02 : 0.94;
+      this.tacticalPostPass.uniforms.uSharpness.value = q === 3 ? 0.48 : q === 2 ? 0.38 : 0.26;
+      this.tacticalPostPass.uniforms.uSaturation.value = q === 3 ? 1.09 : q === 2 ? 1.05 : 1.01;
+      this.tacticalPostPass.uniforms.uHdrBoost.value = q === 3 ? 1.11 : q === 2 ? 1.04 : 0.96;
     }
     if (this.sunLight.castShadow) {
       this.renderer.shadowMap.needsUpdate = true;
     }
-    const sBound = isCoarse ? [24, 32, 40][this.loadout.vd] : [36, 48, 60][this.loadout.vd];
+    const sBound = isCoarse ? [24, 32, 40][this.loadout.vd] : [40, 54, 68][this.loadout.vd];
     this.sunLight.shadow.camera.left = -sBound;
     this.sunLight.shadow.camera.right = sBound;
     this.sunLight.shadow.camera.top = sBound;
     this.sunLight.shadow.camera.bottom = -sBound;
     this.sunLight.shadow.camera.updateProjectionMatrix();
-    const ms = isCoarse ? 512 : q === 3 && !is120 ? 1280 : q >= 2 ? 1024 : 512;
+    const ms = isCoarse ? 512 : q === 3 && !is120 ? 1536 : q >= 2 ? 1024 : 512;
     if (this.sunLight.shadow.mapSize.x !== ms) {
       this.sunLight.shadow.mapSize.set(ms, ms);
       if (this.sunLight.shadow.map) {
@@ -1678,7 +1686,7 @@ export class GameEngine {
       }
     }
     const maxAniso = this.floatCaps.maxAnisotropy;
-    const targetAniso = isMobileGpu ? (q >= 3 ? 4 : 2) : q >= 3 ? 16 : q === 2 ? 8 : 4;
+    const targetAniso = isMobileGpu ? (q >= 3 ? 8 : q >= 2 ? 4 : 2) : q >= 3 ? 16 : q === 2 ? 8 : 4;
     this.world.setTerrainAnisotropy(Math.min(targetAniso, maxAniso));
     this.updateSky(this.currentHour, true);
     this.forceWorldLod = true;
@@ -1868,20 +1876,20 @@ export class GameEngine {
     const day = lerpedNum(4);
     const effectiveH = sunsetWarmth > 0.02 ? THREE.MathUtils.lerp(h, 18.2, sunsetWarmth * 0.85) : h;
     const an = ((effectiveH - 6) / 12) * Math.PI;
-    // Free Fire MAX sunlit contrast: punchy warm key sun + grounded hemisphere fill + rim highlight
-    this.hemiLight.color.copy(k2).lerp(_c3.setHex(0xffffff), maxGfxOn ? 0.32 : 0.26);
-    this.hemiLight.groundColor.setHex(snowCover > 0.2 ? 0x6b7c8e : 0x4b4a3a).lerp(_c3.setHex(0x1b2434), Math.max(0, 1 - dayLum * 1.4));
-    this.hemiLight.intensity = (0.18 + 0.56 * dayLum) * hemiMult * (maxGfxOn ? 1.05 : 1.0);
-    this.sunLight.intensity = Math.max(0.16, Math.max(day, sunsetWarmth * 0.78) * (maxGfxOn ? 1.24 : 1.14) * sunMult);
-    const envScale = (0.20 + 0.80 * dayLum) * (0.48 + 0.52 * hemiMult) * (maxGfxOn ? 1.08 : 1.0);
+    // 8K Photorealistic sunlit contrast: warm directional key sun + cool sky bounce + golden rim highlight
+    this.hemiLight.color.copy(k2).lerp(_c3.setHex(0xf2f7ff), maxGfxOn ? 0.36 : 0.28);
+    this.hemiLight.groundColor.setHex(snowCover > 0.2 ? 0x6b7c8e : 0x514d3d).lerp(_c3.setHex(0x182132), Math.max(0, 1 - dayLum * 1.4));
+    this.hemiLight.intensity = (0.20 + 0.58 * dayLum) * hemiMult * (maxGfxOn ? 1.08 : 1.0);
+    this.sunLight.intensity = Math.max(0.18, Math.max(day, sunsetWarmth * 0.82) * (maxGfxOn ? 1.38 : 1.20) * sunMult);
+    const envScale = (0.24 + 0.78 * dayLum) * (0.50 + 0.50 * hemiMult) * (maxGfxOn ? 1.12 : 1.0);
     this.scene.environmentIntensity = this.baseEnvIntensity * envScale;
-    this.rimLight.intensity = this.baseRimIntensity * (0.34 + 0.68 * dayLum) * (maxGfxOn ? 1.22 : 1.04) * (1 + lateCircleTension * 0.22);
-    const baseExp = (this.loadout.q === 3 ? 1.06 : this.loadout.q === 2 ? 1.03 : 0.98) * (maxGfxOn ? 1.04 : 1.0);
+    this.rimLight.intensity = this.baseRimIntensity * (0.36 + 0.70 * dayLum) * (maxGfxOn ? 1.28 : 1.06) * (1 + lateCircleTension * 0.22);
+    const baseExp = (this.loadout.q === 3 ? 1.08 : this.loadout.q === 2 ? 1.04 : 1.0) * (maxGfxOn ? 1.04 : 1.0);
     const weatherExposureBoost = 1.0 + (1.0 - sunMult) * 0.12 + Math.max(0, 1 - dayLum) * 0.08;
     this.renderer.toneMappingExposure = baseExp * weatherExposureBoost;
-    _c1.setHex(0x93a8de).lerp(_c2.setHex(0xfff4df), Math.min(1, day * 1.6));
+    _c1.setHex(0x93a8de).lerp(_c2.setHex(0xfff3da), Math.min(1, day * 1.6));
     if (sunsetWarmth > 0.02) {
-      _c1.lerp(_c2.setHex(0xff9e5e), sunsetWarmth * 0.78);
+      _c1.lerp(_c2.setHex(0xff9a56), sunsetWarmth * 0.80);
     } else if (snowCover > 0.1) {
       _c1.lerp(_c2.setHex(0xdceeff), snowCover * 0.45);
     }
@@ -1916,7 +1924,7 @@ export class GameEngine {
       1.0 + rainAlpha * 1.55 + snowAlpha * 0.65 + lateCircleTension * 0.75 + (cloudCover > 0.65 ? 0.35 : 0);
     unityCharacterWeatherUniforms.uRainWetness.value = rainAlpha;
     unityCharacterWeatherUniforms.uSnowCover.value = snowCover;
-    unityCharacterWeatherUniforms.uMaxVibrancy.value = maxGfxOn ? 1.15 : 1.0;
+    unityCharacterWeatherUniforms.uMaxVibrancy.value = maxGfxOn ? 1.22 : 1.04;
   }
 
   private computeSpatialAudio(sx: number, sz: number): { pan: number; dist: number } {
@@ -3994,17 +4002,30 @@ export class GameEngine {
     }
     this.updateVehicleLights(this.currentNight > 0.25);
 
-    // Supply Crates (Medkits, Ammo+Ice, Armor, Grenades) using shared geometry/materials
+    // Supply Crates (Medkits, Ammo+Ice, Armor, Grenades) placed STRICTLY inside houses, favelas, warehouses & on walkable lajes!
     const crateColors = [0x43a047, 0xfdd835, 0x1e88e5, 0x37474f];
-    const crateMats = crateColors.map((col) => new THREE.MeshStandardMaterial({ color: col, roughness: 0.5, metalness: 0.2 }));
-    const crateCounts = [36, 36, 22, 16];
+    const crateMats = crateColors.map((col) => new THREE.MeshStandardMaterial({ color: col, roughness: 0.44, metalness: 0.24 }));
+    const crateSpots: [number, number, number][] = [
+      ...(this.world.indoorLootSpots || []),
+      ...(this.world.lajeLootSpots || []),
+    ];
+    for (let i = crateSpots.length - 1; i > 0; i--) {
+      const j = (Math.random() * (i + 1)) | 0;
+      const tmp = crateSpots[i];
+      crateSpots[i] = crateSpots[j];
+      crateSpots[j] = tmp;
+    }
+    const crateCounts = [34, 34, 24, 18];
+    let crateCursor = 0;
     crateCounts.forEach((count, t) => {
-      for (let i = 0; i < count; i++) {
-        const x = rnd(-half + 20, half - 20);
-        const z = rnd(-half + 20, half - 20);
-        if (!this.world.isFreeGround(x, z, 2) || this.world.inHill(x, z, 0)) continue;
+      for (let i = 0; i < count && crateSpots.length > 0; i++) {
+        const spot = crateSpots[crateCursor % crateSpots.length];
+        crateCursor++;
+        const x = spot[0] + rnd(-1.15, 1.15);
+        const y = spot[1] + 0.52;
+        const z = spot[2] + rnd(-1.15, 1.15);
         const m = new THREE.Mesh(_sharedCrateGeo, crateMats[t]);
-        m.position.set(x, this.world.groundHeight(x, z) + 0.6, z);
+        m.position.set(x, y, z);
         m.castShadow = false;
         this.scene.add(m);
         this.dynamicObjs.push(m);
@@ -4466,7 +4487,73 @@ export class GameEngine {
       }
     }
 
-    // Guaranteed Loot Inside EVERY House (Residential + Morro/Favelas) & On EVERY Walkable Laje
+    // 100% BUILDING-ONLY FLOOR LOOT: All weapons, ammo, armor, backpacks, medkits, grenades, scopes, attachments, drones & fuel spawn strictly inside/on houses, favelas, warehouses, hospital, containers & piers!
+    const spawnExactAmmoAt = (x: number, y: number, z: number, caliber: AmmoCaliber) => {
+      const g = buildAmmoBoxMesh(caliber);
+      g.position.set(x, y, z);
+      this.scene.add(g);
+      this.dynamicObjs.push(g);
+      this.ammoPickups.push({ g, x, z, y, caliber, amount: AMMO_TYPES[caliber].amount });
+    };
+
+    const spawnExactBackpackAt = (x: number, y: number, z: number, level: 1 | 2 | 3 | 4 | 5) => {
+      const g = buildBackpackPickupMesh(level);
+      g.position.set(x, y, z);
+      this.scene.add(g);
+      this.dynamicObjs.push(g);
+      this.backpackPickups.push({ g, x, z, y, level });
+    };
+
+    const spawnExactAttachmentAt = (
+      x: number,
+      y: number,
+      z: number,
+      category: 'scope' | 'stock' | 'mag',
+      value: 1 | 2 | 3 | 4 | 5,
+    ) => {
+      const g =
+        category === 'scope'
+          ? buildHoloScopePickupMesh(value as 1 | 2 | 3 | 4 | 5)
+          : category === 'stock'
+            ? buildStockPickupMesh(value as 1 | 2 | 3)
+            : buildMagPickupMesh(value as 1 | 2 | 3);
+      g.position.set(x, y, z);
+      this.scene.add(g);
+      this.dynamicObjs.push(g);
+      this.attachmentPickups.push({ g, x, z, y, category, value });
+    };
+
+    const spawnExactConsumableAt = (x: number, y: number, z: number, kind: ConsumableKind) => {
+      const mesh =
+        kind === 'silencer'
+          ? buildSilencerPickupMesh()
+          : kind === 'medkit'
+            ? buildMedkitPickupMesh()
+            : kind === 'frag'
+              ? buildFragGrenadePickupMesh()
+              : buildSmokeGrenadePickupMesh();
+      mesh.position.set(x, y, z);
+      this.scene.add(mesh);
+      this.dynamicObjs.push(mesh);
+      this.consumablePickups.push({ g: mesh, x, z, y, kind });
+    };
+
+    const spawnExactDroneAt = (x: number, y: number, z: number) => {
+      const g = buildDronePickupMesh();
+      g.position.set(x, y, z);
+      this.scene.add(g);
+      this.dynamicObjs.push(g);
+      this.dronePickups.push({ g, x, z, y });
+    };
+
+    const spawnExactFuelCanAt = (x: number, y: number, z: number) => {
+      const g = buildFuelCanPickupMesh();
+      g.position.set(x, y, z);
+      this.scene.add(g);
+      this.dynamicObjs.push(g);
+      this.fuelCanPickups.push({ g, x, z, y });
+    };
+
     const spawnExactLootAt = (lx: number, ly: number, lz: number, highTier: boolean) => {
       const w = highTier
         ? [0, 2, 3, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17][(Math.random() * 14) | 0]
@@ -4474,7 +4561,7 @@ export class GameEngine {
       const g = new THREE.Group();
       const c = WEAPONS[w].color;
       const skinIndex =
-        Math.random() < (highTier ? 0.78 : 0.55) ? this.pickCuratedSkin(w, highTier) : 0;
+        Math.random() < (highTier ? 0.78 : 0.56) ? this.pickCuratedSkin(w, highTier) : 0;
       const gun = buildWeapon();
       gun.position.set(0, 0.9, 0);
       applyWeaponSkin(gun, w, skinIndex);
@@ -4501,202 +4588,170 @@ export class GameEngine {
       this.dynamicObjs.push(g);
       this.groundWeapons.push({ g, gun, x: lx, z: lz, y: ly, w, skinIndex });
 
-      // Matching ammo right beside the weapon at exact same elevation
-      this.spawnAmmoPickup(lx + rnd(-0.85, 0.85), lz + rnd(-0.85, 0.85), getWeaponCaliber(w), highTier ? 'laje' : 'ground');
+      // Matching caliber ammo right beside the weapon at exact same room/laje elevation
+      spawnExactAmmoAt(lx + rnd(-0.85, 0.85), ly + 0.04, lz + rnd(-0.85, 0.85), getWeaponCaliber(w));
     };
 
-    const indoorSpots = this.world.indoorLootSpots || [];
+    const shuffleSpots = <T,>(arr: T[]): T[] => {
+      const out = arr.slice();
+      for (let i = out.length - 1; i > 0; i--) {
+        const j = (Math.random() * (i + 1)) | 0;
+        const tmp = out[i];
+        out[i] = out[j];
+        out[j] = tmp;
+      }
+      return out;
+    };
+
+    const indoorSpots = shuffleSpots(this.world.indoorLootSpots || []);
+    const lajeSpots = shuffleSpots(this.world.lajeLootSpots || []);
+    const allBuildingSpots: { x: number; y: number; z: number; roof: boolean }[] = shuffleSpots([
+      ...indoorSpots.map(([x, y, z]) => ({ x, y, z, roof: false })),
+      ...lajeSpots.map(([x, y, z]) => ({ x, y, z, roof: true })),
+    ]);
+
+    // 1. Weapons + Matching Ammo inside EVERY house, favela, warehouse, hospital & walkable laje
     for (let i = 0; i < indoorSpots.length; i++) {
       const [ix, iy, iz] = indoorSpots[i];
-      if (i % 2 === 0 || Math.random() < 0.72) {
+      if (i % 4 !== 3) {
         spawnExactLootAt(ix, iy, iz, false);
       } else {
-        this.spawnBackpackPickup(ix, iz, (([1, 2, 2, 3] as const)[i % 4]), 'ground');
+        spawnExactBackpackAt(ix, iy + 0.04, iz, (([1, 2, 2, 3] as const)[i % 4]));
       }
     }
 
-    const lajeSpots = this.world.lajeLootSpots || [];
     for (let i = 0; i < lajeSpots.length; i++) {
       const [lx, ly, lz] = lajeSpots[i];
       if (i % 3 !== 2) {
         spawnExactLootAt(lx, ly, lz, true);
       } else {
-        this.spawnBackpackPickup(lx, lz, (([3, 4, 5, 4] as const)[i % 4]), 'laje');
+        spawnExactBackpackAt(lx, ly + 0.04, lz, (([3, 4, 5, 4] as const)[i % 4]));
       }
     }
-    for (let i = 0, n = 0; i < 950 && n < 120; i++) {
-      const x = rnd(-half + 30, half - 30);
-      const z = rnd(-half + 30, half - 30);
-      if (!this.world.isFreeGround(x, z, 2) || this.world.inHill(x, z, 0)) continue;
-      n++;
-      mkd(x, z, pw(), n % 4 !== 0, 'ground');
+
+    // 2. Extra caliber-matched ammo boxes strictly inside buildings & roofs
+    const extraAmmoTarget = Math.min(68, Math.max(24, allBuildingSpots.length));
+    for (let i = 0; i < extraAmmoTarget && allBuildingSpots.length > 0; i++) {
+      const sp = allBuildingSpots[(i * 3) % allBuildingSpots.length];
+      const caliber = AMMO_CALIBERS[i % AMMO_CALIBERS.length];
+      spawnExactAmmoAt(sp.x + rnd(-1.25, 1.25), sp.y + 0.04, sp.z + rnd(-1.25, 1.25), caliber);
     }
 
-    // Extra caliber-matched ammo boxes scattered across the map
-    for (let i = 0, n = 0; i < 400 && n < 60; i++) {
-      const x = rnd(-half + 25, half - 25);
-      const z = rnd(-half + 25, half - 25);
-      if (!this.world.isFreeGround(x, z, 1.5) || this.world.inHill(x, z, 0)) continue;
-      n++;
-      const caliber = AMMO_CALIBERS[n % AMMO_CALIBERS.length];
-      this.spawnAmmoPickup(x, z, caliber, 'ground');
-    }
-
-    // Collectible Backpacks Nv.1..5 inside houses (1st & 2nd floor), on Lajes, and across the map
+    // 3. Collectible Backpacks Nv.1..5 strictly inside houses (1st & 2nd floor), favelas, warehouses & lajes
     let bpIdx = 0;
     for (const h of this.world.houses) {
       const isResHouse = !h[4] || h[4] === 3;
       if (!isResHouse || h[2] - h[0] < 12) continue;
-      if (Math.random() < 0.58) {
+      if (Math.random() < 0.62) {
         const floorPick = Math.random() < 0.35 ? 'laje' : h[4] === 3 && Math.random() < 0.55 ? 'second' : 'ground';
-        const bx = (h[0] + h[2]) / 2 + rnd(-3.6, 2.2);
-        const bz = (h[1] + h[3]) / 2 + rnd(-2.6, 2.6);
+        const bx = (h[0] + h[2]) / 2 + rnd(-3.4, 2.2);
+        const bz = (h[1] + h[3]) / 2 + rnd(-2.4, 2.4);
         const lvl = (floorPick === 'laje' ? [3, 4, 5, 4, 3] : floorPick === 'second' ? [2, 3, 3, 4, 2] : [1, 2, 2, 3, 1])[bpIdx++ % 5] as 1 | 2 | 3 | 4 | 5;
         this.spawnBackpackPickup(bx, bz, lvl, floorPick);
       }
     }
-    const bpMapLevels: (1 | 2 | 3 | 4 | 5)[] = [1, 1, 2, 2, 3, 3, 4, 5];
-    for (let i = 0, n = 0; i < 360 && n < 34; i++) {
-      const x = rnd(-half + 28, half - 28);
-      const z = rnd(-half + 28, half - 28);
-      if (!this.world.isFreeGround(x, z, 1.8) || this.world.inHill(x, z, 0)) continue;
-      const lvl = bpMapLevels[n % bpMapLevels.length];
-      n++;
-      this.spawnBackpackPickup(x, z, lvl, 'ground');
+    const bpBuildingLevels: (1 | 2 | 3 | 4 | 5)[] = [1, 2, 2, 3, 3, 4, 4, 5];
+    const extraBpTarget = Math.min(36, Math.max(12, Math.floor(allBuildingSpots.length * 0.45)));
+    for (let i = 0; i < extraBpTarget && allBuildingSpots.length > 0; i++) {
+      const sp = allBuildingSpots[(i * 5 + 1) % allBuildingSpots.length];
+      const lvl = sp.roof
+        ? ([3, 4, 5, 4] as const)[i % 4]
+        : bpBuildingLevels[i % bpBuildingLevels.length];
+      spawnExactBackpackAt(sp.x + rnd(-1.1, 1.1), sp.y + 0.04, sp.z + rnd(-1.1, 1.1), lvl);
     }
 
-    // Collectible Recon Drones scattered across compounds and tactical hills
-    for (let i = 0, n = 0; i < 240 && n < 18; i++) {
-      const x = rnd(-half + 35, half - 35);
-      const z = rnd(-half + 35, half - 35);
-      if (!this.world.isFreeGround(x, z, 2)) continue;
-      n++;
-      const g = buildDronePickupMesh();
-      const y = this.world.groundHeight(x, z);
-      g.position.set(x, y, z);
-      this.scene.add(g);
-      this.dynamicObjs.push(g);
-      this.dronePickups.push({ g, x, z, y });
+    // 4. Collectible Recon Drones strictly on building roofs/lajes & warehouses (zero open-field spawns)
+    const droneSource = lajeSpots.length > 0 ? lajeSpots : indoorSpots;
+    const droneTarget = Math.min(18, droneSource.length);
+    for (let i = 0; i < droneTarget; i++) {
+      const [dx, dy, dz] = droneSource[(i * 4) % droneSource.length];
+      spawnExactDroneAt(dx + rnd(-0.9, 0.9), dy + 0.06, dz + rnd(-0.9, 0.9));
     }
 
-    // Lootable Silencers, Medkits, Frag Grenades & Smoke Grenades inside POIs/houses & open terrain
-    const spawnConsumable = (x: number, z: number, kind: ConsumableKind, floorMode: boolean | 'ground' | 'second' | 'laje' = false) => {
-      const mesh =
-        kind === 'silencer'
-          ? buildSilencerPickupMesh()
-          : kind === 'medkit'
-            ? buildMedkitPickupMesh()
-            : kind === 'frag'
-              ? buildFragGrenadePickupMesh()
-              : buildSmokeGrenadePickupMesh();
-      const y =
-        floorMode === 'laje' || floorMode === true
-          ? this.world.surfaceHeight(x, z, 9999)
-          : floorMode === 'second'
-            ? this.world.surfaceHeight(x, z, this.world.groundHeight(x, z) + 5.2) + 0.08
-            : this.world.groundHeight(x, z) + 0.12;
-      mesh.position.set(x, y, z);
-      this.scene.add(mesh);
-      this.dynamicObjs.push(mesh);
-      this.consumablePickups.push({ g: mesh, x, z, y, kind });
-    };
-
+    // 5. Lootable Silencers, Medkits, Frag Grenades & Smoke Grenades strictly inside houses & buildings
     let poiLootIdx = 0;
     for (const h of this.world.houses) {
       const isResHouse = !h[4] || h[4] === 3;
       if (!isResHouse || h[2] - h[0] < 12) continue;
-      if (Math.random() > 0.8) continue;
-      const cx = (h[0] + h[2]) / 2 + rnd(-3.5, 3.5);
-      const cz = (h[1] + h[3]) / 2 + rnd(-2.5, 2.5);
+      const cx = (h[0] + h[2]) / 2 + rnd(-3.2, 3.2);
+      const cz = (h[1] + h[3]) / 2 + rnd(-2.2, 2.2);
       const order: ConsumableKind[] = ['medkit', 'frag', 'smoke', 'silencer'];
-      spawnConsumable(cx, cz, order[poiLootIdx++ % order.length], h[4] === 3 && poiLootIdx % 2 === 0 ? 'second' : 'ground');
+      const floorMode = h[4] === 3 && poiLootIdx % 2 === 0 ? 'second' : 'ground';
+      const cy =
+        floorMode === 'second'
+          ? this.world.surfaceHeight(cx, cz, this.world.groundHeight(cx, cz) + 5.2) + 0.08
+          : this.world.groundHeight(cx, cz) + 0.12;
+      spawnExactConsumableAt(cx, cy, cz, order[poiLootIdx++ % order.length]);
     }
 
-    const scatterSpecs: [ConsumableKind, number][] = [
-      ['silencer', 24],
-      ['medkit', 36],
-      ['frag', 28],
+    const buildingConsumableSpecs: [ConsumableKind, number][] = [
+      ['medkit', 42],
+      ['frag', 30],
       ['smoke', 28],
+      ['silencer', 26],
     ];
-    for (const [kind, target] of scatterSpecs) {
-      for (let i = 0, n = 0; i < 240 && n < target; i++) {
-        const x = rnd(-half + 28, half - 28);
-        const z = rnd(-half + 28, half - 28);
-        if (!this.world.isFreeGround(x, z, 1.8) || this.world.inHill(x, z, 0)) continue;
-        n++;
-        spawnConsumable(x, z, kind, 'ground');
+    let consCursor = 2;
+    for (const [kind, target] of buildingConsumableSpecs) {
+      for (let i = 0; i < target && allBuildingSpots.length > 0; i++) {
+        const sp = allBuildingSpots[consCursor % allBuildingSpots.length];
+        consCursor += 2;
+        spawnExactConsumableAt(sp.x + rnd(-1.2, 1.2), sp.y + 0.05, sp.z + rnd(-1.2, 1.2), kind);
       }
     }
 
-    // Lootable Weapon Attachments across Bermuda: Holo (1..3) + Thermal IR 4x (4) & 8x (5), Stocks, Mags
+    // 6. Lootable Weapon Attachments (Holo 1x..3x + Thermal IR 4x & 8x, Stocks, Mags) strictly inside buildings & roofs
     const scopePool: (1 | 2 | 3 | 4 | 5)[] = [1, 2, 3, 4, 4, 5, 5];
     const tierPool: (1 | 2 | 3)[] = [1, 1, 2, 2, 3];
     for (const h of this.world.houses) {
       const isResHouse = !h[4] || h[4] === 3;
       if (!isResHouse || h[2] - h[0] < 12) continue;
-      if (Math.random() < 0.72) {
-        const bx = (h[0] + h[2]) / 2 + rnd(-3.2, 3.2);
-        const bz = (h[1] + h[3]) / 2 + rnd(-2.2, 2.2);
+      if (Math.random() < 0.78) {
+        const bx = (h[0] + h[2]) / 2 + rnd(-3.0, 3.0);
+        const bz = (h[1] + h[3]) / 2 + rnd(-2.0, 2.0);
         const cat = (['scope', 'scope', 'stock', 'mag'] as const)[(Math.random() * 4) | 0];
         const val = cat === 'scope' ? scopePool[(Math.random() * scopePool.length) | 0] : tierPool[(Math.random() * tierPool.length) | 0];
         this.spawnAttachmentPickup(bx, bz, cat, val, 'ground');
       }
     }
     const attachCounts: ['scope' | 'stock' | 'mag', number][] = [
-      ['scope', 56],
-      ['stock', 32],
-      ['mag', 32],
+      ['scope', 54],
+      ['stock', 34],
+      ['mag', 34],
     ];
+    let attCursor = 3;
     for (const [cat, target] of attachCounts) {
-      for (let i = 0, n = 0; i < 360 && n < target; i++) {
-        const x = rnd(-half + 28, half - 28);
-        const z = rnd(-half + 28, half - 28);
-        if (!this.world.isFreeGround(x, z, 1.8) || this.world.inHill(x, z, 0)) continue;
-        n++;
-        const val = cat === 'scope' ? scopePool[n % scopePool.length] : tierPool[n % tierPool.length];
-        this.spawnAttachmentPickup(x, z, cat, val, 'ground');
-      }
-    }
-    // Guaranteed Thermal Infrared 4x & 8x scopes near iconic Bermuda landmarks & waterfall camps
-    const thermalSpots: [number, number, 4 | 5][] = [
-      [this.world.airBase.x - 18, this.world.airBase.z + 16, 5],
-      [this.world.airBase.x + 22, this.world.airBase.z - 14, 4],
-      [355, -248, 4], // Floresta Densa
-      [372, -332, 5], // Cachoeira da Serra
-      [-430, -330, 5], // Serra das Montanhas
-      [75, -25, 4], // Peak
-      [-132, 42, 5], // Clock Tower
-      [-240, 222, 4], // Hospital Central
-      [118, 355, 5], // Factory
-      [-218, 505, 4], // Mars Electric
-    ];
-    for (const [tx, tz, tv] of thermalSpots) {
-      if (Math.abs(tx) < half - 18 && Math.abs(tz) < half - 18) {
-        this.spawnAttachmentPickup(tx, tz, 'scope', tv, 'ground');
+      for (let i = 0; i < target && allBuildingSpots.length > 0; i++) {
+        const sp = allBuildingSpots[attCursor % allBuildingSpots.length];
+        attCursor += 2;
+        const val =
+          cat === 'scope'
+            ? sp.roof
+              ? ([3, 4, 5, 4, 5] as const)[i % 5]
+              : scopePool[i % scopePool.length]
+            : tierPool[i % tierPool.length];
+        spawnExactAttachmentAt(sp.x + rnd(-1.15, 1.15), sp.y + 0.06, sp.z + rnd(-1.15, 1.15), cat, val);
       }
     }
 
-    // Refuel Jerrycans near AirBase, roads, and open compounds
-    const spawnFuelCan = (x: number, z: number) => {
-      const g = buildFuelCanPickupMesh();
-      const y = this.world.groundHeight(x, z) + 0.08;
-      g.position.set(x, y, z);
-      this.scene.add(g);
-      this.dynamicObjs.push(g);
-      this.fuelCanPickups.push({ g, x, z, y });
-    };
-    this.world.airBase.helipads.slice(0, 2).forEach(([hx, hz]) => {
-      spawnFuelCan(hx + 4.5, hz - 3.5);
-    });
-    for (let i = 0, n = 0; i < 240 && n < 14; i++) {
-      const k = (rnd(-4, 4) | 0) * 56;
-      const onX = n % 2 === 0;
-      const x = onX ? rnd(-half + 35, half - 35) : k + (n % 3 ? 4.2 : -4.2);
-      const z = onX ? k + (n % 3 ? 4.2 : -4.2) : rnd(-half + 35, half - 35);
-      if (!this.world.isFreeGround(x, z, 1.8) || this.world.inHill(x, z, 0)) continue;
-      n++;
-      spawnFuelCan(x, z);
+    // Guaranteed Thermal Infrared 4x & 8x scopes on top roofs/lajes & hospital/warehouses (never in empty grass)
+    const thermalRoofSource = lajeSpots.length > 0 ? lajeSpots : indoorSpots;
+    for (let i = 0; i < Math.min(10, thermalRoofSource.length); i++) {
+      const [tx, ty, tz] = thermalRoofSource[(i * 7 + 2) % thermalRoofSource.length];
+      spawnExactAttachmentAt(tx + rnd(-0.8, 0.8), ty + 0.08, tz + rnd(-0.8, 0.8), 'scope', i % 2 === 0 ? 5 : 4);
     }
+
+    // 7. Refuel Jerrycans strictly at AirBase Helipads & inside Warehouses/Buildings/Piers (zero open grass spawns)
+    this.world.airBase.helipads.slice(0, 2).forEach(([hx, hz]) => {
+      const fx = hx + 4.5;
+      const fz = hz - 3.5;
+      spawnExactFuelCanAt(fx, this.world.groundHeight(fx, fz) + 0.08, fz);
+    });
+    const fuelTarget = Math.min(14, allBuildingSpots.length);
+    for (let i = 0; i < fuelTarget; i++) {
+      const sp = allBuildingSpots[(i * 9 + 4) % allBuildingSpots.length];
+      spawnExactFuelCanAt(sp.x + rnd(-1.0, 1.0), sp.y + 0.04, sp.z + rnd(-1.0, 1.0));
+    }
+    void half;
   }
 
   private giveActorWeapon(actor: Actor, weaponIndex: number, equipNow = true): void {
@@ -11893,7 +11948,7 @@ export class GameEngine {
       } else if (k.m.visible && dSq < 4624) {
         k.m.rotation.y += dt * 2;
       }
-      if (!p.air && dSq < 4.0) {
+      if (!p.air && dSq < 4.0 && Math.abs(k.m.position.y - (p.y + 0.55)) < 2.1) {
         p.lootAnim = 0.34;
         if (k.t === 0) p.med = Math.min(6, p.med + 1);
         else if (k.t === 1) {

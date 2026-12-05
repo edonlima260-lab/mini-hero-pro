@@ -2,6 +2,7 @@ import { Component, ErrorInfo, ReactNode, useCallback, useEffect, useMemo, useRe
 import { AppUpdatePromptModal } from './components/AppUpdatePromptModal';
 import { BetaSitePage } from './components/BetaSitePage';
 import { ChristmasLoadingVideo } from './components/ChristmasLoadingVideo';
+import { ChristmasProgressBar, ChristmasSunsetBackdrop } from './components/ChristmasSunsetBackdrop';
 import { FriendsPanel } from './components/FriendsPanel';
 import { IntroDropOverlay } from './components/IntroDropOverlay';
 import { LoadScreen } from './components/LoadScreen';
@@ -11,6 +12,7 @@ import { LobbyVideoLoadScreen } from './components/LobbyVideoLoadScreen';
 import { MatchHud } from './components/MatchHud';
 import { MatchSummaryModal } from './components/MatchSummaryModal';
 import { NotificationCenter } from './components/NotificationCenter';
+import { ReturnLoadScreen } from './components/ReturnLoadScreen';
 import { isClientVersionOutdated } from './components/UpdateBanner';
 import { useFirebase } from './contexts/FirebaseContext';
 import {
@@ -2512,10 +2514,17 @@ export default function App() {
     setRealPlayersCount(1);
     setSummary(null);
     setHud(null);
-    engineRef.current?.returnToLobby();
-    engineRef.current?.setSquad(squadFriends);
-    setPhase('lobby');
+    // Show the unified game loading screen immediately, then tear down match scene on the next frame
+    setPhase('returning');
+    window.requestAnimationFrame(() => {
+      engineRef.current?.returnToLobby();
+      engineRef.current?.setSquad(squadFriends);
+    });
   }, [clearMatchmakingTimers, squadFriends]);
+
+  const handleFinishReturning = useCallback(() => {
+    setPhase('lobby');
+  }, []);
 
   const bindMinimap = useCallback((canvas: HTMLCanvasElement | null) => {
     engineRef.current?.setMinimapCanvas(canvas);
@@ -3029,25 +3038,44 @@ export default function App() {
       )}
 
       {phase === 'playing' && !hud && (
-        <div className="fixed inset-0 z-40 bg-[#050a14]/92 text-white flex items-end justify-center pb-5 px-4 select-none">
-          <div className="w-full max-w-xs rounded-xl bg-[#08101f]/95 border border-amber-400/35 px-3.5 py-2.5 flex items-center justify-between gap-3 shadow-xl">
-            <div className="min-w-0">
-              <div className="text-[11px] font-display font-bold uppercase tracking-wider text-amber-300">
-                Sincronizando mapa 3D…
+        <div className="fixed inset-0 z-40 bg-[#050a14] text-white flex flex-col justify-end overflow-hidden select-none">
+          <ChristmasSunsetBackdrop
+            intensity="full"
+            showStringLights
+            showGiftDrops
+            scrimStrength="light"
+          />
+          <div className="relative z-10 mhp-safe-x mhp-safe-bottom pb-3 sm:px-6 sm:pb-4">
+            <div className="max-w-sm sm:max-w-md mx-auto rounded-xl bg-[#070d1a]/92 border border-amber-400/40 px-3 py-2 flex items-center justify-between gap-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.68)]">
+              <div className="flex-1 min-w-0">
+                <ChristmasProgressBar
+                  progress={78}
+                  label="SINCRONIZANDO MAPA 3D…"
+                  sublabel="Preparando terreno, casas e controles"
+                  rightText="78%"
+                />
               </div>
-              <div className="text-[10px] text-slate-400 truncate">
-                Preparando terreno e controles
-              </div>
+              <button
+                type="button"
+                onClick={handleReturnLobby}
+                className="h-7 px-2.5 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-bold text-[10px] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                LOBBY
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={handleReturnLobby}
-              className="h-7 px-2.5 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-bold text-[10px] whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Lobby
-            </button>
           </div>
         </div>
+      )}
+
+      {phase === 'returning' && (
+        <ReturnLoadScreen
+          variant="returning"
+          playerName={loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Jogador'}
+          hasElitePass={inventory.prem}
+          matchMode={loadout.matchMode}
+          mapId={loadout.mapId}
+          onComplete={handleFinishReturning}
+        />
       )}
 
       {phase === 'ended' && summary && (

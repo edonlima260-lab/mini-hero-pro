@@ -4347,8 +4347,16 @@ export function buildWorld(
     houses.push([cx - w / 2, cz - d / 2, cx + w / 2, cz + d / 2, 2]);
     roofs.push({ x1: cx - w / 2 - 0.5, z1: cz - d / 2 - 0.5, x2: cx + w / 2 + 0.5, z2: cz + d / 2 + 0.5, topY: yBase + h + 0.45, minY: yBase + h - 0.6 });
     shelters.push({ x1: cx - w / 2, z1: cz - d / 2, x2: cx + w / 2, z2: cz + d / 2, roofY: yBase + h + 0.45, baseY: yBase });
-    indoorLootSpots.push([cx, yBase + 0.25, cz]);
-    lajeLootSpots.push([cx, yBase + h + 0.52, cz]);
+    indoorLootSpots.push(
+      [cx, yBase + 0.25, cz],
+      [cx - w * 0.30, yBase + 0.25, cz + d * 0.22],
+      [cx + w * 0.30, yBase + 0.25, cz - d * 0.22],
+      [cx, yBase + 0.25, cz - d * 0.30],
+    );
+    lajeLootSpots.push(
+      [cx - w * 0.22, yBase + h + 0.52, cz],
+      [cx + w * 0.22, yBase + h + 0.52, cz + 1.2],
+    );
   };
 
   // Multi-story Clinical Hospital Central with Ambulance Portico, Glass Atrium & Red Cross Helipad Roof
@@ -4402,8 +4410,18 @@ export function buildWorld(
 
     houses.push([cx - w / 2, cz - d / 2, cx + w / 2, cz + d / 2, 1]);
     roofs.push({ x1: cx - w / 2 - 0.6, z1: cz - d / 2 - 0.6, x2: cx + w / 2 + 0.6, z2: cz + d / 2 + 0.6, topY: yBase + h + 0.62, minY: yBase + h - 0.8 });
-    indoorLootSpots.push([cx, yBase + 0.25, cz]);
-    lajeLootSpots.push([cx, yBase + h + 0.7, cz]);
+    indoorLootSpots.push(
+      [cx, yBase + 0.25, cz],
+      [cx - 9.5, yBase + 0.25, cz - 4.2],
+      [cx + 9.5, yBase + 0.25, cz - 4.2],
+      [cx - 8.5, yBase + 0.25, cz + 4.5],
+      [cx + 8.5, yBase + 0.25, cz + 4.5],
+    );
+    lajeLootSpots.push(
+      [cx, yBase + h + 0.72, cz],
+      [cx - 10.5, yBase + h + 0.68, cz - 3.5],
+      [cx + 10.5, yBase + h + 0.68, cz + 3.5],
+    );
     shelters.push({ x1: cx - w / 2, z1: cz - d / 2, x2: cx + w / 2, z2: cz + d / 2, roofY: yBase + h + 0.62, baseY: yBase });
   };
 
@@ -4849,12 +4867,53 @@ export function buildWorld(
 
   const glassBucketMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.24,
-    metalness: 0.52,
-    envMapIntensity: 0.45,
+    roughness: 0.08,
+    metalness: 0.72,
+    envMapIntensity: 1.45,
     emissive: 0x9c8149,
     emissiveIntensity: 0,
   });
+  glassBucketMat.customProgramCacheKey = () => 'arch-glass-8k-v1';
+  glassBucketMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uArchSunDir = waterUniforms.uWaterSunDir;
+    shader.uniforms.uArchRain = weatherUniforms.uRainOpacity;
+    shader.vertexShader = `varying vec3 vGlassWPos;\nvarying vec3 vGlassWNorm;\n` + shader.vertexShader;
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `
+      #include <begin_vertex>
+      vec4 gWPos = vec4(transformed, 1.0);
+      vec3 gWNorm = objectNormal;
+      #ifdef USE_INSTANCING
+        gWPos = instanceMatrix * gWPos;
+        gWNorm = mat3(instanceMatrix) * gWNorm;
+      #endif
+      vGlassWPos = (modelMatrix * gWPos).xyz;
+      vGlassWNorm = normalize(mat3(modelMatrix) * gWNorm);
+      `,
+    );
+    shader.fragmentShader =
+      `uniform vec3 uArchSunDir;\nuniform float uArchRain;\nvarying vec3 vGlassWPos;\nvarying vec3 vGlassWNorm;\n` +
+      shader.fragmentShader;
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `
+      #include <color_fragment>
+      vec3 gView = normalize(cameraPosition - vGlassWPos);
+      vec3 gN = normalize(vGlassWNorm);
+      float gNdV = max(dot(gN, gView), 0.0);
+      float gFresnel = pow(1.0 - gNdV, 3.2);
+      vec3 gRefl = reflect(-gView, gN);
+      float gHorizon = clamp(gRefl.y * 0.85 + 0.22, 0.0, 1.0);
+      vec3 gSkyCol = mix(vec3(0.74, 0.85, 0.96), vec3(0.22, 0.46, 0.82), gHorizon);
+      float gSunGlint = pow(max(dot(gRefl, normalize(uArchSunDir)), 0.0), 48.0) * smoothstep(0.02, 0.35, uArchSunDir.y);
+      float gPaneGrid = smoothstep(0.04, 0.0, abs(fract(vGlassWPos.y * 0.48) - 0.5) - 0.46);
+      diffuseColor.rgb = mix(diffuseColor.rgb * 0.58, gSkyCol, clamp(0.32 + gFresnel * 0.58, 0.0, 0.92));
+      diffuseColor.rgb += vec3(1.0, 0.94, 0.82) * gSunGlint * 0.65;
+      diffuseColor.rgb *= (1.0 - gPaneGrid * 0.24);
+      `,
+    );
+  };
   towerLod1Materials.push(glassBucketMat);
 
   const asphaltTex = createAsphaltTexture(maxAniso);
@@ -4925,18 +4984,132 @@ export function buildWorld(
       `,
     );
   };
-  const brickBucketMat = new THREE.MeshStandardMaterial({ map: brickTex, vertexColors: true, roughness: 0.88, metalness: 0.04 });
-  const favelaBucketMat = new THREE.MeshStandardMaterial({ map: favelaBrickTex, vertexColors: true, roughness: 0.91, metalness: 0.03 });
+  const attachArch8KShader = (
+    mat: THREE.MeshStandardMaterial,
+    mode: 'brick' | 'favela' | 'cement' | 'iron',
+  ) => {
+    mat.customProgramCacheKey = () => `arch-8k-${mode}-v1`;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uArchRain = weatherUniforms.uRainOpacity;
+      shader.uniforms.uArchSnow = weatherUniforms.uSnowOpacity;
+      shader.uniforms.uArchSunDir = waterUniforms.uWaterSunDir;
+      shader.vertexShader = `varying vec3 vArchWPos;\nvarying vec3 vArchWNorm;\n` + shader.vertexShader;
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `
+        #include <begin_vertex>
+        vec4 aWPos = vec4(transformed, 1.0);
+        vec3 aWNorm = objectNormal;
+        #ifdef USE_INSTANCING
+          aWPos = instanceMatrix * aWPos;
+          aWNorm = mat3(instanceMatrix) * aWNorm;
+        #endif
+        vArchWPos = (modelMatrix * aWPos).xyz;
+        vArchWNorm = normalize(mat3(modelMatrix) * aWNorm);
+        `,
+      );
+      shader.fragmentShader =
+        `uniform float uArchRain;\nuniform float uArchSnow;\nuniform vec3 uArchSunDir;\nvarying vec3 vArchWPos;\nvarying vec3 vArchWNorm;\n` +
+        `float archHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}\n` +
+        `float archNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(archHash(i),archHash(i+vec2(1.0,0.0)),f.x),mix(archHash(i+vec2(0.0,1.0)),archHash(i+vec2(1.0,1.0)),f.x),f.y);}\n` +
+        shader.fragmentShader;
+
+      const bodyColor =
+        mode === 'iron'
+          ? `
+            vec2 aUv = abs(vArchWNorm.y) > 0.65 ? vArchWPos.xz : vec2(vArchWPos.x + vArchWPos.z, vArchWPos.y);
+            float rib = sin(aUv.x * 16.0) * 0.5 + 0.5;
+            float brush = archNoise(vec2(aUv.x * 12.0, aUv.y * 2.2));
+            float weather = archNoise(vArchWPos.xz * 0.28 + vec2(vArchWPos.y * 0.35));
+            diffuseColor.rgb *= (0.86 + 0.14 * rib + 0.10 * brush - 0.08 * weather);
+            vec3 aView = normalize(cameraPosition - vArchWPos);
+            float aFresnel = pow(1.0 - max(dot(normalize(vArchWNorm), aView), 0.0), 3.6);
+            float aRainW = clamp(uArchRain * 1.25, 0.0, 1.0);
+            diffuseColor.rgb += mix(vec3(0.45, 0.62, 0.85), vec3(1.0, 0.90, 0.72), smoothstep(0.45, 0.05, uArchSunDir.y)) * aFresnel * (0.12 + aRainW * 0.18);
+          `
+          : mode === 'cement'
+            ? `
+              vec2 aUv = abs(vArchWNorm.y) > 0.65 ? vArchWPos.xz : vec2(vArchWPos.x + vArchWPos.z, vArchWPos.y);
+              float cMacro = archNoise(aUv * 0.24);
+              float cMicro = archNoise(aUv * 3.85);
+              float seamX = smoothstep(0.035, 0.0, abs(fract(aUv.x * 0.25) - 0.5) - 0.47);
+              float seamY = smoothstep(0.035, 0.0, abs(fract(aUv.y * 0.25) - 0.5) - 0.47);
+              float seam = max(seamX, seamY) * 0.13;
+              float topSun = smoothstep(0.55, 0.95, vArchWNorm.y);
+              float aRainW = clamp(uArchRain * 1.25, 0.0, 1.0);
+              diffuseColor.rgb *= (0.87 + 0.15 * cMacro + 0.11 * cMicro - seam + topSun * 0.06);
+              diffuseColor.rgb *= mix(1.0, 0.74, aRainW * (0.45 + 0.45 * topSun));
+              if (uArchSnow > 0.04 && topSun > 0.5) {
+                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 0.97), clamp(uArchSnow * topSun * 0.58, 0.0, 0.65));
+              }
+            `
+            : `
+              vec2 aUv = abs(vArchWNorm.y) > 0.65 ? vArchWPos.xz : vec2(vArchWPos.x + vArchWPos.z, vArchWPos.y);
+              float mMacro = archNoise(aUv * 0.34);
+              float mMicro = archNoise(aUv * 5.2);
+              float streak = archNoise(vec2(aUv.x * 1.35, aUv.y * 0.22));
+              float mortarH = smoothstep(0.06, 0.0, abs(fract(aUv.y * 2.4) - 0.5) - 0.44);
+              float baseAo = mix(0.84, 1.0, smoothstep(0.0, 1.45, max(0.0, vArchWPos.y)));
+              float aRainW = clamp(uArchRain * 1.25, 0.0, 1.0);
+              diffuseColor.rgb *= (0.86 + 0.16 * mMacro + 0.12 * mMicro - mortarH * ${mode === 'favela' ? '0.14' : '0.09'} - streak * 0.06) * baseAo;
+              diffuseColor.rgb *= mix(1.0, 0.78, aRainW * 0.65);
+            `;
+
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `
+        #include <color_fragment>
+        ${bodyColor}
+        `,
+      );
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <roughnessmap_fragment>',
+        `
+        #include <roughnessmap_fragment>
+        float archRainR = clamp(uArchRain * 1.25, 0.0, 1.0);
+        roughnessFactor = mix(roughnessFactor, ${mode === 'iron' ? '0.14' : '0.32'}, archRainR * (0.45 + 0.45 * smoothstep(0.5, 0.95, vArchWNorm.y)));
+        `,
+      );
+    };
+  };
+
+  const brickBucketMat = new THREE.MeshStandardMaterial({
+    map: brickTex,
+    vertexColors: true,
+    roughness: 0.84,
+    metalness: 0.05,
+    envMapIntensity: 0.65,
+  });
+  attachArch8KShader(brickBucketMat, 'brick');
+
+  const favelaBucketMat = new THREE.MeshStandardMaterial({
+    map: favelaBrickTex,
+    vertexColors: true,
+    roughness: 0.87,
+    metalness: 0.04,
+    envMapIntensity: 0.58,
+  });
+  attachArch8KShader(favelaBucketMat, 'favela');
+
   const cementBucketMat = new THREE.MeshStandardMaterial({
     map: cementTex,
     vertexColors: true,
-    roughness: 0.87,
-    metalness: 0.06,
+    roughness: 0.82,
+    metalness: 0.08,
+    envMapIntensity: 0.72,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
-  const ironBucketMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.78 });
+  attachArch8KShader(cementBucketMat, 'cement');
+
+  const ironBucketMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.28,
+    metalness: 0.82,
+    envMapIntensity: 1.32,
+  });
+  attachArch8KShader(ironBucketMat, 'iron');
 
   flushBucket('roads', roadBucketMat, false);
   flushBucket('brick', brickBucketMat);

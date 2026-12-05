@@ -1537,21 +1537,22 @@ export function buildWorld(
     const g = wc.getContext('2d')!;
     g.fillStyle = '#0e6e9e';
     g.fillRect(0, 0, 128, 128);
-    g.strokeStyle = 'rgba(130, 224, 255, 0.35)';
-    g.lineWidth = 2;
-    for (let i = 0; i < 18; i++) {
+    g.strokeStyle = 'rgba(110, 210, 245, 0.16)';
+    g.lineWidth = 1.6;
+    for (let i = 0; i < 14; i++) {
       g.beginPath();
       const y = Math.random() * 128;
       const x = Math.random() * 128;
       g.moveTo(x, y);
-      g.quadraticCurveTo(x + 16, y - 5, x + 36, y);
+      g.quadraticCurveTo(x + 16, y - 4, x + 36, y);
       g.stroke();
     }
   }
   const waterTexture = new THREE.CanvasTexture(wc);
   waterTexture.colorSpace = THREE.SRGBColorSpace;
   waterTexture.wrapS = waterTexture.wrapT = THREE.RepeatWrapping;
-  waterTexture.repeat.set(120, 120);
+  waterTexture.repeat.set(52, 52);
+  waterTexture.anisotropy = Math.min(8, maxAniso);
 
   const waterUniforms = {
     uWaterTime: { value: 0 },
@@ -1589,7 +1590,7 @@ export function buildWorld(
       opacity,
     });
     const foamId = foamMode === 'river' ? 2 : foamMode === 'lake' ? 1 : 0;
-    mat.customProgramCacheKey = () => `real-water-max-${waveScale}-${foamId}`;
+    mat.customProgramCacheKey = () => `real-water-max-v2-${waveScale}-${foamId}`;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uWaterTime = waterUniforms.uWaterTime;
       shader.uniforms.uWaterSunDir = waterUniforms.uWaterSunDir;
@@ -1618,10 +1619,15 @@ export function buildWorld(
         '#include <color_fragment>',
         `
         #include <color_fragment>
+        vec3 toWaterCam = cameraPosition - vWaterWorldPos;
+        float waterCamDist = length(toWaterCam);
+        float rippleFade = 1.0 - smoothstep(42.0, 210.0, waterCamDist);
+        float oceanSwell = sin(vWaterWorldPos.x * 0.042 + uWaterTime * 0.55) * cos(vWaterWorldPos.z * 0.038 - uWaterTime * 0.45) * 0.5 + 0.5;
         float cw1 = sin(vWaterWorldPos.x * 0.45 + uWaterTime * 1.8) * cos(vWaterWorldPos.z * 0.38 - uWaterTime * 1.5);
         float cw2 = sin(vWaterWorldPos.x * 1.15 - uWaterTime * 2.4 + sin(vWaterWorldPos.z * 0.8)) * 0.5;
-        float caustic = smoothstep(0.28, 1.0, (cw1 + cw2) * 0.5 + 0.5);
-        float crestFoam = smoothstep(0.76, 0.98, caustic) * 0.32;
+        float nearCaustic = smoothstep(0.28, 1.0, (cw1 + cw2) * 0.5 + 0.5);
+        float caustic = mix(0.28 + oceanSwell * 0.24, nearCaustic, rippleFade);
+        float crestFoam = smoothstep(0.76, 0.98, nearCaustic) * 0.30 * rippleFade;
         // Animated Free Fire MAX shoreline surf foam around beaches, lakes & riverbanks
         float shoreBand = 0.0;
         ${
@@ -1635,22 +1641,24 @@ export function buildWorld(
                  shoreBand = smoothstep(0.74, 0.97, radDist) * (0.45 + 0.55 * foamWave);`
               : `float islandEdge = max(abs(vWaterWorldPos.x), abs(vWaterWorldPos.z));
                  float surfZone = 1.0 - smoothstep(1.0, 22.0, abs(islandEdge - (uHalfIsland + 18.0)));
-                 float surfLine = sin((islandEdge - uHalfIsland) * 0.85 - uWaterTime * 2.6 + cw1 * 1.4) * 0.5 + 0.5;
-                 shoreBand = surfZone * smoothstep(0.35, 0.92, surfLine) * 0.72;`
+                 float surfLine = sin((islandEdge - uHalfIsland) * 0.55 - uWaterTime * 2.2 + oceanSwell * 1.4) * 0.5 + 0.5;
+                 shoreBand = surfZone * smoothstep(0.35, 0.92, surfLine) * (0.35 + 0.37 * rippleFade);`
         }
-        vec3 viewW = normalize(cameraPosition - vWaterWorldPos);
-        float dHxW = cos(vWaterWorldPos.x * 0.55 + uWaterTime * 2.1) * 0.09 + cos((vWaterWorldPos.x - vWaterWorldPos.z) * 1.35 + uWaterTime * 3.1) * 0.05;
-        float dHzW = sin(vWaterWorldPos.z * 0.52 - uWaterTime * 1.9) * 0.09 + sin((vWaterWorldPos.x + vWaterWorldPos.z) * 1.25 - uWaterTime * 2.7) * 0.05;
+        vec3 viewW = toWaterCam / max(waterCamDist, 0.001);
+        float dHxW = (cos(vWaterWorldPos.x * 0.55 + uWaterTime * 2.1) * 0.09 + cos((vWaterWorldPos.x - vWaterWorldPos.z) * 1.35 + uWaterTime * 3.1) * 0.05) * rippleFade
+                   + cos(vWaterWorldPos.x * 0.045 + uWaterTime * 0.55) * 0.022;
+        float dHzW = (sin(vWaterWorldPos.z * 0.52 - uWaterTime * 1.9) * 0.09 + sin((vWaterWorldPos.x + vWaterWorldPos.z) * 1.25 - uWaterTime * 2.7) * 0.05) * rippleFade
+                   + sin(vWaterWorldPos.z * 0.042 - uWaterTime * 0.45) * 0.022;
         vec3 waveN = normalize(vec3(-dHxW, 1.0, -dHzW));
         float fresnel = pow(1.0 - max(dot(viewW, waveN), 0.0), 3.2);
         vec3 sunDirW = normalize(uWaterSunDir);
         vec3 halfVec = normalize(viewW + sunDirW);
         float sunVis = smoothstep(-0.04, 0.24, sunDirW.y);
         float sunSpec = (pow(max(dot(waveN, halfVec), 0.0), 110.0) * 1.38 + pow(max(dot(waveN, halfVec), 0.0), 20.0) * 0.24) * sunVis;
-        vec3 baseWater = mix(diffuseColor.rgb * 0.74, diffuseColor.rgb * 1.30 + vec3(0.06, 0.20, 0.24), caustic);
+        vec3 baseWater = mix(diffuseColor.rgb * 0.78, diffuseColor.rgb * 1.24 + vec3(0.05, 0.17, 0.22), caustic);
         vec3 skyTint = mix(vec3(0.18, 0.25, 0.40), vec3(0.58, 0.82, 0.99) * (0.65 + 0.35 * uWaterSunColor), sunVis);
         vec3 foamColor = mix(vec3(0.84, 0.94, 1.0), vec3(1.0, 0.96, 0.90), clamp(1.0 - sunDirW.y * 2.2, 0.0, 0.65));
-        diffuseColor.rgb = mix(baseWater, skyTint, fresnel * 0.48) + foamColor * (crestFoam + shoreBand * 0.58) + uWaterSunColor * sunSpec;
+        diffuseColor.rgb = mix(baseWater, skyTint, fresnel * 0.42) + foamColor * (crestFoam + shoreBand * 0.54) + uWaterSunColor * sunSpec;
         diffuseColor.a = clamp(diffuseColor.a + shoreBand * 0.22, 0.0, 0.98);
         `,
       );
@@ -1658,11 +1666,12 @@ export function buildWorld(
         '#include <normal_fragment_maps>',
         `
         #include <normal_fragment_maps>
-        float dHx = cos(vWaterWorldPos.x * 0.55 + uWaterTime * 2.1) * 0.08 + cos((vWaterWorldPos.x - vWaterWorldPos.z) * 1.35 + uWaterTime * 3.1) * 0.045;
-        float dHz = sin(vWaterWorldPos.z * 0.52 - uWaterTime * 1.9) * 0.08 + sin((vWaterWorldPos.x + vWaterWorldPos.z) * 1.25 - uWaterTime * 2.7) * 0.045;
+        float normRippleFade = 1.0 - smoothstep(42.0, 210.0, length(cameraPosition - vWaterWorldPos));
+        float dHx = (cos(vWaterWorldPos.x * 0.55 + uWaterTime * 2.1) * 0.08 + cos((vWaterWorldPos.x - vWaterWorldPos.z) * 1.35 + uWaterTime * 3.1) * 0.045) * normRippleFade;
+        float dHz = (sin(vWaterWorldPos.z * 0.52 - uWaterTime * 1.9) * 0.08 + sin((vWaterWorldPos.x + vWaterWorldPos.z) * 1.25 - uWaterTime * 2.7) * 0.045) * normRippleFade;
         vec3 rippleWorldN = normalize(vec3(-dHx, 1.0, -dHz));
         vec3 rippleViewN = normalize((viewMatrix * vec4(rippleWorldN, 0.0)).xyz);
-        normal = normalize(mix(normal, rippleViewN, 0.72));
+        normal = normalize(mix(normal, rippleViewN, 0.68 * normRippleFade));
         `,
       );
     };
@@ -7193,10 +7202,10 @@ void main(){
     // Keep crisp airborne building visibility across the entire island + 6-plane camera frustum culling
     const chunkCutoff = isAirborneView
       ? mobileTier >= 2
-        ? 680
+        ? 860
         : mobileTier === 1
-          ? 840
-          : 1120
+          ? 980
+          : 1250
       : effectiveVis + CHUNK_RADIUS + 64;
     const chunkCutoffSq = chunkCutoff * chunkCutoff;
     const frustum = camFrustum ? camFrustum.frustum : null;
@@ -7222,7 +7231,7 @@ void main(){
 
     const towerLod1Dist = (isClash ? 180 : isAirborneView ? 220 : mobileTier >= 1 ? 150 : 200) * lodMult;
     const towerLod1Sq = towerLod1Dist * towerLod1Dist;
-    const towerVisR = isAirborneView ? (mobileTier >= 1 ? 580 : 920) : effectiveVis + 110;
+    const towerVisR = isAirborneView ? (mobileTier >= 1 ? 760 : 1080) : effectiveVis + 110;
     const towerVisSq = towerVisR * towerVisR;
     for (let i = 0; i < towerLods.length; i++) {
       const t = towerLods[i];
@@ -7244,7 +7253,7 @@ void main(){
     sharedCullParams.camX = camX;
     sharedCullParams.camZ = camZ;
     sharedCullParams.lodMult = lodMult;
-    sharedCullParams.effectiveVis = isAirborneView ? Math.min(effectiveVis, mobileTier >= 1 ? 460 : 720) : effectiveVis;
+    sharedCullParams.effectiveVis = isAirborneView ? Math.min(effectiveVis, mobileTier >= 1 ? 640 : 880) : effectiveVis;
     sharedCullParams.grassDensity = grassDensity;
     sharedCullParams.quality = quality;
     sharedCullParams.mobileTier = mobileTier;

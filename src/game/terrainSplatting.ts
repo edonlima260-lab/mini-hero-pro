@@ -551,7 +551,7 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
   });
 
   const useArray = Boolean(textureArray);
-  material.customProgramCacheKey = () => (useArray ? 'terrain-texarray-fortnite-v1' : 'terrain-2dsplat-fortnite-v1');
+  material.customProgramCacheKey = () => (useArray ? 'terrain-texarray-fortnite-v2' : 'terrain-2dsplat-fortnite-v2');
 
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSplatMap = { value: splatMap };
@@ -681,12 +681,16 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
         blendedCol = mix(blendedCol, blendedCol * vec3(0.45, 0.76, 0.82), submergeDepth * 0.78);
         tSplatRough = mix(tSplatRough, 0.22, totalWet * 0.82);
 
-        // Frost & snow dusting during Neve & Geada climate
+        // Subtle patchy frost dusting during Neve & Geada (proper linear color so grass/sand NEVER white out!)
         float snowAmt = clamp(uSnowCover, 0.0, 1.0);
         if (snowAmt > 0.01) {
-          float snowMask = clamp(snowAmt * smoothstep(-0.08, 0.45, vTerrainWPos.y) * 0.72, 0.0, 0.75);
-          blendedCol = mix(blendedCol, vec3(0.88, 0.93, 0.98), snowMask);
-          tSplatRough = mix(tSplatRough, 0.38, snowMask * 0.65);
+          float frostNoise = 0.5 + 0.5 * sin(wp.x * 0.055 + sin(wp.y * 0.048) * 1.4) * cos(wp.y * 0.051 - cos(wp.x * 0.042) * 1.2);
+          float elevMask = smoothstep(0.6, 8.5, vTerrainWPos.y);
+          float patchMask = smoothstep(0.32, 0.88, frostNoise * 0.72 + elevMask * 0.45);
+          float snowMask = clamp(snowAmt * patchMask * 0.34, 0.0, 0.34);
+          vec3 frostLinear = terrainSrgbToLinear(vec3(0.76, 0.84, 0.92));
+          blendedCol = mix(blendedCol, frostLinear, snowMask);
+          tSplatRough = mix(tSplatRough, 0.55, snowMask * 0.5);
         }
 
         diffuseColor.rgb = blendedCol;

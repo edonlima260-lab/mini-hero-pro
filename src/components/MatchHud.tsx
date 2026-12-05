@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   clientToElementNormalized,
   clientToStagePoint,
@@ -494,10 +494,13 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
     }
   }, [hud.paused, hud.spectator?.active, onTouchJoystick]);
 
-  useEffect(() => {
-    onBindMinimap(minimapRef.current);
-    return () => onBindMinimap(null);
-  }, [onBindMinimap]);
+  const bindMinimapCanvas = useCallback(
+    (node: HTMLCanvasElement | null) => {
+      minimapRef.current = node;
+      onBindMinimap(node);
+    },
+    [onBindMinimap],
+  );
 
   useEffect(() => {
     onBindTeammateOverlay?.(teammateOverlayRef.current);
@@ -1995,7 +1998,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                 style={mapExpanded ? undefined : mod.style}
               >
                 <canvas
-                  ref={minimapRef}
+                  ref={bindMinimapCanvas}
                   width={480}
                   height={480}
                   data-hud-interactive="true"

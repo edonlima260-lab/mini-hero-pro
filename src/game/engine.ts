@@ -1347,6 +1347,15 @@ export class GameEngine {
       this.minimapCtxCanvas = canvas;
       this.minimapCtx = canvas ? canvas.getContext('2d') : null;
     }
+    if (canvas) {
+      if (!this.staticMapCanvas) {
+        this.buildStaticMinimapCanvas();
+      }
+      if (this.inMatch && !this.prematchActive) {
+        this.minimapTimer = 0;
+        this.renderMinimap();
+      }
+    }
   }
 
   public setTeammateOverlay(el: HTMLDivElement | null): void {
@@ -1417,6 +1426,13 @@ export class GameEngine {
 
   public setExpandedMap(expanded: boolean): void {
     this.expandedMap = expanded;
+    if (this.inMatch && !this.prematchActive && this.minimapCanvas) {
+      if (!this.staticMapCanvas) {
+        this.buildStaticMinimapCanvas();
+      }
+      this.minimapTimer = 0;
+      this.renderMinimap();
+    }
   }
 
   public setMultiplayerClient(client: MultiplayerClient | null): void {
@@ -1850,9 +1866,9 @@ export class GameEngine {
     let targetCamFar = baseCamFar;
     let targetCamNear = !this.inMatch ? 0.35 : this.effectiveMode() === 0 ? 0.22 : 0.42;
     if (this.inMatch && this.player?.air) {
-      const airFarCap = isMobileCam ? 960 : 1380;
+      const airFarCap = isMobileCam ? 1520 : 2200;
       if (applyMatchFog) {
-        fog.near = isMobileCam ? 260 : 380;
+        fog.near = isMobileCam ? 560 : 780;
         fog.far = airFarCap;
       }
       targetCamFar = airFarCap;
@@ -4334,6 +4350,13 @@ export class GameEngine {
     this.prematchActive = false;
     this.prematchBoarding = false;
     this.forceWorldLod = true;
+    if (!this.staticMapCanvas) {
+      this.buildStaticMinimapCanvas();
+    }
+    if (this.minimapCanvas) {
+      this.minimapTimer = 0;
+      this.renderMinimap();
+    }
     const ik = formatKeyLabel(this.loadout.keybinds.interact);
     const modeBanner = this.loadout.matchMode === 'ranked' ? '⚔️ RANKEADA · ' : '';
     const onlineBanner = this.activeRoomId ? `🌐 ${this.activeRoomId} · ` : '';
@@ -9794,9 +9817,9 @@ export class GameEngine {
       if (!p.fgo) {
         p.fgo = 1;
         const isMobAir = this.isCoarse || this.isAndroid || this.isIos;
-        const airFarCap = isMobAir ? 960 : 1380;
+        const airFarCap = isMobAir ? 1520 : 2200;
         const fog = this.scene.fog as THREE.Fog;
-        fog.near = isMobAir ? 260 : 380;
+        fog.near = isMobAir ? 560 : 780;
         fog.far = airFarCap;
         this.camera.near = 2.4;
         this.camera.far = airFarCap;
@@ -14183,9 +14206,28 @@ export class GameEngine {
       mc.translate(-cs / 2, -cs / 2);
     }
 
+    if (!this.staticMapCanvas) {
+      this.buildStaticMinimapCanvas();
+    }
     if (this.staticMapCanvas) {
       const fullSpan = 2 * half + 60;
       mc.drawImage(this.staticMapCanvas, X(-half - 30), Y(-half - 30), fullSpan * k0, fullSpan * k0);
+    }
+
+    // Draw tactical airplane flight path when airborne in aircraft
+    if (p.air === 1 && this.plane) {
+      const pDirX = -Math.sin(this.plane.yaw);
+      const pDirZ = -Math.cos(this.plane.yaw);
+      const spanDist = half * 1.45;
+      mc.save();
+      mc.strokeStyle = 'rgba(251, 191, 36, 0.85)';
+      mc.lineWidth = mb ? 2.4 : 1.8;
+      mc.setLineDash([8, 6]);
+      mc.beginPath();
+      mc.moveTo(X(this.plane.x - pDirX * spanDist), Y(this.plane.z - pDirZ * spanDist));
+      mc.lineTo(X(this.plane.x + pDirX * spanDist), Y(this.plane.z + pDirZ * spanDist));
+      mc.stroke();
+      mc.restore();
     }
 
     // Expanded Tactical Grid Overlay (A-F / 1-6)

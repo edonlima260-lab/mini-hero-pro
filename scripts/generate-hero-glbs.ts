@@ -1,16 +1,29 @@
 /**
- * Free Fire 2026 Next-Gen Sculpted Multi-Material Rigged Hero GLB Generator
+ * Next-Gen Realistic Humanoid 3D Rigged Hero GLB Generator (Mini Hero Pro)
  *
- * Generates 10 high-detail, smooth-shaded, anatomically sculpted rigged & animated
- * .glb hero characters into public/models/heroes/*.glb with:
+ * Generates 15 photorealistic, anatomically sculpted, smooth-shaded rigged & animated
+ * HUMAN .glb characters into public/models/heroes/*.glb with:
  *  - True smooth-shaded indexed BufferGeometries (normals computed BEFORE merging!)
- *  - Sculpted stylized-realistic 2026 proportions (V-jaw, nose, lips, ears, brow, contoured torso,
- *    muscular limbs, layered jackets, 3D ballistic vests, pouches, drop-leg holsters, knee pads,
- *    multi-part lugged combat boots, open-front tactical hoods, layered 3D sculpted hair locks)
- *  - 5 semantic PBR material slots per hero (Mat_Skin, Mat_Cloth, Mat_Armor, Mat_Hair, Mat_AccentHDR)
- *    with crisp 512x512 procedural textures (upgraded to 1024x1024 6-map Unity HDRP at runtime)
+ *  - Authentic human anatomy & proportions:
+ *    * 40x32 sculpted human head (brow arch, orbital eye sockets, 3D sculpted eyelids,
+ *      dedicated 3D glossy eyeballs on Mat_Eye, sculpted nose bridge/tip/nostrils,
+ *      sculpted Cupid's-bow lips, cheekbones, jawline, chin, sculpted 3D helix ears,
+ *      sternocleidomastoid neck & clavicles)
+ *    * Real articulated 5-finger human hands (sculpted palm, thenar pad, 4 distinct
+ *      phalanx-curled fingers + opposable thumb — bare realistic skin or fingerless
+ *      tactical gloves exposing real skin fingers!)
+ *    * Real anatomically curved human footwear (high-top streetwear sneakers with
+ *      sculpted midsole/laces/tongue, Vibram-lugged combat boots, or sleek tailored
+ *      leather dress shoes — ZERO boxy bricks!)
+ *    * Layered modern human clothing (open-zip streetwear hoodies over tees, leather
+ *      bomber/biker jackets, rolled-sleeve tactical combat shirts showing muscular
+ *      human forearms, tailored blazers with lapels & silk ties, cargo joggers, denim)
+ *    * 9 sculpted layered human hairstyles (modern fade, swept undercut, street wavy,
+ *      executive part, high ponytail with bangs, commander bun, cascading waves, bob)
+ *  - 7 semantic PBR material slots (Mat_Skin, Mat_Eye, Mat_Cloth, Mat_Armor, Mat_Hair,
+ *    Mat_Leather, Mat_AccentHDR) with crisp 512x512 face/skin + 256x256 PBR maps
  *  - 17-bone full humanoid skeleton + 6 fluid skeletal animation clips:
- *    Idle (heroic Free Fire stance), Run, Jump, Heal, Loot, Shoot
+ *    Idle, Run, Jump, Heal, Loot, Shoot
  *
  * Usage: npx tsx scripts/generate-hero-glbs.ts
  */
@@ -187,7 +200,7 @@ function installNodeGlbShims(): void {
 }
 
 // ---------------------------------------------------------------------------
-// High-Resolution 512x512 Procedural Texture Painter (RGBA)
+// High-Resolution Procedural Texture Painter (RGBA)
 // ---------------------------------------------------------------------------
 type RGB = [number, number, number];
 
@@ -321,13 +334,15 @@ class TexturePainter {
 }
 
 // ---------------------------------------------------------------------------
-// 512x512 Semantic PBR Texture Generators (Skin, Cloth, Armor, Hair, HDR)
+// Photorealistic Human Skin, Eye, Cloth, Denim, Leather & Hair Texture Bakers
 // ---------------------------------------------------------------------------
 
 /**
- * Generates a 512x512 Free Fire 2026 Stylized-Realistic Face & Skin Texture.
- * Our sculpted head rotates UV so that front (-Z) maps precisely to U = 0.50!
- * V = 0 is top of head, V = 1 is chin/neck (flipY = false).
+ * 512x512 Photorealistic Human Skin & Face Texture.
+ * Front (-Z) maps to U = 0.50 (x = 256), eye level at V = 0.49 (y = 250).
+ * Real 3D glossy eyeballs sit in sculpted orbital sockets; the skin map provides
+ * subtle dermal pores, subsurface cheek/nose blush, sculpted hair-stroke brows,
+ * delicate lashes, realistic nostrils, Cupid's-bow lips, and optional beard/stubble.
  */
 function buildFaceSkinTexture(opts: {
   skinHex: number;
@@ -336,172 +351,220 @@ function buildFaceSkinTexture(opts: {
   lipHex: number;
   isFemale?: boolean;
   stubble?: boolean;
-  warPaintHex?: number;
+  beard?: boolean;
+  freckles?: boolean;
   scar?: boolean;
-  eyepatch?: boolean;
-  wolfFace?: boolean;
-  furSecondaryHex?: number;
+  warPaintHex?: number;
 }): THREE.DataTexture {
   const S = 512;
   const p = new TexturePainter(S);
   const skin = hexToRgb(opts.skinHex);
-  const skinShadow = shadeRgb(skin, 0.78);
-  const skinWarm = mixRgb(skin, [225, 118, 96], 0.22);
-  const skinHighlight = mixRgb(skin, [255, 245, 234], 0.24);
+  const skinShadow = shadeRgb(skin, 0.76);
+  const skinDeep = shadeRgb(skin, 0.62);
+  const skinWarm = mixRgb(skin, [216, 102, 82], 0.28);
+  const skinBlush = mixRgb(skin, [224, 110, 102], opts.isFemale ? 0.32 : 0.16);
+  const skinHighlight = mixRgb(skin, [255, 246, 236], 0.24);
   const brow = hexToRgb(opts.browHex);
-  const eyeCol = hexToRgb(opts.eyeHex);
   const lip = hexToRgb(opts.lipHex);
 
-  // Base smooth skin gradient with subtle forehead-to-chin warmth
-  p.vGrad(0, 0, S, S, shadeRgb(skin, 0.94), skinShadow);
-  // Central face warmth & organic skin micro-variation
+  // Smooth natural skin tonal base (forehead slightly sunlit, under-chin gently shaded)
+  p.vGrad(0, 0, S, S, shadeRgb(skin, 0.96), shadeRgb(skin, 0.84));
+
+  // Multi-scale organic skin micro-pores & natural dermal mottling (no plastic flat look!)
   for (let y = 0; y < S; y++) {
     for (let x = 0; x < S; x++) {
-      const n = (hash2d(x, y, 17) - 0.5) * 6;
+      const fine = (hash2d(x, y, 17) - 0.5) * 5.2;
+      const pore = (hash2d(x >> 1, y >> 1, 29) - 0.5) * 4.5;
+      const mottle = Math.sin(x * 0.045) * Math.cos(y * 0.042) * 2.4;
+      const delta = fine + pore + mottle;
       const idx = (y * S + x) * 4;
-      p.data[idx] = Math.max(0, Math.min(255, p.data[idx] + n));
-      p.data[idx + 1] = Math.max(0, Math.min(255, p.data[idx + 1] + n * 0.85));
-      p.data[idx + 2] = Math.max(0, Math.min(255, p.data[idx + 2] + n * 0.75));
+      p.data[idx] = Math.max(0, Math.min(255, p.data[idx] + delta));
+      p.data[idx + 1] = Math.max(0, Math.min(255, p.data[idx + 1] + delta * 0.88));
+      p.data[idx + 2] = Math.max(0, Math.min(255, p.data[idx + 2] + delta * 0.78));
     }
   }
 
-  if (opts.wolfFace) {
-    // Stylized Dire Wolf Fur Facial Markings
-    const furLight = hexToRgb(opts.furSecondaryHex ?? 0xd8dee9);
-    const furDark = shadeRgb(skin, 0.58);
-    // Directional fur strokes
-    for (let i = 0; i < 4200; i++) {
-      const fx = Math.floor(hash2d(i, 1, 91) * S);
-      const fy = Math.floor(hash2d(i, 2, 91) * S);
-      const len = 10 + hash2d(i, 3, 91) * 18;
-      const col = hash2d(i, 4, 91) > 0.55 ? furLight : furDark;
-      p.line(fx, fy, fx + (fx < S * 0.5 ? -3 : 3), fy + len, col, 2.2, 0.28);
-    }
-    // Bright cheek & snout mask
-    p.ellipse(256, 315, 72, 68, furLight, 0.78, 0.65);
-    p.ellipse(256, 200, 88, 36, furDark, 0.62, 0.6);
-    // Fierce predator amber eyes
-    for (const side of [-1, 1]) {
-      const ex = 256 + side * 42;
-      const ey = 248;
-      p.ellipse(ex, ey, 22, 13, [14, 16, 20], 0.96, 0.25);
-      p.ellipse(ex, ey, 16, 9, eyeCol, 0.98, 0.2);
-      p.ellipse(ex, ey, 5, 8, [12, 12, 14], 1, 0.1);
-      p.ellipse(ex - 4, ey - 3, 3.5, 3.5, [255, 250, 220], 0.95);
-    }
-    // Dark snout bridge & nose leather
-    p.ellipse(256, 304, 24, 15, [18, 20, 24], 0.95, 0.25);
-    p.line(256, 318, 256, 342, [18, 20, 24], 4, 0.9);
-    p.line(232, 346, 256, 340, [18, 20, 24], 4, 0.9);
-    p.line(280, 346, 256, 340, [18, 20, 24], 4, 0.9);
-    return p.toDataTexture();
-  }
+  // Facial color zones (authentic human portrait undertones: warm nose/cheeks, golden forehead, cooler jaw)
+  p.ellipse(256, 178, 92, 50, skinHighlight, 0.34, 0.88); // forehead key highlight
+  p.ellipse(256, 282, 14, 48, skinHighlight, 0.42, 0.78); // nasal bridge highlight
+  p.ellipse(256, 298, 16, 11, skinWarm, 0.28, 0.75); // warm nose tip subsurface blush
+  p.ellipse(256, 314, 24, 11, skinShadow, 0.38, 0.72); // under-nose cast shadow
+  p.ellipse(256, 323, 6, 9, skinShadow, 0.24, 0.65); // philtrum dimple
+  p.ellipse(208, 292, 38, 28, skinBlush, opts.isFemale ? 0.34 : 0.20, 0.88); // left malar cheek warmth
+  p.ellipse(304, 292, 38, 28, skinBlush, opts.isFemale ? 0.34 : 0.20, 0.88); // right malar cheek warmth
+  p.ellipse(212, 282, 22, 13, skinHighlight, 0.22, 0.82); // left cheekbone specular zone
+  p.ellipse(300, 282, 22, 13, skinHighlight, 0.22, 0.82); // right cheekbone specular zone
+  p.ellipse(256, 366, 28, 16, skinHighlight, 0.24, 0.82); // chin highlight
+  p.ellipse(256, 349, 22, 6, skinShadow, 0.28, 0.75); // mentolabial fold under lower lip
+  p.ellipse(256, 405, 112, 46, skinShadow, 0.48, 0.78); // submental jaw/neck shadow
 
-  // Soft studio face contour: sunlit forehead/cheeks, shaded eye sockets & under-jaw
-  p.ellipse(256, 175, 86, 46, skinHighlight, 0.35, 0.85);
-  p.ellipse(256, 282, 16, 44, skinHighlight, 0.38, 0.75); // nose bridge highlight
-  p.ellipse(256, 310, 20, 10, skinShadow, 0.34, 0.75); // under nose shadow
-  p.ellipse(212, 294, 34, 24, skinWarm, opts.isFemale ? 0.34 : 0.18, 0.85); // left cheek blush
-  p.ellipse(300, 294, 34, 24, skinWarm, opts.isFemale ? 0.34 : 0.18, 0.85); // right cheek blush
-  p.ellipse(256, 392, 95, 42, skinShadow, 0.45, 0.75); // jawline/neck AO
+  // Subtle nasolabial contour lines
+  p.line(236, 304, 224, 336, skinShadow, 3.0, 0.18);
+  p.line(276, 304, 288, 336, skinShadow, 3.0, 0.18);
 
-  // Subtle stubble / 5-o'clock shadow for rugged male agents
-  if (opts.stubble) {
-    p.ellipse(256, 354, 62, 38, shadeRgb(skin, 0.68), 0.32, 0.65);
-    for (let i = 0; i < 650; i++) {
-      const sx = 200 + hash2d(i, 1, 55) * 112;
-      const sy = 324 + hash2d(i, 2, 55) * 58;
-      p.blendPixel(sx, sy, shadeRgb(skin, 0.52), 0.42);
+  // Optional subtle natural freckles across nose & upper cheeks
+  if (opts.freckles) {
+    const freckleCol = shadeRgb(skin, 0.64);
+    for (let i = 0; i < 65; i++) {
+      const fx = 192 + hash2d(i, 1, 77) * 128;
+      const fy = 270 + hash2d(i, 2, 77) * 34;
+      p.ellipse(fx, fy, 1.4, 1.2, freckleCol, 0.38, 0.4);
     }
   }
 
-  // Orbital eye socket soft shading
+  // Sculpted stubble or short trimmed beard (authentic human facial hair!)
+  if (opts.beard || opts.stubble) {
+    const beardCol = shadeRgb(brow, 0.88);
+    const density = opts.beard ? 0.62 : 0.26;
+    p.ellipse(256, 358, 66, 42, beardCol, density, 0.65);
+    p.ellipse(256, 323, 30, 8, beardCol, density * 0.9, 0.55); // mustache band
+    const count = opts.beard ? 1600 : 750;
+    for (let i = 0; i < count; i++) {
+      const sx = 192 + hash2d(i, 1, 55) * 128;
+      const sy = 318 + hash2d(i, 2, 55) * 70;
+      // Keep lips clear
+      if (Math.abs(sx - 256) < 23 && Math.abs(sy - 335) < 11) continue;
+      const dx = (sx - 256) / 68;
+      const dy = (sy - 356) / 44;
+      if (dx * dx + dy * dy <= 1.0) {
+        p.line(sx, sy, sx + (hash2d(i, 3, 55) - 0.5) * 2, sy + (opts.beard ? 4 : 2), beardCol, 1.3, opts.beard ? 0.58 : 0.36);
+      }
+    }
+  }
+
+  // Orbital eye socket contour, lashline, tear duct & individual eyebrow hair strokes
+  // (3D glossy eyeballs sit right at these socket centers so eyelids frame them naturally!)
   for (const side of [-1, 1]) {
     const ex = 256 + side * 38;
     const ey = 252;
-    p.ellipse(ex, ey, 26, 17, skinShadow, 0.42, 0.75);
-    p.ellipse(ex, ey + 11, 20, 6, skinShadow, 0.25, 0.7);
-  }
+    const ew = opts.isFemale ? 18 : 16.5;
+    const eh = opts.isFemale ? 10 : 8.5;
 
-  // High-detail Free Fire 2026 Stylized-Realistic Eyes (centered at U=0.5 ± 0.074, V=0.49)
-  for (const side of [-1, 1]) {
-    if (opts.eyepatch && side === -1) {
-      // Dark tactical eyepatch pad + diagonal strap
-      p.ellipse(218, 252, 26, 20, [20, 24, 32], 0.98, 0.15);
-      p.line(150, 212, 256, 262, [24, 28, 36], 8, 0.95);
-      continue;
-    }
-    const ex = 256 + side * 38;
-    const ey = 252;
-    const ew = opts.isFemale ? 18.5 : 17.0;
-    const eh = opts.isFemale ? 11.2 : 9.2;
+    // Deep soft orbital recess & under-eye shadow
+    p.ellipse(ex, ey, 28, 18, skinShadow, 0.44, 0.78);
+    p.ellipse(ex, ey + 11, 21, 6, skinShadow, 0.26, 0.72);
+    // Dark socket recess behind 3D eyeball for zero seam artifacts
+    p.ellipse(ex, ey, ew * 0.88, eh * 0.82, [28, 22, 20], 0.92, 0.25);
 
-    // Sclera (slightly warm off-white with upper eyelid shadow)
-    p.ellipse(ex, ey, ew, eh, [244, 246, 250], 0.98, 0.16);
-    p.ellipse(ex, ey - eh * 0.45, ew, eh * 0.55, [190, 198, 212], 0.45, 0.5);
+    // Pink inner tear-duct caruncle
+    p.ellipse(ex - side * (ew - 1), ey + 1, 3.2, 2.5, [196, 116, 114], 0.82, 0.35);
 
-    // Rich shaded Iris + limbal ring + pupil + dual studio catchlights
-    const ir = opts.isFemale ? 9.6 : 8.4;
-    p.ellipse(ex, ey + 0.5, ir + 1.4, ir + 1.4, shadeRgb(eyeCol, 0.35), 0.98, 0.18);
-    p.ellipse(ex, ey + 0.5, ir, ir, eyeCol, 0.98, 0.15);
-    p.ellipse(ex, ey + 2.5, ir * 0.78, ir * 0.55, mixRgb(eyeCol, [255, 255, 255], 0.38), 0.65, 0.5);
-    p.ellipse(ex, ey + 0.3, ir * 0.48, ir * 0.48, [12, 14, 18], 1.0, 0.12);
-    // Bright studio catchlight dots (makes eyes look alive in Unity HDRP!)
-    p.ellipse(ex - 3.0, ey - 2.6, 2.7, 2.7, [255, 255, 255], 0.96, 0.2);
-    p.ellipse(ex + 2.8, ey + 2.4, 1.4, 1.4, [235, 245, 255], 0.72, 0.2);
+    // Upper eyelid crease & lashline
+    p.line(ex - ew - 2, ey - 1, ex - ew * 0.25, ey - eh - 1, [20, 16, 18], opts.isFemale ? 4.2 : 3.0, 0.94);
+    p.line(ex - ew * 0.25, ey - eh - 1, ex + ew * 0.35, ey - eh - 1, [20, 16, 18], opts.isFemale ? 4.2 : 3.0, 0.94);
+    p.line(ex + ew * 0.35, ey - eh - 1, ex + ew + (opts.isFemale ? 3 : 1), ey - (opts.isFemale ? 3 : 1), [20, 16, 18], opts.isFemale ? 3.8 : 2.6, 0.92);
+    p.line(ex - ew * 0.72, ey - eh - 6, ex + ew * 0.72, ey - eh - 6, skinDeep, 2.0, 0.58);
+    p.line(ex - ew * 0.6, ey + eh + 1, ex + ew * 0.6, ey + eh + 1, skinDeep, 1.7, 0.48);
 
-    // Upper lash line & eyeliner wing (sharper & fuller on female heroes)
-    const lashThick = opts.isFemale ? 4.4 : 3.2;
-    p.line(ex - ew - 2, ey - 2, ex - ew * 0.3, ey - eh - 0.5, [18, 16, 22], lashThick, 0.96);
-    p.line(ex - ew * 0.3, ey - eh - 0.5, ex + ew * 0.4, ey - eh - 0.5, [18, 16, 22], lashThick, 0.96);
-    p.line(ex + ew * 0.4, ey - eh - 0.5, ex + ew + (opts.isFemale ? 4 : 1), ey - (opts.isFemale ? 4 : 1), [18, 16, 22], lashThick * 0.9, 0.95);
-    // Subtle lower lid line
-    p.line(ex - ew * 0.65, ey + eh - 0.5, ex + ew * 0.65, ey + eh - 0.5, shadeRgb(skin, 0.52), 1.8, 0.52);
-    // Upper eyelid crease
-    p.line(ex - ew * 0.75, ey - eh - 5, ex + ew * 0.75, ey - eh - 5, shadeRgb(skin, 0.65), 1.8, 0.55);
-
-    // Sculpted expressive eyebrows
+    // Realistic Multi-Stroke Eyebrows (individual natural hairs along brow arch)
     const bxIn = ex - side * 19;
     const bxMid = ex + side * 4;
     const bxOut = ex + side * 24;
     const byIn = ey - (opts.isFemale ? 18 : 16);
     const byMid = ey - (opts.isFemale ? 23 : 20);
     const byOut = ey - (opts.isFemale ? 19 : 17);
-    const browT = opts.isFemale ? 4.2 : 6.0;
-    p.line(bxIn, byIn, bxMid, byMid, brow, browT, 0.92);
-    p.line(bxMid, byMid, bxOut, byOut, brow, browT * 0.72, 0.88);
+    const browThickness = opts.isFemale ? 3.4 : 5.4;
+    p.line(bxIn, byIn, bxMid, byMid, brow, browThickness, 0.52);
+    p.line(bxMid, byMid, bxOut, byOut, brow, browThickness * 0.7, 0.45);
+    for (let h = 0; h < 28; h++) {
+      const t = h / 27;
+      const hx = t < 0.55 ? bxIn + (bxMid - bxIn) * (t / 0.55) : bxMid + (bxOut - bxMid) * ((t - 0.55) / 0.45);
+      const hy = t < 0.55 ? byIn + (byMid - byIn) * (t / 0.55) : byMid + (byOut - byMid) * ((t - 0.55) / 0.45);
+      const hairLen = (opts.isFemale ? 4.5 : 6.2) * (1 - t * 0.38);
+      p.line(hx, hy + hairLen * 0.45, hx + side * 2.5, hy - hairLen * 0.55, brow, 1.35, 0.82);
+    }
   }
 
-  // Nostrils & Nose Tip Shading
-  p.ellipse(247, 304, 4.5, 2.8, shadeRgb(skin, 0.52), 0.72, 0.4);
-  p.ellipse(265, 304, 4.5, 2.8, shadeRgb(skin, 0.52), 0.72, 0.4);
-  p.ellipse(256, 297, 8, 5, skinHighlight, 0.4, 0.7);
+  // Nostrils & subtle nasal alae shadows
+  p.ellipse(246, 304, 4.8, 2.7, skinDeep, 0.80, 0.38);
+  p.ellipse(266, 304, 4.8, 2.7, skinDeep, 0.80, 0.38);
+  p.ellipse(241, 300, 4.5, 5.5, skinShadow, 0.28, 0.65);
+  p.ellipse(271, 300, 4.5, 5.5, skinShadow, 0.28, 0.65);
 
-  // Sculpted Lips (Cupid's bow upper lip + glossy lower lip highlight)
+  // Realistic Sculpted Human Lips (Cupid's bow, vermilion border, soft vertical texture & moist sheen)
   const lipW = opts.isFemale ? 23 : 21;
   const lipY = 335;
-  p.ellipse(256 - 7, lipY - 3, lipW * 0.52, opts.isFemale ? 5.8 : 4.2, shadeRgb(lip, 0.88), 0.92, 0.3);
-  p.ellipse(256 + 7, lipY - 3, lipW * 0.52, opts.isFemale ? 5.8 : 4.2, shadeRgb(lip, 0.88), 0.92, 0.3);
-  p.ellipse(256, lipY + 4, lipW * 0.85, opts.isFemale ? 6.8 : 5.0, lip, 0.94, 0.32);
-  p.line(256 - lipW, lipY, 256 + lipW, lipY, shadeRgb(lip, 0.5), 2.2, 0.85);
-  p.ellipse(256, lipY + 4.5, 11, 2.8, mixRgb(lip, [255, 240, 240], 0.55), opts.isFemale ? 0.52 : 0.22, 0.55);
+  p.ellipse(256 - 7, lipY - 3, lipW * 0.52, opts.isFemale ? 5.8 : 4.4, shadeRgb(lip, 0.86), 0.92, 0.32);
+  p.ellipse(256 + 7, lipY - 3, lipW * 0.52, opts.isFemale ? 5.8 : 4.4, shadeRgb(lip, 0.86), 0.92, 0.32);
+  p.ellipse(256, lipY + 4.2, lipW * 0.84, opts.isFemale ? 6.8 : 5.2, lip, 0.94, 0.35);
+  // Mouth parting crease & natural mouth corners
+  p.line(256 - lipW, lipY, 256, lipY + 0.8, shadeRgb(lip, 0.42), 2.1, 0.86);
+  p.line(256, lipY + 0.8, 256 + lipW, lipY, shadeRgb(lip, 0.42), 2.1, 0.86);
+  p.ellipse(256 - lipW, lipY, 3, 2, skinDeep, 0.52, 0.5);
+  p.ellipse(256 + lipW, lipY, 3, 2, skinDeep, 0.52, 0.5);
+  // Soft moist highlight on lower lip center
+  p.ellipse(256, lipY + 4.5, 11, 2.7, mixRgb(lip, [255, 242, 240], 0.55), opts.isFemale ? 0.52 : 0.25, 0.55);
 
-  // Optional Tactical War-Paint or Battle Scar
+  // Optional Subtle Tactical Under-Eye Paint or Battle Scar
   if (opts.warPaintHex !== undefined) {
     const wp = hexToRgb(opts.warPaintHex);
-    p.line(196, 276, 232, 286, wp, 6, 0.78);
-    p.line(316, 276, 280, 286, wp, 6, 0.78);
+    p.line(196, 276, 230, 285, wp, 5.2, 0.70);
+    p.line(316, 276, 282, 285, wp, 5.2, 0.70);
   }
   if (opts.scar) {
-    p.line(292, 224, 308, 288, [160, 72, 68], 3.2, 0.76);
+    p.line(292, 224, 308, 286, [158, 76, 72], 2.8, 0.72);
   }
 
   return p.toDataTexture();
 }
 
 /**
- * Generates a 512x512 Tactical Ripstop Cloth / Tailored Fabric / Leather Texture
- * with woven micro-grid, stitched seams, pocket flaps, tactical stripes & fabric fold AO.
+ * 256x256 Photorealistic 3D Human Eyeball Texture (Mat_Eye).
+ * Sphere rotated so front (-Z) maps to U = 0.50 (x = 128), V = 0.50 (y = 128).
+ */
+function buildRealisticEyeTexture(eyeHex: number): THREE.DataTexture {
+  const S = 256;
+  const p = new TexturePainter(S);
+  const iris = hexToRgb(eyeHex);
+  const irisDark = shadeRgb(iris, 0.34);
+  const irisLight = mixRgb(iris, [255, 248, 220], 0.38);
+
+  // Off-white natural sclera with soft warm pink outer edges
+  p.fill([244, 243, 241]);
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const dx = (x - 128) / 128;
+      const dy = (y - 128) / 128;
+      const d = Math.hypot(dx, dy);
+      if (d > 0.35) {
+        const edgePink = Math.min(1, (d - 0.35) / 0.55) * 0.24;
+        p.blendPixel(x, y, [218, 175, 172], edgePink);
+      }
+    }
+  }
+
+  // Subtle upper sclera shadow cast by upper eyelid
+  p.vGrad(0, 0, S, 118, [188, 192, 204], [244, 243, 241], 0.32);
+
+  // Iris centered at (128, 128) — radius ~27px on equirectangular sphere front
+  const ir = 27;
+  // Soft limbal ring
+  p.ellipse(128, 128, ir + 2.8, ir + 2.8, irisDark, 0.96, 0.22);
+  p.ellipse(128, 128, ir, ir, iris, 0.98, 0.14);
+
+  // Radial human iris stroma fibers
+  for (let i = 0; i < 64; i++) {
+    const a = (i / 64) * Math.PI * 2;
+    const col = i % 3 === 0 ? irisLight : i % 2 === 0 ? iris : shadeRgb(iris, 0.65);
+    const r0 = 9;
+    const r1 = ir - 2.5;
+    p.line(128 + Math.cos(a) * r0, 128 + Math.sin(a) * r0, 128 + Math.cos(a) * r1, 128 + Math.sin(a) * r1, col, 1.35, 0.55);
+  }
+  // Warm golden-amber collarette around pupil
+  p.ellipse(128, 128, 14, 14, mixRgb(iris, [230, 185, 110], 0.4), 0.45, 0.55);
+
+  // Crisp deep black pupil
+  p.ellipse(128, 128, 10.5, 10.5, [10, 12, 16], 1.0, 0.14);
+
+  // Dual specular studio catchlights (makes eyes feel genuinely alive!)
+  p.ellipse(121, 121, 4.6, 4.6, [255, 255, 255], 0.98, 0.22);
+  p.ellipse(135, 134, 2.2, 2.2, [232, 244, 255], 0.78, 0.25);
+
+  return p.toDataTexture();
+}
+
+/**
+ * 256x256 Realistic Human Apparel Texture (Cotton Fleece, Denim Twill, Ripstop, Suit Worsted, Leather).
  */
 function buildTacticalClothTexture(opts: {
   primaryHex: number;
@@ -509,6 +572,7 @@ function buildTacticalClothTexture(opts: {
   accentHex: number;
   isSuit?: boolean;
   isLeather?: boolean;
+  isDenim?: boolean;
   camo?: boolean;
   hazardStripes?: boolean;
 }): THREE.DataTexture {
@@ -518,28 +582,29 @@ function buildTacticalClothTexture(opts: {
   const c2 = hexToRgb(opts.secondaryHex);
   const acc = hexToRgb(opts.accentHex);
 
-  // Subtle vertical tonal shading
-  p.vGrad(0, 0, S, S, shadeRgb(c1, 1.07), shadeRgb(c1, 0.84));
+  p.vGrad(0, 0, S, S, shadeRgb(c1, 1.08), shadeRgb(c1, 0.84));
 
-  // Ripstop diamond micro-weave OR fine worsted suit twill OR leather pebble grain
   for (let y = 0; y < S; y++) {
     for (let x = 0; x < S; x++) {
       const idx = (y * S + x) * 4;
       let delta = 0;
       if (opts.isSuit) {
-        const twill = ((x + y) & 3) === 0 ? 5 : -2;
-        delta = twill + (hash2d(x, y, 21) - 0.5) * 4;
+        const twill = ((x + y) & 3) === 0 ? 4.5 : -1.5;
+        delta = twill + (hash2d(x, y, 21) - 0.5) * 3.5;
       } else if (opts.isLeather) {
-        const grain = Math.sin(x * 0.42) * Math.cos(y * 0.42) * 5;
-        delta = grain + (hash2d(x, y, 33) - 0.5) * 9;
+        const grain = Math.sin(x * 0.48) * Math.cos(y * 0.48) * 5.2;
+        delta = grain + (hash2d(x, y, 33) - 0.5) * 8.5;
+      } else if (opts.isDenim) {
+        const diag = ((x + y * 2) & 3) === 0 ? 6 : -3;
+        const slub = (hash2d(x >> 2, y, 41) - 0.5) * 7;
+        delta = diag + slub;
       } else {
-        // Ripstop tactical grid (every 8px reinforced thread + micro cross-hatch)
-        const grid = x % 8 === 0 || y % 8 === 0 ? 7 : 0;
-        const weave = ((x ^ y) & 1) === 0 ? 3 : -3;
-        delta = grid + weave + (hash2d(x, y, 11) - 0.5) * 6;
+        const grid = x % 8 === 0 || y % 8 === 0 ? 5.5 : 0;
+        const weave = ((x ^ y) & 1) === 0 ? 2.5 : -2.5;
+        delta = grid + weave + (hash2d(x, y, 11) - 0.5) * 5.5;
       }
-      // Subtle organic cloth fold ripples
-      const fold = Math.sin(x * 0.045 + Math.sin(y * 0.025) * 1.8) * 6;
+      // Subtle organic cloth drape folds
+      const fold = Math.sin(x * 0.055 + Math.sin(y * 0.03) * 1.9) * 5.5;
       const tot = delta + fold;
       p.data[idx] = Math.max(0, Math.min(255, p.data[idx] + tot));
       p.data[idx + 1] = Math.max(0, Math.min(255, p.data[idx + 1] + tot));
@@ -547,59 +612,48 @@ function buildTacticalClothTexture(opts: {
     }
   }
 
-  // Optional tactical urban/bio camo patches
   if (opts.camo) {
-    for (let i = 0; i < 42; i++) {
+    for (let i = 0; i < 36; i++) {
       const cx = hash2d(i, 1, 71) * S;
       const cy = hash2d(i, 2, 71) * S;
-      const rx = 24 + hash2d(i, 3, 71) * 46;
-      const ry = 16 + hash2d(i, 4, 71) * 32;
-      p.ellipse(cx, cy, rx, ry, i % 3 === 0 ? shadeRgb(c2, 0.85) : c2, 0.36, 0.35);
+      const rx = 18 + hash2d(i, 3, 71) * 34;
+      const ry = 12 + hash2d(i, 4, 71) * 24;
+      p.ellipse(cx, cy, rx, ry, i % 3 === 0 ? shadeRgb(c2, 0.85) : c2, 0.38, 0.35);
     }
   }
 
-  // Secondary tactical panels & double-stitched seams
   if (!opts.isSuit) {
-    // Upper yoke & lower panel contrast
-    p.rect(0, 0, S, 72, c2, 0.48);
-    p.rect(0, S - 88, S, 88, shadeRgb(c2, 0.86), 0.52);
-    // Horizontal stitched seams
-    for (const sy of [72, 196, 332, S - 88]) {
-      p.rect(0, sy - 2, S, 4, shadeRgb(c1, 0.5), 0.75);
-      for (let x = 6; x < S; x += 12) {
-        p.rect(x, sy - 6, 5, 2, shadeRgb(c1, 1.32), 0.55);
-        p.rect(x, sy + 5, 5, 2, shadeRgb(c1, 1.32), 0.55);
+    // Subtle shoulder yoke & stitched garment seams
+    p.rect(0, 0, S, 42, c2, 0.36);
+    p.rect(0, S - 46, S, 46, shadeRgb(c2, 0.88), 0.42);
+    for (const sy of [42, 128, 210]) {
+      p.rect(0, sy - 1, S, 2, shadeRgb(c1, 0.56), 0.72);
+      for (let x = 4; x < S; x += 10) {
+        p.rect(x, sy - 4, 4, 1.5, shadeRgb(c1, 1.28), 0.48);
+        p.rect(x, sy + 3, 4, 1.5, shadeRgb(c1, 1.28), 0.48);
       }
     }
-    // Vertical seam lines & piping
-    for (const sx of [128, 256, 384]) {
-      p.rect(sx - 2, 0, 4, S, shadeRgb(c1, 0.52), 0.65);
+    for (const sx of [64, 128, 192]) {
+      p.rect(sx - 1, 0, 2, S, shadeRgb(c1, 0.56), 0.52);
     }
-    // Accent technical piping trim
-    p.rect(0, 194, S, 6, acc, 0.85);
-    p.rect(0, S - 92, S, 5, acc, 0.82);
+    // Crisp modern streetwear / tactical accent piping
+    p.rect(0, 126, S, 3, acc, 0.78);
   } else {
-    // Executive tailored suit seams, subtle vertical pinstripe & crisp lapel crease
-    for (let x = 0; x < S; x += 16) {
-      p.rect(x, 0, 1, S, shadeRgb(c1, 0.92), 0.45);
+    for (let x = 0; x < S; x += 14) {
+      p.rect(x, 0, 1, S, shadeRgb(c1, 0.93), 0.42);
     }
-    p.rect(254, 0, 4, S, shadeRgb(c1, 0.62), 0.5);
+    p.rect(127, 0, 2, S, shadeRgb(c1, 0.65), 0.48);
   }
 
   if (opts.hazardStripes) {
-    // Bio-hazard diagonal warning band along lower cuff/hem
-    for (let x = -64; x < S + 64; x += 28) {
-      p.line(x, S - 76, x + 28, S - 46, acc, 10, 0.85);
+    for (let x = -32; x < S + 32; x += 22) {
+      p.line(x, S - 40, x + 18, S - 22, acc, 6, 0.75);
     }
   }
 
   return p.toDataTexture();
 }
 
-/**
- * Generates a 512x512 CNC Brushed Titanium / Carbon-Fiber Tactical Armor Texture
- * with panel bevels, hex rivets, carbon weave & metallic edge-wear highlights.
- */
 function buildArmorTexture(opts: {
   baseHex: number;
   trimHex: number;
@@ -612,21 +666,16 @@ function buildArmorTexture(opts: {
   const trim = hexToRgb(opts.trimHex);
   const acc = hexToRgb(opts.accentHex);
 
-  p.vGrad(0, 0, S, S, shadeRgb(base, 1.12), shadeRgb(base, 0.82));
-
+  p.vGrad(0, 0, S, S, shadeRgb(base, 1.12), shadeRgb(base, 0.84));
   for (let y = 0; y < S; y++) {
     for (let x = 0; x < S; x++) {
       const idx = (y * S + x) * 4;
       let d = 0;
       if (opts.carbon) {
-        // 2x2 diagonal twill carbon fiber weave
         const cell = ((x >> 2) + (y >> 2)) & 3;
-        d = cell < 2 ? 9 : -8;
-        d += (hash2d(x, y, 47) - 0.5) * 4;
+        d = (cell < 2 ? 7 : -6) + (hash2d(x, y, 47) - 0.5) * 3.5;
       } else {
-        // Directional CNC brushed titanium streaks
-        const streak = (hash2d(x >> 3, y, 59) - 0.5) * 14;
-        d = streak + (hash2d(x, y, 61) - 0.5) * 4;
+        d = (hash2d(x >> 3, y, 59) - 0.5) * 10 + (hash2d(x, y, 61) - 0.5) * 3.5;
       }
       p.data[idx] = Math.max(0, Math.min(255, p.data[idx] + d));
       p.data[idx + 1] = Math.max(0, Math.min(255, p.data[idx + 1] + d));
@@ -634,31 +683,15 @@ function buildArmorTexture(opts: {
     }
   }
 
-  // Beveled armor plate seams + subtle specular edge-wear
-  for (const py of [64, 192, 320, 448]) {
-    p.rect(0, py - 3, S, 4, shadeRgb(base, 0.35), 0.9);
-    p.rect(0, py + 1, S, 2, shadeRgb(base, 1.38), 0.72); // edge highlight
+  for (const py of [64, 148, 212]) {
+    p.rect(0, py - 2, S, 3, shadeRgb(base, 0.40), 0.85);
+    p.rect(0, py + 1, S, 1.5, shadeRgb(base, 1.32), 0.65);
   }
-  for (const px of [96, 256, 416]) {
-    p.rect(px - 2, 0, 3, S, shadeRgb(base, 0.38), 0.85);
-    p.rect(px + 1, 0, 2, S, shadeRgb(base, 1.35), 0.65);
-  }
-  // Accent stripe + tactical rivets
-  p.rect(0, 182, S, 8, acc, 0.9);
-  p.rect(0, 326, S, 6, trim, 0.85);
-  for (let rx = 32; rx < S; rx += 64) {
-    for (const ry of [80, 208, 336]) {
-      p.ellipse(rx, ry, 5, 5, shadeRgb(base, 0.3), 0.9);
-      p.ellipse(rx - 1, ry - 1, 2.5, 2.5, shadeRgb(base, 1.5), 0.85);
-    }
-  }
-
+  p.rect(0, 142, S, 4, acc, 0.85);
+  p.rect(0, 216, S, 4, trim, 0.8);
   return p.toDataTexture();
 }
 
-/**
- * Generates a realistic grained tactical leather texture for combat boots, gloves, holsters & belts.
- */
 function buildLeatherTexture(baseHex: number, stitchHex = 0x9ca3af): THREE.DataTexture {
   const S = 256;
   const p = new TexturePainter(S);
@@ -669,8 +702,8 @@ function buildLeatherTexture(baseHex: number, stitchHex = 0x9ca3af): THREE.DataT
   for (let y = 0; y < S; y++) {
     for (let x = 0; x < S; x++) {
       const idx = (y * S + x) * 4;
-      const pebble = (hash2d(x >> 1, y >> 1, 311) - 0.5) * 16;
-      const crease = Math.sin(y * 0.24 + hash2d(x >> 3, y >> 3, 317) * 2.5) * 5;
+      const pebble = (hash2d(x >> 1, y >> 1, 311) - 0.5) * 14;
+      const crease = Math.sin(y * 0.24 + hash2d(x >> 3, y >> 3, 317) * 2.4) * 4.5;
       const d = pebble + crease;
       p.data[idx] = Math.max(0, Math.min(255, p.data[idx] + d));
       p.data[idx + 1] = Math.max(0, Math.min(255, p.data[idx + 1] + d));
@@ -678,33 +711,30 @@ function buildLeatherTexture(baseHex: number, stitchHex = 0x9ca3af): THREE.DataT
     }
   }
   for (const sy of [64, 192]) {
-    p.rect(0, sy - 2, S, 3, shadeRgb(base, 0.42), 0.85);
+    p.rect(0, sy - 1.5, S, 2.5, shadeRgb(base, 0.44), 0.82);
     for (let x = 4; x < S; x += 12) {
-      p.rect(x, sy - 6, 5, 2, stitch, 0.55);
-      p.rect(x, sy + 4, 5, 2, stitch, 0.55);
+      p.rect(x, sy - 5, 4.5, 1.8, stitch, 0.52);
+      p.rect(x, sy + 3.5, 4.5, 1.8, stitch, 0.52);
     }
   }
   return p.toDataTexture();
 }
 
-/**
- * Generates a 512x512 Anisotropic Hair Strand Texture with rich depth & specular sheen band.
- */
 function buildHairTexture(hairHex: number, highlightHex?: number): THREE.DataTexture {
   const S = 256;
   const p = new TexturePainter(S);
   const base = hexToRgb(hairHex);
-  const dark = shadeRgb(base, 0.56);
-  const hi = highlightHex !== undefined ? hexToRgb(highlightHex) : mixRgb(base, [255, 252, 246], 0.36);
+  const dark = shadeRgb(base, 0.52);
+  const hi = highlightHex !== undefined ? hexToRgb(highlightHex) : mixRgb(base, [255, 250, 242], 0.34);
 
   p.vGrad(0, 0, S, S, dark, base);
-  // Specular anisotropic highlight halo band around middle
   for (let y = 0; y < S; y++) {
-    const band = Math.exp(-Math.pow((y - S * 0.42) / 56, 2));
+    const band = Math.exp(-Math.pow((y - S * 0.42) / 52, 2));
     for (let x = 0; x < S; x++) {
-      const strand = Math.sin(x * 0.72 + Math.sin(y * 0.03) * 3.0) * 0.5 + 0.5;
+      const strand = Math.sin(x * 0.85 + Math.sin(y * 0.035) * 3.0) * 0.5 + 0.5;
+      const fineStrand = Math.sin(x * 2.1 + y * 0.02) * 0.5 + 0.5;
       const micro = hash2d(x >> 1, y >> 4, 83);
-      const t = Math.max(0, Math.min(1, strand * 0.45 + micro * 0.35 + band * 0.45));
+      const t = Math.max(0, Math.min(1, strand * 0.38 + fineStrand * 0.18 + micro * 0.28 + band * 0.42));
       const col = t > 0.62 ? mixRgb(base, hi, (t - 0.62) / 0.38) : mixRgb(dark, base, t / 0.62);
       p.blendPixel(x, y, col, 1);
     }
@@ -812,9 +842,9 @@ function buildHeroSkeleton(): { bones: THREE.Bone[]; skeleton: THREE.Skeleton; h
 }
 
 // ---------------------------------------------------------------------------
-// Multi-Material Smooth-Shaded Indexed Geometry System
+// Multi-Material Smooth-Shaded Indexed Geometry System (7 Semantic Slots!)
 // ---------------------------------------------------------------------------
-type MatSlot = 'skin' | 'cloth' | 'armor' | 'hair' | 'leather' | 'emissive';
+type MatSlot = 'skin' | 'eye' | 'cloth' | 'armor' | 'hair' | 'leather' | 'emissive';
 
 interface SkinnedPart {
   geo: THREE.BufferGeometry;
@@ -825,10 +855,6 @@ interface SkinnedPart {
   blendEndY?: number;
 }
 
-/**
- * Merges SkinnedParts of the same material slot while PRESERVING smooth indexed vertex normals!
- * CRITICAL: Never calls computeVertexNormals() on non-indexed geometry!
- */
 function mergeSlotParts(parts: SkinnedPart[]): THREE.BufferGeometry | null {
   if (parts.length === 0) return null;
 
@@ -837,7 +863,6 @@ function mergeSlotParts(parts: SkinnedPart[]): THREE.BufferGeometry | null {
 
   const prepared = parts.map((p) => {
     const g = p.geo.clone();
-    // Ensure smooth normals exist BEFORE any merging
     if (!g.attributes.normal) {
       g.computeVertexNormals();
     }
@@ -940,15 +965,16 @@ function mergeSlotParts(parts: SkinnedPart[]): THREE.BufferGeometry | null {
 }
 
 // ---------------------------------------------------------------------------
-// High-Craft Free Fire 2026 Sculpted Geometry Primitives
+// Organic Humanoid Sculpting Primitives (ZERO Boxy Blocks!)
 // ---------------------------------------------------------------------------
 
-/** Builds a smooth sculpted organic lathe tube with elliptical cross-section deformation */
+/** Smooth sculpted organic lathe with elliptical cross-section & optional anatomical wave */
 function buildSculptedLathe(
-  profile: Array<{ y: number; rx: number; rz: number; zOff?: number }>,
-  radialSegs = 24,
+  profile: Array<{ y: number; rx: number; rz: number; zOff?: number; xOff?: number }>,
+  radialSegs = 26,
   cx = 0,
   cz = 0,
+  deform?: (x: number, y: number, z: number, angle: number, row: number) => [number, number, number],
 ): THREE.BufferGeometry {
   const pts = profile.map((p) => new THREE.Vector2(Math.max(0.002, p.rx), p.y));
   const geo = new THREE.LatheGeometry(pts, radialSegs);
@@ -957,19 +983,150 @@ function buildSculptedLathe(
   for (let i = 0; i < pos.count; i++) {
     const rIdx = i % rows;
     const pr = profile[rIdx];
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
+    const x0 = pos.getX(i);
+    const y0 = pos.getY(i);
+    const z0 = pos.getZ(i);
     const scaleZ = pr.rz / Math.max(0.002, pr.rx);
-    pos.setXYZ(i, x + cx, y, z * scaleZ + (pr.zOff ?? 0) + cz);
+    let x = x0 + (pr.xOff ?? 0) + cx;
+    let y = y0;
+    let z = z0 * scaleZ + (pr.zOff ?? 0) + cz;
+    if (deform) {
+      const ang = Math.atan2(z0, x0);
+      [x, y, z] = deform(x, y, z, ang, rIdx);
+    }
+    pos.setXYZ(i, x, y, z);
   }
   geo.computeVertexNormals();
   return geo;
 }
 
+/** Smooth organic curved tapered tube (for hair locks, collars, jacket lapels, fingers, straps) */
+function buildTaperedTube(
+  points: Array<[number, number, number]>,
+  radii: number[],
+  tubularSegs = 16,
+  radialSegs = 10,
+  scaleX = 1,
+  scaleZ = 1,
+): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3(points.map((pt) => new THREE.Vector3(pt[0], pt[1], pt[2])));
+  const frames = curve.computeFrenetFrames(tubularSegs, false);
+  const ringVerts = radialSegs + 1;
+  const vertCount = (tubularSegs + 1) * ringVerts + 2; // +2 for smooth tip caps
+  const positions = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const indices: number[] = [];
+
+  const P = new THREE.Vector3();
+  const N = new THREE.Vector3();
+  const B = new THREE.Vector3();
+
+  const sampleRadius = (t: number): number => {
+    if (radii.length === 1) return radii[0];
+    const f = t * (radii.length - 1);
+    const i0 = Math.min(radii.length - 1, Math.floor(f));
+    const i1 = Math.min(radii.length - 1, i0 + 1);
+    const frac = f - i0;
+    return radii[i0] + (radii[i1] - radii[i0]) * frac;
+  };
+
+  for (let i = 0; i <= tubularSegs; i++) {
+    const t = i / tubularSegs;
+    curve.getPointAt(t, P);
+    N.copy(frames.normals[i]);
+    B.copy(frames.binormals[i]);
+    const r = sampleRadius(t);
+    for (let j = 0; j <= radialSegs; j++) {
+      const v = (j / radialSegs) * Math.PI * 2;
+      const cosV = Math.cos(v) * r * scaleX;
+      const sinV = Math.sin(v) * r * scaleZ;
+      const vi = i * ringVerts + j;
+      positions[vi * 3] = P.x + cosV * N.x + sinV * B.x;
+      positions[vi * 3 + 1] = P.y + cosV * N.y + sinV * B.y;
+      positions[vi * 3 + 2] = P.z + cosV * N.z + sinV * B.z;
+      uvs[vi * 2] = j / radialSegs;
+      uvs[vi * 2 + 1] = t;
+    }
+  }
+
+  // Start & end cap centers
+  const startCapIdx = (tubularSegs + 1) * ringVerts;
+  const endCapIdx = startCapIdx + 1;
+  curve.getPointAt(0, P);
+  positions[startCapIdx * 3] = P.x;
+  positions[startCapIdx * 3 + 1] = P.y;
+  positions[startCapIdx * 3 + 2] = P.z;
+  uvs[startCapIdx * 2] = 0.5;
+  uvs[startCapIdx * 2 + 1] = 0;
+
+  curve.getPointAt(1, P);
+  positions[endCapIdx * 3] = P.x;
+  positions[endCapIdx * 3 + 1] = P.y;
+  positions[endCapIdx * 3 + 2] = P.z;
+  uvs[endCapIdx * 2] = 0.5;
+  uvs[endCapIdx * 2 + 1] = 1;
+
+  for (let i = 0; i < tubularSegs; i++) {
+    for (let j = 0; j < radialSegs; j++) {
+      const a = i * ringVerts + j;
+      const b = (i + 1) * ringVerts + j;
+      const c = (i + 1) * ringVerts + (j + 1);
+      const d = i * ringVerts + (j + 1);
+      indices.push(a, b, d, b, c, d);
+    }
+  }
+  for (let j = 0; j < radialSegs; j++) {
+    indices.push(startCapIdx, j + 1, j);
+    const lastRing = tubularSegs * ringVerts;
+    indices.push(endCapIdx, lastRing + j, lastRing + j + 1);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Smooth rounded organic contoured pad/panel (curved elliptical dome — never a boxy brick!) */
+function buildContouredShell(
+  rx: number,
+  ry: number,
+  rz: number,
+  x: number,
+  y: number,
+  z: number,
+  rxRot = 0,
+  ryRot = 0,
+  rzRot = 0,
+  segs = 16,
+): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(1, segs, Math.max(10, Math.round(segs * 0.75)));
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    // Superellipsoid softening gives tailored contoured edges instead of raw sphere or square block
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+    const sx = Math.sign(vx) * Math.pow(Math.abs(vx), 0.78) * rx;
+    const sy = Math.sign(vy) * Math.pow(Math.abs(vy), 0.78) * ry;
+    const sz = Math.sign(vz) * Math.pow(Math.abs(vz), 0.82) * rz;
+    pos.setXYZ(i, sx, sy, sz);
+  }
+  if (rxRot) geo.rotateX(rxRot);
+  if (ryRot) geo.rotateY(ryRot);
+  if (rzRot) geo.rotateZ(rzRot);
+  geo.translate(x, y, z);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 /**
- * Builds a Free Fire 2026 Stylized-Realistic Sculpted Human Head facing -Z.
- * UV is aligned so front (-Z) sits at U = 0.50, V = 0.49 = eye level!
+ * High-Detail Sculpted Human Head (40x32 smooth mesh) facing -Z.
+ * Deep orbital sockets, sculpted brow ridge, cheekbones, 3D nose bridge/tip/nostril wings,
+ * philtrum, sculpted Cupid's-bow upper & lower lips, chin, tapered jawline & cranial dome.
+ * UV aligned so front (-Z) maps to U = 0.50, eye line at V = 0.49!
  */
 function buildSculptedHumanHead(opts: {
   isFemale?: boolean;
@@ -980,11 +1137,9 @@ function buildSculptedHumanHead(opts: {
   const s = opts.scale ?? 1.0;
   const fem = Boolean(opts.isFemale);
 
-  // Rotate Y by +PI/2 so Three.js SphereGeometry's U=0.5 faces -Z!
-  const geo = new THREE.SphereGeometry(0.118 * s, 32, 24);
+  const geo = new THREE.SphereGeometry(0.118 * s, 40, 32);
   geo.rotateY(Math.PI * 0.5);
 
-  // Align SphereGeometry UV.y with glTF flipY=false so image row 0 is top of head and row 511 is chin!
   const uvAttr = geo.attributes.uv;
   for (let i = 0; i < uvAttr.count; i++) {
     uvAttr.setY(i, 1 - uvAttr.getY(i));
@@ -1000,57 +1155,81 @@ function buildSculptedHumanHead(opts: {
     const ny = y / (0.118 * s);
     const nz = z / (0.118 * s);
 
-    // Cranial elongation (height > depth > width)
-    y *= 1.18;
-    x *= fem ? 0.91 : 0.96;
-    z *= 1.04;
+    // Authentic human cranial proportions
+    y *= 1.19;
+    x *= fem ? 0.90 : 0.95;
+    z *= 1.05;
 
-    // Back of cranium fullness (+Z)
-    if (nz > 0.15 && ny > -0.2) {
-      z += 0.012 * s * Math.max(0, nz) * Math.max(0, 1 - Math.abs(ny - 0.25));
+    // Occipital back-of-head fullness (+Z)
+    if (nz > 0.12 && ny > -0.25) {
+      z += 0.014 * s * Math.max(0, nz) * Math.max(0, 1 - Math.abs(ny - 0.24));
     }
 
-    // Tapered athletic jawline & chin (y < 0)
+    // Temple slight inward taper for natural realistic head contour
+    const temple = Math.exp(-Math.pow((Math.abs(nx) - 0.85) / 0.25, 2) - Math.pow((ny - 0.16) / 0.24, 2));
+    x *= 1 - 0.045 * temple;
+
+    // Sculpted Jawline & Chin (y < 0)
     if (ny < 0) {
       const jawT = Math.min(1, -ny);
-      const taper = fem ? 1 - jawT * 0.34 : 1 - jawT * 0.24;
+      const taper = fem ? 1 - jawT * 0.36 : 1 - jawT * 0.23;
       x *= taper;
+      // Subtle mandibular angle for strong realistic male jaw
+      if (!fem && ny < -0.28 && ny > -0.68 && nz > -0.35 && nz < 0.35) {
+        const jawCorner = Math.exp(-Math.pow((ny + 0.48) / 0.16, 2));
+        x *= 1 + 0.065 * jawCorner;
+      }
       // Defined chin protrusion forward (-Z)
-      if (nz < -0.2 && ny < -0.55) {
-        const chinMask = Math.max(0, (-ny - 0.55) / 0.45) * Math.max(0, 1 - Math.abs(nx) * 2.1);
-        z -= (fem ? 0.014 : 0.018) * s * chinMask;
-        y -= 0.010 * s * chinMask;
+      if (nz < -0.18 && ny < -0.52) {
+        const chinMask = Math.max(0, (-ny - 0.52) / 0.48) * Math.max(0, 1 - Math.abs(nx) * 2.0);
+        z -= (fem ? 0.015 : 0.020) * s * chinMask;
+        y -= 0.011 * s * chinMask;
       }
     }
 
-    // Front face sculpting (nz < -0.2)
-    if (nz < -0.2) {
-      const frontMask = Math.max(0, (-nz - 0.2) / 0.8);
+    // Front Face Anatomical Landmarks (nz < -0.18)
+    if (nz < -0.18) {
+      const frontMask = Math.max(0, (-nz - 0.18) / 0.82);
+
       // Brow ridge prominence
-      const browBand = Math.exp(-Math.pow((ny - 0.22) / 0.14, 2)) * Math.max(0, 1 - Math.abs(nx) * 1.15);
-      z -= (fem ? 0.005 : 0.010) * s * browBand * frontMask;
+      const browBand = Math.exp(-Math.pow((ny - 0.23) / 0.13, 2)) * Math.max(0, 1 - Math.abs(nx) * 1.12);
+      z -= (fem ? 0.006 : 0.012) * s * browBand * frontMask;
 
-      // Subtle eye socket recess
-      const eyeSocketL = Math.exp(-Math.pow((nx - 0.30) / 0.17, 2) - Math.pow((ny - 0.04) / 0.12, 2));
-      const eyeSocketR = Math.exp(-Math.pow((nx + 0.30) / 0.17, 2) - Math.pow((ny - 0.04) / 0.12, 2));
-      z += 0.008 * s * (eyeSocketL + eyeSocketR) * frontMask;
+      // Sculpted Orbital Eye Sockets (recessed so real 3D eyeballs sit naturally inside!)
+      const eyeSocketL = Math.exp(-Math.pow((nx - 0.30) / 0.165, 2) - Math.pow((ny - 0.03) / 0.11, 2));
+      const eyeSocketR = Math.exp(-Math.pow((nx + 0.30) / 0.165, 2) - Math.pow((ny - 0.03) / 0.11, 2));
+      z += 0.014 * s * (eyeSocketL + eyeSocketR) * frontMask;
 
-      // Cheekbone definition
-      const cheekL = Math.exp(-Math.pow((nx - 0.46) / 0.22, 2) - Math.pow((ny + 0.14) / 0.16, 2));
-      const cheekR = Math.exp(-Math.pow((nx + 0.46) / 0.22, 2) - Math.pow((ny + 0.14) / 0.16, 2));
-      z -= 0.007 * s * (cheekL + cheekR) * frontMask;
+      // Sculpted Upper & Lower Eyelid Folds framing the eye sockets
+      const lidTopL = Math.exp(-Math.pow((nx - 0.30) / 0.15, 2) - Math.pow((ny - 0.105) / 0.042, 2));
+      const lidTopR = Math.exp(-Math.pow((nx + 0.30) / 0.15, 2) - Math.pow((ny - 0.105) / 0.042, 2));
+      const lidBotL = Math.exp(-Math.pow((nx - 0.30) / 0.14, 2) - Math.pow((ny + 0.045) / 0.038, 2));
+      const lidBotR = Math.exp(-Math.pow((nx + 0.30) / 0.14, 2) - Math.pow((ny + 0.045) / 0.038, 2));
+      z -= (0.0065 * (lidTopL + lidTopR) + 0.004 * (lidBotL + lidBotR)) * s * frontMask;
 
-      // Sculpted 3D Nose Bridge & Tip
-      const noseX = Math.exp(-Math.pow(nx / 0.11, 2));
-      const noseY = ny > -0.28 && ny < 0.16 ? Math.sin(((ny + 0.28) / 0.44) * Math.PI) : 0;
-      const noseTip = Math.exp(-Math.pow((ny + 0.16) / 0.09, 2));
-      z -= (0.015 * noseY + 0.012 * noseTip) * s * noseX * frontMask;
+      // Sculpted Zygomatic Cheekbones
+      const cheekL = Math.exp(-Math.pow((nx - 0.45) / 0.21, 2) - Math.pow((ny + 0.15) / 0.16, 2));
+      const cheekR = Math.exp(-Math.pow((nx + 0.45) / 0.21, 2) - Math.pow((ny + 0.15) / 0.16, 2));
+      z -= (fem ? 0.009 : 0.008) * s * (cheekL + cheekR) * frontMask;
 
-      // Sculpted 3D Lips protrusion
-      const lipX = Math.exp(-Math.pow(nx / 0.20, 2));
-      const upperLip = Math.exp(-Math.pow((ny + 0.37) / 0.06, 2));
-      const lowerLip = Math.exp(-Math.pow((ny + 0.46) / 0.065, 2));
-      z -= (0.009 * upperLip + 0.008 * lowerLip) * s * lipX * frontMask;
+      // Sculpted 3D Nose Bridge, Dorsum, Tip & Nostril Wings
+      const noseX = Math.exp(-Math.pow(nx / 0.095, 2));
+      const noseY = ny > -0.27 && ny < 0.17 ? Math.sin(((ny + 0.27) / 0.44) * Math.PI) : 0;
+      const noseTip = Math.exp(-Math.pow((ny + 0.16) / 0.075, 2)) * Math.exp(-Math.pow(nx / 0.11, 2));
+      const alaL = Math.exp(-Math.pow((nx - 0.12) / 0.055, 2) - Math.pow((ny + 0.20) / 0.055, 2));
+      const alaR = Math.exp(-Math.pow((nx + 0.12) / 0.055, 2) - Math.pow((ny + 0.20) / 0.055, 2));
+      z -= (0.016 * noseY * noseX + 0.015 * noseTip + 0.006 * (alaL + alaR)) * s * frontMask;
+
+      // Sculpted Philtrum Recess & Full 3D Upper/Lower Lips
+      const philtrum = Math.exp(-Math.pow(nx / 0.045, 2) - Math.pow((ny + 0.29) / 0.048, 2));
+      z += 0.003 * s * philtrum * frontMask;
+
+      const lipX = Math.exp(-Math.pow(nx / 0.185, 2));
+      const upperLip = Math.exp(-Math.pow((ny + 0.365) / 0.052, 2));
+      const lipPart = Math.exp(-Math.pow((ny + 0.415) / 0.022, 2));
+      const lowerLip = Math.exp(-Math.pow((ny + 0.46) / 0.058, 2));
+      const lipFull = fem ? 1.15 : 0.96;
+      z -= (0.0105 * upperLip * lipFull - 0.005 * lipPart + 0.0095 * lowerLip * lipFull) * s * lipX * frontMask;
     }
 
     pos.setXYZ(i, x, y + cy, z - 0.005);
@@ -1059,154 +1238,78 @@ function buildSculptedHumanHead(opts: {
   return geo;
 }
 
-/** Sculpted anatomical ears on ±X of the head */
+/**
+ * Adds 3D Glossy Realistic Human Eyeballs (Mat_Eye) nestled precisely inside the sculpted orbital sockets!
+ */
+function addRealisticHumanEyes(parts: SkinnedPart[], opts: { isFemale?: boolean; centerY?: number; scale?: number } = {}): void {
+  const cy = opts.centerY ?? 1.725;
+  const s = opts.scale ?? 1.0;
+  const fem = Boolean(opts.isFemale);
+  const eyeX = (fem ? 0.033 : 0.035) * s;
+  const eyeY = cy + 0.005 * s;
+  const eyeZ = -0.1055 * s;
+  const eyeR = (fem ? 0.0145 : 0.0138) * s;
+
+  for (const side of [-1, 1]) {
+    const ball = new THREE.SphereGeometry(eyeR, 18, 14);
+    // Align sphere U=0.5 (iris center) directly forward toward -Z!
+    ball.rotateY(Math.PI * 0.5);
+    const uvAttr = ball.attributes.uv;
+    for (let i = 0; i < uvAttr.count; i++) {
+      uvAttr.setY(i, 1 - uvAttr.getY(i));
+    }
+    ball.scale(1.02, 0.98, 0.92);
+    ball.translate(side * eyeX, eyeY, eyeZ);
+    ball.computeVertexNormals();
+    parts.push({ geo: ball, slot: 'eye', bone: 'Head' });
+  }
+}
+
+/** Sculpted 3D Anatomical Human Ears (Helix rim + Earlobe + Inner Concha) */
 function addSculptedEars(parts: SkinnedPart[], cy = 1.715, scale = 1.0): void {
   for (const side of [-1, 1]) {
-    const ear = new THREE.SphereGeometry(0.024 * scale, 14, 12);
-    ear.scale(0.42, 1.35, 0.78);
-    ear.rotateY(side * 0.28);
-    ear.rotateZ(side * -0.12);
-    ear.translate(side * 0.108 * scale, cy - 0.01, 0.012);
-    ear.computeVertexNormals();
-    parts.push({ geo: ear, slot: 'skin', bone: 'Head' });
+    const base = new THREE.SphereGeometry(0.022 * scale, 14, 12);
+    base.scale(0.36, 1.32, 0.72);
+    base.rotateY(side * 0.28);
+    base.rotateZ(side * -0.12);
+    base.translate(side * 0.106 * scale, cy - 0.008, 0.012);
+    base.computeVertexNormals();
+    parts.push({ geo: base, slot: 'skin', bone: 'Head' });
+
+    // Curved outer helix rim for authentic ear silhouette
+    const helix = buildTaperedTube(
+      [
+        [side * 0.104 * scale, cy + 0.016 * scale, -0.002],
+        [side * 0.114 * scale, cy + 0.020 * scale, 0.014],
+        [side * 0.115 * scale, cy - 0.005 * scale, 0.024],
+        [side * 0.108 * scale, cy - 0.028 * scale, 0.016],
+        [side * 0.100 * scale, cy - 0.032 * scale, 0.004],
+      ],
+      [0.0045 * scale, 0.0055 * scale, 0.005 * scale, 0.006 * scale, 0.0055 * scale],
+      12,
+      7,
+    );
+    parts.push({ geo: helix, slot: 'skin', bone: 'Head' });
   }
 }
 
-/** Beveled tactical plate / pouch / buckle box (smooth rounded bevels via ExtrudeGeometry!) */
-function buildBeveledPlate(
-  w: number,
-  h: number,
-  d: number,
-  x: number,
-  y: number,
-  z: number,
-  bevel = 0.01,
-  rx = 0,
-  ry = 0,
-  rz = 0,
-): THREE.BufferGeometry {
-  const hw = Math.max(0.004, w * 0.5 - bevel);
-  const hh = Math.max(0.004, h * 0.5 - bevel);
-  const shape = new THREE.Shape();
-  shape.moveTo(-hw, -hh);
-  shape.lineTo(hw, -hh);
-  shape.lineTo(hw, hh);
-  shape.lineTo(-hw, hh);
-  shape.closePath();
-
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: Math.max(0.004, d - bevel * 2),
-    bevelEnabled: true,
-    bevelThickness: bevel,
-    bevelSize: bevel,
-    bevelSegments: 2,
-    curveSegments: 4,
-  });
-  geo.center();
-  if (rx) geo.rotateX(rx);
-  if (ry) geo.rotateY(ry);
-  if (rz) geo.rotateZ(rz);
-  geo.translate(x, y, z);
-  geo.computeVertexNormals();
-  return geo;
-}
-
-function buildCurvedTube(
-  points: Array<[number, number, number]>,
-  radius: number,
-  tubularSegs = 18,
-  radialSegs = 10,
-): THREE.BufferGeometry {
-  const curve = new THREE.CatmullRomCurve3(points.map((pt) => new THREE.Vector3(pt[0], pt[1], pt[2])));
-  const geo = new THREE.TubeGeometry(curve, tubularSegs, radius, radialSegs, false);
-  geo.computeVertexNormals();
-  return geo;
-}
-
 /**
- * Builds an OPEN-FRONT sculpted tactical hood that wraps around back, top, and sides of the head
- * while leaving a wide dramatic open front aperture (-Z) so the face, gas mask, or goggles shine!
+ * 9 Realistic Layered Human Hairstyles (ZERO helmets hiding faces!)
  */
-function addOpenFrontTacticalHood(parts: SkinnedPart[], slot: MatSlot, trimSlot: MatSlot): void {
-  // Partial outer hood shell (covers back + sides + top; open on front -Z!)
-  // SphereGeometry phi=0 is +X, phi=PI/2 is -Z? Wait: in Three.js SphereGeometry:
-  // x = -r * cos(phi) * sin(theta), z = r * sin(phi) * sin(theta)
-  // So +Z is phi=PI/2, -X is phi=0, +X is phi=PI, -Z (FRONT) is phi=3*PI/2!
-  // Covering back+sides means phi from -0.25*PI to +1.25*PI (length 1.5*PI, leaving 0.5*PI open at -Z!)
-  const hoodShell = new THREE.SphereGeometry(0.158, 28, 20, -0.18 * Math.PI, 1.36 * Math.PI, 0.08 * Math.PI, 0.72 * Math.PI);
-  const pos = hoodShell.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    let x = pos.getX(i);
-    let y = pos.getY(i);
-    let z = pos.getZ(i);
-    // Elongate hood peak slightly backward and flare bottom around shoulders
-    y *= 1.18;
-    if (z > 0.02) z *= 1.22;
-    if (y < -0.02) {
-      const flare = 1 + Math.min(1, (-y) / 0.14) * 0.28;
-      x *= flare;
-      z *= flare;
-    }
-    pos.setXYZ(i, x, y + 1.735, z + 0.015);
-  }
-  hoodShell.computeVertexNormals();
-  parts.push({ geo: hoodShell, slot, bone: 'Head', boneB: 'Chest', blendStartY: 1.54, blendEndY: 1.66 });
+type HairStyle =
+  | 'modern_fade'
+  | 'undercut_swept'
+  | 'street_wavy'
+  | 'executive_part'
+  | 'buzz_tactical'
+  | 'ponytail_swept'
+  | 'bun_commander'
+  | 'corsair_layered'
+  | 'bob_tactical';
 
-  // Thick folded hood front rim framing the open face
-  const hoodRim = buildCurvedTube(
-    [
-      [-0.125, 1.57, -0.06],
-      [-0.142, 1.68, -0.075],
-      [-0.112, 1.81, -0.085],
-      [0.0, 1.885, -0.095],
-      [0.112, 1.81, -0.085],
-      [0.142, 1.68, -0.075],
-      [0.125, 1.57, -0.06],
-    ],
-    0.022,
-    24,
-    10,
-  );
-  parts.push({ geo: hoodRim, slot, bone: 'Head' });
-
-  // Glowing / Accent inner piping along hood rim
-  const rimAccent = buildCurvedTube(
-    [
-      [-0.122, 1.58, -0.072],
-      [-0.138, 1.69, -0.086],
-      [-0.106, 1.815, -0.096],
-      [0.0, 1.888, -0.106],
-      [0.106, 1.815, -0.096],
-      [0.138, 1.69, -0.086],
-      [0.122, 1.58, -0.072],
-    ],
-    0.006,
-    24,
-    8,
-  );
-  parts.push({ geo: rimAccent, slot: trimSlot, bone: 'Head' });
-
-  // Draped cowl collar connecting hood seamlessly into shoulders
-  const cowl = buildSculptedLathe(
-    [
-      { y: 1.50, rx: 0.195, rz: 0.165, zOff: 0.01 },
-      { y: 1.56, rx: 0.165, rz: 0.145, zOff: 0.005 },
-      { y: 1.61, rx: 0.135, rz: 0.125, zOff: 0.005 },
-    ],
-    24,
-  );
-  parts.push({ geo: cowl, slot, bone: 'Chest' });
-}
-
-/**
- * Builds sculpted 3D Free Fire 2026 layered hairstyles (NO plain ball spheres!)
- */
-function addSculptedHair(
-  parts: SkinnedPart[],
-  style: 'ponytail_swept' | 'bun_commander' | 'corsair_layered' | 'executive_part' | 'street_spiky',
-): void {
-  // Base cranial hair cap fitted smoothly over top/back of skull (never hides face!)
-  const cap = new THREE.SphereGeometry(0.128, 28, 20, -0.14 * Math.PI, 1.28 * Math.PI, 0.0, 0.62 * Math.PI);
+function addSculptedHair(parts: SkinnedPart[], style: HairStyle): void {
+  // Close-fitted cranial hair scalp covering crown, temples & nape (never covers face/eyes!)
+  const cap = new THREE.SphereGeometry(0.127, 28, 20, -0.14 * Math.PI, 1.28 * Math.PI, 0.0, 0.62 * Math.PI);
   const cp = cap.attributes.position;
   for (let i = 0; i < cp.count; i++) {
     cp.setXYZ(i, cp.getX(i) * 0.96, cp.getY(i) * 1.18 + 1.74, cp.getZ(i) * 1.07 + 0.008);
@@ -1214,331 +1317,746 @@ function addSculptedHair(
   cap.computeVertexNormals();
   parts.push({ geo: cap, slot: 'hair', bone: 'Head' });
 
-  // Top crown hair volume
-  const crown = new THREE.SphereGeometry(0.124, 24, 16, 0, Math.PI * 2, 0, 0.44 * Math.PI);
+  const crown = new THREE.SphereGeometry(0.123, 24, 16, 0, Math.PI * 2, 0, 0.43 * Math.PI);
   crown.scale(0.95, 1.12, 1.06);
-  crown.translate(0, 1.745, 0.004);
+  crown.translate(0, 1.746, 0.004);
   crown.computeVertexNormals();
   parts.push({ geo: crown, slot: 'hair', bone: 'Head' });
 
-  if (style === 'ponytail_swept' || style === 'bun_commander') {
-    // Swept feminine side bangs framing forehead & temples
+  if (style === 'modern_fade' || style === 'buzz_tactical') {
+    // Textured athletic modern top fade with natural front quiff strands
+    const vol = style === 'buzz_tactical' ? 0.65 : 1.0;
+    const strands: Array<Array<[number, number, number]>> = [
+      [[0.0, 1.855, 0.06], [0.0, 1.885, -0.02], [-0.01, 1.865, -0.095]],
+      [[-0.042, 1.845, 0.05], [-0.048, 1.872, -0.025], [-0.055, 1.848, -0.092]],
+      [[0.042, 1.845, 0.05], [0.048, 1.872, -0.025], [0.055, 1.848, -0.092]],
+      [[-0.078, 1.825, 0.02], [-0.085, 1.838, -0.04], [-0.088, 1.815, -0.085]],
+      [[0.078, 1.825, 0.02], [0.085, 1.838, -0.04], [0.088, 1.815, -0.085]],
+    ];
+    for (const c of strands) {
+      parts.push({ geo: buildTaperedTube(c, [0.018 * vol, 0.024 * vol, 0.013 * vol], 12, 8), slot: 'hair', bone: 'Head' });
+    }
+  } else if (style === 'undercut_swept') {
+    // Sleek modern brushed-back undercut with volumetric swept crown
+    const locks: Array<Array<[number, number, number]>> = [
+      [[0.0, 1.835, -0.105], [0.0, 1.895, -0.04], [0.0, 1.875, 0.07], [0.0, 1.80, 0.12]],
+      [[-0.045, 1.83, -0.098], [-0.055, 1.885, -0.03], [-0.05, 1.86, 0.075]],
+      [[0.045, 1.83, -0.098], [0.055, 1.885, -0.03], [0.05, 1.86, 0.075]],
+      [[-0.082, 1.81, -0.072], [-0.095, 1.84, 0.0], [-0.082, 1.81, 0.085]],
+      [[0.082, 1.81, -0.072], [0.095, 1.84, 0.0], [0.082, 1.81, 0.085]],
+    ];
+    for (const c of locks) {
+      parts.push({ geo: buildTaperedTube(c, [0.015, 0.026, 0.022, 0.014], 14, 8), slot: 'hair', bone: 'Head' });
+    }
+  } else if (style === 'street_wavy') {
+    // Textured wavy modern urban haircut framing forehead & temples
+    const locks: Array<Array<[number, number, number]>> = [
+      [[0.01, 1.87, 0.02], [-0.02, 1.885, -0.06], [-0.052, 1.825, -0.122]],
+      [[0.03, 1.865, 0.01], [0.045, 1.875, -0.065], [0.032, 1.815, -0.124]],
+      [[-0.035, 1.855, 0.0], [-0.082, 1.835, -0.075], [-0.105, 1.765, -0.102]],
+      [[0.062, 1.85, 0.0], [0.098, 1.825, -0.065], [0.114, 1.755, -0.088]],
+      [[0.0, 1.88, 0.05], [0.0, 1.905, -0.02], [-0.008, 1.86, -0.105]],
+      [[-0.07, 1.81, 0.05], [-0.108, 1.76, 0.06], [-0.102, 1.69, 0.065]],
+      [[0.07, 1.81, 0.05], [0.108, 1.76, 0.06], [0.102, 1.69, 0.065]],
+    ];
+    for (const c of locks) {
+      parts.push({ geo: buildTaperedTube(c, [0.018, 0.025, 0.012], 12, 8), slot: 'hair', bone: 'Head' });
+    }
+  } else if (style === 'executive_part') {
+    // Crisp tailored side-parted executive haircut
+    const pomp = buildTaperedTube(
+      [
+        [0.078, 1.815, -0.082],
+        [0.03, 1.875, -0.092],
+        [-0.042, 1.882, -0.052],
+        [-0.078, 1.852, 0.04],
+      ],
+      [0.018, 0.030, 0.028, 0.018],
+      16,
+      10,
+    );
+    parts.push({ geo: pomp, slot: 'hair', bone: 'Head' });
+    const sideSweep = buildTaperedTube(
+      [
+        [-0.058, 1.852, -0.076],
+        [-0.102, 1.812, -0.038],
+        [-0.116, 1.752, 0.028],
+      ],
+      [0.018, 0.022, 0.014],
+      12,
+      8,
+    );
+    parts.push({ geo: sideSweep, slot: 'hair', bone: 'Head' });
+  } else if (style === 'ponytail_swept' || style === 'bun_commander') {
+    // Soft feminine framing side bangs & wisps
     const bangCurves: Array<Array<[number, number, number]>> = [
-      [[0.02, 1.85, -0.05], [-0.04, 1.83, -0.115], [-0.095, 1.76, -0.105], [-0.118, 1.66, -0.055]],
-      [[0.03, 1.85, -0.04], [0.08, 1.82, -0.105], [0.115, 1.74, -0.08], [0.122, 1.65, -0.035]],
-      [[-0.01, 1.86, -0.06], [-0.06, 1.80, -0.122], [-0.082, 1.73, -0.116]],
-      [[0.05, 1.85, -0.06], [0.02, 1.80, -0.125], [-0.025, 1.755, -0.122]],
+      [[0.02, 1.852, -0.048], [-0.042, 1.832, -0.114], [-0.094, 1.76, -0.104], [-0.114, 1.665, -0.054]],
+      [[0.03, 1.852, -0.04], [0.08, 1.822, -0.104], [0.112, 1.74, -0.08], [0.118, 1.655, -0.036]],
+      [[-0.01, 1.862, -0.058], [-0.058, 1.805, -0.120], [-0.082, 1.735, -0.114]],
+      [[0.05, 1.852, -0.058], [0.022, 1.805, -0.122], [-0.022, 1.762, -0.120]],
     ];
     for (const c of bangCurves) {
-      parts.push({ geo: buildCurvedTube(c, 0.021, 14, 8), slot: 'hair', bone: 'Head' });
+      parts.push({ geo: buildTaperedTube(c, [0.016, 0.022, 0.016, 0.008], 14, 8), slot: 'hair', bone: 'Head' });
     }
-
     if (style === 'ponytail_swept') {
-      // Dynamic high flowing tactical ponytail (layered tapered locks!)
-      const tie = new THREE.TorusGeometry(0.028, 0.008, 8, 16);
+      const tie = new THREE.TorusGeometry(0.028, 0.0075, 8, 16);
       tie.rotateX(Math.PI * 0.32);
       tie.translate(0, 1.76, 0.135);
-      parts.push({ geo: tie, slot: 'armor', bone: 'Head' });
+      parts.push({ geo: tie, slot: 'leather', bone: 'Head' });
 
-      const tailOffsets = [
-        [0, 0, 0.030],
-        [-0.022, -0.01, 0.022],
-        [0.022, -0.01, 0.022],
-        [0, -0.025, 0.024],
+      const tailOffsets: Array<[number, number, number]> = [
+        [0, 0, 0.028],
+        [-0.022, -0.01, 0.020],
+        [0.022, -0.01, 0.020],
+        [0, -0.024, 0.022],
       ];
       for (const [ox, oy, rad] of tailOffsets) {
-        const tail = buildCurvedTube(
+        const tail = buildTaperedTube(
           [
-            [ox * 0.5, 1.765 + oy, 0.13],
-            [ox * 1.1, 1.73 + oy, 0.215],
-            [ox * 1.4, 1.59 + oy, 0.245],
-            [ox * 1.1, 1.44 + oy, 0.215],
+            [ox * 0.45, 1.765 + oy, 0.13],
+            [ox * 1.1, 1.725 + oy, 0.215],
+            [ox * 1.35, 1.585 + oy, 0.242],
+            [ox * 1.0, 1.44 + oy, 0.212],
           ],
-          rad,
+          [rad * 0.72, rad * 1.05, rad * 0.85, rad * 0.28],
           16,
           8,
         );
         parts.push({ geo: tail, slot: 'hair', bone: 'Head', boneB: 'Chest', blendStartY: 1.44, blendEndY: 1.64 });
       }
     } else {
-      // Sleek high Star-Fleet tactical bun + glowing cyber hairclip
-      const bun = new THREE.SphereGeometry(0.062, 18, 14);
-      bun.scale(1.05, 0.88, 0.96);
-      bun.translate(0, 1.82, 0.118);
+      const bun = new THREE.SphereGeometry(0.060, 18, 14);
+      bun.scale(1.04, 0.88, 0.96);
+      bun.translate(0, 1.822, 0.118);
       bun.computeVertexNormals();
       parts.push({ geo: bun, slot: 'hair', bone: 'Head' });
 
-      const clip = new THREE.TorusGeometry(0.056, 0.008, 8, 20);
+      const clip = new THREE.TorusGeometry(0.055, 0.007, 8, 20);
       clip.rotateX(Math.PI * 0.35);
       clip.translate(0, 1.805, 0.11);
       parts.push({ geo: clip, slot: 'emissive', bone: 'Head' });
     }
-  } else if (style === 'corsair_layered') {
-    // Dramatic platinum swept asymmetry locks cascading past jaw & shoulders
+  } else if (style === 'corsair_layered' || style === 'bob_tactical') {
+    const lenY = style === 'bob_tactical' ? 1.61 : 1.51;
     const locks: Array<Array<[number, number, number]>> = [
-      [[0.04, 1.86, -0.04], [-0.04, 1.82, -0.12], [-0.095, 1.73, -0.118], [-0.115, 1.58, -0.06]],
-      [[0.05, 1.85, -0.03], [0.095, 1.80, -0.10], [0.125, 1.68, -0.06], [0.132, 1.54, -0.02]],
-      [[-0.08, 1.80, 0.01], [-0.132, 1.69, -0.02], [-0.138, 1.54, 0.02]],
-      [[0.08, 1.80, 0.01], [0.132, 1.69, -0.02], [0.136, 1.55, 0.03]],
-      [[0.0, 1.82, 0.09], [0.0, 1.67, 0.145], [0.0, 1.51, 0.145]],
-      [[-0.055, 1.80, 0.08], [-0.075, 1.66, 0.135], [-0.085, 1.51, 0.13]],
-      [[0.055, 1.80, 0.08], [0.075, 1.66, 0.135], [0.085, 1.51, 0.13]],
+      [[0.04, 1.86, -0.04], [-0.04, 1.82, -0.118], [-0.096, 1.73, -0.114], [-0.114, lenY + 0.04, -0.055]],
+      [[0.05, 1.85, -0.03], [0.095, 1.80, -0.098], [0.122, 1.69, -0.058], [0.128, lenY + 0.02, -0.02]],
+      [[-0.08, 1.80, 0.01], [-0.130, 1.69, -0.015], [-0.132, lenY + 0.01, 0.02]],
+      [[0.08, 1.80, 0.01], [0.130, 1.69, -0.015], [0.132, lenY + 0.01, 0.02]],
+      [[0.0, 1.82, 0.09], [0.0, 1.68, 0.142], [0.0, lenY, 0.138]],
+      [[-0.055, 1.80, 0.08], [-0.075, 1.67, 0.135], [-0.082, lenY + 0.01, 0.126]],
+      [[0.055, 1.80, 0.08], [0.075, 1.67, 0.135], [0.082, lenY + 0.01, 0.126]],
     ];
     for (const c of locks) {
-      parts.push({ geo: buildCurvedTube(c, 0.024, 14, 8), slot: 'hair', bone: 'Head' });
-    }
-  } else if (style === 'executive_part') {
-    // Crisp sculpted side-parted pompadour (John Wick / Agent style)
-    const pomp = buildCurvedTube(
-      [
-        [0.08, 1.815, -0.08],
-        [0.03, 1.875, -0.095],
-        [-0.04, 1.885, -0.06],
-        [-0.075, 1.855, 0.03],
-      ],
-      0.032,
-      16,
-      10,
-    );
-    parts.push({ geo: pomp, slot: 'hair', bone: 'Head' });
-    const sideSweep = buildCurvedTube(
-      [
-        [-0.06, 1.855, -0.075],
-        [-0.105, 1.815, -0.04],
-        [-0.118, 1.755, 0.025],
-      ],
-      0.022,
-      12,
-      8,
-    );
-    parts.push({ geo: sideSweep, slot: 'hair', bone: 'Head' });
-  } else if (style === 'street_spiky') {
-    // Free Fire 2026 dynamic street-tech spiky frontal locks
-    const spikes: Array<Array<[number, number, number]>> = [
-      [[0.0, 1.86, -0.03], [-0.02, 1.87, -0.10], [-0.045, 1.81, -0.132]],
-      [[0.04, 1.85, -0.03], [0.055, 1.85, -0.10], [0.04, 1.79, -0.13]],
-      [[-0.05, 1.84, -0.02], [-0.09, 1.82, -0.09], [-0.11, 1.75, -0.11]],
-      [[0.07, 1.83, -0.01], [0.105, 1.80, -0.075], [0.12, 1.73, -0.095]],
-      [[0.0, 1.87, 0.02], [0.0, 1.90, -0.05], [-0.01, 1.86, -0.11]],
-    ];
-    for (const c of spikes) {
-      parts.push({ geo: buildCurvedTube(c, 0.022, 12, 8), slot: 'hair', bone: 'Head' });
+      parts.push({ geo: buildTaperedTube(c, [0.018, 0.026, 0.021, 0.010], 14, 8), slot: 'hair', bone: 'Head' });
     }
   }
 }
 
 // ---------------------------------------------------------------------------
-// Core Free Fire 2026 Sculpted Athletic Body Builder (Shared Anatomical Rig)
+// REALISTIC 5-FINGER HUMAN HAND BUILDER (Zero Boxy Mittens!)
 // ---------------------------------------------------------------------------
-interface BodyStyle {
+function addRealisticHumanHand(
+  parts: SkinnedPart[],
+  opts: {
+    side: 1 | -1; // 1 = Left (+X), -1 = Right (-X)
+    ax: number;
+    armS: number;
+    handBone: BoneName;
+    gloveStyle: 'bare_skin' | 'fingerless_tactical' | 'fitted_leather';
+  },
+): void {
+  const { side, ax, armS, handBone, gloveStyle } = opts;
+  const palmSlot: MatSlot = gloveStyle === 'bare_skin' ? 'skin' : 'leather';
+  const fingerSlot: MatSlot = gloveStyle === 'fitted_leather' ? 'leather' : 'skin';
+
+  // 1. Contoured Anatomical Palm (tapered wrist -> metacarpal arch -> knuckle ridge)
+  const palm = buildSculptedLathe(
+    [
+      { y: 0.858, rx: 0.016 * armS, rz: 0.034 * armS, zOff: -0.008 },
+      { y: 0.882, rx: 0.018 * armS, rz: 0.039 * armS, zOff: -0.006 },
+      { y: 0.912, rx: 0.017 * armS, rz: 0.036 * armS, zOff: -0.002 },
+      { y: 0.935, rx: 0.024 * armS, rz: 0.028 * armS, zOff: 0.0 },
+    ],
+    16,
+    ax,
+    0,
+  );
+  parts.push({ geo: palm, slot: palmSlot, bone: handBone });
+
+  // Thenar thumb muscle pad on inner palm side
+  const thenar = buildContouredShell(0.014 * armS, 0.022 * armS, 0.018 * armS, ax - side * 0.010 * armS, 0.892, -0.024 * armS, 0, 0, 0, 10);
+  parts.push({ geo: thenar, slot: palmSlot, bone: handBone });
+
+  // Subtle sculpted knuckle guard bar for fingerless tactical gloves
+  if (gloveStyle === 'fingerless_tactical') {
+    const knuckleBar = buildContouredShell(0.012 * armS, 0.010 * armS, 0.038 * armS, ax + side * 0.012 * armS, 0.864, -0.008, 0, 0, 0, 10);
+    parts.push({ geo: knuckleBar, slot: 'armor', bone: handBone });
+  }
+
+  // 2. 4 Distinct Articulated Human Fingers (Index, Middle, Ring, Pinky) with natural phalanx curl!
+  const fingerSpecs: Array<{ zOff: number; len: number; rad: number; curl: number }> = [
+    { zOff: -0.027, len: 0.062, rad: 0.0076, curl: 0.012 }, // Index
+    { zOff: -0.009, len: 0.068, rad: 0.0079, curl: 0.015 }, // Middle
+    { zOff: 0.009, len: 0.063, rad: 0.0075, curl: 0.016 }, // Ring
+    { zOff: 0.026, len: 0.052, rad: 0.0065, curl: 0.017 }, // Pinky
+  ];
+  for (const f of fingerSpecs) {
+    const fz = f.zOff * armS;
+    const fy0 = 0.862;
+    const fy1 = fy0 - f.len * 0.52 * armS;
+    const fy2 = fy0 - f.len * armS;
+    const fingerGeo = buildTaperedTube(
+      [
+        [ax + side * 0.002 * armS, fy0, fz],
+        [ax - side * (f.curl * 0.45) * armS, fy1, fz - 0.006 * armS],
+        [ax - side * f.curl * armS, fy2, fz - 0.011 * armS],
+      ],
+      [f.rad * armS, f.rad * 0.90 * armS, f.rad * 0.68 * armS],
+      8,
+      7,
+    );
+    parts.push({ geo: fingerGeo, slot: fingerSlot, bone: handBone });
+  }
+
+  // 3. Opposable Sculpted Human Thumb (angled forward-inward ready to grip weapons naturally!)
+  const thumbGeo = buildTaperedTube(
+    [
+      [ax - side * 0.008 * armS, 0.896, -0.026 * armS],
+      [ax - side * 0.022 * armS, 0.874, -0.044 * armS],
+      [ax - side * 0.026 * armS, 0.852, -0.052 * armS],
+    ],
+    [0.0105 * armS, 0.0088 * armS, 0.0072 * armS],
+    8,
+    7,
+  );
+  parts.push({ geo: thumbGeo, slot: fingerSlot, bone: handBone });
+}
+
+// ---------------------------------------------------------------------------
+// REALISTIC ANATOMICAL HUMAN FOOTWEAR BUILDER (Sneakers, Combat Boots, Dress Shoes!)
+// ---------------------------------------------------------------------------
+type ShoeStyle = 'sneaker' | 'combat_boot' | 'dress_shoe';
+
+function addRealisticFootwear(
+  parts: SkinnedPart[],
+  opts: {
+    side: 1 | -1;
+    lx: number;
+    legS: number;
+    shinBone: BoneName;
+    footBone: BoneName;
+    shoeStyle: ShoeStyle;
+    bootSlot: MatSlot;
+    accentSole?: boolean;
+  },
+): void {
+  const { lx, legS, shinBone, footBone, shoeStyle, bootSlot, accentSole } = opts;
+
+  if (shoeStyle === 'sneaker') {
+    // Modern High-Top Streetwear Sneaker (contoured padded collar, smooth curved toe box, athletic midsole & laces!)
+    const collar = buildSculptedLathe(
+      [
+        { y: 0.072, rx: 0.052 * legS, rz: 0.068 * legS, zOff: -0.008 },
+        { y: 0.135, rx: 0.054 * legS, rz: 0.064 * legS, zOff: 0.002 },
+        { y: 0.175, rx: 0.058 * legS, rz: 0.066 * legS, zOff: 0.006 },
+      ],
+      20,
+      lx,
+      0,
+    );
+    parts.push({ geo: collar, slot: bootSlot, bone: shinBone });
+
+    // Sculpted Curved Sneaker Upper (heel -> arch -> rounded curved toe box)
+    const upper = buildTaperedTube(
+      [
+        [lx, 0.068, 0.058],
+        [lx, 0.066, -0.015],
+        [lx, 0.054, -0.095],
+        [lx, 0.044, -0.158],
+      ],
+      [0.048 * legS, 0.051 * legS, 0.047 * legS, 0.036 * legS],
+      14,
+      12,
+      1.06,
+      0.86,
+    );
+    parts.push({ geo: upper, slot: bootSlot, bone: footBone });
+
+    // Sculpted Athletic Foam Midsole & Rubber Outsole (y = 0.00 to 0.034 — flush on ground!)
+    const midsole = buildTaperedTube(
+      [
+        [lx, 0.022, 0.064],
+        [lx, 0.020, -0.015],
+        [lx, 0.018, -0.105],
+        [lx, 0.019, -0.168],
+      ],
+      [0.050 * legS, 0.052 * legS, 0.050 * legS, 0.038 * legS],
+      14,
+      10,
+      1.10,
+      0.42,
+    );
+    parts.push({ geo: midsole, slot: accentSole ? 'emissive' : 'armor', bone: footBone });
+
+    // Sculpted Sneaker Tongue & 3 Crossed Shoelace Straps
+    const tongue = buildContouredShell(0.032 * legS, 0.048, 0.018, lx, 0.132, -0.052, -0.35, 0, 0, 10);
+    parts.push({ geo: tongue, slot: 'cloth', bone: shinBone });
+    for (let i = 0; i < 3; i++) {
+      const ly = 0.088 + i * 0.022;
+      const lz = -0.072 + i * 0.012;
+      const lace = buildTaperedTube(
+        [
+          [lx - 0.032 * legS, ly, lz],
+          [lx, ly + 0.006, lz - 0.010],
+          [lx + 0.032 * legS, ly, lz],
+        ],
+        [0.005, 0.0055, 0.005],
+        8,
+        6,
+      );
+      parts.push({ geo: lace, slot: 'armor', bone: footBone });
+    }
+  } else if (shoeStyle === 'dress_shoe') {
+    // Sleek Tailored Leather Oxford / Chelsea Tactical Shoe
+    const ankle = buildSculptedLathe(
+      [
+        { y: 0.062, rx: 0.048 * legS, rz: 0.060 * legS, zOff: -0.004 },
+        { y: 0.135, rx: 0.050 * legS, rz: 0.056 * legS, zOff: 0.0 },
+      ],
+      20,
+      lx,
+      0,
+    );
+    parts.push({ geo: ankle, slot: bootSlot, bone: shinBone });
+
+    const vamp = buildTaperedTube(
+      [
+        [lx, 0.056, 0.055],
+        [lx, 0.052, -0.02],
+        [lx, 0.040, -0.105],
+        [lx, 0.030, -0.168],
+      ],
+      [0.044 * legS, 0.046 * legS, 0.041 * legS, 0.026 * legS],
+      14,
+      12,
+      1.02,
+      0.72,
+    );
+    parts.push({ geo: vamp, slot: bootSlot, bone: footBone });
+
+    const sole = buildTaperedTube(
+      [
+        [lx, 0.015, 0.058],
+        [lx, 0.012, -0.02],
+        [lx, 0.011, -0.11],
+        [lx, 0.012, -0.172],
+      ],
+      [0.044 * legS, 0.045 * legS, 0.042 * legS, 0.027 * legS],
+      12,
+      10,
+      1.05,
+      0.28,
+    );
+    parts.push({ geo: sole, slot: 'armor', bone: footBone });
+  } else {
+    // Realistic Modern Tactical Combat Boot (anatomical ankle shaft, curved leather vamp, Vibram lugged outsole & laces)
+    const shaft = buildSculptedLathe(
+      [
+        { y: 0.068, rx: 0.054 * legS, rz: 0.068 * legS, zOff: -0.006 },
+        { y: 0.165, rx: 0.058 * legS, rz: 0.064 * legS, zOff: 0.0 },
+        { y: 0.245, rx: 0.065 * legS, rz: 0.071 * legS, zOff: 0.003 },
+      ],
+      22,
+      lx,
+      0,
+    );
+    parts.push({ geo: shaft, slot: bootSlot, bone: shinBone });
+
+    const vamp = buildTaperedTube(
+      [
+        [lx, 0.068, 0.060],
+        [lx, 0.064, -0.018],
+        [lx, 0.052, -0.102],
+        [lx, 0.042, -0.162],
+      ],
+      [0.049 * legS, 0.052 * legS, 0.048 * legS, 0.036 * legS],
+      14,
+      12,
+      1.06,
+      0.84,
+    );
+    parts.push({ geo: vamp, slot: bootSlot, bone: footBone });
+
+    // Lugged Outsole & Distinct Heel Counter (grounded flush at y = 0.00!)
+    const sole = buildTaperedTube(
+      [
+        [lx, 0.021, 0.066],
+        [lx, 0.018, -0.018],
+        [lx, 0.018, -0.108],
+        [lx, 0.019, -0.168],
+      ],
+      [0.052 * legS, 0.052 * legS, 0.051 * legS, 0.039 * legS],
+      14,
+      10,
+      1.10,
+      0.40,
+    );
+    parts.push({ geo: sole, slot: 'armor', bone: footBone });
+
+    // Speed-lace crisscross across shin front
+    for (let i = 0; i < 4; i++) {
+      const ly = 0.095 + i * 0.032;
+      const lz = -0.066 + i * 0.004;
+      const lace = buildTaperedTube(
+        [
+          [lx - 0.034 * legS, ly, lz],
+          [lx, ly + 0.007, lz - 0.008],
+          [lx + 0.034 * legS, ly, lz],
+        ],
+        [0.0045, 0.005, 0.0045],
+        8,
+        6,
+      );
+      parts.push({ geo: lace, slot: 'armor', bone: shinBone });
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// REALISTIC ANATOMICAL HUMAN BODY & MODERN LAYERED CLOTHING BUILDER
+// ---------------------------------------------------------------------------
+type OutfitStyle =
+  | 'street_hoodie'
+  | 'bomber_jacket'
+  | 'tactical_field'
+  | 'tailored_suit'
+  | 'athleisure_recon'
+  | 'trench_coat';
+
+interface HumanBodyStyle {
   isFemale?: boolean;
-  bulky?: boolean;
+  athleticBuild?: 'slim' | 'athletic' | 'broad';
+  outfit: OutfitStyle;
   torsoSlot?: MatSlot;
   pantsSlot?: MatSlot;
   armSlot?: MatSlot;
-  gloveSlot?: MatSlot;
   bootSlot?: MatSlot;
-  beltSlot?: MatSlot;
-  hasNeckSkin?: boolean;
-  hasPlateCarrier?: boolean;
-  hasTacticalBelt?: boolean;
+  gloveStyle?: 'bare_skin' | 'fingerless_tactical' | 'fitted_leather';
+  shoeStyle?: ShoeStyle;
+  rolledSleeves?: boolean;
+  shortSleeves?: boolean;
+  hasTacticalVest?: boolean;
   hasDropHolster?: boolean;
   hasKneePads?: boolean;
-  hasShoulderPauldrons?: boolean;
-  hasWristHud?: boolean;
-  hasCargoPockets?: boolean;
-  rolledSleeves?: boolean;
-  jacketHem?: boolean;
-  openCollar?: boolean;
+  hasBelt?: boolean;
+  hasSlingBag?: boolean;
+  hasHoodDown?: boolean;
+  accentSole?: boolean;
 }
 
-function addFreeFire2026Body(parts: SkinnedPart[], style: BodyStyle): void {
+function addRealisticHumanBody(parts: SkinnedPart[], style: HumanBodyStyle): void {
   const fem = Boolean(style.isFemale);
-  const bulky = Boolean(style.bulky);
-  const sW = bulky ? 1.18 : fem ? 0.87 : 1.02;
-  const wW = bulky ? 1.14 : fem ? 0.78 : 0.94;
-  const hW = bulky ? 1.12 : fem ? 0.99 : 0.96;
+  const broad = style.athleticBuild === 'broad';
+  const slim = style.athleticBuild === 'slim';
+  const sW = broad ? 1.12 : fem ? 0.86 : slim ? 0.96 : 1.02;
+  const wW = broad ? 1.05 : fem ? 0.75 : slim ? 0.88 : 0.92;
+  const hW = broad ? 1.06 : fem ? 1.00 : 0.95;
 
   const torsoSlot = style.torsoSlot ?? 'cloth';
   const pantsSlot = style.pantsSlot ?? 'cloth';
   const armSlot = style.armSlot ?? torsoSlot;
-  const gloveSlot = style.gloveSlot ?? 'leather';
   const bootSlot = style.bootSlot ?? 'leather';
-  const beltSlot = style.beltSlot ?? 'leather';
+  const gloveStyle = style.gloveStyle ?? 'fingerless_tactical';
+  const shoeStyle = style.shoeStyle ?? 'combat_boot';
 
-  // 1. High-Res Sculpted Anatomical Torso (Pelvis -> Tapered Waist -> Ribcage -> Clavicles & Shoulders)
+  // 1. Anatomically Sculpted Human Torso (Pelvis -> Natural Waist -> Ribcage -> Chest/Pecs -> Shoulders & Clavicles)
   const torsoGeo = buildSculptedLathe(
     [
-      { y: 0.86, rx: 0.138 * hW, rz: 0.106 * hW, zOff: 0.008 },
-      { y: 0.92, rx: 0.150 * hW, rz: 0.116 * hW, zOff: 0.006 },
-      { y: 0.99, rx: 0.152 * hW, rz: 0.118 * hW, zOff: 0.004 },
-      { y: 1.08, rx: 0.130 * wW, rz: 0.100 * wW, zOff: 0.0 },
-      { y: 1.21, rx: 0.158 * sW, rz: 0.124 * sW, zOff: -0.007 },
-      { y: 1.34, rx: 0.196 * sW, rz: 0.140 * sW, zOff: fem ? -0.020 : -0.013 },
-      { y: 1.46, rx: 0.214 * sW, rz: 0.128 * sW, zOff: -0.004 },
-      { y: 1.53, rx: 0.136 * sW, rz: 0.096 * sW, zOff: 0.004 },
-      { y: 1.565, rx: 0.068, rz: 0.064, zOff: 0.005 },
+      { y: 0.855, rx: 0.136 * hW, rz: 0.104 * hW, zOff: 0.008 },
+      { y: 0.92, rx: 0.148 * hW, rz: 0.115 * hW, zOff: 0.007 },
+      { y: 0.99, rx: 0.148 * hW, rz: 0.116 * hW, zOff: 0.004 },
+      { y: 1.09, rx: 0.126 * wW, rz: 0.098 * wW, zOff: 0.0 },
+      { y: 1.21, rx: 0.156 * sW, rz: 0.120 * sW, zOff: -0.007 },
+      { y: 1.33, rx: 0.192 * sW, rz: fem ? 0.138 * sW : 0.134 * sW, zOff: fem ? -0.022 : -0.014 },
+      { y: 1.44, rx: 0.210 * sW, rz: 0.124 * sW, zOff: -0.005 },
+      { y: 1.515, rx: 0.142 * sW, rz: 0.096 * sW, zOff: 0.003 },
+      { y: 1.555, rx: 0.076, rz: 0.070, zOff: 0.005 },
     ],
     32,
+    0,
+    0,
+    // Subtle natural clothing fold ripple & dorsal spine contour
+    (x, y, z, ang) => {
+      const backGroove = Math.sin(ang) > 0.72 && y > 1.05 && y < 1.46 ? Math.pow(Math.max(0, Math.sin(ang) - 0.72) / 0.28, 2) * 0.008 : 0;
+      const drape = Math.sin(y * 34 + ang * 3) * 0.0022;
+      return [x + Math.cos(ang) * drape, y, z - backGroove + Math.sin(ang) * drape];
+    },
   );
   parts.push({ geo: torsoGeo, slot: torsoSlot, bone: 'Hips', boneB: 'Chest', blendStartY: 0.98, blendEndY: 1.38 });
 
-  // Sculpted Anatomical Neck with smooth Chest -> Neck blend
+  // 2. Real Human Skin Neck + Clavicle/Upper-Chest Skin Triangle (visible inside open collars/jackets!)
   const neckGeo = buildSculptedLathe(
     [
-      { y: 1.515, rx: 0.066, rz: 0.064, zOff: 0.004 },
-      { y: 1.585, rx: 0.052, rz: 0.052, zOff: 0.002 },
-      { y: 1.655, rx: 0.055, rz: 0.057, zOff: 0.0 },
+      { y: 1.47, rx: 0.088 * sW, rz: 0.080 * sW, zOff: -0.012 },
+      { y: 1.525, rx: 0.062, rz: 0.060, zOff: 0.002 },
+      { y: 1.585, rx: 0.049, rz: 0.050, zOff: 0.001 },
+      { y: 1.66, rx: 0.052, rz: 0.055, zOff: 0.0 },
     ],
-    22,
+    24,
   );
-  parts.push({ geo: neckGeo, slot: style.hasNeckSkin ? 'skin' : torsoSlot, bone: 'Chest', boneB: 'Neck', blendStartY: 1.52, blendEndY: 1.62 });
+  parts.push({ geo: neckGeo, slot: 'skin', bone: 'Chest', boneB: 'Neck', blendStartY: 1.51, blendEndY: 1.62 });
 
-  // Optional Flared Tactical Jacket Hem
-  if (style.jacketHem) {
-    const hem = buildSculptedLathe(
+  // 3. Layered Modern Human Jacket / Hoodie / Blazer / Trench Coat Silhouette Details
+  if (style.outfit === 'street_hoodie' || style.outfit === 'bomber_jacket' || style.outfit === 'trench_coat') {
+    const hemY = style.outfit === 'trench_coat' ? 0.62 : 0.84;
+    const hemFlare = style.outfit === 'trench_coat' ? 1.24 : 1.08;
+    const jacketHem = buildSculptedLathe(
       [
-        { y: 0.80, rx: 0.188 * hW, rz: 0.146 * hW, zOff: 0.012 },
-        { y: 0.90, rx: 0.172 * hW, rz: 0.132 * hW, zOff: 0.006 },
-        { y: 1.00, rx: 0.148 * wW, rz: 0.114 * wW, zOff: 0.0 },
+        { y: hemY, rx: 0.168 * hW * hemFlare, rz: 0.132 * hW * hemFlare, zOff: 0.012 },
+        { y: (hemY + 1.01) * 0.5, rx: 0.162 * hW, rz: 0.126 * hW, zOff: 0.006 },
+        { y: 1.01, rx: 0.140 * wW, rz: 0.110 * wW, zOff: 0.0 },
       ],
       28,
     );
-    parts.push({ geo: hem, slot: torsoSlot, bone: 'Hips' });
-  }
+    parts.push({ geo: jacketHem, slot: torsoSlot, bone: 'Hips' });
 
-  // Optional Standing High-Tech Tactical Collar
-  if (style.openCollar) {
-    const collar = buildCurvedTube(
+    // Open-Front Jacket Lapel / Zip Trim Panels framing an inner shirt!
+    for (const side of [-1, 1]) {
+      const trimCurve = buildTaperedTube(
+        [
+          [side * 0.062 * sW, 1.52, -0.072],
+          [side * 0.054 * sW, 1.36, -0.134 * sW],
+          [side * 0.044 * wW, 1.12, -0.106 * wW],
+          [side * 0.056 * hW, hemY + 0.04, -0.125 * hW],
+        ],
+        [0.016, 0.020, 0.018, 0.016],
+        16,
+        8,
+      );
+      parts.push({ geo: trimCurve, slot: style.outfit === 'bomber_jacket' ? 'leather' : torsoSlot, bone: 'Chest', boneB: 'Hips', blendStartY: 1.05, blendEndY: 1.34 });
+    }
+
+    // Inner T-Shirt / Crew-neck Panel visible down center chest
+    const innerTee = buildContouredShell(0.068 * sW, 0.19, 0.026, 0, 1.34, -0.126 * sW, 0.05, 0, 0, 14);
+    parts.push({ geo: innerTee, slot: 'armor', bone: 'Chest' });
+
+    // Sculpted Open Jacket Collar wrapping neck gracefully
+    const collar = buildTaperedTube(
       [
-        [-0.078, 1.52, -0.072],
-        [-0.098, 1.57, -0.025],
-        [-0.088, 1.60, 0.055],
-        [0.0, 1.615, 0.088],
-        [0.088, 1.60, 0.055],
-        [0.098, 1.57, -0.025],
-        [0.078, 1.52, -0.072],
+        [-0.074 * sW, 1.515, -0.068],
+        [-0.094 * sW, 1.565, -0.020],
+        [-0.084 * sW, 1.595, 0.054],
+        [0.0, 1.61, 0.084],
+        [0.084 * sW, 1.595, 0.054],
+        [0.094 * sW, 1.565, -0.020],
+        [0.074 * sW, 1.515, -0.068],
       ],
-      0.018,
-      22,
-      10,
+      [0.014, 0.019, 0.020, 0.020, 0.020, 0.019, 0.014],
+      20,
+      9,
+    );
+    parts.push({ geo: collar, slot: torsoSlot, bone: 'Chest' });
+
+    // Optional relaxed hoodie draped behind shoulders/neck (iconic modern streetwear!)
+    if (style.hasHoodDown || style.outfit === 'street_hoodie') {
+      const hoodDrape = buildTaperedTube(
+        [
+          [-0.105 * sW, 1.51, -0.02],
+          [-0.125 * sW, 1.53, 0.09],
+          [0.0, 1.49, 0.155],
+          [0.125 * sW, 1.53, 0.09],
+          [0.105 * sW, 1.51, -0.02],
+        ],
+        [0.022, 0.034, 0.042, 0.034, 0.022],
+        18,
+        10,
+      );
+      parts.push({ geo: hoodDrape, slot: torsoSlot, bone: 'Chest' });
+    }
+  } else if (style.outfit === 'tailored_suit') {
+    // Crisp Tailored Executive Blazer Hem + Notched Lapels + Inner Shirt + Silk Tie
+    const suitHem = buildSculptedLathe(
+      [
+        { y: 0.78, rx: 0.172 * hW, rz: 0.132 * hW, zOff: 0.010 },
+        { y: 0.90, rx: 0.160 * hW, rz: 0.122 * hW, zOff: 0.005 },
+        { y: 1.00, rx: 0.138 * wW, rz: 0.106 * wW, zOff: 0.0 },
+      ],
+      28,
+    );
+    parts.push({ geo: suitHem, slot: torsoSlot, bone: 'Hips' });
+
+    const shirtV = buildContouredShell(0.066 * sW, 0.16, 0.024, 0, 1.40, -0.126 * sW, 0.06, 0, 0, 14);
+    parts.push({ geo: shirtV, slot: 'armor', bone: 'Chest' });
+
+    for (const side of [-1, 1]) {
+      const lapel = buildTaperedTube(
+        [
+          [side * 0.062 * sW, 1.53, -0.062],
+          [side * 0.072 * sW, 1.44, -0.124 * sW],
+          [side * 0.046 * sW, 1.32, -0.138 * sW],
+          [side * 0.016 * sW, 1.18, -0.120 * sW],
+        ],
+        [0.014, 0.024, 0.022, 0.014],
+        14,
+        8,
+      );
+      parts.push({ geo: lapel, slot: torsoSlot, bone: 'Chest' });
+    }
+    const tie = buildTaperedTube(
+      [
+        [0, 1.50, -0.088],
+        [0, 1.41, -0.138 * sW],
+        [0, 1.29, -0.140 * sW],
+        [0, 1.16, -0.118 * wW],
+      ],
+      [0.014, 0.012, 0.018, 0.010],
+      12,
+      8,
+      1.3,
+      0.45,
+    );
+    parts.push({ geo: tie, slot: 'emissive', bone: 'Chest' });
+  } else {
+    // Fitted Athletic / Tactical Field Collar
+    const collar = buildTaperedTube(
+      [
+        [-0.072 * sW, 1.52, -0.064],
+        [-0.086 * sW, 1.555, -0.018],
+        [0.0, 1.585, 0.076],
+        [0.086 * sW, 1.555, -0.018],
+        [0.072 * sW, 1.52, -0.064],
+      ],
+      [0.013, 0.016, 0.017, 0.016, 0.013],
+      18,
+      8,
     );
     parts.push({ geo: collar, slot: torsoSlot, bone: 'Chest' });
   }
 
-  // 2. Layered 3D Ballistic Plate Carrier / Tactical Chest Rig
-  if (style.hasPlateCarrier) {
-    const frontPlate = buildBeveledPlate(0.25 * sW, 0.27, 0.052, 0, 1.32, -0.132 * sW, 0.014, 0.08, 0, 0);
-    const backPlate = buildBeveledPlate(0.24 * sW, 0.28, 0.052, 0, 1.33, 0.125 * sW, 0.014, -0.06, 0, 0);
-    parts.push({ geo: frontPlate, slot: 'armor', bone: 'Chest' });
-    parts.push({ geo: backPlate, slot: 'armor', bone: 'Chest' });
+  // 4. Optional Sleek Contoured Low-Profile Tactical Vest (curved organic armor shell — zero boxy rectangles!)
+  if (style.hasTacticalVest) {
+    const vestFront = buildContouredShell(0.145 * sW, 0.155, 0.042, 0, 1.32, -0.124 * sW, 0.08, 0, 0, 16);
+    const vestBack = buildContouredShell(0.142 * sW, 0.160, 0.042, 0, 1.33, 0.118 * sW, -0.06, 0, 0, 16);
+    parts.push({ geo: vestFront, slot: 'armor', bone: 'Chest' });
+    parts.push({ geo: vestBack, slot: 'armor', bone: 'Chest' });
 
-    // Cummerbund side wrap connecting front & back ballistic plates
     for (const side of [-1, 1]) {
-      const sideBand = buildBeveledPlate(0.036, 0.15, 0.22 * sW, side * 0.165 * sW, 1.24, 0.0, 0.008);
-      parts.push({ geo: sideBand, slot: 'armor', bone: 'Chest', boneB: 'Spine', blendStartY: 1.16, blendEndY: 1.32 });
-    }
-
-    // Twin armored shoulder harness straps
-    for (const side of [-1, 1]) {
-      const strap = buildCurvedTube(
+      const strap = buildTaperedTube(
         [
-          [side * 0.095 * sW, 1.44, -0.115 * sW],
-          [side * 0.115 * sW, 1.535, -0.015],
-          [side * 0.098 * sW, 1.45, 0.115 * sW],
+          [side * 0.095 * sW, 1.43, -0.112 * sW],
+          [side * 0.112 * sW, 1.525, -0.01],
+          [side * 0.096 * sW, 1.44, 0.110 * sW],
         ],
-        0.022,
-        16,
-        10,
+        [0.020, 0.021, 0.020],
+        14,
+        8,
+        1.1,
+        0.55,
       );
       parts.push({ geo: strap, slot: 'leather', bone: 'Chest' });
     }
-
-    // 3D Triple Rifle Magazine Pouches across lower chest rig
-    for (const ox of [-0.076, 0, 0.076]) {
-      const pouch = buildBeveledPlate(0.058, 0.105, 0.044, ox * sW, 1.18, -0.145 * sW, 0.008);
-      parts.push({ geo: pouch, slot: 'armor', bone: 'Spine', boneB: 'Chest', blendStartY: 1.12, blendEndY: 1.24 });
-    }
-
-    // Glowing Tactical Core / Telemetry Strip on Upper Chest
-    const core = buildBeveledPlate(0.085, 0.026, 0.018, 0, 1.39, -0.156 * sW, 0.004);
-    parts.push({ geo: core, slot: 'emissive', bone: 'Chest' });
+    // Subtle chest emblem / telemetry line
+    const emblem = buildContouredShell(0.036, 0.010, 0.008, 0, 1.39, -0.162 * sW, 0, 0, 0, 10);
+    parts.push({ geo: emblem, slot: 'emissive', bone: 'Chest' });
   }
 
-  // 3. Tactical Utility Belt with 3D Metallic Buckle & Leather Side Pouches
-  if (style.hasTacticalBelt) {
+  // 5. Optional Diagonal Modern Streetwear Cross-Body Sling Bag
+  if (style.hasSlingBag) {
+    const sling = buildTaperedTube(
+      [
+        [-0.14 * sW, 1.48, -0.05],
+        [-0.02, 1.31, -0.142 * sW],
+        [0.125 * wW, 1.09, -0.112 * wW],
+        [0.155 * wW, 1.12, 0.04],
+        [0.04, 1.32, 0.138 * sW],
+        [-0.14 * sW, 1.48, 0.05],
+      ],
+      [0.016, 0.018, 0.016, 0.016, 0.018, 0.016],
+      22,
+      8,
+      1.2,
+      0.55,
+    );
+    parts.push({ geo: sling, slot: 'leather', bone: 'Chest' });
+    const pouch = buildContouredShell(0.068, 0.048, 0.028, -0.02, 1.29, -0.148 * sW, 0, 0, -0.35, 14);
+    parts.push({ geo: pouch, slot: 'armor', bone: 'Chest' });
+  }
+
+  // 6. Contoured Leather Waist Belt with Metallic Buckle
+  if (style.hasBelt !== false) {
     const belt = buildSculptedLathe(
       [
-        { y: 0.99, rx: 0.156 * wW, rz: 0.122 * wW, zOff: 0.002 },
-        { y: 1.025, rx: 0.160 * wW, rz: 0.126 * wW, zOff: 0.002 },
-        { y: 1.06, rx: 0.154 * wW, rz: 0.120 * wW, zOff: 0.002 },
+        { y: 0.992, rx: 0.152 * wW, rz: 0.118 * wW, zOff: 0.002 },
+        { y: 1.022, rx: 0.156 * wW, rz: 0.122 * wW, zOff: 0.002 },
+        { y: 1.052, rx: 0.150 * wW, rz: 0.116 * wW, zOff: 0.002 },
       ],
       28,
     );
-    parts.push({ geo: belt, slot: beltSlot, bone: 'Hips' });
-
-    // 3D Buckle + side hip pouches
-    parts.push({
-      geo: buildBeveledPlate(0.068, 0.056, 0.032, 0, 1.025, -0.128 * wW, 0.007),
-      slot: 'armor',
-      bone: 'Hips',
-    });
-    for (const side of [-1, 1]) {
-      parts.push({
-        geo: buildBeveledPlate(0.048, 0.088, 0.075, side * 0.165 * wW, 1.01, -0.01, 0.008),
-        slot: 'leather',
-        bone: 'Hips',
-      });
-    }
+    parts.push({ geo: belt, slot: 'leather', bone: 'Hips' });
+    const buckle = buildContouredShell(0.028, 0.022, 0.014, 0, 1.022, -0.124 * wW, 0, 0, 0, 10);
+    parts.push({ geo: buckle, slot: 'armor', bone: 'Hips' });
   }
 
-  // 4. Sculpted Muscular Arms with Smooth Shoulder/Elbow Blending + Articulated Tactical Gloves
-  for (const side of [1, -1]) {
+  // 7. Sculpted Muscular Human Arms + Visible Skin Forearms (when rolled/short) + 5-Finger Human Hands!
+  for (const side of [1, -1] as const) {
     const isLeft = side === 1;
     const upperBone: BoneName = isLeft ? 'LeftUpperArm' : 'RightUpperArm';
     const foreBone: BoneName = isLeft ? 'LeftForearm' : 'RightForearm';
     const handBone: BoneName = isLeft ? 'LeftHand' : 'RightHand';
-    const ax = side * (bulky ? 0.258 : fem ? 0.214 : 0.236);
-    const armS = bulky ? 1.24 : fem ? 0.84 : 1.0;
+    const ax = side * (broad ? 0.252 : fem ? 0.208 : 0.232);
+    const armS = broad ? 1.18 : fem ? 0.82 : slim ? 0.94 : 1.0;
 
-    // Smooth Deltoid Cap blended between Chest & UpperArm so shoulders never separate
-    const delt = new THREE.SphereGeometry(0.074 * armS, 20, 16);
-    delt.scale(1.06, 1.14, 1.04);
+    // Smooth Deltoid Cap blended seamlessly into Chest
+    const delt = new THREE.SphereGeometry(0.072 * armS, 20, 16);
+    delt.scale(1.04, 1.14, 1.02);
     delt.translate(ax * 0.93, 1.445, 0);
     delt.computeVertexNormals();
     parts.push({ geo: delt, slot: armSlot, bone: upperBone, boneB: 'Chest', blendStartY: 1.41, blendEndY: 1.52 });
 
-    // Sculpted Upper Arm (Deltoid -> Bicep -> Smooth Elbow)
+    // Sculpted Upper Arm (Deltoid -> Bicep/Tricep contour -> Elbow)
     const upperGeo = buildSculptedLathe(
       [
-        { y: 1.175, rx: 0.048 * armS, rz: 0.050 * armS },
-        { y: 1.28, rx: 0.059 * armS, rz: 0.063 * armS, zOff: -0.004 },
-        { y: 1.38, rx: 0.065 * armS, rz: 0.067 * armS },
-        { y: 1.465, rx: 0.060 * armS, rz: 0.062 * armS },
+        { y: 1.175, rx: 0.045 * armS, rz: 0.047 * armS },
+        { y: 1.28, rx: 0.056 * armS, rz: 0.060 * armS, zOff: -0.004 },
+        { y: 1.38, rx: 0.063 * armS, rz: 0.065 * armS },
+        { y: 1.465, rx: 0.058 * armS, rz: 0.060 * armS },
       ],
       24,
       ax,
       0,
     );
-    parts.push({ geo: upperGeo, slot: armSlot, bone: foreBone, boneB: upperBone, blendStartY: 1.175, blendEndY: 1.23 });
+    parts.push({ geo: upperGeo, slot: style.shortSleeves ? 'skin' : armSlot, bone: foreBone, boneB: upperBone, blendStartY: 1.175, blendEndY: 1.23 });
 
-    // Rolled sleeve cuff if rolledSleeves is active
-    if (style.rolledSleeves) {
-      const roll = new THREE.TorusGeometry(0.056 * armS, 0.012 * armS, 10, 20);
+    if (style.shortSleeves) {
+      // Fitted short sleeve covering shoulder & upper bicep
+      const shortSleeve = buildSculptedLathe(
+        [
+          { y: 1.31, rx: 0.064 * armS, rz: 0.066 * armS },
+          { y: 1.39, rx: 0.068 * armS, rz: 0.070 * armS },
+          { y: 1.47, rx: 0.063 * armS, rz: 0.065 * armS },
+        ],
+        22,
+        ax,
+        0,
+      );
+      parts.push({ geo: shortSleeve, slot: armSlot, bone: upperBone });
+    } else if (style.rolledSleeves) {
+      const roll = new THREE.TorusGeometry(0.054 * armS, 0.011 * armS, 10, 20);
       roll.rotateX(Math.PI * 0.5);
-      roll.translate(ax, 1.21, 0);
+      roll.translate(ax, 1.205, 0);
       roll.computeVertexNormals();
       parts.push({ geo: roll, slot: armSlot, bone: upperBone });
     }
 
-    // Sculpted Forearm (Smooth Elbow -> Brachioradialis -> Wrist)
-    const foreSlot: MatSlot = style.rolledSleeves ? 'skin' : armSlot;
+    // Sculpted Anatomical Forearm (Brachioradialis taper down to realistic wrist)
+    const foreSlot: MatSlot = style.rolledSleeves || style.shortSleeves ? 'skin' : armSlot;
     const foreGeo = buildSculptedLathe(
       [
-        { y: 0.925, rx: 0.038 * armS, rz: 0.036 * armS },
-        { y: 1.04, rx: 0.049 * armS, rz: 0.051 * armS },
-        { y: 1.14, rx: 0.054 * armS, rz: 0.054 * armS },
-        { y: 1.21, rx: 0.049 * armS, rz: 0.051 * armS },
+        { y: 0.928, rx: 0.034 * armS, rz: 0.032 * armS },
+        { y: 1.03, rx: 0.045 * armS, rz: 0.047 * armS },
+        { y: 1.135, rx: 0.051 * armS, rz: 0.052 * armS },
+        { y: 1.21, rx: 0.047 * armS, rz: 0.049 * armS },
       ],
       24,
       ax,
@@ -1546,68 +2064,52 @@ function addFreeFire2026Body(parts: SkinnedPart[], style: BodyStyle): void {
     );
     parts.push({ geo: foreGeo, slot: foreSlot, bone: foreBone, boneB: upperBone, blendStartY: 1.16, blendEndY: 1.215 });
 
-    // Forearm Tactical Leather/Armored Wrist Cuff
-    const cuff = buildSculptedLathe(
-      [
-        { y: 0.94, rx: 0.045 * armS, rz: 0.043 * armS },
-        { y: 1.03, rx: 0.052 * armS, rz: 0.052 * armS },
-      ],
-      20,
-      ax,
-      0,
-    );
-    parts.push({ geo: cuff, slot: gloveSlot, bone: foreBone });
+    // Stylish Tactical Watch on Left Wrist (subtle realistic human detail!)
+    if (isLeft && (style.rolledSleeves || style.shortSleeves || gloveStyle === 'bare_skin')) {
+      const band = new THREE.TorusGeometry(0.038 * armS, 0.0055 * armS, 8, 18);
+      band.rotateX(Math.PI * 0.5);
+      band.translate(ax, 0.962, 0);
+      parts.push({ geo: band, slot: 'leather', bone: foreBone });
+      const dial = new THREE.CylinderGeometry(0.016 * armS, 0.016 * armS, 0.008, 14);
+      dial.rotateZ(Math.PI * 0.5);
+      dial.translate(ax + 0.037 * armS, 0.962, -0.004);
+      parts.push({ geo: dial, slot: 'armor', bone: foreBone });
+    }
 
-    // Optional Layered Armored Shoulder Pauldrons
-    if (style.hasShoulderPauldrons) {
-      const pauld = buildBeveledPlate(
-        0.115 * armS,
-        0.135 * armS,
-        0.135 * armS,
-        ax + side * 0.038 * armS,
-        1.455,
+    // Glove wrist cuff if wearing fingerless/leather gloves
+    if (gloveStyle !== 'bare_skin') {
+      const cuff = buildSculptedLathe(
+        [
+          { y: 0.925, rx: 0.039 * armS, rz: 0.037 * armS },
+          { y: 0.965, rx: 0.042 * armS, rz: 0.041 * armS },
+        ],
+        18,
+        ax,
         0,
-        0.016,
-        0,
-        0,
-        side * -0.24,
       );
-      parts.push({ geo: pauld, slot: 'armor', bone: upperBone });
+      parts.push({ geo: cuff, slot: 'leather', bone: foreBone });
     }
 
-    // Optional Wrist-Mounted Holographic Tactical HUD on Left Forearm
-    if (style.hasWristHud && isLeft) {
-      const hudFrame = buildBeveledPlate(0.022, 0.072, 0.048, ax + 0.048 * armS, 1.005, -0.008, 0.004);
-      const hudScreen = buildBeveledPlate(0.008, 0.056, 0.034, ax + 0.058 * armS, 1.005, -0.008, 0.002);
-      parts.push({ geo: hudFrame, slot: 'armor', bone: foreBone });
-      parts.push({ geo: hudScreen, slot: 'emissive', bone: foreBone });
-    }
-
-    // Articulated Sculpted Leather Tactical Glove (Palm + Knuckle Guard + Curled Fingers + Thumb)
-    const palm = buildBeveledPlate(0.044 * armS, 0.076 * armS, 0.072 * armS, ax, 0.895, -0.006, 0.011);
-    const fingers = buildBeveledPlate(0.040 * armS, 0.058 * armS, 0.058 * armS, ax, 0.842, -0.014, 0.010, 0.25, 0, 0);
-    const thumb = buildBeveledPlate(0.024 * armS, 0.048 * armS, 0.028 * armS, ax - side * 0.022 * armS, 0.885, -0.042, 0.007, 0.35, 0, side * 0.3);
-    parts.push({ geo: palm, slot: gloveSlot, bone: handBone });
-    parts.push({ geo: fingers, slot: gloveSlot, bone: handBone });
-    parts.push({ geo: thumb, slot: gloveSlot, bone: handBone });
+    // Real 5-Finger Sculpted Human Hand!
+    addRealisticHumanHand(parts, { side, ax, armS, handBone, gloveStyle });
   }
 
-  // 5. Sculpted Athletic Legs with Smooth Hip/Knee Blending + Cargo Pockets + Combat Boots
-  for (const side of [1, -1]) {
+  // 8. Anatomically Sculpted Legs (Tailored Denim / Cargo Joggers / Combat Trousers) + Realistic Footwear!
+  for (const side of [1, -1] as const) {
     const isLeft = side === 1;
     const thighBone: BoneName = isLeft ? 'LeftThigh' : 'RightThigh';
     const shinBone: BoneName = isLeft ? 'LeftShin' : 'RightShin';
     const footBone: BoneName = isLeft ? 'LeftFoot' : 'RightFoot';
-    const lx = side * (fem ? 0.104 : 0.112);
-    const legS = bulky ? 1.18 : fem ? 0.94 : 1.02;
+    const lx = side * (fem ? 0.102 : 0.110);
+    const legS = broad ? 1.12 : fem ? 0.93 : 1.0;
 
-    // Sculpted Athletic Thigh smoothly blended into Pelvis/Hips at the top
+    // Smooth Contoured Thigh with subtle trouser crease
     const thighGeo = buildSculptedLathe(
       [
-        { y: 0.48, rx: 0.064 * legS, rz: 0.068 * legS },
-        { y: 0.64, rx: 0.083 * legS, rz: 0.089 * legS, zOff: -0.006 },
-        { y: 0.79, rx: 0.095 * legS, rz: 0.099 * legS, zOff: -0.004 },
-        { y: 0.94, rx: 0.098 * legS, rz: 0.098 * legS },
+        { y: 0.48, rx: 0.062 * legS, rz: 0.066 * legS },
+        { y: 0.64, rx: 0.081 * legS, rz: 0.087 * legS, zOff: -0.005 },
+        { y: 0.79, rx: 0.094 * legS, rz: 0.098 * legS, zOff: -0.003 },
+        { y: 0.94, rx: 0.096 * legS, rz: 0.096 * legS },
       ],
       24,
       lx,
@@ -1615,46 +2117,29 @@ function addFreeFire2026Body(parts: SkinnedPart[], style: BodyStyle): void {
     );
     parts.push({ geo: thighGeo, slot: pantsSlot, bone: thighBone, boneB: 'Hips', blendStartY: 0.84, blendEndY: 0.94 });
 
-    // Optional 3D Cargo Thigh Pockets with Flap
-    if (style.hasCargoPockets) {
-      const pocket = buildBeveledPlate(0.036, 0.145, 0.115, lx + side * 0.088 * legS, 0.66, 0.006, 0.009);
-      const flap = buildBeveledPlate(0.040, 0.032, 0.118, lx + side * 0.090 * legS, 0.72, 0.006, 0.005);
-      parts.push({ geo: pocket, slot: pantsSlot, bone: thighBone });
-      parts.push({ geo: flap, slot: pantsSlot, bone: thighBone });
-    }
-
-    // Optional Tactical Drop-Leg Holster (Right Thigh) & Utility Strap Pouch (Left Thigh)
-    if (style.hasDropHolster) {
-      const strapA = buildSculptedLathe(
+    // Optional Sleek Contoured Side Thigh Holster (organic rounded shape, never boxy!)
+    if (style.hasDropHolster && !isLeft) {
+      const strap = buildSculptedLathe(
         [
-          { y: 0.67, rx: 0.091 * legS, rz: 0.096 * legS, zOff: -0.005 },
-          { y: 0.70, rx: 0.093 * legS, rz: 0.098 * legS, zOff: -0.005 },
+          { y: 0.675, rx: 0.088 * legS, rz: 0.093 * legS, zOff: -0.005 },
+          { y: 0.702, rx: 0.090 * legS, rz: 0.095 * legS, zOff: -0.005 },
         ],
-        22,
+        20,
         lx,
         0,
       );
-      parts.push({ geo: strapA, slot: 'leather', bone: thighBone });
-
-      const holster = buildBeveledPlate(
-        0.048,
-        0.135,
-        0.088,
-        lx + side * 0.094 * legS,
-        0.685,
-        -0.012,
-        0.01,
-      );
-      parts.push({ geo: holster, slot: 'leather', bone: thighBone });
+      parts.push({ geo: strap, slot: 'leather', bone: thighBone });
+      const holst = buildContouredShell(0.024, 0.062, 0.044, lx - 0.090 * legS, 0.685, -0.012, 0, 0, 0, 12);
+      parts.push({ geo: holst, slot: 'leather', bone: thighBone });
     }
 
-    // Sculpted Shin & Calf smoothly blended into Knee/Thigh
+    // Sculpted Calf & Tapered Pant Cuff
     const shinGeo = buildSculptedLathe(
       [
-        { y: 0.14, rx: 0.050 * legS, rz: 0.056 * legS },
-        { y: 0.28, rx: 0.063 * legS, rz: 0.069 * legS, zOff: 0.008 },
-        { y: 0.40, rx: 0.069 * legS, rz: 0.073 * legS, zOff: 0.004 },
-        { y: 0.52, rx: 0.065 * legS, rz: 0.069 * legS },
+        { y: 0.145, rx: 0.048 * legS, rz: 0.054 * legS },
+        { y: 0.28, rx: 0.061 * legS, rz: 0.067 * legS, zOff: 0.007 },
+        { y: 0.40, rx: 0.067 * legS, rz: 0.071 * legS, zOff: 0.004 },
+        { y: 0.52, rx: 0.063 * legS, rz: 0.067 * legS },
       ],
       24,
       lx,
@@ -1662,258 +2147,156 @@ function addFreeFire2026Body(parts: SkinnedPart[], style: BodyStyle): void {
     );
     parts.push({ geo: shinGeo, slot: pantsSlot, bone: shinBone, boneB: thighBone, blendStartY: 0.46, blendEndY: 0.525 });
 
-    // Sculpted 3D Armored Knee Pad
+    // Optional Sleek Contoured Low-Profile Knee Pad
     if (style.hasKneePads) {
-      const pad = buildBeveledPlate(0.088 * legS, 0.105 * legS, 0.045, lx, 0.495, -0.068 * legS, 0.014, -0.1, 0, 0);
+      const pad = buildContouredShell(0.042 * legS, 0.052 * legS, 0.022, lx, 0.495, -0.066 * legS, -0.08, 0, 0, 12);
       parts.push({ geo: pad, slot: 'armor', bone: shinBone });
     }
 
-    // Multi-Part High-Detail Leather Combat Boot (Grounded flush at y = 0.00!)
-    const bootShaft = buildSculptedLathe(
-      [
-        { y: 0.065, rx: 0.058 * legS, rz: 0.072 * legS, zOff: -0.01 },
-        { y: 0.175, rx: 0.061 * legS, rz: 0.067 * legS },
-        { y: 0.265, rx: 0.069 * legS, rz: 0.075 * legS, zOff: 0.003 },
-      ],
-      22,
+    // Real Sculpted Human Footwear (Sneaker / Combat Boot / Dress Shoe — grounded flush at y = 0!)
+    addRealisticFootwear(parts, {
+      side,
       lx,
-      0,
-    );
-    parts.push({ geo: bootShaft, slot: bootSlot, bone: shinBone });
-
-    // Boot Vamp / Rounded Leather Toe Box
-    const vamp = buildBeveledPlate(0.104 * legS, 0.078, 0.205, lx, 0.062, -0.048, 0.018);
-    parts.push({ geo: vamp, slot: bootSlot, bone: footBone });
-
-    // Thick Lugged Combat Outsole + Heel Block (y = 0.00 to 0.034)
-    const sole = buildBeveledPlate(0.114 * legS, 0.034, 0.236, lx, 0.017, -0.048, 0.007);
-    parts.push({ geo: sole, slot: 'armor', bone: footBone });
-
-    // Leather Ankle Buckle Strap
-    const ankleStrap = buildBeveledPlate(0.126 * legS, 0.026, 0.135, lx, 0.155, -0.008, 0.005);
-    parts.push({ geo: ankleStrap, slot: 'armor', bone: shinBone });
+      legS,
+      shinBone,
+      footBone,
+      shoeStyle,
+      bootSlot,
+      accentSole: style.accentSole,
+    });
   }
 }
 
 // ---------------------------------------------------------------------------
-// Realistic Special Forces & Tactical Layered Clothing Builders
+// Realistic Human Head Accessories (NEVER Hide the Human Face!)
 // ---------------------------------------------------------------------------
 
-/** Ops-Core FAST Ballistic Helmet + ARC Side Rails + Peltor Headset + Dual-Tube NVG + Optional Balaclava */
-function addOpsCoreFastHelmetWithNvg(parts: SkinnedPart[], opts: { balaclava?: boolean; nvg?: boolean } = {}): void {
-  // High-cut ballistic shell dome
-  const dome = new THREE.SphereGeometry(0.136, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.57);
-  dome.scale(1.01, 1.08, 1.10);
-  dome.translate(0, 1.76, 0.008);
-  dome.computeVertexNormals();
-  parts.push({ geo: dome, slot: 'armor', bone: 'Head' });
-
-  // Lower ballistic rear neck skirt
-  const rearSkirt = buildBeveledPlate(0.21, 0.08, 0.055, 0, 1.71, 0.118, 0.014, 0.18, 0, 0);
-  parts.push({ geo: rearSkirt, slot: 'armor', bone: 'Head' });
-
-  // ARC accessory side rails & Peltor ComTac ear-cups
-  for (const side of [-1, 1]) {
-    const rail = buildBeveledPlate(0.024, 0.038, 0.14, side * 0.132, 1.77, -0.005, 0.005);
-    parts.push({ geo: rail, slot: 'armor', bone: 'Head' });
-    const earCup = new THREE.CylinderGeometry(0.036, 0.036, 0.034, 16);
-    earCup.rotateZ(Math.PI * 0.5);
-    earCup.translate(side * 0.134, 1.715, 0.006);
-    earCup.computeVertexNormals();
-    parts.push({ geo: earCup, slot: 'leather', bone: 'Head' });
-  }
-  // Comms boom mic sweeping to mouth
-  const mic = buildCurvedTube(
+/** Sleek Modern Tactical Comms Headset resting cleanly over ears (100% face visible!) */
+function addTacticalHeadset(parts: SkinnedPart[], cy = 1.715): void {
+  const band = buildTaperedTube(
     [
-      [-0.134, 1.70, 0.002],
-      [-0.122, 1.675, -0.075],
-      [-0.048, 1.665, -0.126],
+      [-0.124, cy + 0.005, 0.005],
+      [-0.104, cy + 0.125, 0.0],
+      [0, cy + 0.165, -0.004],
+      [0.104, cy + 0.125, 0.0],
+      [0.124, cy + 0.005, 0.005],
     ],
-    0.006,
-    12,
+    [0.009, 0.011, 0.012, 0.011, 0.009],
+    18,
     8,
   );
-  parts.push({ geo: mic, slot: 'armor', bone: 'Head' });
-
-  if (opts.nvg !== false) {
-    // Wilcox NVG shroud & folding arm
-    const shroud = buildBeveledPlate(0.052, 0.055, 0.026, 0, 1.825, -0.132, 0.006);
-    const arm = buildBeveledPlate(0.034, 0.026, 0.072, 0, 1.805, -0.165, 0.005, 0.25, 0, 0);
-    parts.push({ geo: shroud, slot: 'armor', bone: 'Head' });
-    parts.push({ geo: arm, slot: 'armor', bone: 'Head' });
-    // Dual-tube AN/PVS-31 night vision binoculars + glowing HDR optics
-    for (const side of [-1, 1]) {
-      const tube = new THREE.CylinderGeometry(0.017, 0.019, 0.095, 16);
-      tube.rotateX(Math.PI * 0.5);
-      tube.translate(side * 0.034, 1.785, -0.185);
-      tube.computeVertexNormals();
-      parts.push({ geo: tube, slot: 'armor', bone: 'Head' });
-
-      const lens = new THREE.CylinderGeometry(0.013, 0.013, 0.01, 14);
-      lens.rotateX(Math.PI * 0.5);
-      lens.translate(side * 0.034, 1.785, -0.232);
-      lens.computeVertexNormals();
-      parts.push({ geo: lens, slot: 'emissive', bone: 'Head' });
-    }
+  parts.push({ geo: band, slot: 'armor', bone: 'Head' });
+  for (const side of [-1, 1]) {
+    const cup = buildContouredShell(0.018, 0.032, 0.030, side * 0.124, cy, 0.005, 0, 0, 0, 12);
+    parts.push({ geo: cup, slot: 'leather', bone: 'Head' });
   }
+  const mic = buildTaperedTube(
+    [
+      [-0.124, cy - 0.01, 0.0],
+      [-0.112, cy - 0.04, -0.068],
+      [-0.048, cy - 0.052, -0.116],
+    ],
+    [0.0045, 0.004, 0.0055],
+    10,
+    6,
+  );
+  parts.push({ geo: mic, slot: 'armor', bone: 'Head' });
+}
 
-  if (opts.balaclava) {
-    // Tight tactical balaclava covering jaw, nose bridge & neck (leaves eyes visible!)
-    const mask = buildSculptedLathe(
+/** Stylish Modern Backwards Streetwear Cap (full face & hair front 100% visible!) */
+function addBackwardsStreetCap(parts: SkinnedPart[]): void {
+  const crown = new THREE.SphereGeometry(0.130, 26, 16, 0, Math.PI * 2, 0, 0.48 * Math.PI);
+  crown.scale(0.98, 1.06, 1.08);
+  crown.translate(0, 1.758, 0.008);
+  crown.computeVertexNormals();
+  parts.push({ geo: crown, slot: 'armor', bone: 'Head' });
+
+  // Backwards flat brim projecting cleanly behind head (+Z)
+  const brim = buildContouredShell(0.088, 0.012, 0.065, 0, 1.775, 0.135, 0.14, 0, 0, 14);
+  parts.push({ geo: brim, slot: 'armor', bone: 'Head' });
+}
+
+/** Stylish Cyber Accent Headband (frame over hair, full human face 100% visible!) */
+function addCyberHeadband(parts: SkinnedPart[]): void {
+  const band = buildTaperedTube(
+    [
+      [-0.118, 1.73, 0.0],
+      [-0.10, 1.845, -0.01],
+      [0, 1.885, -0.015],
+      [0.10, 1.845, -0.01],
+      [0.118, 1.73, 0.0],
+    ],
+    [0.008, 0.010, 0.011, 0.010, 0.008],
+    18,
+    8,
+  );
+  parts.push({ geo: band, slot: 'armor', bone: 'Head' });
+  for (const side of [-1, 1]) {
+    const fin = buildTaperedTube(
       [
-        { y: 1.54, rx: 0.070, rz: 0.068, zOff: 0.002 },
-        { y: 1.62, rx: 0.088, rz: 0.096, zOff: -0.012 },
-        { y: 1.69, rx: 0.114, rz: 0.120, zOff: -0.014 },
-        { y: 1.725, rx: 0.112, rz: 0.116, zOff: -0.010 },
+        [side * 0.065, 1.86, 0.0],
+        [side * 0.082, 1.955, 0.025],
+        [side * 0.088, 2.025, 0.045],
       ],
-      26,
+      [0.016, 0.013, 0.006],
+      10,
+      8,
+      1.3,
+      0.55,
     );
-    parts.push({ geo: mask, slot: 'cloth', bone: 'Head' });
+    parts.push({ geo: fin, slot: 'emissive', bone: 'Head' });
   }
 }
 
-/** Realistic 3D Sculpted Ghillie Foliage Mantle, Hood & Camo Leaf Clusters */
-function addGhillieFoliageSuit(parts: SkinnedPart[]): void {
-  addOpenFrontTacticalHood(parts, 'cloth', 'armor');
-
-  // Layered 3D shoulder mantle & burlap cloak strips
+/** Realistic Natural Open-Front Ghillie Shoulder Mantle (face 100% visible!) */
+function addGhillieShoulderMantle(parts: SkinnedPart[]): void {
   const mantle = buildSculptedLathe(
     [
-      { y: 1.24, rx: 0.285, rz: 0.215, zOff: 0.018 },
-      { y: 1.38, rx: 0.270, rz: 0.195, zOff: 0.012 },
-      { y: 1.50, rx: 0.230, rz: 0.165, zOff: 0.008 },
-      { y: 1.57, rx: 0.145, rz: 0.130, zOff: 0.005 },
+      { y: 1.26, rx: 0.275, rz: 0.205, zOff: 0.016 },
+      { y: 1.39, rx: 0.260, rz: 0.188, zOff: 0.010 },
+      { y: 1.50, rx: 0.215, rz: 0.155, zOff: 0.006 },
+      { y: 1.555, rx: 0.125, rz: 0.115, zOff: 0.004 },
     ],
     26,
   );
   parts.push({ geo: mantle, slot: 'cloth', bone: 'Chest' });
 
-  // Sculpted 3D camouflage leaf/burlap tufts clustered organically around hood, shoulders & back
   const tuftCoords: Array<[number, number, number, BoneName, number]> = [
-    [-0.10, 1.87, -0.05, 'Head', 0.048],
-    [0.09, 1.88, -0.04, 'Head', 0.046],
-    [0.0, 1.91, 0.04, 'Head', 0.052],
-    [-0.14, 1.78, 0.06, 'Head', 0.050],
-    [0.14, 1.78, 0.06, 'Head', 0.050],
-    [-0.22, 1.52, -0.04, 'Chest', 0.058],
-    [0.22, 1.52, -0.04, 'Chest', 0.058],
-    [-0.16, 1.46, 0.14, 'Chest', 0.062],
-    [0.16, 1.46, 0.14, 'Chest', 0.062],
-    [0.0, 1.42, 0.18, 'Chest', 0.066],
-    [-0.12, 1.30, 0.17, 'Chest', 0.060],
-    [0.12, 1.30, 0.17, 'Chest', 0.060],
-    [0.0, 1.22, 0.17, 'Spine', 0.058],
-    [-0.26, 1.38, 0.02, 'RightUpperArm', 0.052],
-    [0.26, 1.38, 0.02, 'LeftUpperArm', 0.052],
+    [-0.21, 1.50, -0.03, 'Chest', 0.046],
+    [0.21, 1.50, -0.03, 'Chest', 0.046],
+    [-0.15, 1.45, 0.13, 'Chest', 0.052],
+    [0.15, 1.45, 0.13, 'Chest', 0.052],
+    [0.0, 1.40, 0.16, 'Chest', 0.056],
+    [-0.12, 1.29, 0.15, 'Chest', 0.050],
+    [0.12, 1.29, 0.15, 'Chest', 0.050],
   ];
   for (let i = 0; i < tuftCoords.length; i++) {
     const [tx, ty, tz, bone, r] = tuftCoords[i];
-    const tuft = new THREE.IcosahedronGeometry(r, 1);
-    tuft.scale(1.25, 0.72, 1.15);
-    tuft.rotateY(i * 0.9);
-    tuft.rotateZ((i % 2 === 0 ? 1 : -1) * 0.35);
-    tuft.translate(tx, ty, tz);
-    tuft.computeVertexNormals();
-    parts.push({ geo: tuft, slot: i % 3 === 0 ? 'armor' : 'cloth', bone });
+    const tuft = buildContouredShell(r * 1.2, r * 0.65, r, tx, ty, tz, 0.2, i * 0.8, (i % 2 ? 1 : -1) * 0.3, 10);
+    parts.push({ geo: tuft, slot: i % 2 === 0 ? 'armor' : 'cloth', bone });
   }
 }
 
-/** Heavy Juggernaut Composite Armor + Blast Collar + Armored Helmet with Ballistic Visor */
-function addHeavyJuggernautArmor(parts: SkinnedPart[]): void {
-  // Heavy blast-protective neck gorget / collar
-  const blastCollar = buildSculptedLathe(
-    [
-      { y: 1.49, rx: 0.215, rz: 0.175, zOff: 0.005 },
-      { y: 1.56, rx: 0.185, rz: 0.155, zOff: 0.004 },
-      { y: 1.62, rx: 0.155, rz: 0.140, zOff: 0.002 },
-    ],
-    24,
-  );
-  parts.push({ geo: blastCollar, slot: 'armor', bone: 'Chest' });
-
-  // Multi-tier reinforced ballistic chest & groin protector
-  const upperChest = buildBeveledPlate(0.34, 0.20, 0.085, 0, 1.38, -0.155, 0.018, 0.12, 0, 0);
-  const lowerAb = buildBeveledPlate(0.27, 0.14, 0.065, 0, 1.18, -0.152, 0.014);
-  const groinGuard = buildBeveledPlate(0.17, 0.14, 0.048, 0, 0.96, -0.135, 0.012, -0.08, 0, 0);
-  const backPack = buildBeveledPlate(0.30, 0.34, 0.11, 0, 1.34, 0.165, 0.018);
-  parts.push({ geo: upperChest, slot: 'armor', bone: 'Chest' });
-  parts.push({ geo: lowerAb, slot: 'armor', bone: 'Spine' });
-  parts.push({ geo: groinGuard, slot: 'armor', bone: 'Hips' });
-  parts.push({ geo: backPack, slot: 'armor', bone: 'Chest' });
-
-  // Heavy Altyn / K6-3 Juggernaut Helmet with armored face shield & glowing ballistic slit
-  const helm = new THREE.SphereGeometry(0.148, 28, 20);
-  helm.scale(1.02, 1.08, 1.12);
-  helm.translate(0, 1.745, 0.006);
-  helm.computeVertexNormals();
-  parts.push({ geo: helm, slot: 'armor', bone: 'Head' });
-
-  const faceShield = buildBeveledPlate(0.21, 0.17, 0.065, 0, 1.72, -0.128, 0.016);
-  const visorSlit = buildBeveledPlate(0.155, 0.038, 0.022, 0, 1.752, -0.158, 0.005);
-  parts.push({ geo: faceShield, slot: 'armor', bone: 'Head' });
-  parts.push({ geo: visorSlit, slot: 'emissive', bone: 'Head' });
-}
-
-/** Aviation Combat Pilot HGU-55 Flight Helmet + Mirrored Visor + Oxygen Mask & Survival Harness */
-function addCombatPilotGear(parts: SkinnedPart[]): void {
-  // Flight Helmet Shell
-  const shell = new THREE.SphereGeometry(0.142, 28, 20);
-  shell.scale(1.03, 1.08, 1.12);
-  shell.translate(0, 1.745, 0.008);
-  shell.computeVertexNormals();
-  parts.push({ geo: shell, slot: 'armor', bone: 'Head' });
-
-  // Curved reflective aviation sun visor housing + tinted visor shield
-  const visorHousing = buildBeveledPlate(0.21, 0.06, 0.09, 0, 1.83, -0.075, 0.016);
-  const visorLens = new THREE.SphereGeometry(0.132, 24, 16, Math.PI * 1.18, Math.PI * 0.64, Math.PI * 0.30, Math.PI * 0.28);
-  visorLens.translate(0, 1.74, -0.024);
-  visorLens.computeVertexNormals();
-  parts.push({ geo: visorHousing, slot: 'armor', bone: 'Head' });
-  parts.push({ geo: visorLens, slot: 'emissive', bone: 'Head' });
-
-  // Fighter Pilot Oxygen Mask & Corrugated Breathing Hose
-  const oxyMask = buildBeveledPlate(0.095, 0.092, 0.075, 0, 1.665, -0.138, 0.018, 0.18, 0, 0);
-  const hose = buildCurvedTube(
-    [
-      [0, 1.64, -0.165],
-      [0.045, 1.56, -0.165],
-      [0.095, 1.47, -0.148],
-      [0.09, 1.38, -0.135],
-    ],
-    0.015,
-    16,
-    10,
-  );
-  parts.push({ geo: oxyMask, slot: 'leather', bone: 'Head' });
-  parts.push({ geo: hose, slot: 'leather', bone: 'Head', boneB: 'Chest', blendStartY: 1.40, blendEndY: 1.58 });
-
-  // Parachute / G-Suit Survival Harness Straps across Chest & Shoulders
-  for (const side of [-1, 1]) {
-    const harness = buildCurvedTube(
-      [
-        [side * 0.09, 1.06, -0.125],
-        [side * 0.115, 1.32, -0.135],
-        [side * 0.11, 1.52, -0.02],
-        [side * 0.10, 1.32, 0.125],
-        [side * 0.085, 1.06, 0.115],
-      ],
-      0.018,
-      20,
-      8,
-    );
-    parts.push({ geo: harness, slot: 'leather', bone: 'Chest', boneB: 'Spine', blendStartY: 1.08, blendEndY: 1.32 });
-  }
-  const chestBuckle = buildBeveledPlate(0.18, 0.042, 0.028, 0, 1.32, -0.142, 0.006);
-  parts.push({ geo: chestBuckle, slot: 'armor', bone: 'Chest' });
+/** Helper to assemble a complete Realistic Human Head (Skull + 3D Glossy Eyes + 3D Ears + Hair) */
+function addFullRealisticHumanHead(
+  parts: SkinnedPart[],
+  opts: { isFemale?: boolean; hair: HairStyle; scale?: number },
+): void {
+  const s = opts.scale ?? 1.0;
+  parts.push({ geo: buildSculptedHumanHead({ isFemale: opts.isFemale, scale: s }), slot: 'skin', bone: 'Head' });
+  addRealisticHumanEyes(parts, { isFemale: opts.isFemale, scale: s });
+  addSculptedEars(parts, 1.715, opts.isFemale ? 0.92 * s : s);
+  addSculptedHair(parts, opts.hair);
 }
 
 // ---------------------------------------------------------------------------
-// 15 Realistic & Next-Gen Hero Recipes (10 Original Upgraded + 5 New Realistic Tactical)
+// 15 Next-Gen Realistic Human Hero Recipes (100% Real Human Faces, Hands, Feet & Clothes!)
 // ---------------------------------------------------------------------------
 interface HeroRecipe {
   slug: string;
   label: string;
   skinTex: () => THREE.DataTexture;
+  eyeTex: () => THREE.DataTexture;
   clothTex: () => THREE.DataTexture;
   armorTex: () => THREE.DataTexture;
   hairTex: () => THREE.DataTexture;
@@ -1927,20 +2310,584 @@ interface HeroRecipe {
 }
 
 const HERO_RECIPES: HeroRecipe[] = [
-  // =========================================================================
-  // 1. AGENTE TÓXICO — Free Fire 2026 Elite Bio-Hazard Commando
-  // =========================================================================
+  // 1. PILOTO COMBATE / SENTINELA / OPERADOR — Handsome Human Operator in Tactical Bomber & Sneakers
+  {
+    slug: 'piloto_combate',
+    label: 'Sentinela Elite',
+    skinTex: () =>
+      buildFaceSkinTexture({
+        skinHex: 0xd8a280,
+        eyeHex: 0x3b82f6,
+        browHex: 0x241c17,
+        lipHex: 0xa66b5c,
+        stubble: true,
+      }),
+    eyeTex: () => buildRealisticEyeTexture(0x2d6da8),
+    clothTex: () =>
+      buildTacticalClothTexture({
+        primaryHex: 0x1c2430,
+        secondaryHex: 0x111722,
+        accentHex: 0x22d3ee,
+        isDenim: false,
+      }),
+    armorTex: () =>
+      buildArmorTexture({
+        baseHex: 0x232d3b,
+        trimHex: 0x0f172a,
+        accentHex: 0x22d3ee,
+        carbon: true,
+      }),
+    hairTex: () => buildHairTexture(0x1f1916, 0x52453d),
+    leatherTex: () => buildLeatherTexture(0x1d1a1a, 0x94a3b8),
+    accentHex: 0x22d3ee,
+    emissiveIntensity: 1.9,
+    armorMetalness: 0.42,
+    armorRoughness: 0.36,
+    clothRoughness: 0.68,
+    build: (parts) => {
+      addRealisticHumanBody(parts, {
+        athleticBuild: 'athletic',
+        outfit: 'bomber_jacket',
+        torsoSlot: 'cloth',
+        pantsSlot: 'cloth',
+        bootSlot: 'leather',
+        gloveStyle: 'fingerless_tactical',
+        shoeStyle: 'combat_boot',
+        rolledSleeves: true,
+        hasDropHolster: true,
+        hasKneePads: true,
+      });
+      addFullRealisticHumanHead(parts, { isFemale: false, hair: 'undercut_swept' });
+    },
+  },
+
+  // 2. SOMBRA URBANA — Modern Streetwear Hero (Red/Black Hoodie + High-Top Sneakers + Backwards Cap!)
+  {
+    slug: 'sombra_urbana',
+    label: 'Sombra Urbana',
+    skinTex: () =>
+      buildFaceSkinTexture({
+        skinHex: 0xdca785,
+        eyeHex: 0x4b3621,
+        browHex: 0x1a1718,
+        lipHex: 0xa5695b,
+        stubble: true,
+      }),
+    eyeTex: () => buildRealisticEyeTexture(0x523724),
+    clothTex: () =>
+      buildTacticalClothTexture({
+        primaryHex: 0x181a22,
+        secondaryHex: 0x7f1d1d,
+        accentHex: 0xef4444,
+      }),
+    armorTex: () =>
+      buildArmorTexture({
+        baseHex: 0xb91c1c,
+        trimHex: 0x18181b,
+        accentHex: 0xf8fafc,
+        carbon: false,
+      }),
+    hairTex: () => buildHairTexture(0x181618, 0x403b3f),
+    leatherTex: () => buildLeatherTexture(0x18181b, 0xef4444),
+    accentHex: 0xef4444,
+    emissiveIntensity: 1.8,
+    armorMetalness: 0.24,
+    armorRoughness: 0.42,
+    clothRoughness: 0.76,
+    build: (parts) => {
+      addRealisticHumanBody(parts, {
+        athleticBuild: 'athletic',
+        outfit: 'street_hoodie',
+        torsoSlot: 'cloth',
+        pantsSlot: 'cloth',
+        bootSlot: 'leather',
+        gloveStyle: 'fingerless_tactical',
+        shoeStyle: 'sneaker',
+        rolledSleeves: true,
+        hasSlingBag: true,
+        hasHoodDown: true,
+      });
+      addFullRealisticHumanHead(parts, { isFemale: false, hair: 'street_wavy' });
+      addBackwardsStreetCap(parts);
+    },
+  },
+
+  // 3. AGENTE TERNO — Tailored Executive Human Agent (White Blazer, Crimson Tie, Bare Real 5-Finger Hands!)
+  {
+    slug: 'agente_terno',
+    label: 'Agente Executivo',
+    skinTex: () =>
+      buildFaceSkinTexture({
+        skinHex: 0xdfa987,
+        eyeHex: 0x3b4d5e,
+        browHex: 0x1d1f24,
+        lipHex: 0xa86b5c,
+        stubble: true,
+      }),
+    eyeTex: () => buildRealisticEyeTexture(0x475c70),
+    clothTex: () =>
+      buildTacticalClothTexture({
+        primaryHex: 0xeff3f8,
+        secondaryHex: 0xcbd5e1,
+        accentHex: 0xdc2626,
+        isSuit: true,
+      }),
+    armorTex: () =>
+      buildArmorTexture({
+        baseHex: 0x161a22,
+        trimHex: 0x0f172a,
+        accentHex: 0xef4444,
+      }),
+    hairTex: () => buildHairTexture(0x1c1c22, 0x525766),
+    leatherTex: () => buildLeatherTexture(0x1a1716, 0x64748b),
+    accentHex: 0xdc2626,
+    emissiveIntensity: 1.1,
+    armorMetalness: 0.36,
+    armorRoughness: 0.32,
+    clothRoughness: 0.66,
+    build: (parts) => {
+      addRealisticHumanBody(parts, {
+        athleticBuild: 'athletic',
+        outfit: 'tailored_suit',
+        torsoSlot: 'cloth',
+        pantsSlot: 'cloth',
+        bootSlot: 'leather',
+        gloveStyle: 'bare_skin',
+        shoeStyle: 'dress_shoe',
+      });
+      addFullRealisticHumanHead(parts, { isFemale: false, hair: 'executive_part' });
+    },
+  },
+
+  // 4. LOBO ALFA / KAEL / RANGER — Rugged Human Commando (Real Human Face, Leather Jacket, Bare/Fingerless Hands!)
+  {
+    slug: 'lobo_alfa',
+    label: 'Kael Vanguarda',
+    skinTex: () =>
+      buildFaceSkinTexture({
+        skinHex: 0xd49c7a,
+        eyeHex: 0x8b5a2b,
+        browHex: 0x261d17,
+        lipHex: 0x9e6353,
+        beard: true,
+        scar: true,
+      }),
+    eyeTex: () => buildRealisticEyeTexture(0x8c5c2e),
+    clothTex: () =>
+      buildTacticalClothTexture({
+        primaryHex: 0x2b332c,
+        secondaryHex: 0x1e241f,
+        accentHex: 0xd97706,
+        isDenim: true,
+      }),
+    armorTex: () =>
+      buildArmorTexture({
+        baseHex: 0x272a2f,
+        trimHex: 0x181a1e,
+        accentHex: 0xf59e0b,
+        carbon: true,
+      }),
+    hairTex: () => buildHairTexture(0x281e17, 0x665040),
+    leatherTex: () => buildLeatherTexture(0x3b261c, 0xd6d3d1),
+    accentHex: 0xf59e0b,
+    emissiveIntensity: 1.5,
+    armorMetalness: 0.38,
+    armorRoughness: 0.40,
+    clothRoughness: 0.72,
+    build: (parts) => {
+      addRealisticHumanBody(parts, {
+        athleticBuild: 'broad',
+        outfit: 'bomber_jacket',
+        torsoSlot: 'leather',
+        pantsSlot: 'cloth',
+        bootSlot: 'leather',
+        gloveStyle: 'fingerless_tactical',
+        shoeStyle: 'combat_boot',
+        rolledSleeves: true,
+        hasDropHolster: true,
+      });
+      addFullRealisticHumanHead(parts, { isFemale: false, hair: 'modern_fade' });
+    },
+  },
+
+  // 5. JENNY COMANDANTE / LUNA — Realistic Female Tactical Commander (Ponytail, Beret, Leather Field Jacket!)
+  {
+    slug: 'jenny_comandante',
+    label: 'Jenny Comandante',
+    skinTex: () =>
+      buildFaceSkinTexture({
+        skinHex: 0xe6b493,
+        eyeHex: 0x3b82f6,
+        browHex: 0x3b2618,
+        lipHex: 0xc86b6a,
+        isFemale: true,
+      }),
+    eyeTex: () => buildRealisticEyeTexture(0x3a7bd5),
+    clothTex: () =>
+      buildTacticalClothTexture({
+        primaryHex: 0x4b382a,
+        secondaryHex: 0x2d241e,
+        accentHex: 0xf59e0b,
+        isLeather: true,
+      }),
+    armorTex: () =>
+      buildArmorTexture({
+        baseHex: 0x2c302b,
+        trimHex: 0xd97706,
+        accentHex: 0xfbbf24,
+      }),
+    hairTex: () => buildHairTexture(0x3a2416, 0x8f5e38),
+    leatherTex: () => buildLeatherTexture(0x3d241b, 0xfbbf24),
+    accentHex: 0xfbbf24,
+    emissiveIntensity: 1.6,
+    armorMetalness: 0.45,
+    armorRoughness: 0.36,
+    clothRoughness: 0.58,
+    build: (parts) => {
+      addRealisticHumanBody(parts, {
+        isFemale: true,
+        outfit: 'bomber_jacket',
+        torsoSlot: 'cloth',
+        pantsSlot: 'cloth',
+        bootSlot: 'leather',
+        gloveStyle: 'fingerless_tactical',
+        shoeStyle: 'combat_boot',
+        rolledSleeves: true,
+        hasDropHolster: true,
+      });
+      addFullRealisticHumanHead(parts, { isFemale: true, hair: 'ponytail_swept' });
+      // Slanted commander beret resting cleanly on crown (face 100% visible!)
+      const beret = new THREE.SphereGeometry(0.135, 24, 16);
+      beret.scale(1.10, 0.48, 1.06);
+      beret.rotateZ(0.28);
+      beret.rotateX(-0.08);
+      beret.translate(-0.02, 1.845, 0.008);
+      beret.computeVertexNormals();
+      parts.push({ geo: beret, slot: 'cloth', bone: 'Head' });
+    },
+  },
+
+  // 6. JENNY FROTA ESTELAR — Realistic Female Captain (Sleek Bun, Crimson Jacket, Modern Sneakers!)
+  {
+    slug: 'jenny_estelar',
+    label: 'Jenny Estelar',
+    skinTex: () =>
+      buildFaceSkinTexture({
+        skinHex: 0xf0c5a8,
+        eyeHex: 0x06b6d4,
+        browHex: 0x211d26,
+        lipHex: 0xd15068,
+        isFemale: true,
+      }),
+    eyeTex: () => buildRealisticEyeTexture(0x1697b8),
+    clothTex: () =>
+      buildTacticalClothTexture({
+        primaryHex: 0x881d30,
+        secondaryHex: 0x1e2230,
+        accentHex: 0x38bdf8,
+        isLeather: true,
+      }),
+    armorTex: () =>
+      buildArmorTexture({
+        baseHex: 0x242a3a,
+        trimHex: 0xe2e8f0,
+        accentHex: 0x38bdf8,
+        carbon: true,
+      }),
+    hairTex: () => buildHairTexture(0x161822, 0x4b5575),
+    leatherTex: () => buildLeatherTexture(0x1c1e26, 0x38bdf8),
+    accentHex: 0x38bdf8,
+    emissiveIntensity: 1.9,
+    armorMetalness: 0.48,
+    armorRoughness: 0.30,
+    clothRoughness: 0.50,
+    build: (parts) => {
+      addRealisticHumanBody(parts, {
+        isFemale: true,
+        outfit: 'athleisure_recon',
+        torsoSlot: 'cloth',
+        pantsSlot: 'armor',
+        bootSlot: 'leather',
+        gloveStyle: 'bare_skin',
+        shoeStyle: 'sneaker',
+        rolledSleeves: true,
+        hasTacticalVest: true,
+      });
+      addFullRealisticHumanHead(parts, { isFemale: true, hair: 'bun_commander' });
+    },
+  },
+
+  // 7. JENNY CORSÁRIA — Realistic Female Specialist (Platinum Layered Waves, Long Tactical Leather Coat!)
+  {
+    slug: 'jenny_corsaria',
+    label: 'Jenny Corsária',
+    skinTex: () =>
+      buildFaceSkinTexture({
+        skinHex: 0xefd1bd,
+        eyeHex: 0x8b5cf6,
+        browHex: 0x5c6475,
+        lipHex: 0xbc4f6e,
+        isFemale: true,
+        scar: true,
+      }),
+    eyeTex: () => buildRealisticEyeTexture(0x7c55c7),
+    clothTex: () =>
+      buildTacticalClothTexture({
+        primaryHex: 0x2b1d3d,
+        secondaryHex: 0x172432,
+        accentHex: 0xc084fc,
+        isLeather: true,
+      }),
+    armorTex: () =>
+      buildArmorTexture({
+        baseHex: 0x2e3748,
+        trimHex: 0x1e1b2e,
+        accentHex: 0xc084fc,
+      }),
+    hairTex: () => buildHairTexture(0xdbe2ee, 0xffffff),
+    leatherTex: () => buildLeatherTexture(0x21192b, 0xc084fc),
+    accentHex: 0xc084fc,
+    emissiveIntensity: 1.8,
+    armorMetalness: 0.46,
+    armorRoughness: 0.32,
+    clothRoughness: 0.54,
+    build: (parts) => {
+      addRealisticHumanBody(parts, {
+        isFemale: true,
+        outfit: 'trench_coat',
+        torsoSlot: 'cloth',
+        pantsSlot: 'leather',
+        bootSlot: 'leather',
+        gloveStyle: 'fingerless_tactical',
+        shoeStyle: 'combat_boot',
+        rolledSleeves: true,
+        hasDropHolster: true,
+      });
+      addFullRealisticHumanHead(parts, { isFemale: true, hair: 'corsair_layered' });
+    },
+  },
+
+  // 8. COELHA CYBER / ZARA — Realistic Young Female Street-Cyber Heroine (Real Face, Bob Hair, Hoodie & Sneakers!)
+  {
+    slug: 'coelha_cyber',
+    label: 'Luna Cyber',
+    skinTex: () =>
+      buildFaceSkinTexture({
+        skinHex: 0xf4d2bc,
+        eyeHex: 0x38bdf8,
+        browHex: 0x2b2e3a,
+        lipHex: 0xd97487,
+        isFemale: true,
+        freckles: true,
+      }),
+    eyeTex: () => buildRealisticEyeTexture(0x2ea7e0),
+    clothTex: () =>
+      buildTacticalClothTexture({
+        primaryHex: 0xe6edf6,
+        secondaryHex: 0x1e293b,
+        accentHex: 0x38bdf8,
+      }),
+    armorTex: () =>
+      buildArmorTexture({
+        baseHex: 0x1e293b,
+        trimHex: 0xe2e8f0,
+        accentHex: 0x38bdf8,
+      }),
+    hairTex: () => buildHairTexture(0x262938, 0x60a5fa),
+    leatherTex: () => buildLeatherTexture(0x1e293b, 0x38bdf8),
+    accentHex: 0x38bdf8,
+    emissiveIntensity: 2.0,
+    armorMetalness: 0.36,
+    armorRoughness: 0.32,
+    clothRoughness: 0.64,
+    build: (parts) => {
+      addRealisticHumanBody(parts, {
+        isFemale: true,
+        outfit: 'street_hoodie',
+        torsoSlot: 'cloth',
+        pantsSlot: 'armor',
+        bootSlot: 'cloth',
+        gloveStyle: 'bare_skin',
+        shoeStyle: 'sneaker',
+        rolledSleeves: true,
+        hasHoodDown: true,
+        accentSole: true,
+      });
+      addFullRealisticHumanHead(parts, { isFemale: true, hair: 'bob_tactical' });
+      addCyberHeadband(parts);
+    },
+  },
+
+  // 9. AGENTE URBANA — Realistic Female Field Agent (Biker Leather Jacket, Rolled Sleeves, Combat Boots!)
+  {
+    slug: 'agente_urbana',
+    label: 'Valkíria Urbana',
+    skinTex: () =>
+      buildFaceSkinTexture({
+        skinHex: 0xe2af90,
+        eyeHex: 0x10b981,
+        browHex: 0x2c1d17,
+        lipHex: 0xbe5f68,
+        isFemale: true,
+      }),
+    eyeTex: () => buildRealisticEyeTexture(0x228b6b),
+    clothTex: () =>
+      buildTacticalClothTexture({
+        primaryHex: 0x242c38,
+        secondaryHex: 0x171d26,
+        accentHex: 0xf43f5e,
+        isDenim: true,
+      }),
+    armorTex: () =>
+      buildArmorTexture({
+        baseHex: 0x1f2530,
+        trimHex: 0x334155,
+        accentHex: 0xf43f5e,
+        carbon: true,
+      }),
+    hairTex: () => buildHairTexture(0x2a1a14, 0x704636),
+    leatherTex: () => buildLeatherTexture(0x231a18, 0xf43f5e),
+    accentHex: 0xf43f5e,
+    emissiveIntensity: 1.7,
+    armorMetalness: 0.40,
+    armorRoughness: 0.38,
+    clothRoughness: 0.68,
+    build: (parts) => {
+      addRealisticHumanBody(parts, {
+        isFemale: true,
+        outfit: 'bomber_jacket',
+        torsoSlot: 'leather',
+        pantsSlot: 'cloth',
+        bootSlot: 'leather',
+        gloveStyle: 'fingerless_tactical',
+        shoeStyle: 'combat_boot',
+        rolledSleeves: true,
+        hasDropHolster: true,
+        hasKneePads: true,
+      });
+      addFullRealisticHumanHead(parts, { isFemale: true, hair: 'ponytail_swept' });
+      addTacticalHeadset(parts, 1.715);
+    },
+  },
+
+  // 10. SWAT BOPE — Realistic Brazilian Special Forces Human Commander (Full Face Visible, Trimmed Beard, Headset!)
+  {
+    slug: 'swat_bope',
+    label: 'Capitão BOPE',
+    skinTex: () =>
+      buildFaceSkinTexture({
+        skinHex: 0xcf9b78,
+        eyeHex: 0x3f2e21,
+        browHex: 0x1a1715,
+        lipHex: 0x9b6454,
+        beard: true,
+      }),
+    eyeTex: () => buildRealisticEyeTexture(0x4a3321),
+    clothTex: () =>
+      buildTacticalClothTexture({
+        primaryHex: 0x181c22,
+        secondaryHex: 0x101318,
+        accentHex: 0xf59e0b,
+      }),
+    armorTex: () =>
+      buildArmorTexture({
+        baseHex: 0x222831,
+        trimHex: 0x11151b,
+        accentHex: 0x22c55e,
+        carbon: true,
+      }),
+    hairTex: () => buildHairTexture(0x181718, 0x3f3c3a),
+    leatherTex: () => buildLeatherTexture(0x171413, 0x64748b),
+    accentHex: 0x22c55e,
+    emissiveIntensity: 1.8,
+    armorMetalness: 0.36,
+    armorRoughness: 0.44,
+    clothRoughness: 0.74,
+    build: (parts) => {
+      addRealisticHumanBody(parts, {
+        athleticBuild: 'broad',
+        outfit: 'tactical_field',
+        torsoSlot: 'cloth',
+        pantsSlot: 'cloth',
+        bootSlot: 'leather',
+        gloveStyle: 'fingerless_tactical',
+        shoeStyle: 'combat_boot',
+        rolledSleeves: true,
+        hasTacticalVest: true,
+        hasDropHolster: true,
+        hasKneePads: true,
+      });
+      addFullRealisticHumanHead(parts, { isFemale: false, hair: 'buzz_tactical' });
+      addTacticalHeadset(parts, 1.715);
+    },
+  },
+
+  // 11. SNIPER GHILLIE — Realistic Recon Human Marksman (Real Face Visible, Natural Foliage Shoulder Mantle!)
+  {
+    slug: 'sniper_ghillie',
+    label: 'Espectro Ghillie',
+    skinTex: () =>
+      buildFaceSkinTexture({
+        skinHex: 0xcb9774,
+        eyeHex: 0x4b6333,
+        browHex: 0x26231c,
+        lipHex: 0x915d4e,
+        stubble: true,
+        warPaintHex: 0x3b4d29,
+      }),
+    eyeTex: () => buildRealisticEyeTexture(0x4c6b35),
+    clothTex: () =>
+      buildTacticalClothTexture({
+        primaryHex: 0x374727,
+        secondaryHex: 0x26331b,
+        accentHex: 0x84cc16,
+        camo: true,
+      }),
+    armorTex: () =>
+      buildArmorTexture({
+        baseHex: 0x485633,
+        trimHex: 0x2b331e,
+        accentHex: 0x84cc16,
+      }),
+    hairTex: () => buildHairTexture(0x2d271e, 0x5c513e),
+    leatherTex: () => buildLeatherTexture(0x3a2e22, 0x84cc16),
+    accentHex: 0x84cc16,
+    emissiveIntensity: 1.5,
+    armorMetalness: 0.20,
+    armorRoughness: 0.68,
+    clothRoughness: 0.82,
+    build: (parts) => {
+      addRealisticHumanBody(parts, {
+        athleticBuild: 'athletic',
+        outfit: 'tactical_field',
+        torsoSlot: 'cloth',
+        pantsSlot: 'cloth',
+        bootSlot: 'leather',
+        gloveStyle: 'fingerless_tactical',
+        shoeStyle: 'combat_boot',
+        rolledSleeves: true,
+        hasTacticalVest: true,
+        hasDropHolster: true,
+        hasKneePads: true,
+      });
+      addFullRealisticHumanHead(parts, { isFemale: false, hair: 'modern_fade' });
+      addGhillieShoulderMantle(parts);
+    },
+  },
+
+  // 12. AGENTE TÓXICO — Realistic Bio-Ops Human Specialist (Full Face Visible, Olive/Lime Street Tactical Jacket!)
   {
     slug: 'agente_toxico',
     label: 'Agente Tóxico',
     skinTex: () =>
       buildFaceSkinTexture({
-        skinHex: 0xc89a7a,
-        eyeHex: 0xa3e635,
-        browHex: 0x262920,
-        lipHex: 0x8c5b4a,
+        skinHex: 0xd29e7d,
+        eyeHex: 0x65a30d,
+        browHex: 0x22241e,
+        lipHex: 0x996252,
         stubble: true,
       }),
+    eyeTex: () => buildRealisticEyeTexture(0x4d8c22),
     clothTex: () =>
       buildTacticalClothTexture({
         primaryHex: 0x1e2c22,
@@ -1956,1146 +2903,185 @@ const HERO_RECIPES: HeroRecipe[] = [
         accentHex: 0xa3e635,
         carbon: true,
       }),
-    hairTex: () => buildHairTexture(0x1f2420),
-    accentHex: 0x9ef01a,
-    emissiveIntensity: 2.6,
-    armorMetalness: 0.76,
-    armorRoughness: 0.28,
-    clothRoughness: 0.68,
-    build: (parts) => {
-      addFreeFire2026Body(parts, {
-        torsoSlot: 'cloth',
-        pantsSlot: 'cloth',
-        gloveSlot: 'armor',
-        bootSlot: 'armor',
-        hasPlateCarrier: true,
-        hasTacticalBelt: true,
-        hasDropHolster: true,
-        hasKneePads: true,
-        hasShoulderPauldrons: true,
-        hasWristHud: true,
-        jacketHem: true,
-      });
-
-      // Sculpted Head inside OPEN-FRONT hood (face & goggles 100% visible!)
-      parts.push({ geo: buildSculptedHumanHead({ isFemale: false }), slot: 'skin', bone: 'Head' });
-      addOpenFrontTacticalHood(parts, 'cloth', 'emissive');
-
-      // High-Detail 3D Dual-Filter Tactical Respirator Gas Mask (lower face)
-      const maskHousing = buildBeveledPlate(0.112, 0.088, 0.095, 0, 1.665, -0.102, 0.02);
-      parts.push({ geo: maskHousing, slot: 'armor', bone: 'Head' });
-
-      // Front intake valve grille
-      const snout = new THREE.CylinderGeometry(0.026, 0.032, 0.042, 16);
-      snout.rotateX(Math.PI * 0.5);
-      snout.translate(0, 1.66, -0.155);
-      snout.computeVertexNormals();
-      parts.push({ geo: snout, slot: 'armor', bone: 'Head' });
-
-      // Twin angled side carbon-filter canisters with glowing bio-rings
-      for (const side of [-1, 1]) {
-        const canister = new THREE.CylinderGeometry(0.036, 0.036, 0.056, 18);
-        canister.rotateZ(side * 0.45);
-        canister.rotateX(Math.PI * 0.45);
-        canister.translate(side * 0.072, 1.655, -0.118);
-        canister.computeVertexNormals();
-        parts.push({ geo: canister, slot: 'armor', bone: 'Head' });
-
-        const ring = new THREE.TorusGeometry(0.033, 0.006, 8, 18);
-        ring.rotateY(side * 0.48);
-        ring.translate(side * 0.085, 1.65, -0.136);
-        parts.push({ geo: ring, slot: 'emissive', bone: 'Head' });
-      }
-
-      // Beveled Gunmetal Goggle Frame + Glowing HDR Toxic-Lime Lenses!
-      const goggleFrame = buildBeveledPlate(0.172, 0.068, 0.052, 0, 1.742, -0.112, 0.012);
-      parts.push({ geo: goggleFrame, slot: 'armor', bone: 'Head' });
-      for (const side of [-1, 1]) {
-        const lens = buildBeveledPlate(0.062, 0.044, 0.018, side * 0.042, 1.742, -0.136, 0.006, 0, side * -0.18, 0);
-        parts.push({ geo: lens, slot: 'emissive', bone: 'Head' });
-      }
-
-      // Dorsal Bio-Hazard Pressurized Tank Backpack + Corrugated Breather Hoses
-      const packBase = buildBeveledPlate(0.24, 0.30, 0.11, 0, 1.32, 0.175, 0.02);
-      parts.push({ geo: packBase, slot: 'armor', bone: 'Chest' });
-      for (const side of [-1, 1]) {
-        const tank = new THREE.CylinderGeometry(0.044, 0.044, 0.25, 18);
-        tank.translate(side * 0.062, 1.33, 0.228);
-        tank.computeVertexNormals();
-        parts.push({ geo: tank, slot: 'armor', bone: 'Chest' });
-
-        // Glowing liquid-bio glass gauge tube inside tank
-        const glowTube = new THREE.CylinderGeometry(0.022, 0.022, 0.19, 14);
-        glowTube.translate(side * 0.062, 1.33, 0.258);
-        glowTube.computeVertexNormals();
-        parts.push({ geo: glowTube, slot: 'emissive', bone: 'Chest' });
-
-        // Curved hose from chest/mask over shoulder to dorsal bio-tank
-        const hose = buildCurvedTube(
-          [
-            [side * 0.068, 1.63, -0.10],
-            [side * 0.135, 1.56, -0.04],
-            [side * 0.145, 1.52, 0.11],
-            [side * 0.075, 1.44, 0.21],
-          ],
-          0.013,
-          18,
-          8,
-        );
-        parts.push({ geo: hose, slot: 'armor', bone: 'Chest' });
-
-        // Neon Bio-Energy Stripes on Forearms & Shin Armor
-        const armStrip = buildBeveledPlate(0.014, 0.12, 0.014, side * 0.285, 1.03, -0.02, 0.003);
-        parts.push({ geo: armStrip, slot: 'emissive', bone: side === 1 ? 'LeftForearm' : 'RightForearm' });
-        const shinStrip = buildBeveledPlate(0.018, 0.14, 0.016, side * 0.112, 0.34, -0.072, 0.003);
-        parts.push({ geo: shinStrip, slot: 'emissive', bone: side === 1 ? 'LeftShin' : 'RightShin' });
-      }
-    },
-  },
-
-  // =========================================================================
-  // 2. COELHA CYBER — Free Fire 2026 Cyber-Recon Evo Heroine
-  // =========================================================================
-  {
-    slug: 'coelha_cyber',
-    label: 'Coelha Cyber',
-    skinTex: () =>
-      buildFaceSkinTexture({
-        skinHex: 0xf4d2bc,
-        eyeHex: 0x38bdf8,
-        browHex: 0x2a2e3a,
-        lipHex: 0xd97386,
-        isFemale: true,
-      }),
-    clothTex: () =>
-      buildTacticalClothTexture({
-        primaryHex: 0x172030,
-        secondaryHex: 0x26344a,
-        accentHex: 0x38bdf8,
-        isLeather: true,
-      }),
-    armorTex: () =>
-      buildArmorTexture({
-        baseHex: 0xe6eef8,
-        trimHex: 0x1e293b,
-        accentHex: 0x38bdf8,
-        carbon: false,
-      }),
-    hairTex: () => buildHairTexture(0xdbeafe, 0x38bdf8),
-    accentHex: 0x38bdf8,
-    emissiveIntensity: 2.6,
-    armorMetalness: 0.68,
-    armorRoughness: 0.20,
-    clothRoughness: 0.42,
-    build: (parts) => {
-      addFreeFire2026Body(parts, {
-        isFemale: true,
-        torsoSlot: 'cloth',
-        pantsSlot: 'cloth',
-        armSlot: 'cloth',
-        gloveSlot: 'armor',
-        bootSlot: 'armor',
-        hasPlateCarrier: true,
-        hasTacticalBelt: true,
-        hasKneePads: true,
-        hasShoulderPauldrons: true,
-        hasWristHud: true,
-        openCollar: true,
-      });
-
-      // Sleek Pearl-White Cyber-Bunny Armored Helmet (curved aero shell + glowing cyan visor!)
-      const helmet = buildSculptedHumanHead({ isFemale: true, scale: 1.07 });
-      parts.push({ geo: helmet, slot: 'armor', bone: 'Head' });
-
-      // Curved Panoramic Neon-Cyan Cyber Visor across face
-      const visor = new THREE.SphereGeometry(0.132, 26, 16, 1.15 * Math.PI, 0.70 * Math.PI, 0.34 * Math.PI, 0.28 * Math.PI);
-      visor.scale(0.95, 1.08, 1.04);
-      visor.translate(0, 1.735, -0.012);
-      visor.computeVertexNormals();
-      parts.push({ geo: visor, slot: 'emissive', bone: 'Head' });
-
-      // Iconic Articulated Sculpted Cyber-Bunny Ear Fins (armored shell + glowing cyan inner core!)
-      for (const side of [-1, 1]) {
-        const earOuter = buildBeveledPlate(0.056, 0.29, 0.036, side * 0.072, 1.98, 0.03, 0.012, -0.22, side * 0.14, side * -0.15);
-        const earGlow = buildBeveledPlate(0.022, 0.22, 0.018, side * 0.072, 1.98, 0.012, 0.005, -0.22, side * 0.14, side * -0.15);
-        parts.push({ geo: earOuter, slot: 'armor', bone: 'Head' });
-        parts.push({ geo: earGlow, slot: 'emissive', bone: 'Head' });
-
-        // Sleek armored thigh plates & cyber heel fins
-        const thighPlate = buildBeveledPlate(0.055, 0.17, 0.095, side * 0.168, 0.72, -0.01, 0.012);
-        parts.push({ geo: thighPlate, slot: 'armor', bone: side === 1 ? 'LeftThigh' : 'RightThigh' });
-      }
-
-      // Twin Dorsal Cyber Jet-Thrusters with glowing cyan rings
-      for (const side of [-1, 1]) {
-        const pod = buildBeveledPlate(0.072, 0.22, 0.088, side * 0.075, 1.35, 0.165, 0.015, 0.12, 0, side * -0.08);
-        parts.push({ geo: pod, slot: 'armor', bone: 'Chest' });
-        const ring = new THREE.TorusGeometry(0.028, 0.007, 8, 16);
-        ring.rotateX(Math.PI * 0.5);
-        ring.translate(side * 0.078, 1.23, 0.175);
-        parts.push({ geo: ring, slot: 'emissive', bone: 'Chest' });
-      }
-    },
-  },
-
-  // =========================================================================
-  // 3. TITÃ MECH — Free Fire 2026 Heavy Vanguard Exosuit Titan
-  // =========================================================================
-  {
-    slug: 'tita_mech',
-    label: 'Titã Mech',
-    skinTex: () => buildArmorTexture({ baseHex: 0x3b4454, trimHex: 0x1e2430, accentHex: 0xf59e0b }),
-    clothTex: () =>
-      buildTacticalClothTexture({
-        primaryHex: 0x1e2530,
-        secondaryHex: 0x12161e,
-        accentHex: 0xf59e0b,
-        hazardStripes: true,
-      }),
-    armorTex: () =>
-      buildArmorTexture({
-        baseHex: 0x4b5563,
-        trimHex: 0x1f2937,
-        accentHex: 0xf97316,
-        carbon: false,
-      }),
-    hairTex: () => buildHairTexture(0x27272a),
-    accentHex: 0xf97316,
-    emissiveIntensity: 2.7,
-    armorMetalness: 0.86,
-    armorRoughness: 0.24,
-    clothRoughness: 0.52,
-    build: (parts) => {
-      addFreeFire2026Body(parts, {
-        bulky: true,
-        torsoSlot: 'armor',
-        pantsSlot: 'armor',
-        armSlot: 'armor',
-        gloveSlot: 'armor',
-        bootSlot: 'armor',
-        hasPlateCarrier: true,
-        hasTacticalBelt: true,
-        hasKneePads: true,
-        hasShoulderPauldrons: true,
-      });
-
-      // Heavy Angular Vanguard Mech Helmet + Glowing Amber Optical T-Visor
-      const helm = buildBeveledPlate(0.225, 0.255, 0.245, 0, 1.745, 0.0, 0.036);
-      parts.push({ geo: helm, slot: 'armor', bone: 'Head' });
-      const crest = buildBeveledPlate(0.056, 0.068, 0.22, 0, 1.875, 0.015, 0.012);
-      parts.push({ geo: crest, slot: 'armor', bone: 'Head' });
-      const visorH = buildBeveledPlate(0.165, 0.044, 0.032, 0, 1.755, -0.118, 0.008);
-      const visorV = buildBeveledPlate(0.036, 0.088, 0.030, 0, 1.715, -0.120, 0.006);
-      parts.push({ geo: visorH, slot: 'emissive', bone: 'Head' });
-      parts.push({ geo: visorV, slot: 'emissive', bone: 'Head' });
-
-      // Heavy Reactor Core on Chest + Oversized Armored Shoulder Shields + Dorsal Thruster Pack
-      const reactorRing = new THREE.TorusGeometry(0.052, 0.014, 10, 20);
-      reactorRing.translate(0, 1.34, -0.185);
-      parts.push({ geo: reactorRing, slot: 'armor', bone: 'Chest' });
-      const reactorCore = new THREE.CylinderGeometry(0.038, 0.038, 0.024, 18);
-      reactorCore.rotateX(Math.PI * 0.5);
-      reactorCore.translate(0, 1.34, -0.186);
-      parts.push({ geo: reactorCore, slot: 'emissive', bone: 'Chest' });
-
-      for (const side of [-1, 1]) {
-        const heavyShield = buildBeveledPlate(0.15, 0.19, 0.18, side * 0.325, 1.48, 0.0, 0.022, 0, 0, side * -0.22);
-        parts.push({ geo: heavyShield, slot: 'armor', bone: side === 1 ? 'LeftUpperArm' : 'RightUpperArm' });
-        const shoulderStrip = buildBeveledPlate(0.02, 0.12, 0.024, side * 0.398, 1.49, -0.05, 0.004);
-        parts.push({ geo: shoulderStrip, slot: 'emissive', bone: side === 1 ? 'LeftUpperArm' : 'RightUpperArm' });
-      }
-      const reactorPack = buildBeveledPlate(0.28, 0.34, 0.14, 0, 1.35, 0.195, 0.024);
-      parts.push({ geo: reactorPack, slot: 'armor', bone: 'Chest' });
-    },
-  },
-
-  // =========================================================================
-  // 4. SOMBRA URBANA — Free Fire 2026 Street-Tech Phantom Assassin
-  // =========================================================================
-  {
-    slug: 'sombra_urbana',
-    label: 'Sombra Urbana',
-    skinTex: () =>
-      buildFaceSkinTexture({
-        skinHex: 0xd9a684,
-        eyeHex: 0x38bdf8,
-        browHex: 0x161822,
-        lipHex: 0xa46c5c,
-        warPaintHex: 0x22d3ee,
-      }),
-    clothTex: () =>
-      buildTacticalClothTexture({
-        primaryHex: 0x1a1d2b,
-        secondaryHex: 0x2a2f46,
-        accentHex: 0x22d3ee,
-        camo: false,
-      }),
-    armorTex: () =>
-      buildArmorTexture({
-        baseHex: 0x181c28,
-        trimHex: 0x312e81,
-        accentHex: 0x22d3ee,
-        carbon: true,
-      }),
-    hairTex: () => buildHairTexture(0x141824, 0x38bdf8),
-    accentHex: 0x22d3ee,
-    emissiveIntensity: 2.5,
-    armorMetalness: 0.65,
-    armorRoughness: 0.30,
-    clothRoughness: 0.74,
-    build: (parts) => {
-      addFreeFire2026Body(parts, {
-        torsoSlot: 'cloth',
-        pantsSlot: 'cloth',
-        gloveSlot: 'armor',
-        bootSlot: 'armor',
-        hasTacticalBelt: true,
-        hasDropHolster: true,
-        hasKneePads: true,
-        hasWristHud: true,
-        jacketHem: true,
-        openCollar: true,
-      });
-
-      // Realistic sculpted head + dynamic spiky street-tech hair + lower tactical half-mask!
-      parts.push({ geo: buildSculptedHumanHead({ isFemale: false }), slot: 'skin', bone: 'Head' });
-      addSculptedEars(parts);
-      addSculptedHair(parts, 'street_spiky');
-
-      // Sculpted Stealth Half-Mask over nose/mouth with glowing cyan vent
-      const halfMask = buildBeveledPlate(0.118, 0.082, 0.072, 0, 1.668, -0.095, 0.02);
-      parts.push({ geo: halfMask, slot: 'armor', bone: 'Head' });
-      const vent = buildBeveledPlate(0.056, 0.014, 0.014, 0, 1.665, -0.132, 0.003);
-      parts.push({ geo: vent, slot: 'emissive', bone: 'Head' });
-
-      // Diagonal Techwear Cross-Chest Sling Bag & Glowing Cyber Strap
-      const slingStrap = buildCurvedTube(
-        [
-          [-0.145, 1.49, -0.06],
-          [-0.03, 1.32, -0.145],
-          [0.125, 1.10, -0.115],
-          [0.165, 1.12, 0.04],
-          [0.05, 1.32, 0.145],
-          [-0.145, 1.49, 0.05],
-        ],
-        0.020,
-        24,
-        8,
-      );
-      parts.push({ geo: slingStrap, slot: 'armor', bone: 'Chest' });
-      const chestBag = buildBeveledPlate(0.14, 0.10, 0.052, -0.02, 1.29, -0.152, 0.014, 0, 0, -0.35);
-      parts.push({ geo: chestBag, slot: 'armor', bone: 'Chest' });
-      const bagGlow = buildBeveledPlate(0.09, 0.014, 0.012, -0.02, 1.29, -0.178, 0.003, 0, 0, -0.35);
-      parts.push({ geo: bagGlow, slot: 'emissive', bone: 'Chest' });
-
-      // Glowing Neon Sneaker Sole Trim
-      for (const side of [-1, 1]) {
-        const soleGlow = buildBeveledPlate(0.118, 0.010, 0.24, side * 0.112, 0.022, -0.048, 0.003);
-        parts.push({ geo: soleGlow, slot: 'emissive', bone: side === 1 ? 'LeftFoot' : 'RightFoot' });
-      }
-    },
-  },
-
-  // =========================================================================
-  // 5. LOBO ALFA — Free Fire 2026 Cyber-Predator Dire Wolf Warrior
-  // =========================================================================
-  {
-    slug: 'lobo_alfa',
-    label: 'Lobo Alfa',
-    skinTex: () =>
-      buildFaceSkinTexture({
-        skinHex: 0x626c7c,
-        eyeHex: 0xf59e0b,
-        browHex: 0x262c36,
-        lipHex: 0x1e222a,
-        wolfFace: true,
-        furSecondaryHex: 0xd8e0ec,
-      }),
-    clothTex: () =>
-      buildTacticalClothTexture({
-        primaryHex: 0x241d22,
-        secondaryHex: 0x451a24,
-        accentHex: 0xef4444,
-        isLeather: true,
-      }),
-    armorTex: () =>
-      buildArmorTexture({
-        baseHex: 0x2b303c,
-        trimHex: 0x7f1d1d,
-        accentHex: 0xf59e0b,
-        carbon: true,
-      }),
-    hairTex: () => buildHairTexture(0x64748b, 0xe2e8f0),
-    accentHex: 0xf59e0b,
-    emissiveIntensity: 2.5,
-    armorMetalness: 0.72,
-    armorRoughness: 0.30,
-    clothRoughness: 0.62,
-    build: (parts) => {
-      addFreeFire2026Body(parts, {
-        bulky: true,
-        torsoSlot: 'cloth',
-        pantsSlot: 'cloth',
-        gloveSlot: 'armor',
-        bootSlot: 'armor',
-        hasPlateCarrier: true,
-        hasTacticalBelt: true,
-        hasDropHolster: true,
-        hasKneePads: true,
-        hasShoulderPauldrons: true,
-      });
-
-      // Sculpted Dire Wolf Head (elongated contoured muzzle + ears + glowing predator eyes + fur mane!)
-      const wolfHead = buildSculptedHumanHead({ isFemale: false, scale: 1.06 });
-      parts.push({ geo: wolfHead, slot: 'skin', bone: 'Head' });
-
-      // Contoured Lupine Snout / Muzzle
-      const snout = buildSculptedLathe(
-        [
-          { y: -0.02, rx: 0.062, rz: 0.056 },
-          { y: 0.05, rx: 0.048, rz: 0.044 },
-          { y: 0.11, rx: 0.032, rz: 0.028 },
-        ],
-        18,
-      );
-      snout.rotateX(-Math.PI * 0.5);
-      snout.translate(0, 1.69, -0.095);
-      snout.computeVertexNormals();
-      parts.push({ geo: snout, slot: 'skin', bone: 'Head' });
-
-      // Glowing HDR Amber Wolf Eyes
-      for (const side of [-1, 1]) {
-        const eye = new THREE.SphereGeometry(0.015, 12, 10);
-        eye.scale(1.3, 0.75, 0.6);
-        eye.translate(side * 0.046, 1.745, -0.116);
-        parts.push({ geo: eye, slot: 'emissive', bone: 'Head' });
-
-        // Sharp Swept Dire Wolf Ears
-        const ear = new THREE.ConeGeometry(0.044, 0.145, 14);
-        ear.rotateX(-0.18);
-        ear.rotateZ(side * -0.26);
-        ear.translate(side * 0.082, 1.89, 0.015);
-        ear.computeVertexNormals();
-        parts.push({ geo: ear, slot: 'hair', bone: 'Head' });
-      }
-
-      // Layered Sculpted Wolf Fur Shoulder Mantle / Mane
-      const mane = new THREE.TorusGeometry(0.165, 0.052, 12, 24);
-      mane.rotateX(Math.PI * 0.46);
-      mane.scale(1.18, 0.85, 1.0);
-      mane.translate(0, 1.54, 0.01);
-      mane.computeVertexNormals();
-      parts.push({ geo: mane, slot: 'hair', bone: 'Chest' });
-
-      // Retractable Glowing Energy Claws on Both Gauntlets
-      for (const side of [-1, 1]) {
-        const handBone: BoneName = side === 1 ? 'LeftHand' : 'RightHand';
-        for (const cz of [-0.025, 0, 0.025]) {
-          const claw = buildBeveledPlate(0.008, 0.065, 0.010, side * 0.275, 0.84, cz - 0.02, 0.002);
-          parts.push({ geo: claw, slot: 'emissive', bone: handBone });
-        }
-      }
-    },
-  },
-
-  // =========================================================================
-  // 6. ANDROID CHAPPIE — Free Fire 2026 Next-Gen Tactical Combat Android
-  // =========================================================================
-  {
-    slug: 'android_chappie',
-    label: 'Android Chappie',
-    skinTex: () => buildArmorTexture({ baseHex: 0xdce4ee, trimHex: 0x334155, accentHex: 0x0ea5e9 }),
-    clothTex: () =>
-      buildTacticalClothTexture({
-        primaryHex: 0x263140,
-        secondaryHex: 0x161d28,
-        accentHex: 0x0ea5e9,
-      }),
-    armorTex: () =>
-      buildArmorTexture({
-        baseHex: 0xcbd5e1,
-        trimHex: 0x1e293b,
-        accentHex: 0x38bdf8,
-        carbon: false,
-      }),
-    hairTex: () => buildHairTexture(0x334155),
-    accentHex: 0x38bdf8,
-    emissiveIntensity: 2.8,
-    armorMetalness: 0.84,
-    armorRoughness: 0.22,
-    clothRoughness: 0.48,
-    build: (parts) => {
-      addFreeFire2026Body(parts, {
-        torsoSlot: 'armor',
-        pantsSlot: 'cloth',
-        armSlot: 'armor',
-        gloveSlot: 'armor',
-        bootSlot: 'armor',
-        hasPlateCarrier: true,
-        hasTacticalBelt: true,
-        hasKneePads: true,
-        hasShoulderPauldrons: true,
-        hasWristHud: true,
-      });
-
-      // Sleek Sculpted Combat Android Head + Central Glowing Blue Camera Optic + Twin Antenna Ears
-      const headShell = buildBeveledPlate(0.185, 0.215, 0.215, 0, 1.74, 0, 0.036);
-      parts.push({ geo: headShell, slot: 'armor', bone: 'Head' });
-      const faceplate = buildBeveledPlate(0.142, 0.118, 0.036, 0, 1.745, -0.104, 0.014);
-      parts.push({ geo: faceplate, slot: 'cloth', bone: 'Head' });
-
-      // Glowing HDR Blue Optical Eye Strip + Central Camera Lens
-      const eyeBar = buildBeveledPlate(0.112, 0.026, 0.018, 0, 1.755, -0.122, 0.005);
-      parts.push({ geo: eyeBar, slot: 'emissive', bone: 'Head' });
-      const optic = new THREE.CylinderGeometry(0.022, 0.022, 0.024, 18);
-      optic.rotateX(Math.PI * 0.5);
-      optic.translate(0, 1.755, -0.124);
-      parts.push({ geo: optic, slot: 'emissive', bone: 'Head' });
-
-      // Signature Angled Mechanical Antenna Ears
-      for (const side of [-1, 1]) {
-        const earBase = buildBeveledPlate(0.038, 0.165, 0.056, side * 0.112, 1.835, 0.015, 0.008, -0.25, 0, side * -0.18);
-        parts.push({ geo: earBase, slot: 'armor', bone: 'Head' });
-        const earTip = buildBeveledPlate(0.016, 0.085, 0.022, side * 0.126, 1.865, -0.005, 0.003, -0.25, 0, side * -0.18);
-        parts.push({ geo: earTip, slot: 'emissive', bone: 'Head' });
-      }
-    },
-  },
-
-  // =========================================================================
-  // 7. JENNY COMANDANTE — Free Fire 2026 Special-Ops Female Commander
-  // =========================================================================
-  {
-    slug: 'jenny_comandante',
-    label: 'Jenny Comandante',
-    skinTex: () =>
-      buildFaceSkinTexture({
-        skinHex: 0xe6b593,
-        eyeHex: 0x3b82f6,
-        browHex: 0x3b2618,
-        lipHex: 0xc96c6b,
-        isFemale: true,
-      }),
-    clothTex: () =>
-      buildTacticalClothTexture({
-        primaryHex: 0x4b382a,
-        secondaryHex: 0x2c251f,
-        accentHex: 0xf59e0b,
-        isLeather: true,
-      }),
-    armorTex: () =>
-      buildArmorTexture({
-        baseHex: 0x2d322c,
-        trimHex: 0xd97706,
-        accentHex: 0xfbbf24,
-        carbon: false,
-      }),
-    hairTex: () => buildHairTexture(0x3a2416, 0x8b5a34),
-    accentHex: 0xfbbf24,
-    emissiveIntensity: 1.9,
-    armorMetalness: 0.62,
-    armorRoughness: 0.34,
-    clothRoughness: 0.56,
-    build: (parts) => {
-      addFreeFire2026Body(parts, {
-        isFemale: true,
-        torsoSlot: 'cloth',
-        pantsSlot: 'cloth',
-        gloveSlot: 'armor',
-        bootSlot: 'armor',
-        hasNeckSkin: true,
-        hasPlateCarrier: true,
-        hasTacticalBelt: true,
-        hasDropHolster: true,
-        hasKneePads: true,
-        hasWristHud: true,
-        jacketHem: true,
-        openCollar: true,
-      });
-
-      // Sculpted Realistic Female Face + Ponytail + Slanted Special-Ops Beret!
-      parts.push({ geo: buildSculptedHumanHead({ isFemale: true }), slot: 'skin', bone: 'Head' });
-      addSculptedEars(parts, 1.715, 0.94);
-      addSculptedHair(parts, 'ponytail_swept');
-
-      // Slanted Tactical Commander Beret with Gold Badge Pin
-      const beret = new THREE.SphereGeometry(0.138, 26, 18);
-      beret.scale(1.12, 0.52, 1.08);
-      beret.rotateZ(0.28);
-      beret.rotateX(-0.08);
-      beret.translate(-0.022, 1.845, 0.005);
-      beret.computeVertexNormals();
-      parts.push({ geo: beret, slot: 'cloth', bone: 'Head' });
-
-      const badge = buildBeveledPlate(0.032, 0.032, 0.012, 0.048, 1.84, -0.122, 0.004, 0, -0.32, 0);
-      parts.push({ geo: badge, slot: 'emissive', bone: 'Head' });
-    },
-  },
-
-  // =========================================================================
-  // 8. JENNY FROTA ESTELAR — Free Fire 2026 Crimson Cyber-Captain Heroine
-  // =========================================================================
-  {
-    slug: 'jenny_estelar',
-    label: 'Jenny Frota Estelar',
-    skinTex: () =>
-      buildFaceSkinTexture({
-        skinHex: 0xf0c4a6,
-        eyeHex: 0x06b6d4,
-        browHex: 0x1e1b24,
-        lipHex: 0xd14d63,
-        isFemale: true,
-      }),
-    clothTex: () =>
-      buildTacticalClothTexture({
-        primaryHex: 0x7f1d2d,
-        secondaryHex: 0x1e2230,
-        accentHex: 0x38bdf8,
-        isLeather: true,
-      }),
-    armorTex: () =>
-      buildArmorTexture({
-        baseHex: 0x262c3d,
-        trimHex: 0xe2e8f0,
-        accentHex: 0x38bdf8,
-        carbon: true,
-      }),
-    hairTex: () => buildHairTexture(0x141622, 0x38bdf8),
-    accentHex: 0x38bdf8,
-    emissiveIntensity: 2.4,
-    armorMetalness: 0.74,
-    armorRoughness: 0.24,
-    clothRoughness: 0.46,
-    build: (parts) => {
-      addFreeFire2026Body(parts, {
-        isFemale: true,
-        torsoSlot: 'cloth',
-        pantsSlot: 'cloth',
-        gloveSlot: 'armor',
-        bootSlot: 'armor',
-        hasNeckSkin: true,
-        hasPlateCarrier: true,
-        hasTacticalBelt: true,
-        hasDropHolster: true,
-        hasKneePads: true,
-        hasShoulderPauldrons: true,
-        hasWristHud: true,
-        openCollar: true,
-      });
-
-      parts.push({ geo: buildSculptedHumanHead({ isFemale: true }), slot: 'skin', bone: 'Head' });
-      addSculptedEars(parts, 1.715, 0.94);
-      addSculptedHair(parts, 'bun_commander');
-
-      // Glowing Star-Fleet Collar Piping + Tactical Comm-Earpiece
-      const collarGlow = buildCurvedTube(
-        [
-          [-0.082, 1.53, -0.078],
-          [-0.102, 1.58, -0.02],
-          [0.0, 1.62, 0.092],
-          [0.102, 1.58, -0.02],
-          [0.082, 1.53, -0.078],
-        ],
-        0.007,
-        20,
-        8,
-      );
-      parts.push({ geo: collarGlow, slot: 'emissive', bone: 'Chest' });
-
-      const commMic = buildCurvedTube(
-        [
-          [0.108, 1.71, 0.005],
-          [0.102, 1.69, -0.06],
-          [0.055, 1.675, -0.108],
-        ],
-        0.005,
-        12,
-        6,
-      );
-      parts.push({ geo: commMic, slot: 'armor', bone: 'Head' });
-    },
-  },
-
-  // =========================================================================
-  // 9. JENNY CORSÁRIA — Free Fire 2026 Platinum-Haired Shadow Corsair
-  // =========================================================================
-  {
-    slug: 'jenny_corsaria',
-    label: 'Jenny Corsária',
-    skinTex: () =>
-      buildFaceSkinTexture({
-        skinHex: 0xedd0bc,
-        eyeHex: 0xa855f7,
-        browHex: 0x64748b,
-        lipHex: 0xb84a6c,
-        isFemale: true,
-        eyepatch: true,
-        scar: true,
-      }),
-    clothTex: () =>
-      buildTacticalClothTexture({
-        primaryHex: 0x2b1d3d,
-        secondaryHex: 0x162b38,
-        accentHex: 0xc084fc,
-        isLeather: true,
-      }),
-    armorTex: () =>
-      buildArmorTexture({
-        baseHex: 0x334155,
-        trimHex: 0x1e1b2e,
-        accentHex: 0xc084fc,
-        carbon: false,
-      }),
-    hairTex: () => buildHairTexture(0xdbe2ee, 0xffffff),
-    accentHex: 0xc084fc,
-    emissiveIntensity: 2.3,
-    armorMetalness: 0.78,
-    armorRoughness: 0.26,
-    clothRoughness: 0.50,
-    build: (parts) => {
-      addFreeFire2026Body(parts, {
-        isFemale: true,
-        torsoSlot: 'cloth',
-        pantsSlot: 'cloth',
-        gloveSlot: 'armor',
-        bootSlot: 'armor',
-        hasNeckSkin: true,
-        hasTacticalBelt: true,
-        hasDropHolster: true,
-        hasKneePads: true,
-        hasWristHud: true,
-        jacketHem: true,
-        openCollar: true,
-      });
-
-      parts.push({ geo: buildSculptedHumanHead({ isFemale: true }), slot: 'skin', bone: 'Head' });
-      addSculptedEars(parts, 1.715, 0.94);
-      addSculptedHair(parts, 'corsair_layered');
-
-      // 3D Cyber-Eyepatch over Left Eye with Glowing Violet Optic Lens
-      const patch = buildBeveledPlate(0.052, 0.042, 0.018, 0.042, 1.74, -0.118, 0.006, 0, -0.25, 0);
-      parts.push({ geo: patch, slot: 'armor', bone: 'Head' });
-      const patchLens = new THREE.SphereGeometry(0.011, 10, 8);
-      patchLens.translate(0.044, 1.74, -0.128);
-      parts.push({ geo: patchLens, slot: 'emissive', bone: 'Head' });
-
-      // Asymmetric Metallic Corsair Pauldron (Left Shoulder) + Cross-Chest Bandolier
-      const leftPauld = buildBeveledPlate(0.11, 0.13, 0.13, 0.245, 1.46, 0, 0.016, 0, 0, -0.26);
-      parts.push({ geo: leftPauld, slot: 'armor', bone: 'LeftUpperArm' });
-      const bandolier = buildCurvedTube(
-        [
-          [0.14, 1.50, -0.06],
-          [0.02, 1.32, -0.14],
-          [-0.12, 1.08, -0.11],
-          [-0.14, 1.12, 0.08],
-          [0.02, 1.34, 0.14],
-          [0.14, 1.50, 0.05],
-        ],
-        0.019,
-        22,
-        8,
-      );
-      parts.push({ geo: bandolier, slot: 'armor', bone: 'Chest' });
-    },
-  },
-
-  // =========================================================================
-  // 10. AGENTE TERNO BRANCO — Free Fire 2026 Executive Hitman in Tailored Suit
-  // =========================================================================
-  {
-    slug: 'agente_terno',
-    label: 'Agente Terno Branco',
-    skinTex: () =>
-      buildFaceSkinTexture({
-        skinHex: 0xdca785,
-        eyeHex: 0x334155,
-        browHex: 0x1e2026,
-        lipHex: 0xa66b5c,
-        stubble: true,
-      }),
-    clothTex: () =>
-      buildTacticalClothTexture({
-        primaryHex: 0xeef2f7,
-        secondaryHex: 0xcbd5e1,
-        accentHex: 0xdc2626,
-        isSuit: true,
-      }),
-    armorTex: () =>
-      buildArmorTexture({
-        baseHex: 0x181c24,
-        trimHex: 0x0f172a,
-        accentHex: 0xef4444,
-        carbon: false,
-      }),
-    hairTex: () => buildHairTexture(0x1a1c22, 0x475569),
-    accentHex: 0xef4444,
-    emissiveIntensity: 1.8,
-    armorMetalness: 0.68,
-    armorRoughness: 0.24,
-    clothRoughness: 0.66,
-    build: (parts) => {
-      addFreeFire2026Body(parts, {
-        torsoSlot: 'cloth',
-        pantsSlot: 'cloth',
-        armSlot: 'cloth',
-        gloveSlot: 'armor',
-        bootSlot: 'armor',
-        hasNeckSkin: true,
-        hasTacticalBelt: true,
-        jacketHem: true,
-      });
-
-      parts.push({ geo: buildSculptedHumanHead({ isFemale: false }), slot: 'skin', bone: 'Head' });
-      addSculptedEars(parts);
-      addSculptedHair(parts, 'executive_part');
-
-      // Sleek Executive Tactical Sunglasses
-      for (const side of [-1, 1]) {
-        const lens = buildBeveledPlate(0.056, 0.032, 0.012, side * 0.042, 1.742, -0.126, 0.004, 0, side * -0.16, 0);
-        parts.push({ geo: lens, slot: 'armor', bone: 'Head' });
-      }
-      parts.push({ geo: buildBeveledPlate(0.032, 0.008, 0.010, 0, 1.746, -0.130, 0.002), slot: 'armor', bone: 'Head' });
-
-      // Sculpted Dark Shirt V-Insert + 3D Blazer Notched Lapels + Crimson Silk Tie
-      const shirtV = buildBeveledPlate(0.088, 0.21, 0.022, 0, 1.41, -0.132, 0.006);
-      parts.push({ geo: shirtV, slot: 'armor', bone: 'Chest' });
-
-      for (const side of [-1, 1]) {
-        const lapel = buildBeveledPlate(0.052, 0.24, 0.024, side * 0.058, 1.38, -0.138, 0.007, 0.06, side * -0.15, side * -0.22);
-        parts.push({ geo: lapel, slot: 'cloth', bone: 'Chest' });
-      }
-      const tie = buildBeveledPlate(0.028, 0.24, 0.016, 0, 1.36, -0.145, 0.004);
-      parts.push({ geo: tie, slot: 'emissive', bone: 'Chest' });
-      const tiePin = buildBeveledPlate(0.034, 0.008, 0.014, 0, 1.35, -0.154, 0.002);
-      parts.push({ geo: tiePin, slot: 'armor', bone: 'Chest' });
-    },
-  },
-
-  // =========================================================================
-  // 11. CAPITÃO BOPE — Realistic Special Forces SWAT/BOPE Tactical Operator
-  // =========================================================================
-  {
-    slug: 'swat_bope',
-    label: 'Capitão BOPE',
-    skinTex: () =>
-      buildFaceSkinTexture({
-        skinHex: 0xcf9c7a,
-        eyeHex: 0x3f2e21,
-        browHex: 0x1b1917,
-        lipHex: 0x9c6556,
-        stubble: true,
-      }),
-    clothTex: () =>
-      buildTacticalClothTexture({
-        primaryHex: 0x181c22,
-        secondaryHex: 0x101318,
-        accentHex: 0xf59e0b,
-        camo: false,
-      }),
-    armorTex: () =>
-      buildArmorTexture({
-        baseHex: 0x222831,
-        trimHex: 0x11151b,
-        accentHex: 0xeab308,
-        carbon: true,
-      }),
-    hairTex: () => buildHairTexture(0x18181b),
-    leatherTex: () => buildLeatherTexture(0x171413, 0x64748b),
-    accentHex: 0x22c55e,
-    emissiveIntensity: 2.4,
-    armorMetalness: 0.42,
-    armorRoughness: 0.44,
-    clothRoughness: 0.74,
-    build: (parts) => {
-      addFreeFire2026Body(parts, {
-        torsoSlot: 'cloth',
-        pantsSlot: 'cloth',
-        gloveSlot: 'leather',
-        bootSlot: 'leather',
-        beltSlot: 'leather',
-        hasPlateCarrier: true,
-        hasTacticalBelt: true,
-        hasDropHolster: true,
-        hasKneePads: true,
-        hasCargoPockets: true,
-        hasWristHud: false,
-        jacketHem: true,
-        openCollar: true,
-      });
-
-      parts.push({ geo: buildSculptedHumanHead({ isFemale: false }), slot: 'skin', bone: 'Head' });
-      addSculptedEars(parts);
-      addOpsCoreFastHelmetWithNvg(parts, { balaclava: true, nvg: true });
-
-      // Tactical shoulder radio & antenna on left chest rig
-      const radio = buildBeveledPlate(0.052, 0.12, 0.036, 0.11, 1.38, -0.148, 0.006);
-      const ant = new THREE.CylinderGeometry(0.004, 0.005, 0.24, 8);
-      ant.translate(0.125, 1.54, -0.145);
-      ant.computeVertexNormals();
-      parts.push({ geo: radio, slot: 'armor', bone: 'Chest' });
-      parts.push({ geo: ant, slot: 'armor', bone: 'Chest' });
-    },
-  },
-
-  // =========================================================================
-  // 12. ESPECTRO GHILLIE — Realistic 3D Foliage Sniper Recon Operator
-  // =========================================================================
-  {
-    slug: 'sniper_ghillie',
-    label: 'Espectro Ghillie',
-    skinTex: () =>
-      buildFaceSkinTexture({
-        skinHex: 0xc99674,
-        eyeHex: 0x3b4d2b,
-        browHex: 0x26241d,
-        lipHex: 0x8f5d4e,
-        stubble: true,
-      }),
-    clothTex: () =>
-      buildTacticalClothTexture({
-        primaryHex: 0x374727,
-        secondaryHex: 0x26331b,
-        accentHex: 0x65a30d,
-        camo: true,
-      }),
-    armorTex: () =>
-      buildArmorTexture({
-        baseHex: 0x485633,
-        trimHex: 0x2b331e,
-        accentHex: 0x84cc16,
-        carbon: false,
-      }),
-    hairTex: () => buildHairTexture(0x2d2a20),
-    leatherTex: () => buildLeatherTexture(0x3a2e22, 0x78716c),
+    hairTex: () => buildHairTexture(0x1f221e, 0x4a5548),
+    leatherTex: () => buildLeatherTexture(0x1b211c, 0x84cc16),
     accentHex: 0x84cc16,
     emissiveIntensity: 1.9,
-    armorMetalness: 0.18,
-    armorRoughness: 0.72,
-    clothRoughness: 0.84,
-    build: (parts) => {
-      addFreeFire2026Body(parts, {
-        torsoSlot: 'cloth',
-        pantsSlot: 'cloth',
-        gloveSlot: 'leather',
-        bootSlot: 'leather',
-        beltSlot: 'leather',
-        hasPlateCarrier: true,
-        hasTacticalBelt: true,
-        hasDropHolster: true,
-        hasKneePads: true,
-        hasCargoPockets: true,
-        jacketHem: true,
-      });
-
-      parts.push({ geo: buildSculptedHumanHead({ isFemale: false }), slot: 'skin', bone: 'Head' });
-      addGhillieFoliageSuit(parts);
-
-      // Sniper tactical eye-wear & face veil
-      const veil = buildSculptedLathe(
-        [
-          { y: 1.56, rx: 0.08, rz: 0.078, zOff: -0.005 },
-          { y: 1.68, rx: 0.114, rz: 0.118, zOff: -0.015 },
-        ],
-        22,
-      );
-      parts.push({ geo: veil, slot: 'cloth', bone: 'Head' });
-      for (const side of [-1, 1]) {
-        const lens = buildBeveledPlate(0.052, 0.032, 0.014, side * 0.04, 1.742, -0.128, 0.004, 0, side * -0.16, 0);
-        parts.push({ geo: lens, slot: 'armor', bone: 'Head' });
-      }
-    },
-  },
-
-  // =========================================================================
-  // 13. VALKÍRIA URBANA — Realistic Female Tactical Field Operator
-  // =========================================================================
-  {
-    slug: 'agente_urbana',
-    label: 'Valkíria Urbana',
-    skinTex: () =>
-      buildFaceSkinTexture({
-        skinHex: 0xe3b193,
-        eyeHex: 0x0ea5e9,
-        browHex: 0x2b1d17,
-        lipHex: 0xb95f66,
-      }),
-    clothTex: () =>
-      buildTacticalClothTexture({
-        primaryHex: 0x28323e,
-        secondaryHex: 0x1a212b,
-        accentHex: 0x38bdf8,
-        camo: false,
-      }),
-    armorTex: () =>
-      buildArmorTexture({
-        baseHex: 0x1f2530,
-        trimHex: 0x334155,
-        accentHex: 0x38bdf8,
-        carbon: true,
-      }),
-    hairTex: () => buildHairTexture(0x281914, 0x6b4232),
-    leatherTex: () => buildLeatherTexture(0x2c1d18, 0xa8a29e),
-    accentHex: 0x38bdf8,
-    emissiveIntensity: 2.1,
-    armorMetalness: 0.48,
+    armorMetalness: 0.42,
     armorRoughness: 0.36,
-    clothRoughness: 0.66,
+    clothRoughness: 0.70,
     build: (parts) => {
-      addFreeFire2026Body(parts, {
-        isFemale: true,
+      addRealisticHumanBody(parts, {
+        athleticBuild: 'athletic',
+        outfit: 'street_hoodie',
         torsoSlot: 'cloth',
         pantsSlot: 'cloth',
-        gloveSlot: 'leather',
         bootSlot: 'leather',
-        beltSlot: 'leather',
-        hasNeckSkin: true,
-        hasPlateCarrier: true,
-        hasTacticalBelt: true,
-        hasDropHolster: true,
-        hasKneePads: true,
-        hasCargoPockets: true,
+        gloveStyle: 'fingerless_tactical',
+        shoeStyle: 'combat_boot',
         rolledSleeves: true,
-        openCollar: true,
+        hasTacticalVest: true,
+        hasHoodDown: true,
       });
-
-      parts.push({ geo: buildSculptedHumanHead({ isFemale: true }), slot: 'skin', bone: 'Head' });
-      addSculptedEars(parts, 1.715, 0.94);
-      addSculptedHair(parts, 'ponytail_swept');
-
-      // Tactical headset rested over ponytail crown
-      const headband = buildCurvedTube(
-        [
-          [-0.125, 1.72, 0.005],
-          [-0.105, 1.84, 0.0],
-          [0, 1.88, -0.005],
-          [0.105, 1.84, 0.0],
-          [0.125, 1.72, 0.005],
-        ],
-        0.011,
-        18,
-        8,
-      );
-      parts.push({ geo: headband, slot: 'armor', bone: 'Head' });
-      for (const side of [-1, 1]) {
-        const cup = new THREE.CylinderGeometry(0.032, 0.032, 0.026, 14);
-        cup.rotateZ(Math.PI * 0.5);
-        cup.translate(side * 0.124, 1.715, 0.005);
-        cup.computeVertexNormals();
-        parts.push({ geo: cup, slot: 'leather', bone: 'Head' });
-      }
+      addFullRealisticHumanHead(parts, { isFemale: false, hair: 'street_wavy' });
     },
   },
 
-  // =========================================================================
-  // 14. TITÃ VANGUARDA — Realistic Heavy Ballistic Juggernaut Commander
-  // =========================================================================
+  // 13. COMANDANTE BLINDADO / TITÃ VANGUARDA — Realistic Broad-Shouldered Veteran Commander (Full Face + Beard!)
   {
     slug: 'comandante_blindado',
     label: 'Titã Vanguarda',
     skinTex: () =>
       buildFaceSkinTexture({
-        skinHex: 0xc59574,
-        eyeHex: 0x1e293b,
-        browHex: 0x1e2024,
-        lipHex: 0x8f5b4c,
+        skinHex: 0xc89574,
+        eyeHex: 0x3b2f28,
+        browHex: 0x292726,
+        lipHex: 0x945e50,
+        beard: true,
+        scar: true,
       }),
+    eyeTex: () => buildRealisticEyeTexture(0x4f3d30),
     clothTex: () =>
       buildTacticalClothTexture({
-        primaryHex: 0x2c3035,
+        primaryHex: 0x2b3036,
         secondaryHex: 0x1b1e22,
         accentHex: 0xf97316,
         camo: true,
       }),
     armorTex: () =>
       buildArmorTexture({
-        baseHex: 0x3b424c,
+        baseHex: 0x3a424d,
         trimHex: 0x1e242c,
         accentHex: 0xf97316,
-        carbon: false,
       }),
-    hairTex: () => buildHairTexture(0x27272a),
-    leatherTex: () => buildLeatherTexture(0x1f1d1c, 0x94a3b8),
+    hairTex: () => buildHairTexture(0x2f2e2e, 0x8c8c94),
+    leatherTex: () => buildLeatherTexture(0x2b1e16, 0xf59e0b),
     accentHex: 0xf97316,
-    emissiveIntensity: 2.5,
-    armorMetalness: 0.72,
-    armorRoughness: 0.30,
-    clothRoughness: 0.76,
+    emissiveIntensity: 1.7,
+    armorMetalness: 0.56,
+    armorRoughness: 0.34,
+    clothRoughness: 0.72,
     build: (parts) => {
-      addFreeFire2026Body(parts, {
-        bulky: true,
+      addRealisticHumanBody(parts, {
+        athleticBuild: 'broad',
+        outfit: 'tactical_field',
         torsoSlot: 'cloth',
         pantsSlot: 'cloth',
-        gloveSlot: 'armor',
         bootSlot: 'leather',
-        beltSlot: 'leather',
-        hasPlateCarrier: true,
-        hasTacticalBelt: true,
+        gloveStyle: 'fingerless_tactical',
+        shoeStyle: 'combat_boot',
+        shortSleeves: true,
+        hasTacticalVest: true,
         hasDropHolster: true,
         hasKneePads: true,
-        hasShoulderPauldrons: true,
-        hasCargoPockets: true,
       });
-
-      addHeavyJuggernautArmor(parts);
+      addFullRealisticHumanHead(parts, { isFemale: false, hair: 'buzz_tactical' });
     },
   },
 
-  // =========================================================================
-  // 15. FALCÃO PILOTO — Realistic Fighter & Helicopter Combat Pilot
-  // =========================================================================
+  // 14. TITÃ MECH -> TITÃ EXO-VANGUARDA — Realistic Athletic Human Powerhouse (Visible Real Face, Arms & Hands!)
   {
-    slug: 'piloto_combate',
-    label: 'Falcão Piloto',
+    slug: 'tita_mech',
+    label: 'Titã Vanguarda Exo',
     skinTex: () =>
       buildFaceSkinTexture({
-        skinHex: 0xd9a482,
-        eyeHex: 0x1e293b,
-        browHex: 0x261d17,
-        lipHex: 0x9d6454,
+        skinHex: 0xbd8968,
+        eyeHex: 0xd97706,
+        browHex: 0x1e1a18,
+        lipHex: 0x8d574a,
+        stubble: true,
       }),
+    eyeTex: () => buildRealisticEyeTexture(0xa86420),
     clothTex: () =>
       buildTacticalClothTexture({
-        primaryHex: 0x3d4b37,
-        secondaryHex: 0x2c3828,
-        accentHex: 0xfacc15,
-        camo: false,
+        primaryHex: 0x1f2633,
+        secondaryHex: 0x12161f,
+        accentHex: 0xf97316,
       }),
     armorTex: () =>
       buildArmorTexture({
-        baseHex: 0x2d343e,
-        trimHex: 0x171b21,
-        accentHex: 0xfacc15,
+        baseHex: 0x4b5563,
+        trimHex: 0x1f2937,
+        accentHex: 0xf97316,
         carbon: true,
       }),
-    hairTex: () => buildHairTexture(0x231b16),
-    leatherTex: () => buildLeatherTexture(0x31261e, 0xd6d3d1),
-    accentHex: 0xf59e0b,
-    emissiveIntensity: 2.2,
-    armorMetalness: 0.64,
-    armorRoughness: 0.22,
-    clothRoughness: 0.70,
+    hairTex: () => buildHairTexture(0x1c1b1d, 0x4b4a52),
+    leatherTex: () => buildLeatherTexture(0x1f2228, 0xf97316),
+    accentHex: 0xf97316,
+    emissiveIntensity: 1.8,
+    armorMetalness: 0.62,
+    armorRoughness: 0.28,
+    clothRoughness: 0.64,
     build: (parts) => {
-      addFreeFire2026Body(parts, {
+      addRealisticHumanBody(parts, {
+        athleticBuild: 'broad',
+        outfit: 'athleisure_recon',
         torsoSlot: 'cloth',
         pantsSlot: 'cloth',
-        gloveSlot: 'leather',
         bootSlot: 'leather',
-        beltSlot: 'leather',
-        hasTacticalBelt: true,
-        hasDropHolster: true,
+        gloveStyle: 'fingerless_tactical',
+        shoeStyle: 'combat_boot',
+        shortSleeves: true,
+        hasTacticalVest: true,
         hasKneePads: true,
-        hasCargoPockets: true,
-        openCollar: true,
       });
+      addFullRealisticHumanHead(parts, { isFemale: false, hair: 'modern_fade' });
+    },
+  },
 
-      parts.push({ geo: buildSculptedHumanHead({ isFemale: false }), slot: 'skin', bone: 'Head' });
-      addCombatPilotGear(parts);
+  // 15. ANDROID CHAPPIE -> LEO TECH — Realistic Young Male Human Tech-Runner (Rich Warm Brown Skin, Streetwear & Sneakers!)
+  {
+    slug: 'android_chappie',
+    label: 'Leo Tech',
+    skinTex: () =>
+      buildFaceSkinTexture({
+        skinHex: 0x8f5d40,
+        eyeHex: 0x3b2618,
+        browHex: 0x14100e,
+        lipHex: 0x764538,
+        stubble: true,
+      }),
+    eyeTex: () => buildRealisticEyeTexture(0x452d1d),
+    clothTex: () =>
+      buildTacticalClothTexture({
+        primaryHex: 0xd8e2ee,
+        secondaryHex: 0x263447,
+        accentHex: 0x38bdf8,
+      }),
+    armorTex: () =>
+      buildArmorTexture({
+        baseHex: 0x263140,
+        trimHex: 0x0f172a,
+        accentHex: 0x38bdf8,
+      }),
+    hairTex: () => buildHairTexture(0x141212, 0x363232),
+    leatherTex: () => buildLeatherTexture(0x1c222b, 0x38bdf8),
+    accentHex: 0x38bdf8,
+    emissiveIntensity: 1.8,
+    armorMetalness: 0.34,
+    armorRoughness: 0.34,
+    clothRoughness: 0.68,
+    build: (parts) => {
+      addRealisticHumanBody(parts, {
+        athleticBuild: 'slim',
+        outfit: 'street_hoodie',
+        torsoSlot: 'cloth',
+        pantsSlot: 'armor',
+        bootSlot: 'cloth',
+        gloveStyle: 'bare_skin',
+        shoeStyle: 'sneaker',
+        rolledSleeves: true,
+        hasSlingBag: true,
+        hasHoodDown: true,
+        accentSole: true,
+      });
+      addFullRealisticHumanHead(parts, { isFemale: false, hair: 'modern_fade' });
     },
   },
 ];
 
 // ---------------------------------------------------------------------------
-// 6 Upgraded Free Fire 2026 Skeletal Animation Clips
+// 6 Fluid Skeletal Animation Clips (Idle, Run, Jump, Heal, Loot, Shoot)
 // ---------------------------------------------------------------------------
 function buildTrack(bone: BoneName, times: number[], eulers: Array<[number, number, number]>): THREE.QuaternionKeyframeTrack {
   const values: number[] = [];
@@ -3110,27 +3096,21 @@ function buildTrack(bone: BoneName, times: number[], eulers: Array<[number, numb
 }
 
 function buildHeroAnimations(): THREE.AnimationClip[] {
-  // 1. Idle — Confident Free Fire 2026 Hero Showcase / Tactical Low-Ready Stance
-  // Weapon held cleanly outward-forward on RightHand with ZERO torso/back clipping!
   const idle = new THREE.AnimationClip('Idle', 2.4, [
     buildTrack('Hips', [0, 1.2, 2.4], [[0, 0.14, 0], [0, 0.16, 0], [0, 0.14, 0]]),
     buildTrack('Spine', [0, 1.2, 2.4], [[-0.02, -0.04, 0], [-0.05, -0.02, 0], [-0.02, -0.04, 0]]),
     buildTrack('Chest', [0, 1.2, 2.4], [[0.03, -0.04, 0], [0.06, -0.05, 0], [0.03, -0.04, 0]]),
     buildTrack('Head', [0, 1.2, 2.4], [[0.01, -0.06, 0.01], [-0.02, -0.10, -0.01], [0.01, -0.06, 0.01]]),
-    // Left arm relaxed athletic counter-balance slightly away from hip
     buildTrack('LeftUpperArm', [0, 1.2, 2.4], [[0.14, 0.08, -0.22], [0.18, 0.10, -0.24], [0.14, 0.08, -0.22]]),
     buildTrack('LeftForearm', [0, 1.2, 2.4], [[0.34, -0.18, 0.05], [0.38, -0.16, 0.05], [0.34, -0.18, 0.05]]),
-    // Right arm holds rifle crisply forward-right at tactical low-ready (ZERO body clipping!)
     buildTrack('RightUpperArm', [0, 1.2, 2.4], [[0.42, -0.10, 0.24], [0.46, -0.08, 0.26], [0.42, -0.10, 0.24]]),
     buildTrack('RightForearm', [0, 1.2, 2.4], [[0.66, 0.16, -0.06], [0.70, 0.16, -0.06], [0.66, 0.16, -0.06]]),
-    // Confident wide hero stance (feet firmly grounded)
     buildTrack('LeftThigh', [0, 2.4], [[0.08, 0.08, -0.07], [0.08, 0.08, -0.07]]),
     buildTrack('RightThigh', [0, 2.4], [[-0.08, -0.10, 0.07], [-0.08, -0.10, 0.07]]),
     buildTrack('LeftShin', [0, 2.4], [[-0.08, 0, 0], [-0.08, 0, 0]]),
     buildTrack('RightShin', [0, 2.4], [[-0.06, 0, 0], [-0.06, 0, 0]]),
   ]);
 
-  // 2. Run (0.62s athletic tactical sprint facing -Z)
   const runT = [0, 0.155, 0.31, 0.465, 0.62];
   const run = new THREE.AnimationClip('Run', 0.62, [
     new THREE.VectorKeyframeTrack('Hips.position', runT, [
@@ -3153,7 +3133,6 @@ function buildHeroAnimations(): THREE.AnimationClip[] {
     buildTrack('RightForearm', runT, [[0.86, 0.16, 0], [0.70, 0.16, 0], [0.58, 0.14, 0], [0.74, 0.16, 0], [0.86, 0.16, 0]]),
   ]);
 
-  // 3. Jump (0.8s airborne tuck)
   const jumpT = [0, 0.4, 0.8];
   const jump = new THREE.AnimationClip('Jump', 0.8, [
     new THREE.VectorKeyframeTrack('Hips.position', jumpT, [0, 0.95, 0, 0, 0.99, 0, 0, 0.95, 0]),
@@ -3168,7 +3147,6 @@ function buildHeroAnimations(): THREE.AnimationClip[] {
     buildTrack('RightForearm', jumpT, [[0.62, 0.2, 0], [0.72, 0.2, 0], [0.62, 0.2, 0]]),
   ]);
 
-  // 4. Heal (1.0s crouched medkit wrapping motion)
   const healT = [0, 0.25, 0.5, 0.75, 1.0];
   const heal = new THREE.AnimationClip('Heal', 1.0, [
     new THREE.VectorKeyframeTrack('Hips.position', healT, [
@@ -3190,7 +3168,6 @@ function buildHeroAnimations(): THREE.AnimationClip[] {
     buildTrack('RightForearm', healT, [[1.30, 0.32, 0], [1.15, 0.25, 0], [1.30, 0.32, 0], [1.12, 0.24, 0], [1.30, 0.32, 0]]),
   ]);
 
-  // 5. Loot (0.55s forward dip + scoop)
   const lootT = [0, 0.22, 0.38, 0.55];
   const loot = new THREE.AnimationClip('Loot', 0.55, [
     new THREE.VectorKeyframeTrack('Hips.position', lootT, [0, 0.91, 0, 0, 0.69, 0, 0, 0.73, 0, 0, 0.91, 0]),
@@ -3205,7 +3182,6 @@ function buildHeroAnimations(): THREE.AnimationClip[] {
     buildTrack('RightUpperArm', lootT, [[0.34, 0, 0.16], [0.22, 0.15, 0.24], [0.28, 0.12, 0.20], [0.34, 0, 0.16]]),
   ]);
 
-  // 6. Shoot (0.28s shouldered firing stance + crisp recoil kick)
   const shootT = [0, 0.06, 0.16, 0.28];
   const shoot = new THREE.AnimationClip('Shoot', 0.28, [
     buildTrack('Spine', shootT, [[-0.05, 0.10, 0], [0.06, 0.14, 0], [-0.02, 0.10, 0], [-0.05, 0.10, 0]]),
@@ -3220,7 +3196,7 @@ function buildHeroAnimations(): THREE.AnimationClip[] {
 }
 
 // ---------------------------------------------------------------------------
-// Export All 10 Next-Gen Multi-Material Hero GLBs
+// Export All 15 Photorealistic Human Hero GLBs
 // ---------------------------------------------------------------------------
 async function generateAllHeroGlbs(): Promise<void> {
   installNodeGlbShims();
@@ -3236,6 +3212,7 @@ async function generateAllHeroGlbs(): Promise<void> {
 
     const bySlot: Record<MatSlot, SkinnedPart[]> = {
       skin: [],
+      eye: [],
       cloth: [],
       armor: [],
       hair: [],
@@ -3254,13 +3231,14 @@ async function generateAllHeroGlbs(): Promise<void> {
     const disposables: Array<{ dispose: () => void }> = [];
 
     const skinTex = bySlot.skin.length ? recipe.skinTex() : null;
+    const eyeTex = bySlot.eye.length ? recipe.eyeTex() : null;
     const clothTex = bySlot.cloth.length ? recipe.clothTex() : null;
     const armorTex = bySlot.armor.length ? recipe.armorTex() : null;
     const hairTex = bySlot.hair.length ? recipe.hairTex() : null;
     const leatherTex = bySlot.leather.length
       ? (recipe.leatherTex ? recipe.leatherTex() : buildLeatherTexture(0x231d1a))
       : null;
-    for (const t of [skinTex, clothTex, armorTex, hairTex, leatherTex]) {
+    for (const t of [skinTex, eyeTex, clothTex, armorTex, hairTex, leatherTex]) {
       if (t) disposables.push(t);
     }
 
@@ -3268,14 +3246,20 @@ async function generateAllHeroGlbs(): Promise<void> {
       skin: new THREE.MeshStandardMaterial({
         name: 'Mat_Skin',
         map: skinTex,
-        roughness: 0.52,
+        roughness: 0.50,
         metalness: 0.0,
+      }),
+      eye: new THREE.MeshStandardMaterial({
+        name: 'Mat_Eye',
+        map: eyeTex,
+        roughness: 0.06,
+        metalness: 0.04,
       }),
       cloth: new THREE.MeshStandardMaterial({
         name: 'Mat_Cloth',
         map: clothTex,
         roughness: recipe.clothRoughness,
-        metalness: 0.05,
+        metalness: 0.04,
       }),
       armor: new THREE.MeshStandardMaterial({
         name: 'Mat_Armor',
@@ -3286,13 +3270,13 @@ async function generateAllHeroGlbs(): Promise<void> {
       hair: new THREE.MeshStandardMaterial({
         name: 'Mat_Hair',
         map: hairTex,
-        roughness: 0.44,
+        roughness: 0.42,
         metalness: 0.05,
       }),
       leather: new THREE.MeshStandardMaterial({
         name: 'Mat_Leather',
         map: leatherTex,
-        roughness: 0.42,
+        roughness: 0.40,
         metalness: 0.06,
       }),
       emissive: new THREE.MeshStandardMaterial({
@@ -3300,15 +3284,15 @@ async function generateAllHeroGlbs(): Promise<void> {
         color: recipe.accentHex,
         emissive: recipe.accentHex,
         emissiveIntensity: recipe.emissiveIntensity,
-        roughness: 0.10,
-        metalness: 0.25,
+        roughness: 0.12,
+        metalness: 0.22,
       }),
     };
 
     let totalTris = 0;
     let meshCount = 0;
 
-    for (const slot of ['skin', 'cloth', 'armor', 'hair', 'leather', 'emissive'] as MatSlot[]) {
+    for (const slot of ['skin', 'eye', 'cloth', 'armor', 'hair', 'leather', 'emissive'] as MatSlot[]) {
       const geo = mergeSlotParts(bySlot[slot]);
       if (!geo) continue;
       const mat = slotMaterials[slot];
@@ -3331,7 +3315,7 @@ async function generateAllHeroGlbs(): Promise<void> {
     for (const d of disposables) d.dispose();
 
     console.log(
-      `[FF2026 GLB] ${recipe.slug}.glb — ${Math.round(totalTris)} smooth tris, ${meshCount} PBR materials, ${(
+      `[HUMAN 3D GLB] ${recipe.slug}.glb (${recipe.label}) — ${Math.round(totalTris)} smooth tris, ${meshCount} PBR slots, ${(
         glbBuffer.byteLength / 1024
       ).toFixed(1)} KB`,
     );

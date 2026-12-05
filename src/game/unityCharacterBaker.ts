@@ -22,14 +22,6 @@ export interface BakedUnityCharacterMaps {
 
 export function resolveHeroArchetype(url: string): HeroMaterialArchetype {
   if (url.includes('agente_terno')) return 'human_suit';
-  if (url.includes('jenny_') || url.includes('agente_urbana')) return 'human_tactical';
-  if (url.includes('swat_bope') || url.includes('sniper_ghillie') || url.includes('piloto_combate')) return 'human_tactical';
-  if (url.includes('comandante_blindado')) return 'cyber_armor';
-  if (url.includes('sombra_urbana')) return 'human_tactical';
-  if (url.includes('lobo_alfa')) return 'wolf_fur';
-  if (url.includes('agente_toxico')) return 'hazmat_suit';
-  if (url.includes('tita_mech')) return 'mech_metal';
-  if (url.includes('android_chappie') || url.includes('coelha_cyber')) return 'cyber_armor';
   return 'human_tactical';
 }
 

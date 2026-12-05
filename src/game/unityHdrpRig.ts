@@ -380,16 +380,16 @@ export function upgradeToGtaCharacterMaterial(
       name: src.name || 'Mat_Eye',
       color: src.color ? src.color.clone() : new THREE.Color(0xffffff),
       map: src.map ?? null,
-      roughness: 0.06,
-      metalness: 0.04,
-      envMapIntensity: 1.55,
+      roughness: 0.04,
+      metalness: 0.06,
+      envMapIntensity: 1.75,
     };
     const eyeMat: THREE.MeshStandardMaterial = isMobileGpu
       ? new THREE.MeshStandardMaterial(eyeProps)
       : new THREE.MeshPhysicalMaterial({
           ...eyeProps,
           clearcoat: 1.0,
-          clearcoatRoughness: 0.04,
+          clearcoatRoughness: 0.03,
           ior: 1.48,
         });
     if (eyeMat.map) {

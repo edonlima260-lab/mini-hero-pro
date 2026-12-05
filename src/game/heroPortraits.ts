@@ -102,7 +102,7 @@ const HERO_PORTRAIT_MAP: Record<number, string> = {
   21: crimsonCaptainImg,   // Valkíria Urbana
   22: guerreiroVeteranoImg,// Titã Vanguarda
   23: sentinelaScifiImg,   // Falcão Piloto
-  // 24: Esqueleto Real (procedurally rendered skull portrait)
+  24: executiveAgentImg,   // Comandante Fantasma
   25: operadorTaticoImg,   // Operador Tático (Opção 1)
   26: soldadoEliteImg,     // Soldado de Elite Tier 1 (Opção 2)
   27: guerreiroVeteranoImg,// Guerreiro Veterano

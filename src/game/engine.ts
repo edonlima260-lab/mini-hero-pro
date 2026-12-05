@@ -1261,11 +1261,11 @@ export class GameEngine {
     this.applyTimeAndWeather();
     // Preload player's equipped hero GLB plus compact shared pool of 5 sculpted humanoid GLBs for bots/allies
     const coreBotGlbs = [
-      '/models/heroes/lobo_alfa.glb?v=real2026',
-      '/models/heroes/swat_bope.glb?v=real2026',
-      '/models/heroes/jenny_comandante.glb?v=real2026',
-      '/models/heroes/sombra_urbana.glb?v=real2026',
-      '/models/heroes/coelha_cyber.glb?v=real2026',
+      '/models/heroes/lobo_alfa.glb?v=human2026',
+      '/models/heroes/swat_bope.glb?v=human2026',
+      '/models/heroes/jenny_comandante.glb?v=human2026',
+      '/models/heroes/sombra_urbana.glb?v=human2026',
+      '/models/heroes/coelha_cyber.glb?v=human2026',
     ];
     if (this.loadout.customGlbId) {
       preloadHeroGlb(`custom-glb://${this.loadout.customGlbId}`).catch(() => {});
@@ -2272,11 +2272,11 @@ export class GameEngine {
     if (playerLook.glbModel) glbs.push(playerLook.glbModel);
     if (this.inMatch) {
       glbs.push(
-        '/models/heroes/lobo_alfa.glb?v=real2026',
-        '/models/heroes/swat_bope.glb?v=real2026',
-        '/models/heroes/jenny_comandante.glb?v=real2026',
-        '/models/heroes/sombra_urbana.glb?v=real2026',
-        '/models/heroes/coelha_cyber.glb?v=real2026',
+        '/models/heroes/lobo_alfa.glb?v=human2026',
+        '/models/heroes/swat_bope.glb?v=human2026',
+        '/models/heroes/jenny_comandante.glb?v=human2026',
+        '/models/heroes/sombra_urbana.glb?v=human2026',
+        '/models/heroes/coelha_cyber.glb?v=human2026',
       );
     }
 
@@ -3811,11 +3811,11 @@ export class GameEngine {
 
     const allowBotGlb = !this.isSoftwareGl;
     const sharedBotGlbPool = [
-      '/models/heroes/lobo_alfa.glb?v=real2026',
-      '/models/heroes/swat_bope.glb?v=real2026',
-      '/models/heroes/jenny_comandante.glb?v=real2026',
-      '/models/heroes/sombra_urbana.glb?v=real2026',
-      '/models/heroes/coelha_cyber.glb?v=real2026',
+      '/models/heroes/lobo_alfa.glb?v=human2026',
+      '/models/heroes/swat_bope.glb?v=human2026',
+      '/models/heroes/jenny_comandante.glb?v=human2026',
+      '/models/heroes/sombra_urbana.glb?v=human2026',
+      '/models/heroes/coelha_cyber.glb?v=human2026',
     ];
     for (let i = 0; i < enemyCount; i++) {
       const botHero = HEROES[(Math.random() * HEROES.length) | 0];

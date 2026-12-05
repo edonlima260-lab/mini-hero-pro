@@ -16,21 +16,21 @@ import { attachModularOutfitGear } from './modularGear';
 import type { EmoteId, ModularOutfitConfig } from './types';
 
 export const HERO_GLB_URLS = [
-  '/models/heroes/coelha_cyber.glb?v=real2026',
-  '/models/heroes/tita_mech.glb?v=real2026',
-  '/models/heroes/sombra_urbana.glb?v=real2026',
-  '/models/heroes/lobo_alfa.glb?v=real2026',
-  '/models/heroes/android_chappie.glb?v=real2026',
-  '/models/heroes/agente_toxico.glb?v=real2026',
-  '/models/heroes/jenny_comandante.glb?v=real2026',
-  '/models/heroes/jenny_estelar.glb?v=real2026',
-  '/models/heroes/jenny_corsaria.glb?v=real2026',
-  '/models/heroes/agente_terno.glb?v=real2026',
-  '/models/heroes/swat_bope.glb?v=real2026',
-  '/models/heroes/sniper_ghillie.glb?v=real2026',
-  '/models/heroes/agente_urbana.glb?v=real2026',
-  '/models/heroes/comandante_blindado.glb?v=real2026',
-  '/models/heroes/piloto_combate.glb?v=real2026',
+  '/models/heroes/coelha_cyber.glb?v=human2026',
+  '/models/heroes/tita_mech.glb?v=human2026',
+  '/models/heroes/sombra_urbana.glb?v=human2026',
+  '/models/heroes/lobo_alfa.glb?v=human2026',
+  '/models/heroes/android_chappie.glb?v=human2026',
+  '/models/heroes/agente_toxico.glb?v=human2026',
+  '/models/heroes/jenny_comandante.glb?v=human2026',
+  '/models/heroes/jenny_estelar.glb?v=human2026',
+  '/models/heroes/jenny_corsaria.glb?v=human2026',
+  '/models/heroes/agente_terno.glb?v=human2026',
+  '/models/heroes/swat_bope.glb?v=human2026',
+  '/models/heroes/sniper_ghillie.glb?v=human2026',
+  '/models/heroes/agente_urbana.glb?v=human2026',
+  '/models/heroes/comandante_blindado.glb?v=human2026',
+  '/models/heroes/piloto_combate.glb?v=human2026',
 ] as const;
 
 const loader = new GLTFLoader();
@@ -1542,34 +1542,14 @@ export function attachGlbHeroController(
   const tint = options?.tint;
   const customStyle = options?.customHeroStyle;
   const applyTintToMat = (mat: THREE.Material): THREE.Material => {
-    if ((!tint && !customStyle) || !(mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) return mat;
+    if (!tint || !(mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) return mat;
     const std = mat as THREE.MeshStandardMaterial;
     const slot = detectMaterialSlot(std.name);
 
-    // Custom skin tone override for Marcus Cyber so he matches the reference character
-    if (slot === 'skin') {
-      if (customStyle === 'marcus_cyber') {
-        const copy = std.clone();
-        copy.map = null;
-        copy.color.setHex(0x8d5b3e);
-        copy.roughness = 0.72;
-        copy.metalness = 0.04;
-        copy.needsUpdate = true;
-        clonedTintMaterials.push(copy);
-        return copy;
-      }
+    // Never strip or distort photorealistic human skin, 3D glossy eyes, or sculpted hair!
+    if (slot === 'skin' || slot === 'eye' || slot === 'hair' || slot === 'leather') {
       return mat;
     }
-    if (slot === 'hair') {
-      if (customStyle === 'nova_striker' || customStyle === 'marcus_cyber') {
-        const copy = std.clone();
-        copy.color.setHex(0x1b1512);
-        clonedTintMaterials.push(copy);
-        return copy;
-      }
-      return mat;
-    }
-    if (!tint) return mat;
 
     let targetHex: number | undefined;
     if (slot === 'emissive' && tint.accentHex !== undefined) targetHex = tint.accentHex;
@@ -1581,14 +1561,9 @@ export function attachGlbHeroController(
     if (slot === 'emissive') {
       copy.color.setHex(targetHex);
       copy.emissive.setHex(targetHex);
-    } else if (customStyle) {
-      // Clean full recolor for custom style heroes without exposing pinstripe suit normals
-      copy.map = null;
-      copy.normalMap = null;
-      copy.color.setHex(targetHex);
-      copy.needsUpdate = true;
     } else {
-      copy.color.lerp(new THREE.Color(targetHex), 0.58);
+      // Preserve fabric weave & stitching textures while subtly shifting garment hue
+      copy.color.lerp(new THREE.Color(targetHex), 0.45);
     }
     clonedTintMaterials.push(copy);
     return copy;

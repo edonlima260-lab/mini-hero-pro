@@ -65,6 +65,7 @@ import { GameEngine, IntroDropHudState } from './game/engine';
 import {
   enterFullscreen,
   installPermanentFullscreen,
+  setAutoLandscapeStageEnabled,
 } from './game/fullscreen';
 import { MultiplayerClient } from './game/multiplayer';
 import {
@@ -799,6 +800,10 @@ export default function App() {
       matchmakingTimeoutRef.current = null;
     }
   }, []);
+
+  useEffect(() => {
+    setAutoLandscapeStageEnabled(phase !== 'website');
+  }, [phase]);
 
   useEffect(() => {
     const teardownPermanentFullscreen = installPermanentFullscreen();
@@ -2673,7 +2678,7 @@ export default function App() {
   );
 
   return (
-    <main className="relative w-full h-[100dvh] min-h-[100dvh] overflow-hidden bg-[#080d14]">
+    <main id="mhp-landscape-stage" className="relative w-full h-[100dvh] min-h-[100dvh] overflow-hidden bg-[#080d14]">
       {/* Isolated WebGL Viewport (renders the 3D Animated Hangar in lobby & 3D arena in match) */}
       <div ref={canvasContainerRef} className="fixed inset-0 z-[1]" />
 

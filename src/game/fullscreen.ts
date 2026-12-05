@@ -17,7 +17,7 @@ export function isStandaloneDisplayMode(): boolean {
   );
 }
 
-export function isFullscreenActive(): boolean {
+export function isDomFullscreen(): boolean {
   if (typeof document === 'undefined') return false;
   const doc = document as Document & {
     webkitFullscreenElement?: Element | null;
@@ -28,9 +28,12 @@ export function isFullscreenActive(): boolean {
     doc.fullscreenElement ||
       doc.webkitFullscreenElement ||
       doc.mozFullScreenElement ||
-      doc.msFullscreenElement ||
-      isStandaloneDisplayMode(),
+      doc.msFullscreenElement,
   );
+}
+
+export function isFullscreenActive(): boolean {
+  return isDomFullscreen() || isStandaloneDisplayMode();
 }
 
 export function isFullscreenApiSupported(): boolean {
@@ -74,12 +77,107 @@ function tryLockEscapeKey(): void {
   }
 }
 
-function isTouchOrMobileDevice(): boolean {
+export function isTouchOrMobileDevice(): boolean {
   if (typeof window === 'undefined') return false;
   return Boolean(
     window.matchMedia?.('(pointer:coarse)').matches ||
       /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''),
   );
+}
+
+let autoLandscapeEnabled = true;
+
+export function isCssLandscapeRotated(): boolean {
+  if (typeof document === 'undefined') return false;
+  return document.documentElement.dataset.landscapeRotated === '1';
+}
+
+export function getLogicalViewportSize(): { width: number; height: number } {
+  if (typeof window === 'undefined') return { width: 1280, height: 720 };
+  const rawW = Math.max(1, Math.round(window.visualViewport?.width || window.innerWidth));
+  const rawH = Math.max(1, Math.round(window.visualViewport?.height || window.innerHeight));
+  if (isCssLandscapeRotated()) {
+    return { width: rawH, height: rawW };
+  }
+  return { width: rawW, height: rawH };
+}
+
+/**
+ * Converts physical viewport client coordinates into #mhp-landscape-stage coordinates.
+ * Stage CSS transform when rotated: translate3d(screenW, 0, 0) rotate(90deg), origin top-left.
+ * Forward: (sx, sy) -> (screenW - sy, sx). Inverse: sx = clientY, sy = screenW - clientX.
+ */
+export function clientToStagePoint(clientX: number, clientY: number): { x: number; y: number } {
+  if (!isCssLandscapeRotated() || typeof window === 'undefined') {
+    return { x: clientX, y: clientY };
+  }
+  const screenW = window.visualViewport?.width || window.innerWidth;
+  return {
+    x: clientY,
+    y: screenW - clientX,
+  };
+}
+
+export function clientDeltaToStageDelta(dx: number, dy: number): { dx: number; dy: number } {
+  if (!isCssLandscapeRotated()) {
+    return { dx, dy };
+  }
+  return { dx: dy, dy: -dx };
+}
+
+export function clientToElementNormalized(
+  clientX: number,
+  clientY: number,
+  rect: DOMRect,
+): { nx: number; ny: number } {
+  if (!isCssLandscapeRotated()) {
+    return {
+      nx: (clientX - rect.left) / Math.max(1, rect.width),
+      ny: (clientY - rect.top) / Math.max(1, rect.height),
+    };
+  }
+  return {
+    nx: (clientY - rect.top) / Math.max(1, rect.height),
+    ny: (rect.right - clientX) / Math.max(1, rect.width),
+  };
+}
+
+/**
+ * Instantly enforces horizontal landscape presentation on mobile portrait devices
+ * from millisecond 0 (before any browser gesture or on iOS/locked-rotation phones),
+ * and seamlessly hands off back to 0deg as soon as native hardware landscape activates.
+ */
+export function syncAutoLandscapeStage(enabled = autoLandscapeEnabled): boolean {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  autoLandscapeEnabled = enabled;
+  const html = document.documentElement;
+  const pw = Math.max(1, Math.round(window.visualViewport?.width || window.innerWidth));
+  const ph = Math.max(1, Math.round(window.visualViewport?.height || window.innerHeight));
+  const shouldRotate = Boolean(enabled && isTouchOrMobileDevice() && ph > pw && pw < 1024);
+  const prevRotated = html.dataset.landscapeRotated === '1';
+
+  if (shouldRotate) {
+    html.dataset.landscapeRotated = '1';
+    html.style.setProperty('--mhp-stage-w', `${ph}px`);
+    html.style.setProperty('--mhp-stage-h', `${pw}px`);
+  } else {
+    if (html.dataset.landscapeRotated !== '0') {
+      html.dataset.landscapeRotated = '0';
+    }
+    html.style.removeProperty('--mhp-stage-w');
+    html.style.removeProperty('--mhp-stage-h');
+  }
+
+  if (prevRotated !== shouldRotate) {
+    window.requestAnimationFrame(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+  }
+  return shouldRotate;
+}
+
+export function setAutoLandscapeStageEnabled(enabled: boolean): boolean {
+  return syncAutoLandscapeStage(enabled);
 }
 
 export async function tryLockLandscape(): Promise<boolean> {
@@ -90,15 +188,13 @@ export async function tryLockLandscape(): Promise<boolean> {
       lock?: (mode: string) => Promise<void>;
     }) | undefined;
     if (orientation && typeof orientation.lock === 'function') {
-      try {
-        await orientation.lock('landscape');
-        return true;
-      } catch {
+      for (const mode of ['landscape', 'landscape-primary', 'landscape-secondary']) {
         try {
-          await orientation.lock('landscape-primary');
+          await orientation.lock(mode);
+          syncAutoLandscapeStage(autoLandscapeEnabled);
           return true;
         } catch {
-          // Browser may require fullscreen or user gesture first
+          // Try next mode; browser may require fullscreen or user gesture first
         }
       }
     }
@@ -125,7 +221,14 @@ export async function enterFullscreen(lockLandscapeOnTouch = true): Promise<bool
       msRequestFullscreen?: () => Promise<void> | void;
     };
 
-    if (!isFullscreenActive() && isFullscreenApiSupported()) {
+    // Request real DOM fullscreen even in standalone PWA if still in portrait so Android Chrome permits screen.orientation.lock()
+    const needsDomFullscreenForRotation =
+      lockLandscapeOnTouch &&
+      isTouchOrMobileDevice() &&
+      typeof window !== 'undefined' &&
+      window.innerHeight > window.innerWidth;
+
+    if ((!isFullscreenActive() || needsDomFullscreenForRotation) && !isDomFullscreen() && isFullscreenApiSupported()) {
       try {
         if (el.requestFullscreen) {
           try {
@@ -153,6 +256,8 @@ export async function enterFullscreen(lockLandscapeOnTouch = true): Promise<bool
       await tryLockLandscape();
     }
 
+    syncAutoLandscapeStage(autoLandscapeEnabled);
+
     if (typeof window !== 'undefined') {
       window.scrollTo(0, 1);
     }
@@ -161,6 +266,7 @@ export async function enterFullscreen(lockLandscapeOnTouch = true): Promise<bool
     if (lockLandscapeOnTouch) {
       await tryLockLandscape();
     }
+    syncAutoLandscapeStage(autoLandscapeEnabled);
     return isFullscreenActive();
   }
 }
@@ -197,9 +303,9 @@ export async function toggleFullscreen(lockLandscapeOnTouch = true): Promise<boo
 
 /**
  * Installs permanent fullscreen & automatic landscape orientation listeners across the entire app:
- * - Attempts landscape lock & fullscreen immediately on mount.
- * - Re-locks landscape and enters fullscreen automatically on user gesture so mobile
- *   devices rotate straight into the horizontal gameplay screen without any manual button.
+ * - Immediately activates the zero-latency CSS landscape stage when launched in mobile portrait.
+ * - Attempts hardware landscape lock & fullscreen immediately on mount and on first gesture,
+ *   seamlessly transitioning to native hardware landscape as soon as the OS rotates.
  * - Keeps keyboard Escape locked (when supported) so ESC pauses the match
  *   instead of breaking fullscreen.
  */
@@ -215,6 +321,7 @@ export function installPermanentFullscreen(
   const isTouch = isTouchOrMobileDevice();
 
   const notify = () => {
+    syncAutoLandscapeStage(autoLandscapeEnabled);
     const active = isFullscreenActive();
     if (active) {
       tryLockEscapeKey();
@@ -226,10 +333,15 @@ export function installPermanentFullscreen(
   };
 
   const attemptEnter = (force = false) => {
+    syncAutoLandscapeStage(autoLandscapeEnabled);
     const isPortraitNow = isTouch && window.innerHeight > window.innerWidth;
-    if (isFullscreenActive()) {
+    if (isDomFullscreen() && !isPortraitNow) {
       tryLockEscapeKey();
-      if (isTouch || isPortraitNow) {
+      return;
+    }
+    if (isFullscreenActive() && !isPortraitNow) {
+      tryLockEscapeKey();
+      if (isTouch) {
         void tryLockLandscape();
       }
       return;
@@ -296,6 +408,10 @@ export function installPermanentFullscreen(
     }
   };
 
+  const onVisualViewportResize = () => {
+    syncAutoLandscapeStage(autoLandscapeEnabled);
+  };
+
   document.addEventListener('fullscreenchange', notify);
   document.addEventListener('webkitfullscreenchange', notify);
   document.addEventListener('mozfullscreenchange', notify);
@@ -304,13 +420,15 @@ export function installPermanentFullscreen(
   window.addEventListener('focus', onVisibilityOrFocus);
   window.addEventListener('resize', notify);
   window.addEventListener('orientationchange', onOrientation);
+  window.visualViewport?.addEventListener('resize', onVisualViewportResize);
 
   window.addEventListener('pointerdown', onPointerOrTouch, { capture: true, passive: true });
   window.addEventListener('click', onPointerOrTouch, { capture: true, passive: true });
   window.addEventListener('touchstart', onPointerOrTouch, { capture: true, passive: true });
   window.addEventListener('keydown', onKeyDown, { capture: true, passive: true });
 
-  // Attempt landscape rotation + fullscreen immediately on load
+  // Activate instant CSS landscape stage + attempt hardware rotation immediately on load
+  syncAutoLandscapeStage(autoLandscapeEnabled);
   if (isTouch) {
     void tryLockLandscape();
   }
@@ -326,6 +444,7 @@ export function installPermanentFullscreen(
     window.removeEventListener('focus', onVisibilityOrFocus);
     window.removeEventListener('resize', notify);
     window.removeEventListener('orientationchange', onOrientation);
+    window.visualViewport?.removeEventListener('resize', onVisualViewportResize);
 
     window.removeEventListener('pointerdown', onPointerOrTouch, { capture: true });
     window.removeEventListener('click', onPointerOrTouch, { capture: true });

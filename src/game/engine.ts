@@ -24,6 +24,7 @@ import { TacticalHaptics } from './haptics';
 import { AssetManager, AssetManagerStats, MatchCullLists } from './assetManager';
 import { LobbyHangarStage } from './lobbyHangar';
 import { isIosDevice } from '../utils/mobileMedia';
+import { clientToStagePoint, getLogicalViewportSize } from './fullscreen';
 const CHRISTMAS_LOBBY_BG_URL = '/assets/aistudio/Lobby_Natalina_do_MiniHeroPro_ab042254.png';
 import {
   AMMO_CALIBERS,
@@ -5827,8 +5828,8 @@ export class GameEngine {
     const tiltDeg = laneSign * (isCrit ? rnd(2.0, 5.2) : rnd(1.8, 6.2));
     const scalePeak = isLethal ? 1.56 : isCrit ? 1.46 : 1.24;
 
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    const vw = this.viewportW || getLogicalViewportSize().width;
+    const vh = this.viewportH || getLogicalViewportSize().height;
     const rawX = (this._dmgProj.x * 0.5 + 0.5) * vw + laneSign * (4 + laneTier * 3);
     const rawY = (-this._dmgProj.y * 0.5 + 0.5) * vh - (isCrit ? 14 : 4);
     const clampedX = Math.max(44, Math.min(vw - 44, rawX));
@@ -6001,8 +6002,8 @@ export class GameEngine {
     } else if (e === this.player && by && dmg >= 1) {
       this.callbacks.onDamageNumber({
         id: this.dmgCounter++,
-        x: (rnd(-0.14, 0.14) * 0.5 + 0.5) * window.innerWidth,
-        y: 0.62 * window.innerHeight,
+        x: (rnd(-0.14, 0.14) * 0.5 + 0.5) * (this.viewportW || getLogicalViewportSize().width),
+        y: 0.62 * (this.viewportH || getLogicalViewportSize().height),
         amount: Math.round(dmg),
         isHeadshot: false,
         isIncoming: true,
@@ -12442,8 +12443,8 @@ export class GameEngine {
     this.haptics.incomingHit(ev.damage);
     this.callbacks.onDamageNumber({
       id: this.dmgCounter++,
-      x: (rnd(-0.14, 0.14) * 0.5 + 0.5) * window.innerWidth,
-      y: 0.62 * window.innerHeight,
+      x: (rnd(-0.14, 0.14) * 0.5 + 0.5) * (this.viewportW || getLogicalViewportSize().width),
+      y: 0.62 * (this.viewportH || getLogicalViewportSize().height),
       amount: Math.round(ev.damage),
       isHeadshot: ev.isHeadshot,
       isIncoming: true,
@@ -15087,7 +15088,7 @@ export class GameEngine {
         : undefined,
       netConnected: this.mpClient?.isConnected() ?? false,
       netStabilityPct: this.mpClient?.packetStabilityPct ?? 100,
-      renderResLabel: `${Math.round(window.innerWidth * this.getPixelRatioBase() * this.drs)}px`,
+      renderResLabel: `${Math.round((this.viewportW || getLogicalViewportSize().width) * this.getPixelRatioBase() * this.drs)}px`,
       hasSilencer: this.playerHasSilencer,
       silencer: this.playerHasSilencer && this.playerSilencerActive,
       scopeLevel: this.loadout.sc,
@@ -15483,9 +15484,9 @@ export class GameEngine {
   }
 
   private handleResize = (): void => {
-    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
-    const w = this.container.clientWidth || Math.round(vv?.width || 0) || window.innerWidth;
-    const h = this.container.clientHeight || Math.round(vv?.height || 0) || window.innerHeight;
+    const logical = getLogicalViewportSize();
+    const w = this.container.clientWidth || logical.width;
+    const h = this.container.clientHeight || logical.height;
     if (!w || !h) return;
     this.viewportW = w;
     this.viewportH = h;
@@ -15594,8 +15595,9 @@ export class GameEngine {
     const canvas = this.renderer.domElement;
     if (!this.inMatch) {
       if (e.target === canvas) {
+        const pt = clientToStagePoint(e.clientX, e.clientY);
         this.lobbyDragging = true;
-        this.lobbyDragX = e.clientX;
+        this.lobbyDragX = pt.x;
       }
       return;
     }
@@ -15621,14 +15623,17 @@ export class GameEngine {
 
   private onPointerMove = (e: PointerEvent): void => {
     if (!this.inMatch) {
-      const nx = e.clientX / Math.max(1, window.innerWidth) - 0.5;
-      const ny = -(e.clientY / Math.max(1, window.innerHeight) - 0.5);
+      const pt = clientToStagePoint(e.clientX, e.clientY);
+      const vw = this.viewportW || getLogicalViewportSize().width;
+      const vh = this.viewportH || getLogicalViewportSize().height;
+      const nx = pt.x / Math.max(1, vw) - 0.5;
+      const ny = -(pt.y / Math.max(1, vh) - 0.5);
       this.lobbyHangar?.setPointerNormalized(nx, ny);
       if (this.lobbyDragging) {
-        const dx = e.clientX - this.lobbyDragX;
+        const dx = pt.x - this.lobbyDragX;
         this.lobbyYaw += dx * 0.012;
         this.lobbyYawVelocity = Math.max(-14, Math.min(14, dx * 0.18));
-        this.lobbyDragX = e.clientX;
+        this.lobbyDragX = pt.x;
         if (this.lobbyPreview) this.lobbyPreview.rotation.y = this.lobbyYaw;
       }
       return;

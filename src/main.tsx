@@ -2,8 +2,20 @@ import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import { initPwaUpdater } from './game/pwaUpdater';
+import { syncAutoLandscapeStage } from './game/fullscreen';
 import { FirebaseProvider } from './contexts/FirebaseContext';
 import './index.css';
+
+// Enforce instant horizontal landscape orientation on mobile devices before the very first frame mounts
+try {
+  const bootUrl = new URL(window.location.href);
+  const wantsWebsiteOnly =
+    bootUrl.searchParams.get('site') === '1' ||
+    bootUrl.pathname.startsWith('/site');
+  syncAutoLandscapeStage(!wantsWebsiteOnly);
+} catch (_e) {
+  syncAutoLandscapeStage(true);
+}
 
 class AppErrorBoundary extends Component<
   { children: ReactNode },

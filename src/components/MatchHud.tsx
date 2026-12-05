@@ -1,5 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  clientToElementNormalized,
+  clientToStagePoint,
+  getLogicalViewportSize,
+} from '../game/fullscreen';
+import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
@@ -521,8 +526,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
 
   const getFixedJoystickOrigin = (): { ox: number; oy: number } => {
     const m = hudLayout.joystick;
-    const vw = window.visualViewport?.width || window.innerWidth;
-    const vh = window.visualViewport?.height || window.innerHeight;
+    const { width: vw, height: vh } = getLogicalViewportSize();
     const ox = Math.max(64, Math.min(vw * 0.45, (vw * m.xPct) / 100));
     const oy = Math.max(96, Math.min(vh - 64, (vh * m.yPct) / 100));
     return { ox, oy };
@@ -1186,13 +1190,15 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
           data-hud-interactive="true"
           className="pointer-events-auto fixed inset-x-0 top-16 bottom-36 z-[1] cursor-grab active:cursor-grabbing"
           onPointerDown={(e) => {
-            lookTouch.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+            const pt = clientToStagePoint(e.clientX, e.clientY);
+            lookTouch.current = { id: e.pointerId, x: pt.x, y: pt.y };
           }}
           onPointerMove={(e) => {
             if (e.pointerId !== lookTouch.current.id) return;
-            onTouchLook(e.clientX - lookTouch.current.x, e.clientY - lookTouch.current.y);
-            lookTouch.current.x = e.clientX;
-            lookTouch.current.y = e.clientY;
+            const pt = clientToStagePoint(e.clientX, e.clientY);
+            onTouchLook(pt.x - lookTouch.current.x, pt.y - lookTouch.current.y);
+            lookTouch.current.x = pt.x;
+            lookTouch.current.y = pt.y;
           }}
           onPointerUp={(e) => {
             if (e.pointerId === lookTouch.current.id) lookTouch.current.id = null;
@@ -1215,10 +1221,11 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
               } catch {
                 // ignore unsupported capture
               }
+              const pt = clientToStagePoint(e.clientX, e.clientY);
               if (hudCustom.joystickMode === 'fixed') {
                 const { ox, oy } = getFixedJoystickOrigin();
-                let dx = e.clientX - ox;
-                let dy = e.clientY - oy;
+                let dx = pt.x - ox;
+                let dy = pt.y - oy;
                 const dist = Math.hypot(dx, dy);
                 if (dist > 52) {
                   dx *= 52 / dist;
@@ -1230,14 +1237,15 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                 const ang = Math.atan2(dy, dx);
                 onTouchJoystick(norm > 0.1 ? Math.cos(ang) * norm : 0, norm > 0.1 ? Math.sin(ang) * norm : 0, norm > 0.9);
               } else {
-                joyState.current = { id: e.pointerId, ox: e.clientX, oy: e.clientY, dx: 0, dy: 0 };
-                updateJoyDom(true, e.clientX, e.clientY, 0, 0);
+                joyState.current = { id: e.pointerId, ox: pt.x, oy: pt.y, dx: 0, dy: 0 };
+                updateJoyDom(true, pt.x, pt.y, 0, 0);
               }
             }}
             onPointerMove={(e) => {
               if (e.pointerId !== joyState.current.id) return;
-              let dx = e.clientX - joyState.current.ox;
-              let dy = e.clientY - joyState.current.oy;
+              const pt = clientToStagePoint(e.clientX, e.clientY);
+              let dx = pt.x - joyState.current.ox;
+              let dy = pt.y - joyState.current.oy;
               const dist = Math.hypot(dx, dy);
               if (dist > 52) {
                 dx *= 52 / dist;
@@ -1279,13 +1287,15 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
               } catch {
                 // ignore
               }
-              lookTouch.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+              const pt = clientToStagePoint(e.clientX, e.clientY);
+              lookTouch.current = { id: e.pointerId, x: pt.x, y: pt.y };
             }}
             onPointerMove={(e) => {
               if (e.pointerId !== lookTouch.current.id) return;
-              onTouchLook(e.clientX - lookTouch.current.x, e.clientY - lookTouch.current.y);
-              lookTouch.current.x = e.clientX;
-              lookTouch.current.y = e.clientY;
+              const pt = clientToStagePoint(e.clientX, e.clientY);
+              onTouchLook(pt.x - lookTouch.current.x, pt.y - lookTouch.current.y);
+              lookTouch.current.x = pt.x;
+              lookTouch.current.y = pt.y;
             }}
             onPointerUp={(e) => {
               if (e.pointerId === lookTouch.current.id) {
@@ -1839,8 +1849,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                       return;
                     }
                     const rect = e.currentTarget.getBoundingClientRect();
-                    const nx = (e.clientX - rect.left) / rect.width;
-                    const nz = (e.clientY - rect.top) / rect.height;
+                    const { nx, ny: nz } = clientToElementNormalized(e.clientX, e.clientY, rect);
                     const half = hud.mapHalfSize || 700;
                     const pad = isClashMapId(hud.mapId) ? 10 : 20;
                     const span = 2 * half + pad * 2;

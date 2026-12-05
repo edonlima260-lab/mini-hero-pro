@@ -1559,6 +1559,58 @@
   }
 }
 
+/* =========================================================
+   INSTANT AUTO-LANDSCAPE STAGE FOR FIRST-LAUNCH MOBILE PORTRAIT
+   Rotates the entire game viewport 90deg horizontally from millisecond 0
+   before hardware orientation lock triggers (and on iOS / rotation-locked phones).
+   Because #mhp-landscape-stage has a CSS transform, all position:fixed
+   children automatically fit the true landscape width × height box!
+   ========================================================= */
+html[data-landscape-rotated="1"],
+html[data-landscape-rotated="1"] body {
+  overflow: hidden !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  position: fixed !important;
+  inset: 0 !important;
+  overscroll-behavior: none !important;
+  touch-action: none !important;
+}
+
+html[data-landscape-rotated="1"] #mhp-landscape-stage {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: var(--mhp-stage-w, 100dvh) !important;
+  height: var(--mhp-stage-h, 100vw) !important;
+  min-height: var(--mhp-stage-h, 100vw) !important;
+  transform-origin: top left !important;
+  transform: translate3d(var(--mhp-stage-h, 100vw), 0, 0) rotate(90deg) !important;
+  overflow: hidden !important;
+}
+
+html[data-landscape-rotated="1"] .match-hud-grid {
+  gap: 0.2rem 0.4rem;
+  padding-top: max(0.25rem, var(--sal));
+  padding-right: max(0.45rem, var(--sat));
+  padding-bottom: max(0.25rem, var(--sar));
+  padding-left: max(0.45rem, var(--sab));
+  grid-template-columns: minmax(140px, 210px) minmax(0, 1fr) minmax(170px, 236px);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'top-left top-center top-right'
+    'mid-left mid-center mid-right'
+    'bot-left bot-center bot-right';
+}
+
+html[data-landscape-rotated="1"] .match-hud-area-top-center {
+  justify-self: center;
+}
+
+html[data-landscape-rotated="1"] .match-hud-hide-short {
+  display: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .banner-fire-bg,
   .banner-fire-ember,

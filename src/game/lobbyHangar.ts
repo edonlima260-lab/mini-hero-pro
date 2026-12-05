@@ -260,19 +260,25 @@ export class LobbyHangarStage {
   }
 
   private createRuffledPineTierGeometry(radius: number, height: number, lobes: number, radialSegs = 18): THREE.BufferGeometry {
-    const geo = this.trackGeo(new THREE.ConeGeometry(radius, height, radialSegs, 3, true));
+    const safeH = Math.max(0.001, Number.isFinite(height) ? height : 1);
+    const safeR = Math.max(0.001, Number.isFinite(radius) ? radius : 0.5);
+    const geo = this.trackGeo(new THREE.ConeGeometry(safeR, safeH, radialSegs, 3, true));
     const pos = geo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i++) {
       const vx = pos.getX(i);
       const vy = pos.getY(i);
       const vz = pos.getZ(i);
-      const t = 1 - (vy + height * 0.5) / height;
+      // Clamp t to [0, 1] so float32 rounding at the apex (vy = +safeH * 0.5 + eps) never makes t negative before Math.pow(t, 1.7)
+      const t = THREE.MathUtils.clamp(1 - (vy + safeH * 0.5) / safeH, 0, 1);
       const angle = Math.atan2(vz, vx);
       const lobeWave = 1 + (Math.sin(angle * lobes) * 0.16 + Math.cos(angle * (lobes * 2 - 1)) * 0.07) * t;
-      const droopY = -Math.pow(t, 1.7) * height * 0.13 * (0.65 + 0.35 * Math.sin(angle * lobes));
+      const droopY = -Math.pow(t, 1.7) * safeH * 0.13 * (0.65 + 0.35 * Math.sin(angle * lobes));
       pos.setXYZ(i, vx * lobeWave, vy + droopY, vz * lobeWave);
     }
+    pos.needsUpdate = true;
     geo.computeVertexNormals();
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
     return geo;
   }
 

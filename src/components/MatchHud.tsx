@@ -224,6 +224,7 @@ interface MatchHudProps {
   onHoldBreath?: (active: boolean) => void;
   onBuyVendingItem?: (itemId: VendingShopItemHud['id']) => boolean | void;
   onCloseVending?: () => void;
+  onSkipPrematchWait?: () => void;
 }
 
 export const MatchHud: React.FC<MatchHudProps> = React.memo(({
@@ -301,6 +302,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
   onHoldBreath,
   onBuyVendingItem,
   onCloseVending,
+  onSkipPrematchWait,
 }) => {
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const teammateOverlayRef = useRef<HTMLDivElement | null>(null);
@@ -368,12 +370,107 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
   const joyKnobRef = useRef<HTMLDivElement | null>(null);
   const joyIdleGuideRef = useRef<HTMLDivElement | null>(null);
 
+  const joyDomPendingRef = useRef<{ active: boolean; ox: number; oy: number; dx: number; dy: number } | null>(null);
+  const joyDomRafRef = useRef<number | null>(null);
+  const joyDomAppliedRef = useRef<{ active: boolean; ox: number; oy: number; dx: number; dy: number }>({
+    active: false,
+    ox: -999,
+    oy: -999,
+    dx: 0,
+    dy: 0,
+  });
+
+  const flushJoyDom = () => {
+    joyDomRafRef.current = null;
+    const next = joyDomPendingRef.current;
+    if (!next) return;
+    joyDomPendingRef.current = null;
+    const prev = joyDomAppliedRef.current;
+    const ring = joyActiveRingRef.current;
+    const knob = joyKnobRef.current;
+    const idle = joyIdleGuideRef.current;
+
+    const activeChanged = next.active !== prev.active;
+    const originChanged =
+      next.active && (activeChanged || Math.abs(next.ox - prev.ox) >= 0.5 || Math.abs(next.oy - prev.oy) >= 0.5);
+    const knobChanged =
+      activeChanged || Math.abs(next.dx - prev.dx) >= 0.45 || Math.abs(next.dy - prev.dy) >= 0.45;
+
+    if (ring) {
+      if (activeChanged) {
+        ring.style.opacity = next.active ? '1' : '0';
+        if (!next.active) {
+          ring.style.transform = 'translate3d(-999px, -999px, 0)';
+        }
+      }
+      if (originChanged) {
+        ring.style.transform = `translate3d(${(next.ox - 56).toFixed(1)}px, ${(next.oy - 56).toFixed(1)}px, 0)`;
+      }
+    }
+    if (knob && knobChanged) {
+      knob.style.transform = next.active
+        ? `translate3d(${next.dx.toFixed(1)}px, ${next.dy.toFixed(1)}px, 0)`
+        : 'translate3d(0px, 0px, 0)';
+    }
+    if (idle && activeChanged) {
+      idle.style.opacity = next.active ? '0' : '1';
+    }
+
+    prev.active = next.active;
+    if (next.active) {
+      prev.ox = next.ox;
+      prev.oy = next.oy;
+      prev.dx = next.dx;
+      prev.dy = next.dy;
+    } else {
+      prev.ox = -999;
+      prev.oy = -999;
+      prev.dx = 0;
+      prev.dy = 0;
+    }
+  };
+
+  // Coalesce 120–240Hz Android touch pointermove events into at most one GPU-composited DOM update per frame
+  const updateJoyDom = (active: boolean, ox: number, oy: number, dx: number, dy: number) => {
+    const pending = joyDomPendingRef.current;
+    if (pending) {
+      pending.active = active;
+      pending.ox = ox;
+      pending.oy = oy;
+      pending.dx = dx;
+      pending.dy = dy;
+    } else {
+      joyDomPendingRef.current = { active, ox, oy, dx, dy };
+    }
+    if (joyDomRafRef.current === null) {
+      joyDomRafRef.current = requestAnimationFrame(flushJoyDom);
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (joyDomRafRef.current !== null) {
+        cancelAnimationFrame(joyDomRafRef.current);
+        joyDomRafRef.current = null;
+      }
+    };
+  }, []);
+
   // Automatically clear held on-foot joystick/fire state when entering or exiting a vehicle
   useEffect(() => {
     joyState.current.id = null;
+    if (joyDomRafRef.current !== null) {
+      cancelAnimationFrame(joyDomRafRef.current);
+      joyDomRafRef.current = null;
+    }
+    joyDomPendingRef.current = null;
+    joyDomAppliedRef.current = { active: false, ox: -999, oy: -999, dx: 0, dy: 0 };
     if (joyActiveRingRef.current) {
       joyActiveRingRef.current.style.opacity = '0';
       joyActiveRingRef.current.style.transform = 'translate3d(-999px, -999px, 0)';
+    }
+    if (joyKnobRef.current) {
+      joyKnobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
     }
     if (joyIdleGuideRef.current) {
       joyIdleGuideRef.current.style.opacity = '1';
@@ -382,23 +479,6 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
     onTouchFire(false);
     setEmoteWheelOpen(false);
   }, [hud.inVehicle, onTouchFire, onTouchJoystick]);
-  const updateJoyDom = (active: boolean, ox: number, oy: number, dx: number, dy: number) => {
-    const ring = joyActiveRingRef.current;
-    const knob = joyKnobRef.current;
-    const idle = joyIdleGuideRef.current;
-    if (ring) {
-      ring.style.opacity = active ? '1' : '0';
-      if (active) {
-        ring.style.transform = `translate3d(${ox - 56}px, ${oy - 56}px, 0)`;
-      }
-    }
-    if (knob) {
-      knob.style.transform = active ? `translate3d(${dx}px, ${dy}px, 0)` : 'translate3d(0px, 0px, 0)';
-    }
-    if (idle) {
-      idle.style.opacity = active ? '0' : '1';
-    }
-  };
   const lookTouch = useRef<{ id: number | null; x: number; y: number }>({ id: null, x: 0, y: 0 });
 
   useEffect(() => {
@@ -549,6 +629,8 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
   };
 
   const isSpectating = Boolean(hud.spectator?.active);
+  const isPrematch = Boolean(hud.prematch?.active);
+  const prematchData = hud.prematch ?? null;
   const spec = hud.spectator;
   const isRanked = hud.matchMode === 'ranked';
   const rankInfo = resolveRankTier(rankedPoints);
@@ -1072,8 +1154,8 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
         </div>
       )}
 
-      {/* Dynamic Custom Center Crosshair + Hitmarker (hidden inside cars/motos; shown on foot or heli gunship) */}
-      {!isSpectating && !hud.scoped && !(hud.ads && hud.scopeVariant >= 1 && hud.scopeVariant <= 3) && !hud.paused && !hud.droneActive && (!hud.inVehicle || hud.vehicleType === 'heli') && (
+      {/* Dynamic Custom Center Crosshair + Hitmarker (hidden inside cars/motos and during Pre-Match Lobby) */}
+      {!isPrematch && !isSpectating && !hud.scoped && !(hud.ads && hud.scopeVariant >= 1 && hud.scopeVariant <= 3) && !hud.paused && !hud.droneActive && (!hud.inVehicle || hud.vehicleType === 'heli') && (
         <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none">
           {renderCustomCrosshair()}
         </div>
@@ -1334,7 +1416,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
           {!hud.inVehicle && (
             <div
               ref={joyActiveRingRef}
-              className="fixed top-0 left-0 z-[15] w-28 h-28 rounded-full border-2 bg-black/25 pointer-events-none will-change-transform"
+              className="fixed top-0 left-0 z-[15] w-28 h-28 rounded-full border-2 bg-black/25 pointer-events-none will-change-transform hud-contain"
               style={{ opacity: 0, transform: 'translate3d(-999px, -999px, 0)', borderColor: accent }}
             >
               <div
@@ -1579,9 +1661,61 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
           })()}
         </div>
 
-        {/* GRID AREA: TOP-CENTER — Tactical Combat Plate, Telemetry, Clash Scoreboard & Zone Alerts */}
+        {/* GRID AREA: TOP-CENTER — Pre-Match EDON Countdown Banner OR Tactical Combat Plate */}
         <div className="match-hud-area-top-center">
-          {hudLayout.topBar.visible && (() => {
+          {isPrematch && prematchData && !prematchData.boarding && (
+            <div
+              data-hud-interactive="true"
+              className="pointer-events-auto flex flex-col items-center gap-1"
+            >
+              <div
+                className={`flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-1.5 border border-amber-400/55 bg-[#070d1a]/92 shadow-[0_10px_28px_rgba(0,0,0,0.62)] ${panelShapeClass}`}
+              >
+                <div className="flex flex-col leading-tight">
+                  <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-[0.14em] text-amber-300">
+                    MINI HERO PRO · EM DESENVOLVIMENTO POR EDON
+                  </span>
+                  <div className="flex items-center gap-2 text-[10px] sm:text-[11px] text-slate-200 font-semibold">
+                    <span className="inline-flex items-center gap-1 text-sky-300 font-mono-num">
+                      <Users className="w-3 h-3" />
+                      {prematchData.playersReady}/{prematchData.totalPlayers}
+                    </span>
+                    <span className="text-white/30" aria-hidden="true">·</span>
+                    <span className="truncate max-w-[140px] sm:max-w-[200px]">
+                      {prematchData.mapName} ({prematchData.modeLabel})
+                    </span>
+                  </div>
+                </div>
+
+                <div
+                  className={`px-2.5 py-1 rounded-md border font-mono-num font-bold text-sm sm:text-base tabular-nums tracking-wider ${
+                    prematchData.secondsLeft <= 5
+                      ? 'bg-red-500/25 border-red-400 text-red-200'
+                      : 'bg-amber-400/15 border-amber-400/60 text-amber-300'
+                  }`}
+                >
+                  00:{String(Math.max(0, prematchData.secondsLeft)).padStart(2, '0')}
+                </div>
+
+                {onSkipPrematchWait && (
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      onUiClick?.();
+                      onSkipPrematchWait();
+                    }}
+                    className="h-7 sm:h-8 px-2.5 sm:px-3 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-bold text-[10px] sm:text-[11px] uppercase tracking-wide flex items-center gap-1 whitespace-nowrap cursor-pointer shadow-[0_0_14px_rgba(251,191,36,0.3)]"
+                  >
+                    <span>Embarcar</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {!isPrematch && hudLayout.topBar.visible && (() => {
             const mod = getGridModStyle('topBar', 'top center', 162, 32);
             return (
               <div
@@ -1847,9 +1981,9 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
           })()}
         </div>
 
-        {/* GRID AREA: TOP-RIGHT — Tactical Minimap (Expands to Centered Overlay on Tap/M) */}
+        {/* GRID AREA: TOP-RIGHT — Tactical Minimap (Expands to Centered Overlay on Tap/M; hidden in Pre-Match Lobby) */}
         <div className="match-hud-area-top-right">
-          {(hudLayout.minimap.visible || mapExpanded) && (() => {
+          {!isPrematch && (hudLayout.minimap.visible || mapExpanded) && (() => {
             const mod = getGridModStyle('minimap', 'top right', 66, 66);
             return (
               <div
@@ -2460,7 +2594,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
 
         {/* GRID AREA: MID-RIGHT — MODULE 22 Tactical Utilities (On-Foot Only — auto-hidden in vehicles) */}
         <div className="match-hud-area-mid-right">
-          {!isSpectating && loadout.touchHud && !hud.paused && !hud.inVehicle && hudLayout.touchUtils.visible && (() => {
+          {!isPrematch && !isSpectating && loadout.touchHud && !hud.paused && !hud.inVehicle && hudLayout.touchUtils.visible && (() => {
             const mod = getGridModStyle('touchUtils', 'right center', 68, 28);
             return (
               <div
@@ -2606,8 +2740,8 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                 );
               })()}
 
-              {/* MODULE 12: Left Secondary Fire Button */}
-              {hudLayout.touchFireLeft.visible && (() => {
+              {/* MODULE 12: Left Secondary Fire Button (hidden during Pre-Match Lobby) */}
+              {!isPrematch && hudLayout.touchFireLeft.visible && (() => {
                 const mod = getGridModStyle('touchFireLeft', 'bottom left', 36, 36);
                 return (
                   <button
@@ -2763,7 +2897,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
           )}
 
           {/* ON-FOOT COMBAT DOCK: Responsive CSS Grid uniting Player Vitals (MODULE 7) + Weapon Hotbar (MODULE 9) */}
-          {!isSpectating && !hud.inVehicle && (
+          {!isPrematch && !isSpectating && !hud.inVehicle && (
             <div className="grid grid-cols-1 gap-1.5 w-full max-w-[330px] sm:max-w-[380px] justify-items-center">
               {/* MODULE 7: Player Tactical Vitals, Armor & Consumables */}
               {hudLayout.status.visible && (() => {
@@ -3120,7 +3254,42 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
             </div>
           )}
 
-          {!isSpectating && loadout.touchHud && !hud.paused && !hud.inVehicle && (
+          {!isSpectating && loadout.touchHud && !hud.paused && !hud.inVehicle && isPrematch && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                data-hud-interactive="true"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onToggleCrouch();
+                }}
+                className={`pointer-events-auto w-12 h-12 border-2 flex items-center justify-center shadow-lg active:scale-95 ${touchBtnShapeClass} ${
+                  hud.crouching
+                    ? 'bg-amber-400 border-white text-slate-950'
+                    : 'bg-slate-950/88 border-white/80 text-white'
+                }`}
+                title="Agachar"
+              >
+                <HudActionIcon kind="crouch" pack={hudCustom.iconPack} className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                data-hud-interactive="true"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onTouchJump(true);
+                }}
+                onPointerUp={() => onTouchJump(false)}
+                onPointerCancel={() => onTouchJump(false)}
+                className={`pointer-events-auto w-14 h-14 bg-slate-950/90 border-2 border-amber-300 text-white flex items-center justify-center shadow-xl active:scale-95 ${touchBtnShapeClass}`}
+                title="Pular"
+              >
+                <HudActionIcon kind="jump" pack={hudCustom.iconPack} className="w-6 h-6" />
+              </button>
+            </div>
+          )}
+
+          {!isPrematch && !isSpectating && loadout.touchHud && !hud.paused && !hud.inVehicle && (
             <div className="grid grid-cols-4 gap-1.5 sm:gap-2 items-end justify-items-center">
               {/* Row 1: Tactical Consumables & ADS Scope */}
               {hudLayout.btnSmoke.visible ? (() => {

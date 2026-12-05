@@ -1220,11 +1220,13 @@ export class SoundEngine {
       const buf = this.getNoiseBuffer();
       if (!c || !bus || !buf) return;
 
-      // Never queue remote bot footsteps when AudioContext is suspended, and throttle overlapping remote steps
+      // Never queue footsteps while AudioContext is suspended (avoids backlog burst & audio glitches)
+      if (c.state !== 'running') return;
+
+      // Throttle overlapping remote bot footsteps
       if (!isLocal) {
-        if (c.state !== 'running') return;
         const nowMs = performance.now();
-        const minGap = this.isMobileAudio ? 75 : 55;
+        const minGap = this.isMobileAudio ? 115 : 55;
         if (nowMs - this.lastRemoteFootstepMs < minGap) return;
         this.lastRemoteFootstepMs = nowMs;
       }
@@ -1253,7 +1255,7 @@ export class SoundEngine {
         outNode = sp.input;
         t += sp.delaySec;
         distNorm = sp.distNorm;
-      } else if (typeof c.createStereoPanner === 'function') {
+      } else if (!this.isMobileAudio && typeof c.createStereoPanner === 'function') {
         const microPan = c.createStereoPanner();
         microPan.pan.value = this.stepParity === 0 ? -0.075 : 0.075;
         microPan.connect(bus);
@@ -1270,6 +1272,41 @@ export class SoundEngine {
       const speedMult = crouch ? 0.42 : sprint ? 1.32 : 0.88;
       const masterVol = speedMult * volScale * (isLocal ? 1.0 : 1.15);
       const offset = Math.random() * 0.42;
+
+      // Mobile fast-path: crisp 3-node surface-tuned footstep (zero main-thread/GC stutter while walking with analog stick)
+      if (this.isMobileAudio) {
+        const src = c.createBufferSource();
+        src.buffer = buf;
+        src.playbackRate.value = (surface === 'metal' ? 1.16 : surface === 'water' ? 0.95 : 0.84) * jitter;
+        const flt = c.createBiquadFilter();
+        flt.type = surface === 'grass' || surface === 'sand' ? 'lowpass' : 'bandpass';
+        flt.Q.value = surface === 'metal' ? 3.2 : surface === 'wood' ? 2.2 : 1.05;
+        const startHz =
+          surface === 'metal'
+            ? 1450
+            : surface === 'water'
+              ? 1250
+              : surface === 'snow'
+                ? 980
+                : surface === 'road'
+                  ? 760
+                  : surface === 'wood'
+                    ? 360
+                    : surface === 'sand'
+                      ? 1100
+                      : 620;
+        const dur = surface === 'water' ? 0.14 : surface === 'snow' || surface === 'sand' ? 0.095 : 0.068;
+        flt.frequency.setValueAtTime(startHz * jitter * (sprint ? 1.12 : 0.95), t);
+        flt.frequency.exponentialRampToValueAtTime(Math.max(90, startHz * 0.34), t + dur);
+        const gain = c.createGain();
+        gain.gain.setValueAtTime((surface === 'road' || surface === 'metal' ? 0.34 : 0.28) * masterVol, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        src.connect(flt);
+        flt.connect(gain);
+        gain.connect(outNode);
+        src.start(t, offset, dur + 0.015);
+        return;
+      }
 
       // LAYER 1: Physical heel-weight impact & surface body resonance
       const heelSrc = c.createBufferSource();

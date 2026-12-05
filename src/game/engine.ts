@@ -23,6 +23,7 @@ import {
 import { TacticalHaptics } from './haptics';
 import { AssetManager, AssetManagerStats, MatchCullLists } from './assetManager';
 import { LobbyHangarStage } from './lobbyHangar';
+import { SpawnIslandHandle, buildSpawnIsland } from './spawnIsland';
 import { isIosDevice } from '../utils/mobileMedia';
 import { clientToStagePoint, getLogicalViewportSize } from './fullscreen';
 const CHRISTMAS_LOBBY_BG_URL = '/assets/aistudio/Lobby_Natalina_do_MiniHeroPro_ab042254.png';
@@ -742,6 +743,14 @@ export class GameEngine {
   private assetActiveGlbScratch: string[] = [];
   private assetActiveSkinScratch: number[] = [];
   private cullListsScratch: MatchCullLists | null = null;
+  private spawnIsland: SpawnIslandHandle | null = null;
+  private prematchActive = false;
+  private prematchBoarding = false;
+  private prematchTimer = 0;
+  private prematchTotalSeconds = 30;
+  private prematchLastBeepSec = -1;
+  private prematchElapsed = 0;
+  private prematchHiddenWorldObjs: THREE.Object3D[] = [];
   private world: WorldData;
   private vmAdsBlend = 0;
   private vmSprintBlend = 0;
@@ -1556,11 +1565,11 @@ export class GameEngine {
       return Math.min(dpr, isMobileGpu ? 1.85 : 2.0);
     }
     const is120 = (this.loadout.targetFps ?? 120) >= 120;
-    // Crisp 8K-ready resolution scaling (DRS protects FPS smoothly if frame time rises)
+    // Balanced crisp 8K resolution scaling (keeps mobile tile GPUs smooth while walking, DRS protects FPS smoothly)
     const caps = isMobileGpu
       ? is120
-        ? [0.55, 0.70, 0.86, 1.04]
-        : [0.58, 0.74, 0.90, 1.12]
+        ? [0.50, 0.62, 0.74, 0.86]
+        : [0.54, 0.66, 0.78, 0.90]
       : is120
         ? [0.85, 1.05, 1.25, 1.50]
         : [0.90, 1.10, 1.32, 1.62];
@@ -1618,19 +1627,15 @@ export class GameEngine {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = !this.sunLight.castShadow;
     const wantReflections = this.loadout.unityReflections ?? true;
-    // Real HDR PBR environment reflections active on High & Ultra for BOTH mobile and desktop!
-    const useSceneEnv = wantReflections && (!isMobileGpu || !this.inMatch || q >= 2);
+    // Desktop & Lobby use full PMREM HDR environment; mobile in-match relies on zero-cost analytical 8K Fresnel sky/sun reflections for locked FPS
+    const useSceneEnv = wantReflections && (!isMobileGpu || !this.inMatch);
     this.scene.environment = useSceneEnv ? this.unityPbrEnv : null;
     this.baseEnvIntensity = useSceneEnv
-      ? isMobileGpu && this.inMatch
-        ? q === 3
-          ? 0.84
-          : 0.68
-        : q === 3
-          ? 1.08
-          : q === 2
-            ? 0.94
-            : 0.78
+      ? q === 3
+        ? 1.08
+        : q === 2
+          ? 0.94
+          : 0.78
       : 0;
     this.baseRimIntensity = wantReflections ? (q >= 3 ? 0.56 : q >= 2 ? 0.46 : 0.34) : 0.24;
     // Filmic AgX tone mapping on High/Ultra desktop and Ultra mobile for realistic highlights & deep shadows
@@ -2199,14 +2204,17 @@ export class GameEngine {
     const ox = this.spectating || p.air > 0 || this.droneState ? this.camera.position.x : p.x;
     const oz = this.spectating || p.air > 0 || this.droneState ? this.camera.position.z : p.z;
 
-    this.cullParity = (this.cullParity + 1) & 1;
+    const isMobileCull = this.isCoarse || this.isAndroid || this.isIos;
+    this.cullParity = (this.cullParity + 1) & (isMobileCull ? 3 : 1);
     const cullPickupsNow = this.cullParity === 0;
     const isAirborneHigh = Boolean(p.air > 0 && this.camera.position.y > 28);
     if (!cullPickupsNow && !p.air && this.cullListsScratch) {
       const cdx = this.camera.position.x - this.lastCullCamX;
       const cdz = this.camera.position.z - this.lastCullCamZ;
       const dyaw = Math.abs(this.player.yaw - this.lastCullCamYaw);
-      if (cdx * cdx + cdz * cdz < 5.0 && dyaw < 0.055) {
+      const moveSkipSq = isMobileCull ? 12.0 : 5.0;
+      const yawSkip = isMobileCull ? 0.08 : 0.055;
+      if (cdx * cdx + cdz * cdz < moveSkipSq && dyaw < yawSkip) {
         return;
       }
     }
@@ -4079,11 +4087,12 @@ export class GameEngine {
       } catch {
         // voice optional on restricted browsers
       }
+      // Enter the 30-second 3D Pre-Match Lobby Island with all players & giant EDON Scoreboard before boarding the plane!
+      this.enterPrematchLobby();
       this.sendLocalMultiplayerState(true);
-      const ik = formatKeyLabel(this.loadout.keybinds.interact);
       const modeBanner = isRankedMatch ? '⚔️ RANKEADA · ' : '';
       const onlineBanner = this.activeRoomId ? `🌐 ${this.activeRoomId} · ` : '';
-      this.setBanner(`${onlineBanner}${modeBanner}✈️ Aeronave Tática em rota! Toque ${ik} ou Espaço para saltar`);
+      this.setBanner(`${onlineBanner}${modeBanner}🏟️ Lobby Pré-Partida · Embarque na aeronave em 30s!`);
       this.emitHud();
       return true;
     } catch (err) {
@@ -4095,7 +4104,442 @@ export class GameEngine {
     }
   }
 
+  private disposeSpawnIsland(): void {
+    if (this.spawnIsland) {
+      this.scene.remove(this.spawnIsland.root);
+      this.spawnIsland.dispose();
+      this.spawnIsland = null;
+    }
+    if (this.world?.skyDome && this.world?.worldGroup && this.world.skyDome.parent !== this.world.worldGroup) {
+      this.world.worldGroup.add(this.world.skyDome);
+    }
+    for (let i = 0; i < this.prematchHiddenWorldObjs.length; i++) {
+      this.prematchHiddenWorldObjs[i].visible = true;
+    }
+    this.prematchHiddenWorldObjs = [];
+  }
+
+  private enterPrematchLobby(): void {
+    this.disposeSpawnIsland();
+    const mapName = getMapMeta(this.world.mapId).name;
+    const modeLabel = this.loadout.matchMode === 'ranked' ? 'Rankeada' : 'Clássica';
+    this.spawnIsland = buildSpawnIsland({
+      mapName,
+      modeLabel,
+      maxAnisotropy: this.renderer.capabilities.getMaxAnisotropy(),
+      totalPlayers: this.actors.length,
+      totalSeconds: 30,
+    });
+    this.scene.add(this.spawnIsland.root);
+
+    // Hide main world & ground entities during 30s pre-match so the Spawn Island runs at locked 60-120 FPS!
+    this.world.worldGroup.visible = false;
+    if (this.world.skyDome) {
+      this.scene.add(this.world.skyDome);
+    }
+    const hideTemp = (obj: THREE.Object3D | null | undefined) => {
+      if (obj && obj.visible) {
+        obj.visible = false;
+        this.prematchHiddenWorldObjs.push(obj);
+      }
+    };
+    hideTemp(this.planeMesh);
+    hideTemp(this.world.zoneMesh);
+    for (const v of this.vehicles) hideTemp(v.g);
+    for (const c of this.crates) hideTemp(c.m);
+    for (const gw of this.groundWeapons) hideTemp(gw.g);
+    for (const ap of this.ammoPickups) hideTemp(ap.g);
+    for (const bp of this.backpackPickups) hideTemp(bp.g);
+    for (const dp of this.dronePickups) hideTemp(dp.g);
+    for (const cp of this.consumablePickups) hideTemp(cp.g);
+    for (const at of this.attachmentPickups) hideTemp(at.g);
+    for (const fc of this.fuelCanPickups) hideTemp(fc.g);
+    for (const z of this.zombies) hideTemp(z.g);
+
+    this.prematchActive = true;
+    this.prematchBoarding = false;
+    this.prematchTimer = 30;
+    this.prematchTotalSeconds = 30;
+    this.prematchLastBeepSec = 6;
+    this.prematchElapsed = 0;
+
+    // Place local player front-center facing the giant EDON Scoreboard & stage
+    const p = this.player;
+    p.air = 0;
+    p.x = 0;
+    p.z = 8.5;
+    p.y = this.spawnIsland.surfaceHeight(p.x, p.z);
+    p.yaw = 0;
+    p.pitch = 0.06;
+    p.vy = 0;
+    p.cr = 0;
+    p.L = false;
+    p.g.visible = true;
+    p.g.gun.visible = false;
+    p.g.position.set(p.x, p.y, p.z);
+    if (p.canopy) p.canopy.visible = false;
+    this.setHeroBodyYawImmediate(0);
+    p.g.quaternion.copy(this.playerBodyQuat);
+    this.cameraMode = 2;
+
+    // Place all other 49 players (squadmates nearby + bots/peers across the esplanade) facing the EDON scoreboard
+    let squadSlot = 0;
+    let crowdSlot = 0;
+    for (let i = 0; i < this.actors.length; i++) {
+      const a = this.actors[i];
+      if (a === p) continue;
+      a.air = 0;
+      a.vy = 0;
+      a.cr = 0;
+      a.L = false;
+      a.g.visible = true;
+      a.g.gun.visible = false;
+      if (a.canopy) a.canopy.visible = false;
+
+      if (a.team === 0) {
+        const offsets = [
+          [-2.4, 9.2],
+          [2.4, 9.2],
+          [0, 11.4],
+        ];
+        const off = offsets[squadSlot % offsets.length];
+        squadSlot++;
+        a.x = off[0];
+        a.z = off[1];
+        a.yaw = 0;
+      } else {
+        // Arrange across 3 natural concentric arcs facing the North Stage & EDON Scoreboard
+        const ring = Math.floor(crowdSlot / 17);
+        const idxInRing = crowdSlot % 17;
+        crowdSlot++;
+        const frac = (idxInRing + 0.5) / 17;
+        const arcAngle = -Math.PI * 0.44 + frac * Math.PI * 0.88;
+        const rad = 11.5 + ring * 5.8 + ((crowdSlot * 37) % 10) * 0.22;
+        const sx = Math.sin(arcAngle) * rad;
+        const sz = -8.5 + Math.cos(arcAngle) * rad * 0.85;
+        a.x = Math.max(-28, Math.min(28, sx));
+        a.z = Math.max(-11.5, Math.min(25, sz));
+        a.yaw = Math.atan2(a.x, a.z + 24);
+      }
+      this.spawnIsland.clampInside(a);
+      a.y = this.spawnIsland.surfaceHeight(a.x, a.z);
+      a.g.position.set(a.x, a.y, a.z);
+      a.g.rotation.set(0, a.yaw, 0);
+      a.dir = a.yaw;
+      a.dt = rnd(0.8, 3.2);
+    }
+
+    const fog = this.scene.fog as THREE.Fog;
+    if (fog) {
+      fog.near = 150;
+      fog.far = 560;
+    }
+    this.camera.near = 0.15;
+    this.camera.far = 760;
+    this.camera.updateProjectionMatrix();
+  }
+
+  public skipPrematchWait(): void {
+    if (!this.inMatch || !this.prematchActive || this.prematchBoarding) return;
+    this.beginPrematchBoarding();
+  }
+
+  private beginPrematchBoarding(): void {
+    if (this.prematchBoarding) return;
+    this.prematchBoarding = true;
+    this.prematchTimer = 0;
+    this.fireHeld = false;
+    this.joyX = 0;
+    this.joyZ = 0;
+    this.joyRun = false;
+    this.sound.tone(740, 0.18, 'triangle', 0.16);
+    this.emitHud();
+    // Wait 2 paint frames so the 2nd loading screen ("EMBARCANDO NA AERONAVE") is cleanly visible before swapping worlds
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        this.prepareMatchFromPrematch();
+      });
+    });
+  }
+
+  private prepareMatchFromPrematch(): void {
+    if (!this.inMatch || !this.prematchActive || !this.spawnIsland) return;
+    this.disposeSpawnIsland();
+    this.world.worldGroup.visible = true;
+    if (this.world.skyDome && this.world.skyDome.parent !== this.world.worldGroup) {
+      this.world.worldGroup.add(this.world.skyDome);
+    }
+    if (this.planeMesh) this.planeMesh.visible = true;
+    if (this.world.zoneMesh) this.world.zoneMesh.visible = true;
+
+    const p = this.player;
+    const pl = this.plane;
+    if (pl) {
+      pl.t = 0;
+      if (this.planeMesh) {
+        this.planeMesh.position.set(pl.x, pl.y, pl.z);
+        this.planeMesh.rotation.y = pl.yaw;
+      }
+      for (let i = 0; i < this.actors.length; i++) {
+        const a = this.actors[i];
+        a.air = 1;
+        a.x = pl.x;
+        a.y = pl.y - 2;
+        a.z = pl.z;
+        a.yaw = pl.yaw;
+        a.vy = 0;
+        a.cr = 0;
+        a.L = false;
+        a.fgo = 0;
+        a.hp = a.maxHp ?? 100;
+        a.g.visible = false;
+        a.g.gun.visible = false;
+        a.g.position.set(a.x, a.y, a.z);
+        if (a.canopy) a.canopy.visible = false;
+      }
+      p.pitch = -0.58;
+      this.setHeroBodyYawImmediate(pl.yaw);
+      p.g.quaternion.copy(this.playerBodyQuat);
+    }
+    this.playerVelX = 0;
+    this.playerVelZ = 0;
+    this.matchTime = 0;
+    this.landingGraceTimer = 2.4;
+    this.forceWorldLod = true;
+    this.applyTimeAndWeather();
+
+    // Pre-pack world LOD around the plane behind the 2nd loading screen so takeoff starts with 0 stutter!
+    if (pl) {
+      this.updateCamera(0.016);
+      this.world.updateLod(
+        pl.x,
+        pl.z,
+        this.getEffectiveWorldLodScale(),
+        this.getEffectiveWorldVisDist(),
+        this.loadout.grassDensity ?? 2,
+        this.loadout.q,
+        true,
+        this.camera,
+        this.getMobileCullTier(),
+      );
+      this.forceWorldLod = false;
+    }
+  }
+
+  public completePrematchBoarding(): void {
+    if (!this.inMatch || !this.prematchActive) return;
+    if (this.spawnIsland) {
+      this.prepareMatchFromPrematch();
+    }
+    this.prematchActive = false;
+    this.prematchBoarding = false;
+    this.forceWorldLod = true;
+    const ik = formatKeyLabel(this.loadout.keybinds.interact);
+    const modeBanner = this.loadout.matchMode === 'ranked' ? '⚔️ RANKEADA · ' : '';
+    const onlineBanner = this.activeRoomId ? `🌐 ${this.activeRoomId} · ` : '';
+    this.setBanner(`${onlineBanner}${modeBanner}✈️ Aeronave Tática em rota! Toque ${ik} ou Espaço para saltar`);
+    this.emitHud();
+  }
+
+  private stepPrematch(dt: number): void {
+    if (this.prematchBoarding || !this.spawnIsland) return;
+    const p = this.player;
+    this.prematchElapsed += dt;
+    this.prematchTimer = Math.max(0, this.prematchTimer - dt);
+
+    const secCeil = Math.ceil(this.prematchTimer);
+    if (secCeil <= 5 && secCeil >= 1 && secCeil !== this.prematchLastBeepSec) {
+      this.prematchLastBeepSec = secCeil;
+      this.sound.tone(secCeil === 1 ? 880 : 620, 0.08, 'triangle', 0.14);
+    }
+
+    this.spawnIsland.update(dt, this.prematchElapsed, this.prematchTimer, this.actors.length, this.actors.length);
+
+    if (this.prematchTimer <= 0) {
+      this.beginPrematchBoarding();
+      return;
+    }
+
+    // Smooth responsive player movement on the Pre-Match Spawn Island (no combat damage, full freedom + jump pads + emotes)
+    let mx = 0;
+    let mz = 0;
+    if (this.keys.w || this.keys.arrowup) mz -= 1;
+    if (this.keys.s || this.keys.arrowdown) mz += 1;
+    if (this.keys.a || this.keys.arrowleft) mx -= 1;
+    if (this.keys.d || this.keys.arrowright) mx += 1;
+    if (Math.abs(this.joyX) > 0.05 || Math.abs(this.joyZ) > 0.05) {
+      mx = this.joyX;
+      mz = this.joyZ;
+    }
+    const len = Math.hypot(mx, mz);
+    if (len > 1) {
+      mx /= len;
+      mz /= len;
+    }
+    const hasInput = len > 0.08;
+    const sprint = (Boolean(this.keys.shift) || this.joyRun || this.autoSprint) && hasInput && !p.cr;
+    this.sprintingNow = sprint;
+
+    if (hasInput && this.matchEmoteId) {
+      this.matchEmoteId = null;
+    }
+
+    const fwdX = -Math.sin(p.yaw);
+    const fwdZ = -Math.cos(p.yaw);
+    const rightX = Math.cos(p.yaw);
+    const rightZ = -Math.sin(p.yaw);
+    const moveSpd = (p.cr ? 4.2 : sprint ? 9.4 : 6.6) * (p.spd || 1);
+    const targetVx = (-fwdX * mz + rightX * mx) * moveSpd;
+    const targetVz = (-fwdZ * mz + rightZ * mx) * moveSpd;
+    const accel = hasInput ? 14 : 16;
+    this.playerVelX = THREE.MathUtils.damp(this.playerVelX, targetVx, accel, dt);
+    this.playerVelZ = THREE.MathUtils.damp(this.playerVelZ, targetVz, accel, dt);
+
+    p.x += this.playerVelX * dt;
+    p.z += this.playerVelZ * dt;
+    this.spawnIsland.clampInside(p);
+
+    const floorY = this.spawnIsland.surfaceHeight(p.x, p.z);
+    if (this.keys[' '] && p.y <= floorY + 0.14) {
+      p.cr = 0;
+      p.vy = sprint ? 8.8 : 8.2;
+      this.sound.playJump(sprint);
+    }
+
+    // Interactive Pre-Match Jump Pads for fun while waiting!
+    if (p.y <= floorY + 0.35 && p.vy <= 0.5) {
+      for (let ji = 0; ji < this.spawnIsland.jumpPads.length; ji++) {
+        const jp = this.spawnIsland.jumpPads[ji];
+        const jdx = p.x - jp.x;
+        const jdz = p.z - jp.z;
+        if (jdx * jdx + jdz * jdz < jp.radius * jp.radius) {
+          p.vy = jp.launchVy;
+          p.y = floorY + 0.25;
+          p.cr = 0;
+          this.sound.playParachuteWhoosh();
+          break;
+        }
+      }
+    }
+
+    p.vy -= 25 * dt;
+    p.y += p.vy * dt;
+    if (p.y < floorY) {
+      p.y = floorY;
+      p.vy = 0;
+    }
+    const nowAir = p.y > floorY + 0.14;
+    p.L = hasInput;
+    p.g.visible = this.effectiveMode() !== 0;
+    p.g.position.set(p.x, p.y, p.z);
+
+    const targetBodyYaw = hasInput ? Math.atan2(-this.playerVelX, -this.playerVelZ) : p.yaw;
+    this._heroTargetQuat.setFromAxisAngle(this._heroAxisY, targetBodyYaw);
+    this.playerBodyQuat.slerp(this._heroTargetQuat, 1 - Math.exp(-(hasInput ? 12 : 7) * dt));
+    this._heroFwdScratch.set(0, 0, -1).applyQuaternion(this.playerBodyQuat);
+    this.playerBodyYaw = Math.atan2(-this._heroFwdScratch.x, -this._heroFwdScratch.z);
+    p.g.quaternion.copy(this.playerBodyQuat);
+
+    if (this.matchEmoteId) {
+      this.matchEmoteTime += dt;
+    }
+    const speedMag = Math.hypot(this.playerVelX, this.playerVelZ);
+    p.walkPhase = (p.walkPhase ?? 0) + (hasInput && !nowAir ? speedMag * dt * 2.55 : 0);
+    _walkCtxPlayer.dt = dt;
+    _walkCtxPlayer.air = nowAir;
+    _walkCtxPlayer.freefall = false;
+    _walkCtxPlayer.parachuting = false;
+    _walkCtxPlayer.vy = p.vy;
+    _walkCtxPlayer.crouching = Boolean(p.cr);
+    _walkCtxPlayer.ads = false;
+    _walkCtxPlayer.firing = false;
+    _walkCtxPlayer.reloading = false;
+    _walkCtxPlayer.healing = false;
+    _walkCtxPlayer.sprint = sprint;
+    _walkCtxPlayer.speedRatio = Math.min(1.25, speedMag / 7.5);
+    _walkCtxPlayer.moveForward = hasInput ? 1 : 0;
+    _walkCtxPlayer.moveStrafe = 0;
+    _walkCtxPlayer.emoteId = this.matchEmoteId;
+    _walkCtxPlayer.emoteTime = this.matchEmoteTime;
+    this.animateCharacterWalk(p.g, hasInput && !nowAir, p.walkPhase, sprint ? 1.0 : 0.72, false, false, _walkCtxPlayer);
+
+    // Lightweight lively Pre-Match Lobby crowd simulation (all other 49 players roaming, jumping & watching EDON board!)
+    this.aiTick = (this.aiTick + 1) & 1023;
+    const isMobileCrowd = this.isCoarse || this.isAndroid || this.isIos;
+    for (let i = 0; i < this.actors.length; i++) {
+      const e = this.actors[i];
+      if (e === p) continue;
+
+      if (e.remoteId) {
+        e.x = THREE.MathUtils.damp(e.x, e.targetX ?? e.x, 12, dt);
+        e.z = THREE.MathUtils.damp(e.z, e.targetZ ?? e.z, 12, dt);
+        this.spawnIsland.clampInside(e);
+        e.y = this.spawnIsland.surfaceHeight(e.x, e.z);
+        e.g.position.set(e.x, e.y, e.z);
+        continue;
+      }
+
+      const dpx = e.x - p.x;
+      const dpz = e.z - p.z;
+      const distSq = dpx * dpx + dpz * dpz;
+      const stride = isMobileCrowd ? (distSq > 400 ? 4 : distSq > 144 ? 2 : 1) : (distSq > 625 ? 2 : 1);
+      if (stride > 1 && (i + this.aiTick) % stride !== 0) continue;
+      const bDt = Math.min(0.09, dt * stride);
+
+      e.dt -= bDt;
+      if (e.dt <= 0) {
+        e.dt = rnd(1.4, 3.8);
+        if (Math.random() < 0.45) {
+          // Pause and admire the EDON Scoreboard
+          e.L = false;
+          e.dir = Math.atan2(e.x, e.z + 24);
+        } else {
+          // Jog playfully across the plaza
+          e.L = true;
+          e.dir = rnd(0, Math.PI * 2);
+        }
+        if (Math.random() < 0.24 && e.vy === 0) {
+          e.vy = rnd(6.8, 8.6);
+        }
+      }
+
+      if (e.L) {
+        const bSpd = 4.2;
+        e.x += -Math.sin(e.dir) * bSpd * bDt;
+        e.z += -Math.cos(e.dir) * bSpd * bDt;
+        this.spawnIsland.clampInside(e);
+      }
+      const bFloor = this.spawnIsland.surfaceHeight(e.x, e.z);
+      e.vy -= 24 * bDt;
+      e.y += e.vy * bDt;
+      if (e.y < bFloor) {
+        e.y = bFloor;
+        e.vy = 0;
+      }
+      const bAir = e.y > bFloor + 0.14;
+      e.yaw = this.turnTowardAngle(e.yaw, e.dir, 6.5 * bDt);
+      e.g.position.set(e.x, e.y, e.z);
+      e.g.rotation.set(0, e.yaw, 0);
+      e.walkPhase = (e.walkPhase ?? i * 0.6) + (e.L && !bAir ? bDt * 9.5 : 0);
+      _walkCtxBot.dt = bDt;
+      _walkCtxBot.air = bAir;
+      _walkCtxBot.vy = e.vy;
+      _walkCtxBot.sprint = false;
+      _walkCtxBot.speedRatio = e.L ? 0.72 : 0;
+      _walkCtxBot.moveForward = e.L ? 1 : 0;
+      this.animateCharacterWalk(e.g, e.L && !bAir, e.walkPhase, 0.72, false, false, _walkCtxBot);
+    }
+
+    if (this.bannerTimer > 0) {
+      this.bannerTimer -= dt;
+      if (this.bannerTimer <= 0) this.bannerMessage = '';
+    }
+  }
+
   public returnToLobby(): void {
+    this.disposeSpawnIsland();
+    this.prematchActive = false;
+    this.prematchBoarding = false;
     this.inMatch = false;
     this.spectating = false;
     this.pendingMatchSummary = null;
@@ -4132,6 +4576,9 @@ export class GameEngine {
   }
 
   private clearDynamic(): void {
+    this.disposeSpawnIsland();
+    this.prematchActive = false;
+    this.prematchBoarding = false;
     for (const actor of this.actors) {
       this.disposeCharacterGroup(actor.g);
     }
@@ -5294,7 +5741,7 @@ export class GameEngine {
       this.pushOut(o, r);
       return Boolean(o.hit);
     }
-    const steps = Math.min(6, Math.max(1, Math.ceil(dist / 0.28)));
+    const steps = Math.min(3, Math.max(1, Math.ceil(dist / 0.50)));
     const sx = dx / steps;
     const sz = dz / steps;
     let anyHit = false;
@@ -9145,13 +9592,19 @@ export class GameEngine {
           surface: surf,
           isLocal: true,
         });
+        const isMobileStepFx = this.isCoarse || this.isAndroid || this.isIos;
         if (surf === 'water') {
-          this.realismFx.spawnWaterSplash(p.x, p.y, p.z, sprint ? 1.1 : 0.72);
+          this.realismFx.spawnWaterSplash(p.x, p.y, p.z, sprint ? 1.0 : 0.68);
         } else {
-          if (surf === 'sand' || (surf === 'grass' && this.currentRainAlpha > 0.22)) {
+          if (!isMobileStepFx && (surf === 'sand' || (surf === 'grass' && this.currentRainAlpha > 0.22))) {
             this.realismFx.spawnFootprint(p.x, p.y, p.z, p.yaw);
           }
-          if (sprint && !p.cr && this.loadout.particleDensity > 0) {
+          if (
+            sprint &&
+            !p.cr &&
+            this.loadout.particleDensity > 0 &&
+            (!isMobileStepFx || (Math.floor(this.matchTime * 4) & 1) === 0)
+          ) {
             this.realismFx.spawnFootDust(p.x, p.y, p.z, this.playerVelX, this.playerVelZ, surf, 0.72);
           }
         }
@@ -10065,6 +10518,7 @@ export class GameEngine {
         }
 
         const prevPx = p.x;
+        const prevPy = p.y;
         const prevPz = p.z;
         const moveDx = this.playerVelX * dt;
         const moveDz = this.playerVelZ * dt;
@@ -10152,7 +10606,8 @@ export class GameEngine {
         }
         if (!nowAir) this.playerPeakFallVy = 0;
         p.wasAir = nowAir;
-        if (this.vaultTimer <= 0) {
+        // moveWithCollision already resolved horizontal pushOut; only re-check if vertical elevation changed (landing/dropping)
+        if (this.vaultTimer <= 0 && Math.abs(p.y - prevPy) > 0.12) {
           this.pushOut(p, 0.62);
         }
         p.x = Math.max(5 - half, Math.min(half - 5, p.x));
@@ -12903,7 +13358,12 @@ export class GameEngine {
         const px = h.x + dv.x * i;
         const py = h.y + dv.y * i;
         const pz = h.z + dv.z * i;
-        if (
+        if (this.prematchActive && this.spawnIsland) {
+          if (py < this.spawnIsland.surfaceHeight(px, pz) + 0.35) {
+            t = Math.max(0, i - 0.32);
+            break;
+          }
+        } else if (
           py < this.world.groundHeight(px, pz) + 0.35 ||
           this.world.pointBlocked(px, py, pz, pad)
         ) {
@@ -12915,16 +13375,17 @@ export class GameEngine {
       const cx = this.camera.position.x;
       const cy = this.camera.position.y;
       const cz = this.camera.position.z;
-      if (this.world.pointBlocked(cx, cy, cz, 0.38)) {
+      if (!this.prematchActive && this.world.pointBlocked(cx, cy, cz, 0.38)) {
         this.camera.position.copy(h);
       }
     }
 
     if (p.air !== 1) {
-      this.camera.position.y = Math.max(
-        this.world.surfaceHeight(this.camera.position.x, this.camera.position.z, p.y + 1.4) + 0.45,
-        this.camera.position.y,
-      );
+      const camFloorY =
+        this.prematchActive && this.spawnIsland
+          ? this.spawnIsland.surfaceHeight(this.camera.position.x, this.camera.position.z)
+          : this.world.surfaceHeight(this.camera.position.x, this.camera.position.z, p.y + 1.4);
+      this.camera.position.y = Math.max(camFloorY + 0.45, this.camera.position.y);
       const camDist = this.camera.position.distanceTo(h);
       p.g.visible = m > 0 && camDist > 0.92;
     }
@@ -15540,8 +16001,20 @@ export class GameEngine {
         items.sort((a, b) => a.distM - b.distM);
         return items.slice(0, 12);
       })(),
-      currentLocationName: this.resolveLocationName(p.x, p.z),
+      currentLocationName: this.prematchActive ? 'Ilha de Embarque · EDON' : this.resolveLocationName(p.x, p.z),
       activeDrop: activeInspectedDrop,
+      prematch: this.prematchActive
+        ? {
+            active: true,
+            secondsLeft: Math.max(0, Math.ceil(this.prematchTimer)),
+            totalSeconds: this.prematchTotalSeconds,
+            playersReady: this.actors.length,
+            totalPlayers: this.actors.length,
+            boarding: this.prematchBoarding,
+            mapName: getMapMeta(this.world.mapId).name,
+            modeLabel: this.loadout.matchMode === 'ranked' ? 'Rankeada' : 'Clássica',
+          }
+        : null,
     });
   }
 
@@ -16216,52 +16689,73 @@ export class GameEngine {
         this.stepIntroDrop(dt);
       } else if (this.inMatch) {
         if (!this.paused) {
-          this.stepMatch(dt);
-          if (this.inMatch) {
-            for (let ci = 0; ci < this.world.campfires.length; ci++) {
-              const cf = this.world.campfires[ci];
-              if (cf.visible) cf.update(this.matchTime);
+          if (this.prematchActive) {
+            this.stepPrematch(dt);
+            if (this.inMatch) {
+              this.updateCamera(dt);
+              this.camera.getWorldDirection(_vAudioFwd);
+              _vAudioUp.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
+              this.sound.updateListener(
+                this.camera.position.x,
+                this.camera.position.y,
+                this.camera.position.z,
+                _vAudioFwd.x,
+                _vAudioFwd.y,
+                _vAudioFwd.z,
+                _vAudioUp.x,
+                _vAudioUp.y,
+                _vAudioUp.z,
+                dt,
+              );
             }
-            this.updateCamera(dt);
-            this.camera.getWorldDirection(_vAudioFwd);
-            _vAudioUp.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
-            this.sound.updateListener(
-              this.camera.position.x,
-              this.camera.position.y,
-              this.camera.position.z,
-              _vAudioFwd.x,
-              _vAudioFwd.y,
-              _vAudioFwd.z,
-              _vAudioUp.x,
-              _vAudioUp.y,
-              _vAudioUp.z,
-              dt,
-            );
-            const pLod = this.player;
-            const lodOriginX = this.spectating || !pLod || pLod.air > 0 || this.droneState ? this.camera.position.x : pLod.x;
-            const lodOriginZ = this.spectating || !pLod || pLod.air > 0 || this.droneState ? this.camera.position.z : pLod.z;
-            this.world.updateLod(
-              lodOriginX,
-              lodOriginZ,
-              this.getEffectiveWorldLodScale(),
-              this.getEffectiveWorldVisDist(),
-              this.loadout.grassDensity ?? 2,
-              this.loadout.q,
-              this.forceWorldLod,
-              this.camera,
-              this.getMobileCullTier(),
-            );
-            this.forceWorldLod = false;
-            this.cullActiveMatchFrame();
-            this.minimapTimer += dt;
-            const minimapCadence = this.expandedMap
-              ? 0.08
-              : this.isCoarse || this.isAndroid || this.isIos || this.perfAutoTier >= 1
-                ? 0.22
-                : 0.16;
-            if (this.minimapTimer >= minimapCadence) {
-              this.minimapTimer = 0;
-              this.renderMinimap();
+          } else {
+            this.stepMatch(dt);
+            if (this.inMatch) {
+              for (let ci = 0; ci < this.world.campfires.length; ci++) {
+                const cf = this.world.campfires[ci];
+                if (cf.visible) cf.update(this.matchTime);
+              }
+              this.updateCamera(dt);
+              this.camera.getWorldDirection(_vAudioFwd);
+              _vAudioUp.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
+              this.sound.updateListener(
+                this.camera.position.x,
+                this.camera.position.y,
+                this.camera.position.z,
+                _vAudioFwd.x,
+                _vAudioFwd.y,
+                _vAudioFwd.z,
+                _vAudioUp.x,
+                _vAudioUp.y,
+                _vAudioUp.z,
+                dt,
+              );
+              const pLod = this.player;
+              const lodOriginX = this.spectating || !pLod || pLod.air > 0 || this.droneState ? this.camera.position.x : pLod.x;
+              const lodOriginZ = this.spectating || !pLod || pLod.air > 0 || this.droneState ? this.camera.position.z : pLod.z;
+              this.world.updateLod(
+                lodOriginX,
+                lodOriginZ,
+                this.getEffectiveWorldLodScale(),
+                this.getEffectiveWorldVisDist(),
+                this.loadout.grassDensity ?? 2,
+                this.loadout.q,
+                this.forceWorldLod,
+                this.camera,
+                this.getMobileCullTier(),
+              );
+              this.forceWorldLod = false;
+              this.cullActiveMatchFrame();
+              this.minimapTimer += dt;
+              const minimapCadence = this.expandedMap
+                ? 0.08
+                : this.isCoarse || this.isAndroid || this.isIos || this.perfAutoTier >= 1
+                  ? 0.22
+                  : 0.16;
+              if (this.minimapTimer >= minimapCadence) {
+                this.minimapTimer = 0;
+                this.renderMinimap();
+              }
             }
           }
         }

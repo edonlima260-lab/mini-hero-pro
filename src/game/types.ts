@@ -975,6 +975,18 @@ export interface HudSnapshot {
   vendingItems?: VendingShopItemHud[];
   vendingLocationName?: string;
   jumpPadFlying?: boolean;
+  prematch?: PrematchHudState | null;
+}
+
+export interface PrematchHudState {
+  active: boolean;
+  secondsLeft: number;
+  totalSeconds: number;
+  playersReady: number;
+  totalPlayers: number;
+  boarding: boolean;
+  mapName: string;
+  modeLabel: string;
 }
 
 export type LobbyCameraMode = 'lobby' | 'armory_hero' | 'armory_weapon';

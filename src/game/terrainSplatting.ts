@@ -969,7 +969,7 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
 
         // 8K close-up procedural micro-grain (crisp grass blades, quartz sand & rock pores up close!)
         float tCamDist = length(vViewPosition);
-        float microFade = 1.0 - smoothstep(14.0, 78.0, tCamDist);
+        float microFade = 1.0 - smoothstep(10.0, 40.0, tCamDist);
         float tMicroGrain = 0.0;
         if (microFade > 0.01) {
           float g1 = fract(sin(dot(floor(wp * 6.5), vec2(127.1, 311.7))) * 43758.5453);

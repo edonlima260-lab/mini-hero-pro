@@ -2439,11 +2439,19 @@ export default function App() {
 
       const targetTotalPlayers = getModeTotalPlayers(effectiveFormat, effectiveMap);
       let count = startCount;
+      // Deliberate, silky-smooth ~2.35s loading ramp so the first loading screen glides cleanly into the Pre-Match Lobby
+      const totalSteps = 22;
+      const remainingPlayers = Math.max(1, targetTotalPlayers - startCount);
+      let stepIdx = 0;
       matchmakingIntervalRef.current = window.setInterval(() => {
-        const step = targetTotalPlayers <= 8 ? 3 : Math.ceil(Math.random() * 6) + 6;
-        count = Math.min(targetTotalPlayers, count + step);
+        stepIdx += 1;
+        const t = Math.min(1, stepIdx / totalSteps);
+        const eased = 1 - Math.pow(1 - t, 2.2);
+        count = stepIdx >= totalSteps
+          ? targetTotalPlayers
+          : Math.min(targetTotalPlayers, Math.max(count, startCount + Math.round(remainingPlayers * eased)));
         setMatchmakingCount(count);
-        if (count >= targetTotalPlayers) {
+        if (stepIdx >= totalSteps || count >= targetTotalPlayers) {
           if (matchmakingIntervalRef.current !== null) {
             window.clearInterval(matchmakingIntervalRef.current);
             matchmakingIntervalRef.current = null;
@@ -2457,12 +2465,14 @@ export default function App() {
                 if (pendingJoinPromiseRef.current && !activeOnlineRoomRef.current) {
                   await Promise.race([
                     pendingJoinPromiseRef.current,
-                    new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 750)),
+                    new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 650)),
                   ]);
                 }
                 if (phaseRef.current !== 'matchmaking') return;
-                // Yield one paint frame so the 100% progress bar renders cleanly before match spawn
-                await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+                // Yield two paint frames so the 100% progress bar finishes smoothly before spawning the 3D Pre-Match Island
+                await new Promise<void>((resolve) =>
+                  window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve())),
+                );
                 if (phaseRef.current !== 'matchmaking') return;
                 const eng = engineRef.current;
                 if (!eng) {
@@ -2481,9 +2491,9 @@ export default function App() {
                 launchingMatchRef.current = false;
               }
             })();
-          }, 120);
+          }, 260);
         }
-      }, 95);
+      }, 96);
     },
     [activeSquadId, clearMatchmakingTimers, inventory.prem, localPlayerId, pushToast, squadFriends, squadIds, squadLeaderId],
   );
@@ -2514,11 +2524,13 @@ export default function App() {
     setRealPlayersCount(1);
     setSummary(null);
     setHud(null);
-    // Show the unified game loading screen immediately, then tear down match scene on the next frame
+    // Show the unified game loading screen immediately and yield two frames before match scene teardown so there is zero hitch
     setPhase('returning');
     window.requestAnimationFrame(() => {
-      engineRef.current?.returnToLobby();
-      engineRef.current?.setSquad(squadFriends);
+      window.requestAnimationFrame(() => {
+        engineRef.current?.returnToLobby();
+        engineRef.current?.setSquad(squadFriends);
+      });
     });
   }, [clearMatchmakingTimers, squadFriends]);
 
@@ -2622,6 +2634,8 @@ export default function App() {
       resetLobbyCamera: () => engineRef.current?.resetLobbyCamera(),
       setLobbyChristmasMode: (enabled: boolean) => engineRef.current?.setLobbyChristmasMode(enabled),
       captureLobbyPhoto: () => engineRef.current?.captureLobbyPhotoDataUrl() ?? null,
+      skipPrematchWait: () => engineRef.current?.skipPrematchWait(),
+      completePrematchBoarding: () => engineRef.current?.completePrematchBoarding(),
     }),
     [],
   );
@@ -3033,8 +3047,20 @@ export default function App() {
             onPlayEmote={engineActions.playEmote}
             onBuyVendingItem={engineActions.buyVendingItem}
             onCloseVending={engineActions.closeVending}
+            onSkipPrematchWait={engineActions.skipPrematchWait}
           />
         </HudErrorBoundary>
+      )}
+
+      {phase === 'playing' && hud?.prematch?.boarding && (
+        <ReturnLoadScreen
+          variant="boarding"
+          playerName={loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Jogador'}
+          hasElitePass={inventory.prem}
+          matchMode={loadout.matchMode}
+          mapId={loadout.mapId}
+          onComplete={engineActions.completePrematchBoarding}
+        />
       )}
 
       {phase === 'playing' && !hud && (

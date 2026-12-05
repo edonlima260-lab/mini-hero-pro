@@ -134,7 +134,9 @@ export const LobbyVideoLoadScreen: React.FC<LobbyVideoLoadScreenProps> = ({
               mode === 'matchmaking'
                 ? roomId
                   ? `SALA ${roomId} · ${realPlayersCount} JOG.`
-                  : 'PREPARANDO PARTIDA…'
+                  : safeTotal > 8
+                    ? 'CARREGANDO ILHA PRÉ-PARTIDA…'
+                    : 'PREPARANDO ARENA 4v4…'
                 : 'CARREGANDO ARENA…'
             }
             rightText={
@@ -142,7 +144,11 @@ export const LobbyVideoLoadScreen: React.FC<LobbyVideoLoadScreenProps> = ({
                 ? `${playersReady}/${safeTotal} (${matchmakingPct}%)`
                 : `${previewProgress}%`
             }
-            sublabel={`Gelo [${formatKeyLabel(iceWallKey)}] · ${MATCHMAKING_TIPS[tipIdx]}`}
+            sublabel={
+              mode === 'matchmaking' && safeTotal > 8
+                ? `Lobby 30s com Placar EDON · ${MATCHMAKING_TIPS[tipIdx]}`
+                : `Gelo [${formatKeyLabel(iceWallKey)}] · ${MATCHMAKING_TIPS[tipIdx]}`
+            }
           />
 
           {mode === 'matchmaking' ? (
@@ -166,7 +172,7 @@ export const LobbyVideoLoadScreen: React.FC<LobbyVideoLoadScreenProps> = ({
                     {playersReady >= safeTotal
                       ? safeTotal <= 8
                         ? 'ENTRAR'
-                        : 'SALTAR'
+                        : 'IR À ILHA'
                       : 'ENTRAR AGORA'}
                   </span>
                   <ChevronRight className="w-3.5 h-3.5" />

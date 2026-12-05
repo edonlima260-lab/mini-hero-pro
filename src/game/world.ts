@@ -8001,7 +8001,7 @@ void main(){
     const movedSq = (camX - lastLodX) * (camX - lastLodX) + (camZ - lastLodZ) * (camZ - lastLodZ);
     const fwdDot = fwdX * lastFwdX + fwdY * lastFwdY + fwdZ * lastFwdZ;
     const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
-    const minCadenceMs = mobileTier >= 1 ? 300 : 210;
+    const minCadenceMs = mobileTier >= 1 ? 460 : 210;
     const settingsChanged =
       hideGroundFoliage !== lastHideFoliage ||
       Math.abs(lodMult - lastLodMult) >= 0.08 ||
@@ -8010,19 +8010,21 @@ void main(){
       quality !== lastLodQual ||
       mobileTier !== lastMobileTier;
 
-    // Re-cull smoothly on >= 15m translation OR >= ~25deg 3D camera yaw/pitch turn (48m chunk safety margin prevents pop-in)
-    const canTriggerByCadence = force || settingsChanged || movedSq >= 361 || nowMs - lastLodAtMs >= minCadenceMs;
+    // Re-cull smoothly on >= 21m mobile / 15m desktop translation OR >= ~26deg camera turn (48m chunk margin prevents pop-in)
+    const moveTrigSq = mobileTier >= 1 ? 441 : 225;
+    const forceMoveSq = mobileTier >= 1 ? 784 : 361;
+    const canTriggerByCadence = force || settingsChanged || movedSq >= forceMoveSq || nowMs - lastLodAtMs >= minCadenceMs;
     const needsTrigger =
       canTriggerByCadence &&
       (force ||
         settingsChanged ||
-        movedSq >= 225 ||
-        (hasFrustum && (!lastHasFrustum || fwdDot < 0.90)));
+        movedSq >= moveTrigSq ||
+        (hasFrustum && (!lastHasFrustum || fwdDot < (mobileTier >= 1 ? 0.87 : 0.90))));
 
     if (!needsTrigger) {
-      // Continue finishing any time-sliced Quadtree layers from the previous trigger (zero walking hitch!)
+      // Finish time-sliced Quadtree layers strictly 1 layer/frame on mobile (zero GPU upload stalls while walking!)
       if (pendingQuadtreeCursor >= 0 && pendingQuadtreeCursor < instLodLayers.length) {
-        const layersPerFrame = mobileTier >= 1 ? 2 : 3;
+        const layersPerFrame = mobileTier >= 1 ? 1 : 3;
         const endIdx = Math.min(instLodLayers.length, pendingQuadtreeCursor + layersPerFrame);
         for (let li = pendingQuadtreeCursor; li < endIdx; li++) {
           cullAndPackQuadtreeLayer(instLodLayers[li], sharedCullParams);
@@ -8051,8 +8053,8 @@ void main(){
     const updateStructLayers =
       force ||
       hideGroundFoliage !== sharedCullParams.hideGroundFoliage ||
-      structMovedSq >= 289 ||
-      (hasFrustum && structFwdDot < 0.96) ||
+      structMovedSq >= (mobileTier >= 1 ? 441 : 289) ||
+      (hasFrustum && structFwdDot < (mobileTier >= 1 ? 0.93 : 0.96)) ||
       Math.abs(lodMult - lastStructLodMult) >= 0.12 ||
       Math.abs(maxVisDist - lastStructLodDist) >= 28 ||
       quality !== lastStructLodQual ||
@@ -8174,14 +8176,14 @@ void main(){
         (!frustum || dSq <= 144 || isSphereInFrustum(frustum, cf.position.x, cf.position.y + 1.0, cf.position.z, 2.5));
     }
 
-    // On forced/altitude transitions pack all layers immediately; while walking pack 3-5 layers/frame to eliminate GPU stalls!
+    // On forced/altitude transitions pack all layers immediately; while walking pack 1 layer/frame on mobile to eliminate GPU stalls!
     if (force || settingsChanged) {
       for (let li = 0; li < instLodLayers.length; li++) {
         cullAndPackQuadtreeLayer(instLodLayers[li], sharedCullParams);
       }
       pendingQuadtreeCursor = -1;
     } else {
-      const firstBatch = Math.min(instLodLayers.length, mobileTier >= 1 ? 3 : 5);
+      const firstBatch = Math.min(instLodLayers.length, mobileTier >= 1 ? 1 : 4);
       for (let li = 0; li < firstBatch; li++) {
         cullAndPackQuadtreeLayer(instLodLayers[li], sharedCullParams);
       }

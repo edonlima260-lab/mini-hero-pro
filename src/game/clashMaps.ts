@@ -220,7 +220,7 @@ export function buildClashArena(mapId: ClashMapId, ctx: ClashBuilderHelpers): Cl
 
     // Sandy beach deck overlay & central asphalt pier spine
     addBox('cement', 132, 0.05, 132, 0, 0.02, 0, 0xe7d29d);
-    addBox('roads', 14, 0.08, 126, 0, 0.04, 0, 0x525866);
+    addBox('roads', 14, 0.08, 126, 0, 0.04, 0, 0xffffff);
     roadSegments.push({ x1: 0, z1: -62, x2: 0, z2: 62, w: 14 });
 
     // Central raised lookout deck with ramps from North & South
@@ -269,10 +269,10 @@ export function buildClashArena(mapId: ClashMapId, ctx: ClashBuilderHelpers): Cl
     );
 
     // Alleyway concrete lanes
-    addBox('roads', 8, 0.06, 128, 0, 0.03, 0, 0x4b5563);
-    addBox('roads', 124, 0.06, 7, 0, 0.03, 0, 0x4b5563);
-    addBox('roads', 6, 0.06, 112, -32, 0.03, 0, 0x4b5563);
-    addBox('roads', 6, 0.06, 112, 32, 0.03, 0, 0x4b5563);
+    addBox('roads', 8, 0.06, 128, 0, 0.03, 0, 0xffffff);
+    addBox('roads', 124, 0.06, 7, 0, 0.03, 0, 0xffffff);
+    addBox('roads', 6, 0.06, 112, -32, 0.03, 0, 0xffffff);
+    addBox('roads', 6, 0.06, 112, 32, 0.03, 0, 0xffffff);
     roadSegments.push(
       { x1: 0, z1: -64, x2: 0, z2: 64, w: 8 },
       { x1: -62, z1: 0, x2: 62, z2: 0, w: 7 },
@@ -312,9 +312,8 @@ export function buildClashArena(mapId: ClashMapId, ctx: ClashBuilderHelpers): Cl
     );
 
     // Full urban asphalt grid + crosswalk stripes
-    addBox('roads', 142, 0.05, 142, 0, 0.02, 0, 0x2c3138);
-    addBox('roads', 0.3, 0.07, 130, 0, 0.04, 0, 0xfacc15);
-    addBox('roads', 130, 0.07, 0.3, 0, 0.04, 0, 0xf8fafc);
+    addBox('roads', 142, 0.05, 142, 0, 0.02, 0, 0xd8dce4);
+    addBox('roads', 12, 0.07, 130, 0, 0.04, 0, 0xffffff);
     roadSegments.push(
       { x1: 0, z1: -65, x2: 0, z2: 65, w: 12 },
       { x1: -65, z1: 0, x2: 65, z2: 0, w: 12 },
@@ -408,7 +407,8 @@ export function buildClashArena(mapId: ClashMapId, ctx: ClashBuilderHelpers): Cl
       { name: 'Doca Norte (Base B)', x: 0, z: -58, major: true },
     );
 
-    addBox('roads', 142, 0.05, 142, 0, 0.02, 0, 0x353b44);
+    addBox('roads', 142, 0.05, 142, 0, 0.02, 0, 0xd8dce4);
+    addBox('roads', 12, 0.07, 128, 0, 0.035, 0, 0xffffff);
     addBox('cement', 48, 0.08, 48, 0, 0.04, 0, 0x57606b);
     roadSegments.push({ x1: 0, z1: -64, x2: 0, z2: 64, w: 12 });
 

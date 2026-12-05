@@ -18,6 +18,7 @@ import {
   isSphereInFrustum,
 } from './vegetationQuadtree';
 import { buildUnifiedSplatTerrain } from './terrainSplatting';
+import { getFortniteTexture } from './fortniteTextures';
 
 export interface OrientedRect {
   cx: number;
@@ -301,21 +302,21 @@ export function disposeWorld(scene: THREE.Scene, world: WorldData): void {
     if (disposedMats.has(m)) return;
     disposedMats.add(m);
     const std = m as THREE.MeshStandardMaterial;
-    if (std.map && !disposedTexs.has(std.map)) {
+    if (std.map && !std.map.userData?.sharedFortniteTex && !disposedTexs.has(std.map)) {
       disposedTexs.add(std.map);
       std.map.dispose();
     }
-    if (std.bumpMap && !disposedTexs.has(std.bumpMap)) {
+    if (std.bumpMap && !std.bumpMap.userData?.sharedFortniteTex && !disposedTexs.has(std.bumpMap)) {
       disposedTexs.add(std.bumpMap);
       std.bumpMap.dispose();
     }
-    if (std.emissiveMap && !disposedTexs.has(std.emissiveMap)) {
+    if (std.emissiveMap && !std.emissiveMap.userData?.sharedFortniteTex && !disposedTexs.has(std.emissiveMap)) {
       disposedTexs.add(std.emissiveMap);
       std.emissiveMap.dispose();
     }
     const shaderMat = m as THREE.ShaderMaterial;
     const uMapTex = shaderMat.uniforms?.uMap?.value as THREE.Texture | undefined;
-    if (uMapTex && typeof uMapTex.dispose === 'function' && !disposedTexs.has(uMapTex)) {
+    if (uMapTex && !uMapTex.userData?.sharedFortniteTex && typeof uMapTex.dispose === 'function' && !disposedTexs.has(uMapTex)) {
       disposedTexs.add(uMapTex);
       uMapTex.dispose();
     }
@@ -339,587 +340,6 @@ export function disposeWorld(scene: THREE.Scene, world: WorldData): void {
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
-function createBrickTexture(maxAniso: number, favelaStyle: boolean): THREE.CanvasTexture {
-  const S = 256;
-  const c = document.createElement('canvas');
-  c.width = c.height = S;
-  const g = c.getContext('2d')!;
-
-  // Warm weathered mortar / shadowed tile under-seam
-  g.fillStyle = favelaStyle ? '#7c756c' : '#5e3220';
-  g.fillRect(0, 0, S, S);
-
-  const rows = 10;
-  const cols = 6;
-  const rh = S / rows;
-  const cw = S / cols;
-  const mortar = favelaStyle ? 3.2 : 2.6;
-
-  for (let r = 0; r < rows; r++) {
-    const offset = favelaStyle ? (r % 2) * (cw * 0.5) : 0;
-    for (let col = -1; col <= cols; col++) {
-      const bx = col * cw + offset + mortar * 0.5;
-      const by = r * rh + mortar * 0.5;
-      const bw = cw - mortar;
-      const bh = rh - mortar;
-      const shade = ((r * 7 + col * 13) & 7) - 3;
-
-      if (favelaStyle) {
-        // Weathered Brazilian terracotta clay masonry
-        const red = Math.min(210, Math.max(115, 166 + shade * 6));
-        const green = Math.min(132, Math.max(66, 92 + shade * 4));
-        const blue = Math.min(92, Math.max(44, 62 + shade * 3));
-        g.fillStyle = `rgb(${red},${green},${blue})`;
-        g.fillRect(bx, by, bw, bh);
-        g.fillStyle = 'rgba(52, 24, 14, 0.24)';
-        g.fillRect(bx + 1, by + bh * 0.35, bw - 2, 1.5);
-        g.fillRect(bx + 1, by + bh * 0.72, bw - 2, 1.5);
-      } else {
-        // Photorealistic curved Mediterranean terracotta clay tiles with ridge highlight & deep overlap shadow
-        const red = Math.min(205, Math.max(104, 148 + shade * 7));
-        const green = Math.min(118, Math.max(52, 76 + shade * 4));
-        const blue = Math.min(82, Math.max(32, 48 + shade * 3));
-        const tGrad = g.createLinearGradient(bx, by, bx + bw, by);
-        tGrad.addColorStop(0, `rgb(${Math.max(40, red - 26)},${Math.max(20, green - 16)},${Math.max(12, blue - 10)})`);
-        tGrad.addColorStop(0.38, `rgb(${Math.min(220, red + 16)},${Math.min(138, green + 10)},${Math.min(96, blue + 7)})`);
-        tGrad.addColorStop(0.72, `rgb(${red},${green},${blue})`);
-        tGrad.addColorStop(1, `rgb(${Math.max(35, red - 34)},${Math.max(18, green - 20)},${Math.max(10, blue - 14)})`);
-        g.fillStyle = tGrad;
-        g.fillRect(bx, by, bw, bh);
-        // Deep horizontal overlap shadow beneath each tile course
-        g.fillStyle = 'rgba(26, 10, 5, 0.36)';
-        g.fillRect(bx, by + bh - 3.2, bw, 3.2);
-        // Sunlit curved lip highlight
-        g.fillStyle = 'rgba(255, 224, 192, 0.12)';
-        g.fillRect(bx + 2, by + 1, bw - 4, 2.0);
-      }
-    }
-  }
-
-  // Organic sun-weathered moss/mineral speckles
-  for (let i = 0; i < 420; i++) {
-    g.fillStyle = i % 5 === 0 ? 'rgba(62, 68, 42, 0.14)' : i % 2 === 0 ? 'rgba(0,0,0,0.10)' : 'rgba(255,244,228,0.06)';
-    g.fillRect((i * 59) % S, (i * 97) % S, 2 + (i % 2), 2 + (i % 3));
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = Math.min(8, maxAniso);
-  return tex;
-}
-
-function createCementTexture(maxAniso: number): THREE.CanvasTexture {
-  const S = 256;
-  const c = document.createElement('canvas');
-  c.width = c.height = S;
-  const g = c.getContext('2d')!;
-  // Sun-weathered warm matte Mediterranean stucco plaster base
-  g.fillStyle = '#d4cfc5';
-  g.fillRect(0, 0, S, S);
-
-  // Organic soft plaster patina patches (subtle weathering variation)
-  for (let i = 0; i < 64; i++) {
-    const px = (i * 73) % S;
-    const py = (i * 131) % S;
-    const rad = 16 + (i % 28);
-    g.fillStyle = i % 3 === 0 ? 'rgba(136, 126, 108, 0.08)' : 'rgba(248, 245, 238, 0.09)';
-    g.beginPath();
-    g.arc(px, py, rad, 0, Math.PI * 2);
-    g.fill();
-  }
-
-  // Fine tactile stucco trowel aggregate micro-grain
-  for (let i = 0; i < 3200; i++) {
-    const v = 178 + ((i * 29) % 48);
-    g.fillStyle = i % 4 === 0 ? `rgba(${v - 34},${v - 36},${v - 40},0.22)` : `rgba(${v},${v - 2},${v - 6},0.26)`;
-    g.fillRect((i * 41) % S, (i * 67) % S, 1 + (i % 3), 1 + (i % 2));
-  }
-
-  // Delicate architectural plaster joints (subtle, realistic, not cartoonish grid)
-  g.strokeStyle = 'rgba(72, 68, 62, 0.11)';
-  g.lineWidth = 1;
-  g.beginPath();
-  g.moveTo(0, 128);
-  g.lineTo(S, 128);
-  g.stroke();
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = Math.min(8, maxAniso);
-  return tex;
-}
-
-function createBarkTexture(maxAniso: number): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#6f5945';
-  g.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 96; i++) {
-    const x = (i * 19) % 256;
-    const w = 2 + (i % 4);
-    g.fillStyle = i % 3 === 0 ? 'rgba(26, 16, 10, 0.52)' : 'rgba(178, 152, 124, 0.28)';
-    g.fillRect(x, 0, w, 256);
-  }
-  for (let i = 0; i < 320; i++) {
-    g.fillStyle = i % 6 === 0 ? 'rgba(66, 98, 42, 0.34)' : i % 2 === 0 ? 'rgba(24, 15, 9, 0.32)' : 'rgba(195, 174, 146, 0.16)';
-    g.fillRect((i * 53) % 256, (i * 37) % 256, 2 + (i % 3), 8 + (i % 14));
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = Math.min(8, maxAniso);
-  return tex;
-}
-
-function createLeafClusterTexture(maxAniso: number): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = c.height = 512;
-  const g = c.getContext('2d')!;
-  g.clearRect(0, 0, 512, 512);
-
-  // 1. Deep shaded interior leafy core (ambient occlusion volume so canopy never looks thin/flat)
-  for (let i = 0; i < 42; i++) {
-    const r = Math.sqrt((i + 0.4) / 42) * 145;
-    const a = i * 2.39996 + 0.4;
-    const lx = 256 + Math.cos(a) * r;
-    const ly = 256 + Math.sin(a) * r;
-    const sz = 28 + (i % 5) * 6;
-    g.save();
-    g.translate(lx, ly);
-    g.rotate(a + (i % 4) * 0.45);
-    g.fillStyle = `rgb(${28 + (i % 3) * 7},${62 + (i % 4) * 9},${26 + (i % 3) * 5})`;
-    g.beginPath();
-    g.moveTo(-sz * 0.85, 0);
-    g.quadraticCurveTo(-sz * 0.08, -sz * 0.58, sz * 0.95, 0);
-    g.quadraticCurveTo(-sz * 0.08, sz * 0.58, -sz * 0.85, 0);
-    g.fill();
-    g.restore();
-  }
-
-  // 2. Forked woody twigs radiating to outer leaf sprigs
-  g.strokeStyle = 'rgba(72, 50, 30, 0.92)';
-  g.lineCap = 'round';
-  for (let b = 0; b < 9; b++) {
-    const ang = (b / 9) * Math.PI * 2 + 0.22;
-    const mx = 256 + Math.cos(ang) * 98;
-    const my = 256 + Math.sin(ang) * 98;
-    const ex = 256 + Math.cos(ang) * 194;
-    const ey = 256 + Math.sin(ang) * 194;
-    g.lineWidth = 5.2;
-    g.beginPath();
-    g.moveTo(256, 266);
-    g.quadraticCurveTo(mx + Math.sin(b) * 14, my - Math.cos(b) * 14, ex, ey);
-    g.stroke();
-    // Secondary forks
-    g.lineWidth = 3.0;
-    for (const side of [-0.42, 0.42]) {
-      g.beginPath();
-      g.moveTo(mx, my);
-      g.lineTo(mx + Math.cos(ang + side) * 78, my + Math.sin(ang + side) * 78);
-      g.stroke();
-    }
-  }
-
-  // 3. Paint ~210 layered serrated botanical leaves (deep mid-shadow -> lush emerald -> sunlit outer shoots)
-  const totalLeaves = 210;
-  for (let i = 0; i < totalLeaves; i++) {
-    const frac = (i + 0.5) / totalLeaves;
-    const r = Math.sqrt(frac) * 212;
-    const a = i * 2.399963;
-    const lx = 256 + Math.cos(a) * r + Math.sin(i * 3.7) * 11;
-    const ly = 256 + Math.sin(a) * r + Math.cos(i * 2.9) * 11;
-    const size = (20 + (i % 8) * 3.1) * (1.08 - frac * 0.16);
-
-    // Natural photorealistic Mediterranean olive-forest foliage (no cartoon neon greens)
-    const sunBoost = Math.max(0, 1 - (ly / 512) * 0.65) * 0.55 + frac * 0.45;
-    const shade = 38 + Math.floor(sunBoost * 74) + (i % 5) * 7;
-    const gCol = Math.min(182, 72 + shade);
-    const rCol = Math.min(156, 48 + Math.floor(shade * 0.78));
-    const bCol = Math.min(92, 26 + Math.floor(shade * 0.34));
-
-    g.save();
-    g.translate(lx, ly);
-    g.rotate(a + Math.sin(i * 1.9) * 0.48);
-
-    const lgrad = g.createLinearGradient(-size * 0.9, -size * 0.25, size * 0.95, size * 0.2);
-    lgrad.addColorStop(0, `rgb(${Math.floor(rCol * 0.58)},${Math.floor(gCol * 0.64)},${Math.floor(bCol * 0.60)})`);
-    lgrad.addColorStop(0.5, `rgb(${rCol},${gCol},${bCol})`);
-    lgrad.addColorStop(1, `rgb(${Math.min(198, rCol + 26)},${Math.min(204, gCol + 22)},${Math.min(122, bCol + 14)})`);
-
-    // Organic pointed broadleaf silhouette with subtle edge serration
-    g.fillStyle = lgrad;
-    g.beginPath();
-    g.moveTo(-size * 0.92, 0);
-    g.quadraticCurveTo(-size * 0.48, -size * 0.44, -size * 0.08, -size * 0.52);
-    g.quadraticCurveTo(size * 0.44, -size * 0.44, size * 0.98, 0);
-    g.quadraticCurveTo(size * 0.44, size * 0.44, -size * 0.08, size * 0.52);
-    g.quadraticCurveTo(-size * 0.48, size * 0.44, -size * 0.92, 0);
-    g.fill();
-
-    // Crisp rim outline on foreground leaves for unmistakable individual leaf definition
-    g.strokeStyle = `rgba(${Math.floor(rCol * 0.42)},${Math.floor(gCol * 0.52)},${Math.floor(bCol * 0.42)},0.48)`;
-    g.lineWidth = 1.1;
-    g.stroke();
-
-    // Sunlit central midrib & delicate lateral veins
-    g.strokeStyle = 'rgba(232, 255, 190, 0.48)';
-    g.lineWidth = 1.45;
-    g.beginPath();
-    g.moveTo(-size * 0.78, 0);
-    g.lineTo(size * 0.82, 0);
-    g.stroke();
-
-    g.lineWidth = 0.95;
-    g.strokeStyle = 'rgba(218, 248, 172, 0.34)';
-    for (let v = -0.35; v <= 0.42; v += 0.25) {
-      g.beginPath();
-      g.moveTo(size * v, 0);
-      g.lineTo(size * (v + 0.22), size * 0.26);
-      g.moveTo(size * v, 0);
-      g.lineTo(size * (v + 0.22), -size * 0.26);
-      g.stroke();
-    }
-    g.restore();
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.min(8, maxAniso);
-  return tex;
-}
-
-function createBananaLeafTexture(maxAniso: number): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 512;
-  const g = c.getContext('2d')!;
-  g.clearRect(0, 0, 256, 512);
-
-  // Broad tropical banana leaf paddle with natural wind-split notches
-  const grad = g.createLinearGradient(0, 500, 0, 12);
-  grad.addColorStop(0, '#366824');
-  grad.addColorStop(0.45, '#549632');
-  grad.addColorStop(0.85, '#72b53e');
-  grad.addColorStop(1, '#8ec84b');
-  g.fillStyle = grad;
-  g.beginPath();
-  g.moveTo(128, 504);
-  g.bezierCurveTo(22, 430, 14, 150, 128, 14);
-  g.bezierCurveTo(242, 150, 234, 430, 128, 504);
-  g.fill();
-
-  // Natural wind splits along leaf blade edges
-  g.globalCompositeOperation = 'destination-out';
-  const splits = [
-    [18, 130, 88, 158, 7],
-    [238, 175, 165, 198, 6],
-    [16, 255, 96, 276, 8],
-    [240, 310, 158, 326, 7],
-    [22, 378, 92, 392, 6],
-  ];
-  for (const [x1, y1, x2, y2, lw] of splits) {
-    g.strokeStyle = '#000';
-    g.lineWidth = lw;
-    g.beginPath();
-    g.moveTo(x1, y1);
-    g.lineTo(x2, y2);
-    g.stroke();
-  }
-  g.globalCompositeOperation = 'source-over';
-
-  // Thick pale-lime central midrib + parallel diagonal veins
-  g.strokeStyle = '#b9e07a';
-  g.lineWidth = 7;
-  g.beginPath();
-  g.moveTo(128, 504);
-  g.lineTo(128, 24);
-  g.stroke();
-
-  g.strokeStyle = 'rgba(220, 246, 162, 0.34)';
-  g.lineWidth = 1.6;
-  for (let y = 52; y < 470; y += 16) {
-    const span = Math.sin(((y - 14) / 490) * Math.PI) * 96;
-    g.beginPath();
-    g.moveTo(128, y);
-    g.lineTo(128 - span, y - 14);
-    g.moveTo(128, y);
-    g.lineTo(128 + span, y - 14);
-    g.stroke();
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.min(8, maxAniso);
-  return tex;
-}
-
-function createPineBranchTexture(maxAniso: number): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = c.height = 512;
-  const g = c.getContext('2d')!;
-  g.clearRect(0, 0, 512, 512);
-
-  for (let b = 0; b < 18; b++) {
-    const ba = (b / 18) * Math.PI * 2;
-    const len = 168 + (b % 3) * 28;
-    g.save();
-    g.translate(256, 256);
-    g.rotate(ba);
-    g.strokeStyle = '#523b27';
-    g.lineWidth = 4.2;
-    g.beginPath();
-    g.moveTo(0, 0);
-    g.lineTo(len, 0);
-    g.stroke();
-
-    for (let d = 18; d < len; d += 7) {
-      for (const side of [-1, 1]) {
-        const nl = 28 + ((d + b) % 18);
-        const shade = 104 + ((d * 3 + b * 11) % 72);
-        g.strokeStyle = `rgb(${Math.floor(shade * 0.44)},${shade},${Math.floor(shade * 0.4)})`;
-        g.lineWidth = 3.2;
-        g.beginPath();
-        g.moveTo(d, 0);
-        g.lineTo(d + nl * 0.65, side * nl * 0.72);
-        g.stroke();
-      }
-    }
-    g.restore();
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.min(8, maxAniso);
-  return tex;
-}
-
-function createPalmFrondTexture(maxAniso: number): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = c.height = 512;
-  const g = c.getContext('2d')!;
-  g.clearRect(0, 0, 512, 512);
-
-  // Natural fibrous olive-brown palm rachis spine
-  g.strokeStyle = '#5a6334';
-  g.lineWidth = 8;
-  g.beginPath();
-  g.moveTo(256, 502);
-  g.lineTo(256, 22);
-  g.stroke();
-
-  // Photorealistic desaturated dark-olive coastal palm leaflets
-  for (let y = 40; y <= 480; y += 9) {
-    const t = (y - 32) / 448;
-    const span = 38 + Math.sin(t * Math.PI) * 194;
-    const shade = 88 + ((y * 3) % 44);
-    for (const side of [-1, 1]) {
-      const fGrad = g.createLinearGradient(256, y, 256 + side * span, y + 10);
-      fGrad.addColorStop(0, `rgb(${Math.floor(shade * 0.52)},${Math.floor(shade * 0.78)},${Math.floor(shade * 0.34)})`);
-      fGrad.addColorStop(0.65, `rgb(${Math.floor(shade * 0.66)},${shade},${Math.floor(shade * 0.42)})`);
-      fGrad.addColorStop(1, `rgb(${Math.floor(shade * 0.84)},${Math.min(168, Math.floor(shade * 1.08))},${Math.floor(shade * 0.48)})`);
-      g.fillStyle = fGrad;
-      g.beginPath();
-      g.moveTo(256, y);
-      g.quadraticCurveTo(256 + side * span * 0.55, y - 14, 256 + side * span, y + 12);
-      g.quadraticCurveTo(256 + side * span * 0.48, y + 4, 256, y + 7);
-      g.fill();
-    }
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.min(8, maxAniso);
-  return tex;
-}
-
-function createGrassTuftTexture(maxAniso: number): THREE.CanvasTexture {
-  const S = 512;
-  const c = document.createElement('canvas');
-  c.width = c.height = S;
-  const g = c.getContext('2d')!;
-  g.clearRect(0, 0, S, S);
-
-  // 52 layered photorealistic Mediterranean olive-meadow & dry-straw grass blades with grounded root AO
-  for (let i = 0; i < 52; i++) {
-    const baseX = 18 + (i / 51) * (S - 36) + Math.sin(i * 2.9) * 10;
-    const curve = Math.sin(i * 1.72 + 0.4) * 68 + (i % 3 === 0 ? -20 : 16);
-    const tipX = Math.max(10, Math.min(S - 10, baseX + curve));
-    const tipY = 14 + ((i * 29) % 132);
-    const halfW = 5.2 + (i % 4) * 1.9;
-    const isDry = i % 5 === 0;
-    const isWarmOlive = i % 3 === 0;
-    const grad = g.createLinearGradient(baseX, S - 4, tipX, tipY);
-    grad.addColorStop(0, isDry ? '#2f2b18' : '#1e2612');
-    grad.addColorStop(0.36, isDry ? '#6b6036' : isWarmOlive ? '#475429' : '#3d4c23');
-    grad.addColorStop(0.76, isDry ? '#9c8c55' : isWarmOlive ? '#6c763e' : '#5e6b35');
-    grad.addColorStop(1, isDry ? '#bfb076' : '#8d9655');
-    g.fillStyle = grad;
-    g.beginPath();
-    g.moveTo(baseX - halfW, S - 2);
-    g.quadraticCurveTo((baseX + tipX) * 0.5 - halfW * 0.34, (S + tipY) * 0.52, tipX, tipY);
-    g.quadraticCurveTo((baseX + tipX) * 0.5 + halfW * 0.34, (S + tipY) * 0.52, baseX + halfW, S - 2);
-    g.closePath();
-    g.fill();
-
-    // Fine natural blade midrib specular line
-    g.strokeStyle = isDry ? 'rgba(214, 198, 134, 0.22)' : 'rgba(176, 192, 118, 0.20)';
-    g.lineWidth = 1.2;
-    g.beginPath();
-    g.moveTo(baseX, S - 8);
-    g.quadraticCurveTo((baseX + tipX) * 0.5, (S + tipY) * 0.52, tipX, tipY + 6);
-    g.stroke();
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.min(16, maxAniso);
-  return tex;
-}
-
-function createWildWeedTexture(maxAniso: number): THREE.CanvasTexture {
-  const S = 512;
-  const c = document.createElement('canvas');
-  c.width = c.height = S;
-  const g = c.getContext('2d')!;
-  g.clearRect(0, 0, S, S);
-
-  // Natural Mediterranean coastal scrub & wild grass shrub (desaturated olive, sage & dry woody stems)
-  for (let i = 0; i < 20; i++) {
-    const t = i / 19;
-    const baseX = 72 + t * (S - 144) + Math.sin(i * 3.1) * 14;
-    const tilt = (t - 0.5) * 0.94 + Math.sin(i * 2.2) * 0.14;
-    const len = 245 + ((i * 43) % 185);
-    g.save();
-    g.translate(baseX, S - 6);
-    g.rotate(tilt);
-
-    g.strokeStyle = i % 3 === 0 ? '#32341c' : '#3d4023';
-    g.lineWidth = 5.2;
-    g.lineCap = 'round';
-    g.beginPath();
-    g.moveTo(0, 0);
-    g.quadraticCurveTo(Math.sin(i) * 14, -len * 0.5, 0, -len);
-    g.stroke();
-
-    if (i % 2 === 0) {
-      g.fillStyle = '#333f1e';
-      g.beginPath();
-      g.moveTo(-8, 0);
-      g.quadraticCurveTo(-24, -75, -34, -142);
-      g.quadraticCurveTo(-10, -70, 6, 0);
-      g.fill();
-    }
-
-    for (let y = 26; y < len - 12; y += 20) {
-      const frac = y / len;
-      const span = (46 * (1 - frac * 0.45) + 12) * (0.85 + ((i + y) % 3) * 0.1);
-      const rootDark = 0.42 + frac * 0.58;
-      const baseTone = 92 + ((i * 29 + y * 7) % 52);
-      for (const side of [-1, 1]) {
-        const lGrad = g.createLinearGradient(0, -y, side * span, -y - 10);
-        lGrad.addColorStop(
-          0,
-          `rgb(${Math.floor(baseTone * 0.46 * rootDark)},${Math.floor(baseTone * 0.60 * rootDark)},${Math.floor(baseTone * 0.28 * rootDark)})`,
-        );
-        lGrad.addColorStop(
-          0.65,
-          `rgb(${Math.floor(baseTone * 0.64 * rootDark)},${Math.floor(baseTone * 0.80 * rootDark)},${Math.floor(baseTone * 0.36 * rootDark)})`,
-        );
-        lGrad.addColorStop(
-          1,
-          `rgb(${Math.floor(baseTone * 0.82 * rootDark)},${Math.min(182, Math.floor((baseTone + 14) * rootDark))},${Math.floor(baseTone * 0.44 * rootDark)})`,
-        );
-        g.fillStyle = lGrad;
-        g.beginPath();
-        g.moveTo(0, -y + 4);
-        g.quadraticCurveTo(side * span * 0.42, -y - 18, side * span, -y - 8);
-        g.quadraticCurveTo(side * span * 0.55, -y + 11, 0, -y + 4);
-        g.fill();
-
-        g.strokeStyle = `rgba(172, 186, 118, ${(0.14 * rootDark).toFixed(2)})`;
-        g.lineWidth = 1.1;
-        g.beginPath();
-        g.moveTo(0, -y + 2);
-        g.lineTo(side * span * 0.8, -y - 6);
-        g.stroke();
-      }
-    }
-
-    g.fillStyle = '#5c6a34';
-    g.beginPath();
-    g.moveTo(-7, -len + 10);
-    g.quadraticCurveTo(0, -len - 28, 7, -len + 10);
-    g.closePath();
-    g.fill();
-
-    g.restore();
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.min(16, maxAniso);
-  return tex;
-}
-
-function createAsphaltTexture(maxAniso: number): THREE.CanvasTexture {
-  const sz = 512;
-  const c = document.createElement('canvas');
-  c.width = c.height = sz;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#2d323a';
-  g.fillRect(0, 0, sz, sz);
-
-  // Subtle worn dark vehicle wheel-track lanes for lifelike highway realism
-  const leftLane = g.createLinearGradient(sz * 0.14, 0, sz * 0.42, 0);
-  leftLane.addColorStop(0, 'rgba(12,15,20,0)');
-  leftLane.addColorStop(0.5, 'rgba(10,13,18,0.24)');
-  leftLane.addColorStop(1, 'rgba(12,15,20,0)');
-  g.fillStyle = leftLane;
-  g.fillRect(sz * 0.14, 0, sz * 0.28, sz);
-
-  const rightLane = g.createLinearGradient(sz * 0.58, 0, sz * 0.86, 0);
-  rightLane.addColorStop(0, 'rgba(12,15,20,0)');
-  rightLane.addColorStop(0.5, 'rgba(10,13,18,0.24)');
-  rightLane.addColorStop(1, 'rgba(12,15,20,0)');
-  g.fillStyle = rightLane;
-  g.fillRect(sz * 0.58, 0, sz * 0.28, sz);
-
-  // High-frequency crushed basalt, granite & quartz micro-aggregate (8K surface detail)
-  for (let i = 0; i < 18500; i++) {
-    const shade = 30 + ((i * 37) % 44);
-    const x = (i * 151 + ((i * 29) % 113)) % sz;
-    const y = (i * 277 + ((i * 43) % 97)) % sz;
-    if (i % 11 === 0) {
-      g.fillStyle = 'rgba(218,224,232,0.22)';
-    } else if (i % 7 === 0) {
-      g.fillStyle = 'rgba(18,21,26,0.34)';
-    } else {
-      g.fillStyle = `rgb(${shade},${shade + 2},${shade + 5})`;
-    }
-    g.fillRect(x, y, (i % 2) + 1, (i % 2) + 1);
-  }
-
-  // Natural hairline bitumen stress cracks & tar patches
-  g.strokeStyle = 'rgba(10,12,16,0.52)';
-  g.lineWidth = 1.25;
-  for (let i = 0; i < 20; i++) {
-    const sx = (i * 97 + 23) % (sz - 40);
-    const sy = (i * 131 + 17) % (sz - 40);
-    g.beginPath();
-    g.moveTo(sx, sy);
-    g.lineTo(sx + ((i % 3) - 1) * 34, sy + 24);
-    g.lineTo(sx + ((i % 2) * 2 - 1) * 22, sy + 52);
-    g.stroke();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = Math.min(16, maxAniso);
-  return tex;
-}
 
 function mergeSimpleGeoms(geoms: THREE.BufferGeometry[]): THREE.BufferGeometry {
   let vertCount = 0;
@@ -1057,16 +477,14 @@ export function buildWorld(
   const doorLeftMergedGeo = buildMergedDoorLeafGeo(1);
   const doorRightMergedGeo = buildMergedDoorLeafGeo(-1);
 
-  // Photorealistic dark reflective architectural window glass (replaces bright cartoon blue glass)
+  // Exact cached 4-pane Fortnite window texture (opaque & crisp — zero transparent overdraw)
+  const windowTex = getFortniteTexture('window', maxAniso);
   const breakableGlassMat = new THREE.MeshStandardMaterial({
-    color: 0x263846,
-    roughness: 0.06,
-    metalness: 0.56,
-    envMapIntensity: 1.45,
-    transparent: true,
-    opacity: 0.72,
-    depthWrite: false,
-    side: THREE.DoubleSide,
+    map: windowTex,
+    color: 0xffffff,
+    roughness: 0.16,
+    metalness: 0.18,
+    envMapIntensity: 0.9,
   });
   const winGlassUnitGeo = new THREE.BoxGeometry(1, 1, 1);
   const houses: HouseFootprint[] = [];
@@ -2422,12 +1840,14 @@ export function buildWorld(
 
   // Lake & river reeds are registered into the Adaptive Density Quadtree below (eliminates unculled draw calls)
 
-  // PBR Material Buckets (6 draw calls for all buildings, favelas, air base, stairs, iron, glass, roads)
-  const brickTex = createBrickTexture(maxAniso, false);
-  const favelaBrickTex = createBrickTexture(maxAniso, true);
-  const cementTex = createCementTexture(maxAniso);
+  // Globally cached exact Fortnite textures (generated ONCE per session — instant map loading)
+  const brickTex = getFortniteTexture('brick', maxAniso);
+  const favelaBrickTex = brickTex;
+  const cementTex = getFortniteTexture('siding', maxAniso);
+  const roofTex = getFortniteTexture('roof', maxAniso);
+  const asphaltTex = getFortniteTexture('street', maxAniso);
 
-  type BucketKey = 'roads' | 'brick' | 'favelaBrick' | 'cement' | 'iron' | 'glass';
+  type BucketKey = 'roads' | 'brick' | 'favelaBrick' | 'cement' | 'roof' | 'iron' | 'glass';
   const CHUNK_GRID = isClash ? 1 : 4;
   const CHUNK_COUNT = CHUNK_GRID * CHUNK_GRID;
   const CHUNK_CELL_SIZE = (H * 2) / CHUNK_GRID;
@@ -2467,6 +1887,7 @@ export function buildWorld(
           brick: [],
           favelaBrick: [],
           cement: [],
+          roof: [],
           iron: [],
           glass: [],
         },
@@ -2522,6 +1943,24 @@ export function buildWorld(
     }
   };
 
+  // Keeps U in [0..1] across road width so white curb edges + yellow dashed centerline align natively along road length!
+  const scaleRoadBoxUvs = (g: THREE.BufferGeometry, len: number, tileLen = 10) => {
+    const uv = g.attributes.uv;
+    if (!uv) return;
+    const vRep = Math.max(1, len / tileLen);
+    for (let f = 0; f < 6; f++) {
+      const isTopOrBot = f === 2 || f === 3;
+      const sx = isTopOrBot ? 1.0 : vRep;
+      const sy = isTopOrBot ? vRep : 1.0;
+      for (let v = 0; v < 4; v++) {
+        const idx = f * 4 + v;
+        if (idx < uv.count) {
+          uv.setXY(idx, uv.getX(idx) * sx, uv.getY(idx) * sy);
+        }
+      }
+    }
+  };
+
   const addBox = (
     bucket: BucketKey,
     w: number,
@@ -2558,8 +1997,11 @@ export function buildWorld(
     }
 
     const g = new THREE.BoxGeometry(w, h, d);
-    if (bucket === 'brick' || bucket === 'favelaBrick' || bucket === 'cement') {
+    if (bucket === 'brick' || bucket === 'favelaBrick' || bucket === 'cement' || bucket === 'roof') {
       scaleBoxUvs(g, w, h, d, tileMeters);
+    } else if (bucket === 'roads') {
+      if (d > w * 1.4) scaleRoadBoxUvs(g, d, 10);
+      else scaleBoxUvs(g, w, h, d, 10);
     }
     pushGeom(bucket, g, x, y, z, c);
   };
@@ -2896,14 +2338,14 @@ export function buildWorld(
       const slopePitch = Math.atan2(deckY - 0.04, rampLen);
       const rampHyp = Math.hypot(rampLen, deckY - 0.04);
 
-      // Central flat bridge deck (roof surface + thick concrete & asphalt deck)
+      // Central flat bridge deck (roof surface + exact street texture with native white curbs & yellow center dashes)
       const midDist = rampLen + deckLen * 0.5;
       const dcx = x1 + fx * midDist;
       const dcz = z1 + fz * midDist;
       const deckGeo = new THREE.BoxGeometry(w, 0.56, deckLen + 1.4);
-      scaleBoxUvs(deckGeo, w, 0.56, deckLen + 1.4, 6);
+      scaleRoadBoxUvs(deckGeo, deckLen + 1.4, 10);
       deckGeo.rotateY(ang);
-      pushGeom('roads', deckGeo, dcx, deckY - 0.28, dcz, 0x353b44);
+      pushGeom('roads', deckGeo, dcx, deckY - 0.28, dcz, 0xffffff);
 
       const deckCurbW = new THREE.BoxGeometry(0.65, 0.22, deckLen + 1.4);
       deckCurbW.rotateY(ang);
@@ -2928,10 +2370,10 @@ export function buildWorld(
       const r1cx = x1 + fx * (rampLen * 0.5);
       const r1cz = z1 + fz * (rampLen * 0.5);
       const r1Geo = new THREE.BoxGeometry(w, 0.48, rampHyp + 0.8);
-      scaleBoxUvs(r1Geo, w, 0.48, rampHyp + 0.8, 6);
+      scaleRoadBoxUvs(r1Geo, rampHyp + 0.8, 10);
       r1Geo.rotateX(-slopePitch);
       r1Geo.rotateY(ang);
-      pushGeom('roads', r1Geo, r1cx, (0.04 + deckY) * 0.5 - 0.22, r1cz, 0x353b44);
+      pushGeom('roads', r1Geo, r1cx, (0.04 + deckY) * 0.5 - 0.22, r1cz, 0xffffff);
       const r1Orient = makeOriented(r1cx, r1cz, ang, w * 0.5 + 0.4, rampLen * 0.5 + 0.8);
       const r1Aabb = orientedBounds(r1Orient);
       stairRamps.push({
@@ -2950,10 +2392,10 @@ export function buildWorld(
       const r2cx = x1 + fx * (len - rampLen * 0.5);
       const r2cz = z1 + fz * (len - rampLen * 0.5);
       const r2Geo = new THREE.BoxGeometry(w, 0.48, rampHyp + 0.8);
-      scaleBoxUvs(r2Geo, w, 0.48, rampHyp + 0.8, 6);
+      scaleRoadBoxUvs(r2Geo, rampHyp + 0.8, 10);
       r2Geo.rotateX(slopePitch);
       r2Geo.rotateY(ang);
-      pushGeom('roads', r2Geo, r2cx, (0.04 + deckY) * 0.5 - 0.22, r2cz, 0x353b44);
+      pushGeom('roads', r2Geo, r2cx, (0.04 + deckY) * 0.5 - 0.22, r2cz, 0xffffff);
       const r2Orient = makeOriented(r2cx, r2cz, ang, w * 0.5 + 0.4, rampLen * 0.5 + 0.8);
       const r2Aabb = orientedBounds(r2Orient);
       stairRamps.push({
@@ -2967,21 +2409,6 @@ export function buildWorld(
         topY: deckY,
         oriented: r2Orient,
       });
-
-      // Center yellow dashed stripes & Steel Arch Portal + Bridge Guardrail Colliders
-      for (let d = 5; d < len - 5; d += 7) {
-        const pY =
-          d < rampLen
-            ? 0.04 + (d / rampLen) * (deckY - 0.04)
-            : d > len - rampLen
-              ? 0.04 + ((len - d) / rampLen) * (deckY - 0.04)
-              : deckY;
-        const stripe = new THREE.BoxGeometry(0.28, 0.08, 3.4);
-        if (d < rampLen) stripe.rotateX(-slopePitch);
-        else if (d > len - rampLen) stripe.rotateX(slopePitch);
-        stripe.rotateY(ang);
-        pushGeom('roads', stripe, x1 + fx * d, pY + 0.03, z1 + fz * d, 0xfacc15);
-      }
 
       // Steel bridge side railings + OBB guardrails so vehicles & players stay safely on bridge
       for (const side of [-1, 1]) {
@@ -3056,22 +2483,9 @@ export function buildWorld(
     const slabH = 0.14;
     const slabTop = sy + slabH * 0.5;
     const slab = new THREE.BoxGeometry(w, slabH, len + w * 0.36);
-    scaleBoxUvs(slab, w, slabH, len + w * 0.36, 6);
+    scaleRoadBoxUvs(slab, len + w * 0.36, 10);
     slab.rotateY(ang);
-    pushGeom('roads', slab, cx, sy, cz, 0x2f353e);
-
-    // Real Asphalt Road Markings (dashed center stripe + crisp white shoulder edge lines raised cleanly above slabTop)
-    for (let d = 6; d < len - 6; d += 7.8) {
-      const dash = new THREE.BoxGeometry(0.26, 0.04, 3.6);
-      dash.rotateY(ang);
-      pushGeom('roads', dash, x1 + fx * d, slabTop + 0.03, z1 + fz * d, cityCurbs ? 0xfacc15 : 0xf1f5f9);
-    }
-    for (const edgeSide of [-1, 1]) {
-      const edgeOff = edgeSide * (w * 0.44);
-      const edgeLine = new THREE.BoxGeometry(0.18, 0.03, Math.max(6, len - 8));
-      edgeLine.rotateY(ang);
-      pushGeom('roads', edgeLine, cx + ux * edgeOff, slabTop + 0.025, cz + uz * edgeOff, 0xe2e8f0);
-    }
+    pushGeom('roads', slab, cx, sy, cz, 0xffffff);
 
     // Sidewalks & Streetlamps on city avenues and major intersections
     if (cityCurbs || w >= 11) {
@@ -3290,21 +2704,6 @@ export function buildWorld(
     addRoundaboutJunction(35, 245, 14.5, 4.8);   // Portal Porto Sul
   }
 
-  // Photorealistic weathered Mediterranean / coastal stucco wall palette (off-white, warm limestone, dry sand & muted clay)
-  const HOUSE_RANDOM_PALETTE = [
-    0xdedad0, // Estuque Branco Natural
-    0xd6cfc2, // Calcário Areia
-    0xcfc5b4, // Pedra Clara
-    0xdcd5c7, // Marfim Envelhecido
-    0xcbc0ae, // Reboco Arenoso
-    0xd5c9b8, // Creme Mediterrâneo
-    0xe1ddd4, // Cal Branca Fosca
-    0xc7bba8, // Travertino Quente
-    0xd2c3b0, // Argila Suave
-    0xcac6bc, // Concreto Claro
-    0xd8cebe, // Reboco Solar
-    0xc3b4a0, // Terracota Pálida
-  ];
   const HOUSE_MURO_PALETTE = [
     0xc5c2ba,
     0xcfc4b4,
@@ -3343,7 +2742,7 @@ export function buildWorld(
     const x = lot[0];
     const z = lot[1];
     const two = forceOneStory ? false : (forceTwoStory || Math.random() < 0.78);
-    const brickWalls = Math.random() < 0.08;
+    const brickWalls = Math.random() < 0.38;
     const t = 0.5;
     const h = two ? 7.6 : 4.2;
     const x1 = x - w / 2;
@@ -3351,8 +2750,9 @@ export function buildWorld(
     const z1 = z - d / 2;
     const z2 = z + d / 2;
     const wallBucket: BucketKey = brickWalls ? 'brick' : 'cement';
-    const randomHouseColor = HOUSE_RANDOM_PALETTE[(Math.random() * HOUSE_RANDOM_PALETTE.length) | 0];
-    const wallColor = brickWalls ? 0xd9c5b2 : randomHouseColor;
+    const sidingTints = [0xffffff, 0xfaf6ee, 0xf4eee2, 0xf2f4f8, 0xfff8eb];
+    const randomHouseColor = sidingTints[(Math.random() * sidingTints.length) | 0];
+    const wallColor = brickWalls ? 0xffffff : randomHouseColor;
     const muroColor = HOUSE_MURO_PALETTE[(Math.random() * HOUSE_MURO_PALETTE.length) | 0];
     const fabricColor = HOUSE_FABRIC_PALETTE[(Math.random() * HOUSE_FABRIC_PALETTE.length) | 0];
     const bedFabricColor = HOUSE_FABRIC_PALETTE[(Math.random() * HOUSE_FABRIC_PALETTE.length) | 0];
@@ -3693,8 +3093,6 @@ export function buildWorld(
       addBox('cement', w + 0.8, 0.32, d + 0.8, x, yBase + h + 0.16, z, 0x9b968c, 3.0);
       shelters.push({ x1, z1, x2, z2, roofY: roofTop, baseY: yBase });
 
-      const tileColors = [0x8b4127, 0x7c3821, 0x974b2e, 0x6f311d, 0xa25434];
-      const tileColor = tileColors[Math.abs(Math.round(x + z)) % tileColors.length];
       const ridgeH = 2.75;
       const steps = 6;
       const halfSpan = d * 0.5 + 0.95;
@@ -3703,17 +3101,17 @@ export function buildWorld(
         const stepH = 0.28;
         const stepY = roofTop + 0.18 + t0 * ridgeH;
         const stepDepth = Math.max(1.2, (1 - t0) * halfSpan * 2);
-        // Terracotta stepped pitched roof tiers (front & back eaves overhang)
-        addBox('brick', w + 1.7, stepH, stepDepth, x, stepY, z, tileColor, 2.2);
-        // Gable plaster walls closing left & right triangular eaves
+        // Exact Fortnite staggered red clay roof tiles
+        addBox('roof', w + 1.7, stepH, stepDepth, x, stepY, z, 0xffffff, 2.4);
+        // Gable walls closing left & right triangular eaves
         if (s < steps - 1) {
-          addBox('cement', 0.34, stepH + 0.12, Math.max(0.8, stepDepth - 1.1), x1 + 0.22, stepY - 0.1, z, wallColor);
-          addBox('cement', 0.34, stepH + 0.12, Math.max(0.8, stepDepth - 1.1), x2 - 0.22, stepY - 0.1, z, wallColor);
+          addBox(wallBucket, 0.34, stepH + 0.12, Math.max(0.8, stepDepth - 1.1), x1 + 0.22, stepY - 0.1, z, wallColor);
+          addBox(wallBucket, 0.34, stepH + 0.12, Math.max(0.8, stepDepth - 1.1), x2 - 0.22, stepY - 0.1, z, wallColor);
         }
       }
       // Ceramic ridge cap beam (cumeeira) + brick chimney
-      addBox('brick', w + 1.85, 0.34, 0.62, x, roofTop + ridgeH + 0.36, z, 0x7f2d1d);
-      addBox('brick', 0.95, 1.85, 0.95, x + w * 0.28, roofTop + ridgeH * 0.72 + 0.7, z - d * 0.18, 0x9a3412);
+      addBox('roof', w + 1.85, 0.34, 0.62, x, roofTop + ridgeH + 0.36, z, 0xffffff, 2.2);
+      addBox('brick', 0.95, 1.85, 0.95, x + w * 0.28, roofTop + ridgeH * 0.72 + 0.7, z - d * 0.18, 0xffffff);
       addBox('cement', 1.12, 0.16, 1.12, x + w * 0.28, roofTop + ridgeH * 0.72 + 1.66, z - d * 0.18, cementColor);
       // Walkable top ridge surface & loot on front balcony/porch
       roofs.push({
@@ -4865,256 +4263,76 @@ export function buildWorld(
     }
   };
 
+  // Ultra-lightweight Standard PBR Architectural Materials using exact cached Fortnite textures
   const glassBucketMat = new THREE.MeshStandardMaterial({
+    map: windowTex,
     vertexColors: true,
-    roughness: 0.08,
-    metalness: 0.72,
-    envMapIntensity: 1.45,
+    roughness: 0.16,
+    metalness: 0.22,
+    envMapIntensity: 0.9,
     emissive: 0x9c8149,
     emissiveIntensity: 0,
   });
-  glassBucketMat.customProgramCacheKey = () => 'arch-glass-8k-v1';
-  glassBucketMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uArchSunDir = waterUniforms.uWaterSunDir;
-    shader.uniforms.uArchRain = weatherUniforms.uRainOpacity;
-    shader.vertexShader = `varying vec3 vGlassWPos;\nvarying vec3 vGlassWNorm;\n` + shader.vertexShader;
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `
-      #include <begin_vertex>
-      vec4 gWPos = vec4(transformed, 1.0);
-      vec3 gWNorm = objectNormal;
-      #ifdef USE_INSTANCING
-        gWPos = instanceMatrix * gWPos;
-        gWNorm = mat3(instanceMatrix) * gWNorm;
-      #endif
-      vGlassWPos = (modelMatrix * gWPos).xyz;
-      vGlassWNorm = normalize(mat3(modelMatrix) * gWNorm);
-      `,
-    );
-    shader.fragmentShader =
-      `uniform vec3 uArchSunDir;\nuniform float uArchRain;\nvarying vec3 vGlassWPos;\nvarying vec3 vGlassWNorm;\n` +
-      shader.fragmentShader;
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <color_fragment>',
-      `
-      #include <color_fragment>
-      vec3 gView = normalize(cameraPosition - vGlassWPos);
-      vec3 gN = normalize(vGlassWNorm);
-      float gNdV = max(dot(gN, gView), 0.0);
-      float gFresnel = pow(1.0 - gNdV, 3.2);
-      vec3 gRefl = reflect(-gView, gN);
-      float gHorizon = clamp(gRefl.y * 0.85 + 0.22, 0.0, 1.0);
-      vec3 gSkyCol = mix(vec3(0.74, 0.85, 0.96), vec3(0.22, 0.46, 0.82), gHorizon);
-      float gSunGlint = pow(max(dot(gRefl, normalize(uArchSunDir)), 0.0), 48.0) * smoothstep(0.02, 0.35, uArchSunDir.y);
-      float gPaneGrid = smoothstep(0.04, 0.0, abs(fract(vGlassWPos.y * 0.48) - 0.5) - 0.46);
-      diffuseColor.rgb = mix(diffuseColor.rgb * 0.58, gSkyCol, clamp(0.32 + gFresnel * 0.58, 0.0, 0.92));
-      diffuseColor.rgb += vec3(1.0, 0.94, 0.82) * gSunGlint * 0.65;
-      diffuseColor.rgb *= (1.0 - gPaneGrid * 0.24);
-      `,
-    );
-  };
   towerLod1Materials.push(glassBucketMat);
 
-  const asphaltTex = createAsphaltTexture(maxAniso);
   const roadBucketMat = new THREE.MeshStandardMaterial({
     map: asphaltTex,
     vertexColors: true,
-    roughness: 0.84,
-    metalness: 0.08,
-    envMapIntensity: 0.85,
+    roughness: 0.88,
+    metalness: 0.04,
+    envMapIntensity: 0.45,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  roadBucketMat.customProgramCacheKey = () => 'road-engine6-8k-v1';
-  roadBucketMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uRoadTime = foliageUniforms.uFoliageTime;
-    shader.uniforms.uRoadRain = weatherUniforms.uRainOpacity;
-    shader.uniforms.uRoadSunDir = waterUniforms.uWaterSunDir;
-    shader.vertexShader = `varying vec3 vRoadWPos;\n` + shader.vertexShader;
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `
-      #include <begin_vertex>
-      vRoadWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
-      `,
-    );
-    shader.fragmentShader =
-      `uniform float uRoadTime;\nuniform float uRoadRain;\nuniform vec3 uRoadSunDir;\nvarying vec3 vRoadWPos;\n` +
-      `float roadHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}\n` +
-      `float roadNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(roadHash(i),roadHash(i+vec2(1.0,0.0)),f.x),mix(roadHash(i+vec2(0.0,1.0)),roadHash(i+vec2(1.0,1.0)),f.x),f.y);}\n` +
-      shader.fragmentShader;
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <color_fragment>',
-      `
-      #include <color_fragment>
-      // Engine 6 8K Living Road: world-space anti-tiling basalt aggregate, worn bitumen sheen & live rain puddles
-      float rMacro = roadNoise(vRoadWPos.xz * 0.095);
-      float rMid = roadNoise(vRoadWPos.xz * 0.42);
-      float rMicro = roadNoise(vRoadWPos.xz * 4.85);
-      float rCrack = smoothstep(0.04, 0.0, abs(rMid - 0.5)) * 0.22;
-      diffuseColor.rgb *= (0.87 + 0.16 * rMacro + 0.12 * rMicro - rCrack);
-
-      // Subtle sun-grazing micro-aggregate quartz sparkle & live rainwater puddles
-      vec3 rView = normalize(cameraPosition - vRoadWPos);
-      float rFresnel = pow(1.0 - max(rView.y, 0.0), 4.0);
-      float puddleRaw = rMacro * 0.65 + rMid * 0.35;
-      float rRainWetCached = clamp(uRoadRain * 1.35, 0.0, 1.0);
-      float rPuddleMaskCached = smoothstep(0.46, 0.70, puddleRaw) * max(rRainWetCached, 0.16);
-      // Darken wet porous bitumen realistically
-      diffuseColor.rgb *= mix(1.0, 0.64, clamp(rRainWetCached * 0.85 + rPuddleMaskCached * 0.42, 0.0, 1.0));
-      // Animated concentric raindrop micro-ripples & sky/sun reflection shimmer inside puddles
-      float ripple = 0.0;
-      if (rRainWetCached > 0.05 && rPuddleMaskCached > 0.05) {
-        float rippleRing = sin(length(fract(vRoadWPos.xz * 1.15) - 0.5) * 34.0 - uRoadTime * 9.5) * 0.5 + 0.5;
-        ripple = rippleRing * rRainWetCached * rPuddleMaskCached * 0.14;
-      }
-      vec3 rHalf = normalize(rView + normalize(uRoadSunDir));
-      float rSunGlint = pow(max(rHalf.y, 0.0), mix(24.0, 96.0, rPuddleMaskCached)) * smoothstep(0.02, 0.35, uRoadSunDir.y);
-      vec3 skyReflCol = mix(vec3(0.48, 0.66, 0.88), vec3(1.0, 0.86, 0.64), smoothstep(0.42, 0.04, uRoadSunDir.y));
-      diffuseColor.rgb += skyReflCol * (rFresnel * (0.06 + rPuddleMaskCached * 0.42) + ripple) + vec3(1.0, 0.94, 0.82) * rSunGlint * (0.05 + rPuddleMaskCached * 0.36);
-      `,
-    );
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <roughnessmap_fragment>',
-      `
-      #include <roughnessmap_fragment>
-      roughnessFactor = mix(roughnessFactor, 0.11, clamp(rPuddleMaskCached * 0.88 + rRainWetCached * 0.35, 0.0, 0.92));
-      `,
-    );
-  };
-  const attachArch8KShader = (
-    mat: THREE.MeshStandardMaterial,
-    mode: 'brick' | 'favela' | 'cement' | 'iron',
-  ) => {
-    mat.customProgramCacheKey = () => `arch-8k-${mode}-v1`;
-    mat.onBeforeCompile = (shader) => {
-      shader.uniforms.uArchRain = weatherUniforms.uRainOpacity;
-      shader.uniforms.uArchSnow = weatherUniforms.uSnowOpacity;
-      shader.uniforms.uArchSunDir = waterUniforms.uWaterSunDir;
-      shader.vertexShader = `varying vec3 vArchWPos;\nvarying vec3 vArchWNorm;\n` + shader.vertexShader;
-      shader.vertexShader = shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `
-        #include <begin_vertex>
-        vec4 aWPos = vec4(transformed, 1.0);
-        vec3 aWNorm = objectNormal;
-        #ifdef USE_INSTANCING
-          aWPos = instanceMatrix * aWPos;
-          aWNorm = mat3(instanceMatrix) * aWNorm;
-        #endif
-        vArchWPos = (modelMatrix * aWPos).xyz;
-        vArchWNorm = normalize(mat3(modelMatrix) * aWNorm);
-        `,
-      );
-      shader.fragmentShader =
-        `uniform float uArchRain;\nuniform float uArchSnow;\nuniform vec3 uArchSunDir;\nvarying vec3 vArchWPos;\nvarying vec3 vArchWNorm;\n` +
-        `float archHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}\n` +
-        `float archNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(archHash(i),archHash(i+vec2(1.0,0.0)),f.x),mix(archHash(i+vec2(0.0,1.0)),archHash(i+vec2(1.0,1.0)),f.x),f.y);}\n` +
-        shader.fragmentShader;
-
-      const bodyColor =
-        mode === 'iron'
-          ? `
-            vec2 aUv = abs(vArchWNorm.y) > 0.65 ? vArchWPos.xz : vec2(vArchWPos.x + vArchWPos.z, vArchWPos.y);
-            float rib = sin(aUv.x * 16.0) * 0.5 + 0.5;
-            float brush = archNoise(vec2(aUv.x * 12.0, aUv.y * 2.2));
-            float weather = archNoise(vArchWPos.xz * 0.28 + vec2(vArchWPos.y * 0.35));
-            diffuseColor.rgb *= (0.86 + 0.14 * rib + 0.10 * brush - 0.08 * weather);
-            vec3 aView = normalize(cameraPosition - vArchWPos);
-            float aFresnel = pow(1.0 - max(dot(normalize(vArchWNorm), aView), 0.0), 3.6);
-            float aRainW = clamp(uArchRain * 1.25, 0.0, 1.0);
-            diffuseColor.rgb += mix(vec3(0.45, 0.62, 0.85), vec3(1.0, 0.90, 0.72), smoothstep(0.45, 0.05, uArchSunDir.y)) * aFresnel * (0.12 + aRainW * 0.18);
-          `
-          : mode === 'cement'
-            ? `
-              vec2 aUv = abs(vArchWNorm.y) > 0.65 ? vArchWPos.xz : vec2(vArchWPos.x + vArchWPos.z, vArchWPos.y);
-              float cMacro = archNoise(aUv * 0.24);
-              float cMicro = archNoise(aUv * 3.85);
-              float seamX = smoothstep(0.035, 0.0, abs(fract(aUv.x * 0.25) - 0.5) - 0.47);
-              float seamY = smoothstep(0.035, 0.0, abs(fract(aUv.y * 0.25) - 0.5) - 0.47);
-              float seam = max(seamX, seamY) * 0.13;
-              float topSun = smoothstep(0.55, 0.95, vArchWNorm.y);
-              float aRainW = clamp(uArchRain * 1.25, 0.0, 1.0);
-              diffuseColor.rgb *= (0.87 + 0.15 * cMacro + 0.11 * cMicro - seam + topSun * 0.06);
-              diffuseColor.rgb *= mix(1.0, 0.74, aRainW * (0.45 + 0.45 * topSun));
-              if (uArchSnow > 0.04 && topSun > 0.5) {
-                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 0.97), clamp(uArchSnow * topSun * 0.58, 0.0, 0.65));
-              }
-            `
-            : `
-              vec2 aUv = abs(vArchWNorm.y) > 0.65 ? vArchWPos.xz : vec2(vArchWPos.x + vArchWPos.z, vArchWPos.y);
-              float mMacro = archNoise(aUv * 0.34);
-              float mMicro = archNoise(aUv * 5.2);
-              float streak = archNoise(vec2(aUv.x * 1.35, aUv.y * 0.22));
-              float mortarH = smoothstep(0.06, 0.0, abs(fract(aUv.y * 2.4) - 0.5) - 0.44);
-              float baseAo = mix(0.84, 1.0, smoothstep(0.0, 1.45, max(0.0, vArchWPos.y)));
-              float aRainW = clamp(uArchRain * 1.25, 0.0, 1.0);
-              diffuseColor.rgb *= (0.86 + 0.16 * mMacro + 0.12 * mMicro - mortarH * ${mode === 'favela' ? '0.14' : '0.09'} - streak * 0.06) * baseAo;
-              diffuseColor.rgb *= mix(1.0, 0.78, aRainW * 0.65);
-            `;
-
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        `
-        #include <color_fragment>
-        ${bodyColor}
-        `,
-      );
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <roughnessmap_fragment>',
-        `
-        #include <roughnessmap_fragment>
-        float archRainR = clamp(uArchRain * 1.25, 0.0, 1.0);
-        roughnessFactor = mix(roughnessFactor, ${mode === 'iron' ? '0.14' : '0.32'}, archRainR * (0.45 + 0.45 * smoothstep(0.5, 0.95, vArchWNorm.y)));
-        `,
-      );
-    };
-  };
 
   const brickBucketMat = new THREE.MeshStandardMaterial({
     map: brickTex,
     vertexColors: true,
-    roughness: 0.84,
-    metalness: 0.05,
-    envMapIntensity: 0.65,
+    roughness: 0.86,
+    metalness: 0.02,
+    envMapIntensity: 0.42,
   });
-  attachArch8KShader(brickBucketMat, 'brick');
 
   const favelaBucketMat = new THREE.MeshStandardMaterial({
     map: favelaBrickTex,
     vertexColors: true,
-    roughness: 0.87,
-    metalness: 0.04,
-    envMapIntensity: 0.58,
+    roughness: 0.88,
+    metalness: 0.02,
+    envMapIntensity: 0.38,
   });
-  attachArch8KShader(favelaBucketMat, 'favela');
 
   const cementBucketMat = new THREE.MeshStandardMaterial({
     map: cementTex,
     vertexColors: true,
     roughness: 0.82,
-    metalness: 0.08,
-    envMapIntensity: 0.72,
+    metalness: 0.04,
+    envMapIntensity: 0.48,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
-  attachArch8KShader(cementBucketMat, 'cement');
+
+  const roofBucketMat = new THREE.MeshStandardMaterial({
+    map: roofTex,
+    vertexColors: true,
+    roughness: 0.84,
+    metalness: 0.04,
+    envMapIntensity: 0.45,
+  });
 
   const ironBucketMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.28,
-    metalness: 0.82,
-    envMapIntensity: 1.32,
+    roughness: 0.34,
+    metalness: 0.72,
+    envMapIntensity: 0.95,
   });
-  attachArch8KShader(ironBucketMat, 'iron');
 
   flushBucket('roads', roadBucketMat, false);
   flushBucket('brick', brickBucketMat);
   flushBucket('favelaBrick', favelaBucketMat);
   flushBucket('cement', cementBucketMat);
+  flushBucket('roof', roofBucketMat);
   flushBucket('iron', ironBucketMat);
   flushBucket('glass', glassBucketMat, false);
 
@@ -5206,6 +4424,7 @@ export function buildWorld(
     farDist = 320,
     kind: InstancedLayerKind = 'veg',
     microScatter = false,
+    neutralTint = false,
   ): THREE.InstancedMesh | null => {
     if (!l.length) return null;
     const count = l.length;
@@ -5232,7 +4451,12 @@ export function buildWorld(
       matrices.set(o.matrix.elements, i * 16);
       m0.setMatrixAt(i, o.matrix);
       if (m1) m1.setMatrixAt(i, o.matrix);
-      c.setHex(a[7]);
+      if (neutralTint) {
+        const v = 0.94 + ((i * 37) % 7) * 0.01;
+        c.setRGB(v, v, v);
+      } else {
+        c.setHex(a[7]);
+      }
       colors[i * 3] = c.r;
       colors[i * 3 + 1] = c.g;
       colors[i * 3 + 2] = c.b;
@@ -6312,7 +5536,7 @@ export function buildWorld(
         rg.computeVertexNormals();
         const roadMat = new THREE.MeshStandardMaterial({
           map: asphaltTex,
-          color: 0xd0d4dc,
+          color: 0xffffff,
           roughness: 0.88,
           metalness: 0.04,
           polygonOffset: true,
@@ -6333,9 +5557,9 @@ export function buildWorld(
         bg.computeVertexNormals();
         const bridgeMat = new THREE.MeshStandardMaterial({
           map: asphaltTex,
-          color: 0xd8dce3,
-          roughness: 0.78,
-          metalness: 0.08,
+          color: 0xffffff,
+          roughness: 0.82,
+          metalness: 0.06,
           side: THREE.DoubleSide,
         });
         const bridgeMesh = new THREE.Mesh(bg, bridgeMat);
@@ -6685,6 +5909,7 @@ export function buildWorld(
       flushBucket('brick', brickBucketMat);
       flushBucket('favelaBrick', favelaBucketMat);
       flushBucket('cement', cementBucketMat);
+      flushBucket('roof', roofBucketMat);
       flushBucket('iron', ironBucketMat);
       flushBucket('glass', glassBucketMat, false);
       registerInstBoxLayer('detail', detailIronBoxes, instUnitBoxGeo, ironBucketMat, false, 118, 118);
@@ -6801,53 +6026,38 @@ export function buildWorld(
     buildSpatialIndex();
   }
 
-  // Realistic Foliage Textures & Crossed Leaf-Card Geometries
-  const barkTex = createBarkTexture(maxAniso);
-  const leafTex = createLeafClusterTexture(maxAniso);
-  const pineTex = createPineBranchTexture(maxAniso);
-  const palmTex = createPalmFrondTexture(maxAniso);
-  const grassTuftTex = createGrassTuftTexture(maxAniso);
-  const wildWeedTex = createWildWeedTexture(maxAniso);
+  // Exact cached Fortnite Foliage Textures + Ultra-Lightweight Solid 3D Volumetric Geometries (ZERO alphaTest overdraw!)
+  const barkTex = getFortniteTexture('bark', maxAniso, 1, 2);
+  const leavesTex = getFortniteTexture('leaves', maxAniso, 2, 2);
+  const grassTex = getFortniteTexture('grass', maxAniso, 1, 1);
 
-  const barkMat = new THREE.MeshStandardMaterial({ map: barkTex, roughness: 0.94, metalness: 0.0, envMapIntensity: 0.28 });
+  const barkMat = new THREE.MeshStandardMaterial({
+    map: barkTex,
+    color: 0xffffff,
+    roughness: 0.92,
+    metalness: 0.0,
+    envMapIntensity: 0.25,
+  });
+
+  // Lightweight vertex-only wind sway (zero heavy fragment discard or SSS lighting cost!)
   const applyCanopyWindShader = (mat: THREE.MeshStandardMaterial, key: string, amp: number) => {
-    mat.customProgramCacheKey = () => `${key}-sss6`;
+    mat.customProgramCacheKey = () => `${key}-lite-v1`;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uFoliageTime = foliageUniforms.uFoliageTime;
       shader.uniforms.uWindStrength = foliageUniforms.uWindStrength;
-      shader.uniforms.uSunDir = waterUniforms.uWaterSunDir;
-      shader.vertexShader =
-        `uniform float uFoliageTime;\nuniform float uWindStrength;\nvarying vec3 vCanopyWorldPos;\nvarying float vCanopyCrownH;\n` +
-        shader.vertexShader;
+      shader.vertexShader = `uniform float uFoliageTime;\nuniform float uWindStrength;\n` + shader.vertexShader;
       shader.vertexShader = shader.vertexShader.replace(
         '#include <begin_vertex>',
         `
         #include <begin_vertex>
         #ifdef USE_INSTANCING
-          vec3 cWorld = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
-          float cPhase = cWorld.x * 0.19 + cWorld.z * 0.23;
+          float cPhase = instanceMatrix[3][0] * 0.19 + instanceMatrix[3][2] * 0.23;
         #else
-          vec3 cWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
           float cPhase = position.x * 0.35 + position.z * 0.35;
         #endif
-        float leafFlutter = (sin(uFoliageTime * 1.85 + cPhase + position.y * 0.6) * ${amp.toFixed(3)} + cos(uFoliageTime * 3.1 + cPhase * 1.4) * ${(amp * 0.42).toFixed(3)}) * uWindStrength;
+        float leafFlutter = sin(uFoliageTime * 1.85 + cPhase + position.y * 0.5) * ${amp.toFixed(3)} * uWindStrength;
         transformed.x += leafFlutter;
         transformed.z += leafFlutter * 0.72;
-        vCanopyWorldPos = cWorld + transformed;
-        vCanopyCrownH = clamp(position.y * 0.35 + 0.55, 0.15, 1.0);
-        `,
-      );
-      shader.fragmentShader =
-        `uniform vec3 uSunDir;\nvarying vec3 vCanopyWorldPos;\nvarying float vCanopyCrownH;\n` +
-        shader.fragmentShader;
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        `
-        #include <color_fragment>
-        vec3 cViewDir = normalize(vCanopyWorldPos - cameraPosition);
-        float cBacklit = pow(max(dot(cViewDir, normalize(uSunDir)), 0.0), 3.0) * smoothstep(0.02, 0.35, uSunDir.y);
-        diffuseColor.rgb *= (0.86 + 0.22 * vCanopyCrownH);
-        diffuseColor.rgb += vec3(0.20, 0.28, 0.06) * cBacklit * vCanopyCrownH;
         `,
       );
     };
@@ -6856,171 +6066,143 @@ export function buildWorld(
 
   const leafCanopyMat = applyCanopyWindShader(
     new THREE.MeshStandardMaterial({
-      map: leafTex,
-      color: 0xdce2cc,
-      alphaTest: 0.34,
-      side: THREE.DoubleSide,
-      roughness: 0.86,
+      map: leavesTex,
+      color: 0xffffff,
+      roughness: 0.80,
       metalness: 0.0,
-      envMapIntensity: 0.28,
+      envMapIntensity: 0.32,
     }),
-    'leaf-canopy-wind-v4',
-    0.115,
+    'fn-leaf-canopy',
+    0.095,
   );
   const pineCanopyMat = applyCanopyWindShader(
     new THREE.MeshStandardMaterial({
-      map: pineTex,
-      color: 0xc8d2be,
-      alphaTest: 0.34,
-      side: THREE.DoubleSide,
-      roughness: 0.88,
+      map: leavesTex,
+      color: 0xf0f6ec,
+      roughness: 0.82,
       metalness: 0.0,
-      envMapIntensity: 0.26,
+      envMapIntensity: 0.3,
     }),
-    'pine-canopy-wind-v3',
-    0.085,
+    'fn-pine-canopy',
+    0.075,
   );
   const palmFrondMat = applyCanopyWindShader(
     new THREE.MeshStandardMaterial({
-      map: palmTex,
-      color: 0xcfd6be,
-      alphaTest: 0.34,
+      map: leavesTex,
+      color: 0xffffff,
       side: THREE.DoubleSide,
-      roughness: 0.86,
+      roughness: 0.78,
       metalness: 0.0,
-      envMapIntensity: 0.26,
+      envMapIntensity: 0.32,
     }),
-    'palm-canopy-wind-v3',
-    0.13,
+    'fn-palm-canopy',
+    0.115,
   );
 
-  // Volumetric 10-card cupped botanical broadleaf canopy (full rounded silhouette from every angle, zero flat planes)
+  // Sculpted 3D Volumetric Broadleaf Canopy (4 puffy organic lobes — faithful stylized volume, zero flat cards!)
   const buildBroadleafClusterGeo = (scale = 1) => {
     const parts: THREE.BufferGeometry[] = [];
-    const configs: [number, number, number, number, number, number][] = [
-      // Core intersecting volume
-      [0, 0.1, 0, 5.4, 0, 0.12],
-      [0, 0.1, 0, 5.4, Math.PI / 3, -0.14],
-      [0, 0.1, 0, 5.4, (Math.PI * 2) / 3, 0.16],
-      // Sunlit domed upper crown layers
-      [0, 0.72, 0, 5.0, 0.35, 1.18],
-      [0.15, 1.35, -0.1, 3.8, 1.15, 1.32],
-      // 5 radiating outer leafy bough skirts (angled outward for natural organic canopy drip-line)
-      [1.35, -0.25, 0.0, 3.9, 0.15, 0.52],
-      [-1.35, -0.28, 0.25, 3.9, 1.45, -0.48],
-      [0.35, -0.32, 1.32, 3.8, 0.78, 0.58],
-      [-0.4, -0.25, -1.3, 3.8, -0.82, -0.56],
-      [0.85, 0.55, 0.85, 3.4, 2.2, 0.72],
+    const lobes: [number, number, number, number, number][] = [
+      [0, 0.38, 0, 2.15, 0.86],
+      [1.35, -0.15, 0.52, 1.58, 0.82],
+      [-1.25, -0.12, 0.65, 1.54, 0.84],
+      [0.05, -0.18, -1.28, 1.62, 0.82],
     ];
-    for (const [px, py, pz, sz, ry, rx] of configs) {
-      const card = new THREE.PlaneGeometry(sz * scale, sz * scale, 2, 2);
-      // Gently cup each foliage card outward so cards wrap organically like real leafy boughs
-      const pAttr = card.attributes.position;
-      for (let i = 0; i < pAttr.count; i++) {
-        const cx = pAttr.getX(i) / (sz * scale * 0.5);
-        const cy = pAttr.getY(i) / (sz * scale * 0.5);
-        pAttr.setZ(i, -(cx * cx + cy * cy) * 0.32 * scale);
-      }
-      card.rotateX(rx);
-      card.rotateY(ry);
-      card.translate(px * scale, py * scale, pz * scale);
-      card.computeVertexNormals();
-      parts.push(card);
+    for (let li = 0; li < lobes.length; li++) {
+      const [lx, ly, lz, r, sy] = lobes[li];
+      const g = new THREE.IcosahedronGeometry(r * scale, 1);
+      g.scale(1.04, sy, 1.04);
+      g.rotateY(li * 1.17);
+      g.translate(lx * scale, ly * scale, lz * scale);
+      parts.push(g);
     }
     return mergeSimpleGeoms(parts);
   };
 
-  // Conifer pine needle bough whorl (4 radiating angled branch cards)
+  // Sculpted 3D Conifer Pine Whorl (closed low-poly fluted cone — zero alphaTest overdraw!)
   const buildPineTierGeo = (radius: number) => {
-    const parts: THREE.BufferGeometry[] = [];
-    for (let k = 0; k < 4; k++) {
-      const card = new THREE.PlaneGeometry(radius * 2.15, radius * 2.15);
-      card.rotateX(Math.PI / 2 - 0.32);
-      card.rotateY((k / 4) * Math.PI);
-      card.translate(0, (k % 2) * 0.14 * radius, 0);
-      parts.push(card);
-    }
-    // Vertical cross-cards so silhouette reads full even at ground level
-    for (let k = 0; k < 2; k++) {
-      const vCard = new THREE.PlaneGeometry(radius * 1.9, radius * 1.15);
-      vCard.rotateY((k * Math.PI) / 2 + 0.3);
-      vCard.translate(0, radius * 0.15, 0);
-      parts.push(vCard);
-    }
-    return mergeSimpleGeoms(parts);
+    const g = new THREE.ConeGeometry(radius * 1.18, radius * 1.28, 7, 1, false);
+    g.translate(0, radius * 0.2, 0);
+    return g;
   };
 
-  // Compound 8-frond arched palm crown (replaces 8 separate frond instances per palm -> 8x fewer matrix transforms!)
+  // Tapered 3D Diamond Palm Frond Crown (opaque leaf blades tapering cleanly to natural pointed tips!)
+  const buildTaperedFrond = (maxW: number, len: number, lift: number, drop: number): THREE.BufferGeometry => {
+    const segs = 4;
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    for (let s = 0; s <= segs; s++) {
+      const t = s / segs;
+      const halfW = maxW * 0.5 * Math.sin(t * Math.PI * 0.94 + 0.08) * (1 - t * 0.25);
+      const z = t * len;
+      const y = Math.sin(t * Math.PI * 0.86) * lift - t * t * drop;
+      const droop = halfW * 0.28;
+      // 3 vertices per cross-section (left, center spine, right) for natural V-cupped palm frond
+      pos.push(-halfW, y - droop, z, 0, y, z, halfW, y - droop, z);
+      uv.push(0, t, 0.5, t, 1, t);
+      if (s < segs) {
+        const b = s * 3;
+        idx.push(b, b + 3, b + 1, b + 1, b + 3, b + 4);
+        idx.push(b + 1, b + 4, b + 2, b + 2, b + 4, b + 5);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  };
+
   const buildPalmCrownGeo = () => {
     const parts: THREE.BufferGeometry[] = [];
     for (let k = 0; k < 8; k++) {
-      const g = new THREE.PlaneGeometry(1.55, 3.9, 2, 5);
-      g.translate(0, 1.95, 0);
-      const pos = g.attributes.position;
-      const archLift = k % 2 === 0 ? 0.95 : 0.78;
-      for (let i = 0; i < pos.count; i++) {
-        const y = pos.getY(i);
-        const t = y / 3.9;
-        const zOut = t * 3.1;
-        const yArc = Math.sin(t * Math.PI * 0.85) * archLift - t * t * 1.35;
-        const xEdge = pos.getX(i);
-        pos.setXYZ(i, xEdge, yArc - Math.abs(xEdge) * 0.18, zOut);
-      }
+      const g = buildTaperedFrond(0.95, 3.25, k % 2 === 0 ? 0.95 : 0.78, 1.35);
       const a = (k / 8) * Math.PI * 2;
       g.rotateY(-a);
-      g.translate(Math.cos(a) * 0.28, 0, Math.sin(a) * 0.28);
-      g.computeVertexNormals();
+      g.translate(Math.cos(a) * 0.22, 0, Math.sin(a) * 0.22);
       parts.push(g);
     }
     return mergeSimpleGeoms(parts);
   };
 
-  // Compound 7-frond tropical banana crown (replaces 7 separate frond instances per banana tree -> 7x fewer instances in Vila!)
   const buildBananaCrownGeo = () => {
     const parts: THREE.BufferGeometry[] = [];
     for (let k = 0; k < 7; k++) {
-      const g = new THREE.PlaneGeometry(1.15, 2.65, 2, 5);
-      g.translate(0, 1.32, 0);
-      const bp = g.attributes.position;
-      const lift = k % 2 === 0 ? 0.88 : 0.72;
-      const sc = 0.94 + (k % 3) * 0.08;
-      for (let i = 0; i < bp.count; i++) {
-        const y = bp.getY(i);
-        const t = y / 2.65;
-        const zOut = t * 2.25 * sc;
-        const yArc = (Math.sin(t * Math.PI * 0.88) * lift - t * t * 1.05) * sc;
-        const xEdge = bp.getX(i) * sc;
-        bp.setXYZ(i, xEdge, yArc - Math.abs(xEdge) * 0.14, zOut);
-      }
-      const a = (k / 7) * Math.PI * 2 + (k % 2 === 0 ? 0.09 : -0.07);
+      const sc = 0.92 + (k % 3) * 0.08;
+      const g = buildTaperedFrond(0.92 * sc, 2.35 * sc, (k % 2 === 0 ? 0.86 : 0.70) * sc, 1.02 * sc);
+      const a = (k / 7) * Math.PI * 2 + (k % 2 === 0 ? 0.08 : -0.06);
       g.rotateY(-a);
-      g.translate(Math.cos(a) * 0.16, 0, Math.sin(a) * 0.16);
-      g.computeVertexNormals();
+      g.translate(Math.cos(a) * 0.14, 0, Math.sin(a) * 0.14);
       parts.push(g);
     }
     return mergeSimpleGeoms(parts);
   };
 
-  const buildWindGroundFoliageMat = (map: THREE.CanvasTexture, key: string, swayScale: number) => {
+  // Ultra-Lightweight Wind Ground Foliage Material (NO alphaTest discard, smooth vertex wind + player/vehicle parting!)
+  const buildWindGroundFoliageMat = (
+    map: THREE.CanvasTexture,
+    key: string,
+    swayScale: number,
+    doubleSided: boolean,
+  ) => {
     const mat = new THREE.MeshStandardMaterial({
       map,
-      color: 0xe2e8d4,
-      alphaTest: 0.34,
-      side: THREE.DoubleSide,
+      color: 0xffffff,
+      side: doubleSided ? THREE.DoubleSide : THREE.FrontSide,
       roughness: 0.84,
       metalness: 0.0,
-      envMapIntensity: 0.34,
+      envMapIntensity: 0.3,
     });
-    mat.customProgramCacheKey = () => `${key}-engine6-8k-v2`;
+    mat.customProgramCacheKey = () => `${key}-fn-lite-v1`;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uFoliageTime = foliageUniforms.uFoliageTime;
       shader.uniforms.uWindStrength = foliageUniforms.uWindStrength;
       shader.uniforms.uPlayerPos = foliageUniforms.uPlayerPos;
       shader.uniforms.uVehiclePos = foliageUniforms.uVehiclePos;
-      shader.uniforms.uSunDir = waterUniforms.uWaterSunDir;
-      shader.uniforms.uGrassRain = weatherUniforms.uRainOpacity;
       shader.vertexShader =
-        `uniform float uFoliageTime;\nuniform float uWindStrength;\nuniform vec3 uPlayerPos;\nuniform vec4 uVehiclePos;\nvarying vec3 vGrassWorldPos;\nvarying float vGrassTip;\nvarying float vGrassWave;\n` +
+        `uniform float uFoliageTime;\nuniform float uWindStrength;\nuniform vec3 uPlayerPos;\nuniform vec4 uVehiclePos;\n` +
         shader.vertexShader;
       shader.vertexShader = shader.vertexShader.replace(
         '#include <begin_vertex>',
@@ -7035,214 +6217,164 @@ export function buildWorld(
         #endif
         float tipMask = clamp(position.y * 1.15, 0.0, 1.0);
         float tipSq = tipMask * tipMask;
-        // Engine 6 Living Wind Field: broad travelling wind waves across hills + crisp local blade flutter
-        float rollingWave = sin(uFoliageTime * 1.75 + iWorld.x * 0.085 + iWorld.z * 0.062) * 0.5 + 0.5;
-        float gustPrimary = sin(uFoliageTime * 2.25 + fPhase + rollingWave * 1.35) * 0.115;
-        float gustFlutter = cos(uFoliageTime * 4.35 + fPhase * 1.9) * 0.042;
-        float gustTotal = (gustPrimary + gustFlutter + (rollingWave - 0.35) * 0.085) * ${swayScale.toFixed(2)} * uWindStrength;
+        float gustTotal = sin(uFoliageTime * 2.25 + fPhase) * 0.11 * ${swayScale.toFixed(2)} * uWindStrength;
         transformed.x += gustTotal * tipSq;
         transformed.z += gustTotal * 0.72 * tipSq;
 
-        // Real-time GPU player-walk grass & bush parting + elastic spring bend (zero CPU overhead)
         vec2 toBlade = iWorld.xz - uPlayerPos.xz;
         float pDist = length(toBlade);
-        float vAlign = smoothstep(2.6, 0.45, abs(iWorld.y - uPlayerPos.y));
-        float pPush = (1.0 - smoothstep(0.20, 2.25, pDist)) * vAlign;
+        float pPush = (1.0 - smoothstep(0.25, 2.1, pDist)) * smoothstep(2.4, 0.45, abs(iWorld.y - uPlayerPos.y));
         vec2 pushDir = toBlade / max(pDist, 0.001);
-        transformed.x += pushDir.x * pPush * 0.72 * tipSq;
-        transformed.z += pushDir.y * pPush * 0.72 * tipSq;
-        transformed.y -= pPush * 0.30 * tipSq;
+        transformed.x += pushDir.x * pPush * 0.65 * tipSq;
+        transformed.z += pushDir.y * pPush * 0.65 * tipSq;
+        transformed.y -= pPush * 0.28 * tipSq;
 
-        // Real-time GPU vehicle tire/chassis foliage flattening when driving off-road
         if (uVehiclePos.w > 0.1) {
           vec2 toVeh = iWorld.xz - uVehiclePos.xz;
           float vDist = length(toVeh);
-          float vAlignV = smoothstep(3.2, 0.6, abs(iWorld.y - uVehiclePos.y));
-          float vPush = (1.0 - smoothstep(0.4, uVehiclePos.w, vDist)) * vAlignV;
+          float vPush = (1.0 - smoothstep(0.4, uVehiclePos.w, vDist)) * smoothstep(3.0, 0.6, abs(iWorld.y - uVehiclePos.y));
           vec2 vDir = toVeh / max(vDist, 0.001);
-          transformed.x += vDir.x * vPush * 0.95 * tipSq;
-          transformed.z += vDir.y * vPush * 0.95 * tipSq;
-          transformed.y -= vPush * 0.46 * tipSq;
+          transformed.x += vDir.x * vPush * 0.85 * tipSq;
+          transformed.z += vDir.y * vPush * 0.85 * tipSq;
+          transformed.y -= vPush * 0.42 * tipSq;
         }
-
-        vGrassWorldPos = iWorld + transformed;
-        vGrassTip = tipMask;
-        vGrassWave = rollingWave;
-        `,
-      );
-      shader.fragmentShader =
-        `uniform vec3 uSunDir;\nuniform float uGrassRain;\nvarying vec3 vGrassWorldPos;\nvarying float vGrassTip;\nvarying float vGrassWave;\n` +
-        shader.fragmentShader;
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        `
-        #include <color_fragment>
-        // Engine 6 8K Grass Shading: grounded soil AO, chlorophyll sunlight waves, Mie translucency & wet dew
-        float gDist = length(vGrassWorldPos - cameraPosition);
-        float distFade = 1.0 - smoothstep(115.0, 168.0, gDist);
-        diffuseColor.a *= distFade;
-        vec3 gView = normalize(vGrassWorldPos - cameraPosition);
-        float gSunUp = smoothstep(0.02, 0.32, uSunDir.y);
-        float gTrans = pow(max(dot(gView, normalize(uSunDir)), 0.0), 2.8) * gSunUp;
-        float waveSheen = mix(0.95, 1.09, vGrassWave * vGrassTip);
-        diffuseColor.rgb *= mix(0.58, 1.16, vGrassTip) * waveSheen;
-        diffuseColor.rgb *= mix(1.0, 0.84, clamp(uGrassRain, 0.0, 1.0));
-        diffuseColor.rgb += vec3(0.20, 0.25, 0.07) * gTrans * vGrassTip;
-        `,
-      );
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <roughnessmap_fragment>',
-        `
-        #include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.38, clamp(uGrassRain * 0.85, 0.0, 0.85) * vGrassTip);
         `,
       );
     };
     return mat;
   };
 
-  const grassTuftMat = buildWindGroundFoliageMat(grassTuftTex, 'grass-tuft-wind', 1.0);
-  const wildWeedMat = buildWindGroundFoliageMat(wildWeedTex, 'wild-weed-wind', 0.82);
+  const grassTuftMat = buildWindGroundFoliageMat(grassTex, 'grass-tuft-fn', 1.0, true);
+  const wildWeedMat = buildWindGroundFoliageMat(leavesTex, 'wild-bush-fn', 0.72, false);
 
-  // Organic cupped grass tuft (4 arched outward blades + inner crown so there is no flat X-cross seam)
+  // Solid 3D Tapered Grass Clump (6 curved pointed grass blades — crisp silhouette, zero alpha-discard lag!)
   const buildGrassTuftGeo = () => {
-    const parts: THREE.BufferGeometry[] = [];
-    for (let k = 0; k < 4; k++) {
-      const p = new THREE.PlaneGeometry(1.12, 0.88, 2, 2);
-      p.translate(0, 0.44, 0);
-      const pos = p.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        const px = pos.getX(i);
-        const py = pos.getY(i);
-        // Arch outward & cup width-wise
-        pos.setZ(i, pos.getZ(i) + (py * py) * 0.28 + Math.abs(px) * 0.14);
-      }
-      p.rotateX(0.14);
-      p.translate(0, 0, k % 2 === 0 ? 0.12 : -0.1);
-      p.rotateY((k / 4) * Math.PI * 2 + 0.32);
-      p.computeVertexNormals();
-      parts.push(p);
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    const bladeCount = 6;
+    for (let k = 0; k < bladeCount; k++) {
+      const a = (k / bladeCount) * Math.PI * 2 + (k % 2) * 0.28;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const px = -sa;
+      const pz = ca;
+      const r0 = 0.08 + (k % 3) * 0.05;
+      const bw = 0.13 + (k % 2) * 0.03;
+      const bh = 0.56 + (k % 3) * 0.16;
+      const lean = 0.24 + (k % 2) * 0.12;
+      const ox = ca * r0;
+      const oz = sa * r0;
+      const b = k * 5;
+      // Base L, Base R, Mid L, Mid R, Pointed Tip
+      pos.push(
+        ox - px * bw, 0, oz - pz * bw,
+        ox + px * bw, 0, oz + pz * bw,
+        ox + ca * lean * 0.4 - px * bw * 0.55, bh * 0.52, oz + sa * lean * 0.4 - pz * bw * 0.55,
+        ox + ca * lean * 0.4 + px * bw * 0.55, bh * 0.52, oz + sa * lean * 0.4 + pz * bw * 0.55,
+        ox + ca * lean, bh, oz + sa * lean,
+      );
+      const u0 = (k * 0.17) % 0.7;
+      uv.push(u0, 0, u0 + 0.2, 0, u0 + 0.04, 0.5, u0 + 0.16, 0.5, u0 + 0.1, 1.0);
+      idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2, b + 2, b + 3, b + 4);
     }
-    return mergeSimpleGeoms(parts);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
   };
 
-  // Volumetric multi-frond wild bush ("matos reais"): inner dense crown + outer flared cupped branches
+  // Solid 3D Volumetric Stylized Bush ("matos reais") using exact TEX.leaves() (zero alphaTest overdraw!)
   const buildWildMatosGeo = () => {
     const parts: THREE.BufferGeometry[] = [];
-    // Inner shaded core (3 curved fronds)
-    for (let k = 0; k < 3; k++) {
-      const p = new THREE.PlaneGeometry(1.22, 1.32, 2, 2);
-      p.translate(0, 0.66, 0);
-      const pos = p.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        const px = pos.getX(i);
-        const py = pos.getY(i);
-        pos.setZ(i, pos.getZ(i) + (py * py) * 0.16 - Math.abs(px) * 0.12);
-      }
-      p.rotateX(0.12);
-      p.rotateY((k / 3) * Math.PI * 2 + 0.2);
-      p.computeVertexNormals();
-      parts.push(p);
-    }
-    // Outer splayed wild foliage fronds (5 cupped angled branches flaring outward)
-    for (let k = 0; k < 5; k++) {
-      const p = new THREE.PlaneGeometry(1.48, 1.24, 2, 2);
-      p.translate(0, 0.62, 0);
-      const pos = p.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        const px = pos.getX(i);
-        const py = pos.getY(i);
-        pos.setZ(i, pos.getZ(i) + (py * py) * 0.34 - Math.abs(px) * 0.18);
-      }
-      p.rotateX(0.32);
-      p.translate(0, 0, 0.26);
-      p.rotateY((k / 5) * Math.PI * 2 + 0.52);
-      p.computeVertexNormals();
-      parts.push(p);
+    const puffs: [number, number, number, number][] = [
+      [0, 0.52, 0, 0.68],
+      [0.46, 0.36, 0.22, 0.48],
+      [-0.42, 0.38, -0.26, 0.50],
+    ];
+    for (let i = 0; i < puffs.length; i++) {
+      const [px, py, pz, r] = puffs[i];
+      const g = new THREE.IcosahedronGeometry(r, 1);
+      g.scale(1.12, 0.86, 1.12);
+      g.rotateY(i * 1.4);
+      g.translate(px, py, pz);
+      parts.push(g);
     }
     return mergeSimpleGeoms(parts);
   };
 
-  // Low-Poly LOD1 Vegetation Geometries (66% - 90% fewer triangles than LOD0)
+  // Ultra-Low-Poly Solid LOD1 Geometries (dramatic triangle reduction at medium/far distance)
   const buildBroadleafLod1Geo = (scale = 1) => {
-    const parts: THREE.BufferGeometry[] = [];
-    for (let k = 0; k < 2; k++) {
-      const card = new THREE.PlaneGeometry(5.0 * scale, 4.8 * scale);
-      card.rotateY((k * Math.PI) / 2 + 0.35);
-      card.translate(0, 0.2 * scale, 0);
-      parts.push(card);
-    }
-    return mergeSimpleGeoms(parts); // 4 tris vs 14 tris = 71.4% polygon reduction
+    const g = new THREE.IcosahedronGeometry(2.45 * scale, 0);
+    g.scale(1.08, 0.85, 1.08);
+    g.translate(0, 0.25 * scale, 0);
+    return g;
   };
 
   const buildPineTierLod1Geo = (radius: number) => {
-    const parts: THREE.BufferGeometry[] = [];
-    for (let k = 0; k < 2; k++) {
-      const card = new THREE.PlaneGeometry(radius * 2.1, radius * 1.45);
-      card.rotateX(0.32);
-      card.rotateY((k * Math.PI) / 2);
-      parts.push(card);
-    }
-    return mergeSimpleGeoms(parts); // 4 tris vs 12 tris = 66.7% polygon reduction
+    const g = new THREE.ConeGeometry(radius * 1.14, radius * 1.2, 5, 1, false);
+    g.translate(0, radius * 0.2, 0);
+    return g;
   };
 
   const buildPalmCrownLod1Geo = () => {
     const parts: THREE.BufferGeometry[] = [];
     for (let k = 0; k < 5; k++) {
-      const g = new THREE.PlaneGeometry(1.45, 3.5, 1, 1);
-      g.translate(0, 1.75, 0);
-      g.rotateX(Math.PI * 0.44);
+      const g = buildTaperedFrond(0.92, 3.0, 0.8, 1.2);
       const a = (k / 5) * Math.PI * 2;
       g.rotateY(-a);
-      g.translate(Math.cos(a) * 0.24, 0, Math.sin(a) * 0.24);
-      g.computeVertexNormals();
+      g.translate(Math.cos(a) * 0.2, 0, Math.sin(a) * 0.2);
       parts.push(g);
     }
-    return mergeSimpleGeoms(parts); // 10 tris vs 160 tris = 93.8% polygon reduction per palm crown!
+    return mergeSimpleGeoms(parts);
   };
 
   const buildBananaCrownLod1Geo = () => {
     const parts: THREE.BufferGeometry[] = [];
     for (let k = 0; k < 5; k++) {
-      const g = new THREE.PlaneGeometry(1.12, 2.45, 1, 2);
-      g.translate(0, 1.22, 0);
-      const bpl = g.attributes.position;
-      for (let i = 0; i < bpl.count; i++) {
-        const y = bpl.getY(i);
-        const t = y / 2.45;
-        bpl.setXYZ(i, bpl.getX(i), Math.sin(t * Math.PI * 0.85) * 0.72 - t * t * 0.95, t * 2.15);
-      }
+      const g = buildTaperedFrond(0.85, 2.2, 0.72, 0.95);
       const a = (k / 5) * Math.PI * 2;
       g.rotateY(-a);
-      g.translate(Math.cos(a) * 0.15, 0, Math.sin(a) * 0.15);
-      g.computeVertexNormals();
+      g.translate(Math.cos(a) * 0.14, 0, Math.sin(a) * 0.14);
       parts.push(g);
     }
-    return mergeSimpleGeoms(parts); // 20 tris vs 140 tris = 85.7% polygon reduction per banana crown!
+    return mergeSimpleGeoms(parts);
   };
 
   const buildGrassTuftLod1Geo = () => {
-    const parts: THREE.BufferGeometry[] = [];
-    for (let k = 0; k < 2; k++) {
-      const p = new THREE.PlaneGeometry(1.0, 0.78, 1, 1);
-      p.translate(0, 0.39, 0);
-      p.rotateX(0.16);
-      p.rotateY((k * Math.PI) / 2 + 0.25);
-      parts.push(p);
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * Math.PI * 2 + 0.2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const px = -sa;
+      const pz = ca;
+      const b = k * 3;
+      pos.push(
+        -px * 0.18, 0, -pz * 0.18,
+        px * 0.18, 0, pz * 0.18,
+        ca * 0.2, 0.62, sa * 0.2,
+      );
+      uv.push(0.2, 0, 0.5, 0, 0.35, 1);
+      idx.push(b, b + 1, b + 2);
     }
-    return mergeSimpleGeoms(parts); // 4 tris
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
   };
 
   const buildWildMatosLod1Geo = () => {
-    const parts: THREE.BufferGeometry[] = [];
-    for (let k = 0; k < 3; k++) {
-      const p = new THREE.PlaneGeometry(1.42, 1.24, 1, 1);
-      p.translate(0, 0.62, 0);
-      p.rotateX(0.22);
-      p.rotateY((k / 3) * Math.PI * 2 + 0.25);
-      parts.push(p);
-    }
-    return mergeSimpleGeoms(parts); // 6 tris
+    const g = new THREE.IcosahedronGeometry(0.76, 0);
+    g.scale(1.15, 0.85, 1.15);
+    g.translate(0, 0.45, 0);
+    return g;
   };
 
   // Material-Batched Normalized Geometries: collapses 12+ redundant vegetation draw calls into unified Quadtree layers!
@@ -7254,8 +6386,7 @@ export function buildWorld(
   for (let i = 0; i < PL.t.length; i++) {
     const a = PL.t[i];
     unifiedTrunks.push([a[0], a[1], a[2], a[3] * 0.86, a[4] * 6.4, a[5] * 0.86, a[6], a[7]]);
-    // 1 compound 8-frond crown per palm instead of 8 separate frond instances!
-    palmCrowns.push([a[0], 6.35 * a[4], a[2], a[3], a[4], a[5], a[6], hc(rnd(96, 126), 0.46, rnd(0.72, 0.9))]);
+    palmCrowns.push([a[0], 6.35 * a[4], a[2], a[3], a[4], a[5], a[6], 0xffffff]);
   }
   for (let i = 0; i < TL.t.length; i++) {
     const a = TL.t[i];
@@ -7293,31 +6424,17 @@ export function buildWorld(
     unifiedBroadleafCanopy.push([a[0], a[1], a[2], a[3] * 0.46, a[4] * 0.46, a[5] * 0.46, a[6], a[7]]);
   }
 
-  inst(unifiedTrunkGeo, unifiedTrunks, false, barkMat, unifiedTrunkLod1Geo, 52, 290, 'veg');
-  inst(buildPalmCrownGeo(), palmCrowns, false, palmFrondMat, buildPalmCrownLod1Geo(), 48, 290, 'veg');
-  inst(buildPineTierGeo(1.0), unifiedPineCanopy, false, pineCanopyMat, buildPineTierLod1Geo(1.0), 50, 290, 'veg');
-  inst(buildBroadleafClusterGeo(1.0), unifiedBroadleafCanopy, false, leafCanopyMat, buildBroadleafLod1Geo(1.0), 48, 280, 'veg');
+  inst(unifiedTrunkGeo, unifiedTrunks, false, barkMat, unifiedTrunkLod1Geo, 52, 290, 'veg', false, true);
+  inst(buildPalmCrownGeo(), palmCrowns, false, palmFrondMat, buildPalmCrownLod1Geo(), 48, 290, 'veg', false, true);
+  inst(buildPineTierGeo(1.0), unifiedPineCanopy, false, pineCanopyMat, buildPineTierLod1Geo(1.0), 50, 290, 'veg', false, true);
+  inst(buildBroadleafClusterGeo(1.0), unifiedBroadleafCanopy, false, leafCanopyMat, buildBroadleafLod1Geo(1.0), 48, 280, 'veg', false, true);
 
   if (bananaCrownTransforms.length > 0) {
-    const bananaLeafTex = createBananaLeafTexture(maxAniso);
-    const bananaLeafMat = applyCanopyWindShader(
-      new THREE.MeshStandardMaterial({
-        map: bananaLeafTex,
-        color: 0xeaf7da,
-        alphaTest: 0.34,
-        side: THREE.DoubleSide,
-        roughness: 0.82,
-        metalness: 0.0,
-        envMapIntensity: 0.32,
-      }),
-      'banana-canopy-wind-v1',
-      0.115,
-    );
-    inst(buildBananaCrownGeo(), bananaCrownTransforms, false, bananaLeafMat, buildBananaCrownLod1Geo(), 44, 240, 'veg');
+    inst(buildBananaCrownGeo(), bananaCrownTransforms, false, palmFrondMat, buildBananaCrownLod1Geo(), 44, 240, 'veg', false, true);
   }
 
-  const grassInstanced = inst(buildGrassTuftGeo(), GR2, false, grassTuftMat, buildGrassTuftLod1Geo(), 24, 52, 'grass');
-  const shrubInstanced = inst(buildWildMatosGeo(), SHRUB, false, wildWeedMat, buildWildMatosLod1Geo(), 32, 84, 'shrub');
+  const grassInstanced = inst(buildGrassTuftGeo(), GR2, false, grassTuftMat, buildGrassTuftLod1Geo(), 24, 52, 'grass', false, true);
+  const shrubInstanced = inst(buildWildMatosGeo(), SHRUB, false, wildWeedMat, buildWildMatosLod1Geo(), 32, 84, 'shrub', false, true);
   // Micro-scatter flowers & ground ferns are automatically skipped on mid-range/entry Android & iOS (-2 draw calls in Vila!)
   inst(new THREE.SphereGeometry(0.13, 5, 4), FW, false, sharedFlatNatureMat, null, 34, 34, 'shrub', true);
   inst(new THREE.ConeGeometry(0.7, 0.5, 6), FN, false, sharedFlatNatureMat, null, 42, 42, 'shrub', true);

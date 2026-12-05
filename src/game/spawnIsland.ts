@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getFortniteTexture } from './fortniteTextures';
 
 export interface SpawnIslandJumpPad {
   x: number;
@@ -423,11 +424,14 @@ export function buildSpawnIsland(opts: SpawnIslandOptions): SpawnIslandHandle {
   foamRing.position.y = -0.22;
   root.add(foamRing);
 
-  // 2. Sculpted Sandy Beach & Volcanic Base Plateau
+  // 2. Sculpted Sandy Beach & Grass Rim using exact cached Fortnite sand & grass textures
+  const beachSandTex = getFortniteTexture('sand', opts.maxAnisotropy, 10, 10);
+  const beachGrassTex = getFortniteTexture('grass', opts.maxAnisotropy, 10, 10);
   const beachGeo = trackGeo(new THREE.CylinderGeometry(41, 48, 1.4, 36));
   const beachMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xd9c298,
+      color: 0xffffff,
+      map: beachSandTex,
       roughness: 0.92,
       metalness: 0.0,
     }),
@@ -435,6 +439,21 @@ export function buildSpawnIsland(opts: SpawnIslandOptions): SpawnIslandHandle {
   const beachMesh = new THREE.Mesh(beachGeo, beachMat);
   beachMesh.position.y = 0.0;
   root.add(beachMesh);
+
+  // Lush coastal grass ring framing the esplanade
+  const grassRingGeo = trackGeo(new THREE.RingGeometry(36.5, 40.9, 36));
+  grassRingGeo.rotateX(-Math.PI / 2);
+  const grassRingMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: beachGrassTex,
+      roughness: 0.88,
+      metalness: 0.0,
+    }),
+  );
+  const grassRing = new THREE.Mesh(grassRingGeo, grassRingMat);
+  grassRing.position.y = 0.72;
+  root.add(grassRing);
 
   // 3. Main Tactical Slate Esplanade Floor (y = 1.0)
   const floorTex = trackTex(createPlazaFloorTexture(opts.maxAnisotropy));
@@ -792,12 +811,29 @@ export function buildSpawnIsland(opts: SpawnIslandOptions): SpawnIslandHandle {
   rockInst.instanceMatrix.needsUpdate = true;
   root.add(rockInst);
 
-  // Tropical Palm Trees around island rim (2 draw calls total: trunks + crowns)
+  // Tropical Palm Trees around island rim (2 draw calls total: trunks + crowns with exact bark & leaves textures)
   const palmCount = 16;
+  const palmBarkTex = getFortniteTexture('bark', opts.maxAnisotropy, 1, 3);
+  const palmLeavesTex = getFortniteTexture('leaves', opts.maxAnisotropy, 2, 2);
   const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.34, 7.2, 6));
-  const trunkMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x6b4c35, roughness: 0.9, metalness: 0.0 }));
-  const crownGeo = trackGeo(new THREE.ConeGeometry(2.8, 2.2, 7));
-  const crownMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.74, metalness: 0.04 }));
+  const trunkMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: palmBarkTex,
+      roughness: 0.88,
+      metalness: 0.0,
+    }),
+  );
+  const crownGeo = trackGeo(new THREE.IcosahedronGeometry(2.55, 1));
+  crownGeo.scale(1.15, 0.62, 1.15);
+  const crownMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: palmLeavesTex,
+      roughness: 0.76,
+      metalness: 0.02,
+    }),
+  );
   const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, palmCount);
   const crownInst = new THREE.InstancedMesh(crownGeo, crownMat, palmCount);
   for (let i = 0; i < palmCount; i++) {

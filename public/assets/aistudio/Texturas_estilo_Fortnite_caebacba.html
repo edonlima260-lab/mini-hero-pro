@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Texturas estilo Fortnite</title>
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--tx:#1b2030;--mu:#667;--ac:#3b6cff;--bd:#dfe3ee;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12151f;--card:#1c2030;--tx:#eef1fa;--mu:#9aa2bd;--ac:#7a9bff;--bd:#2b3148}}
+:root[data-theme="dark"]{--bg:#12151f;--card:#1c2030;--tx:#eef1fa;--mu:#9aa2bd;--ac:#7a9bff;--bd:#2b3148}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:20px}
+h1{margin:0 0 4px;font-size:24px}
+p.s{margin:0 0 16px;color:var(--mu)}
+.bar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:18px}
+label{display:flex;gap:8px;align-items:center;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px}
+.card canvas{width:100%;aspect-ratio:1;border-radius:8px;display:block}
+.card h3{margin:10px 0 2px;font-size:16px}
+.card small{color:var(--mu);display:block;margin-bottom:8px}
+button{background:var(--ac);color:#fff;border:0;border-radius:8px;padding:8px 12px;font:inherit;cursor:pointer}
+pre{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:12px;overflow-x:auto;font-size:13px}
+</style></head><body>
+<h1>Texturas estilo Fortnite</h1>
+<p class="s">Grama, árvore, rua, casa e areia, geradas por código (sem tile visível). Baixe em PNG ou use direto no seu jogo.</p>
+<div class="bar"><label><input type="checkbox" id="tile"> Ver em mosaico 2x2 (testar repetição)</label></div>
+<div class="grid" id="g"></div>
+<h2>Usar no Three.js</h2>
+<pre>const tex = new THREE.CanvasTexture(TEX.grass());
+tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+tex.repeat.set(40, 40);
+const mat = new THREE.MeshStandardMaterial({ map: tex });
+// TEX.grass, TEX.sand, TEX.street, TEX.bark, TEX.leaves,
+// TEX.brick, TEX.siding, TEX.roof, TEX.window</pre>
+<script>
+const N=512;let seed=1;
+function rnd(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
+function hash(i,j,s){let h=(i*374761393+j*668265263+s*982451653)|0;h=(h^(h>>>13))*1274126177|0;return((h^(h>>>16))>>>0)/4294967295}
+function vn(x,y,px,py,s){const xi=Math.floor(x),yi=Math.floor(y),xf=x-xi,yf=y-yi,u=xf*xf*(3-2*xf),v=yf*yf*(3-2*yf),m=(a,p)=>((a%p)+p)%p;
+const a=hash(m(xi,px),m(yi,py),s),b=hash(m(xi+1,px),m(yi,py),s),c=hash(m(xi,px),m(yi+1,py),s),d=hash(m(xi+1,px),m(yi+1,py),s);
+return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v}
+function fbm(u,v,px,py,o,s){let t=0,a=.5,n=0;for(let i=0;i<o;i++){const f=1<<i;t+=a*vn(u*px*f,v*py*f,px*f,py*f,s+i);n+=a;a/=2}return t/n}
+function mix(a,b,t){return[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t]}
+function mk(){const c=document.createElement('canvas');c.width=c.height=N;return c}
+function paint(fn){const c=mk(),x=c.getContext('2d'),id=x.createImageData(N,N),d=id.data;
+for(let j=0;j<N;j++)for(let i=0;i<N;i++){const p=fn(i/N,j/N),k=(j*N+i)*4;d[k]=p[0];d[k+1]=p[1];d[k+2]=p[2];d[k+3]=255}
+x.putImageData(id,0,0);return c}
+function at(f,px,py,r){for(const dx of[-N,0,N])for(const dy of[-N,0,N]){const X=px+dx,Y=py+dy;if(X>-r&&X<N+r&&Y>-r&&Y<N+r)f(X,Y)}}
+function grain(c,a){const x=c.getContext('2d'),id=x.getImageData(0,0,N,N),d=id.data;for(let i=0;i<d.length;i+=4){const n=(rnd()-.5)*a;d[i]+=n;d[i+1]+=n;d[i+2]+=n}x.putImageData(id,0,0)}
+const ss=(a,b,t)=>{t=Math.min(1,Math.max(0,(t-a)/(b-a)));return t*t*(3-2*t)};
+
+const TEX={
+grass(){seed=11;const c=paint((u,v)=>mix([38,104,26],[98,170,40],fbm(u,v,4,4,4,1)));const x=c.getContext('2d');x.lineCap='round';
+for(let n=0;n<4200;n++){const px=rnd()*N,py=rnd()*N,l=12+rnd()*20,a=-Math.PI/2+(rnd()-.5)*.9,bx=(rnd()-.5)*8;
+x.strokeStyle=`hsl(${80+rnd()*40},${60+rnd()*20}%,${18+n/4200*40+rnd()*8}%)`;x.lineWidth=1.6+rnd()*1.6;
+at((X,Y)=>{x.beginPath();x.moveTo(X,Y);x.quadraticCurveTo(X+bx,Y+Math.sin(a)*l*.5,X+Math.cos(a)*l,Y+Math.sin(a)*l);x.stroke()},px,py,30)}
+for(let n=0;n<40;n++){x.fillStyle=rnd()<.5?'#ffe45c':'#fff';at((X,Y)=>{x.beginPath();x.arc(X,Y,2.2,0,6.3);x.fill()},rnd()*N,rnd()*N,4)}
+return c},
+sand(){seed=21;const c=paint((u,v)=>{const w=fbm(u,v,3,3,3,7),r=Math.sin((v*10+w*2.2)*6.2832)*.5+.5,t=fbm(u,v,6,6,4,8);
+const col=mix([214,182,128],[242,218,168],t);const k=.9+r*.12;return[col[0]*k,col[1]*k,col[2]*k]});grain(c,26);return c},
+street(){seed=5;const c=paint((u,v)=>{const g=60+fbm(u,v,6,6,4,3)*30;return[g,g+1,g+5]});const x=c.getContext('2d');
+x.strokeStyle='rgba(18,18,20,.55)';x.lineWidth=1.6;
+for(let k=0;k<5;k++){const pts=[[rnd()*N,rnd()*N]];let a=rnd()*6.3;for(let i=0;i<12;i++){a+=(rnd()-.5)*1.2;const p=pts[i];pts.push([p[0]+Math.cos(a)*14,p[1]+Math.sin(a)*14])}
+at((X,Y)=>{x.beginPath();pts.forEach((p,i)=>{const px=p[0]+X-N/2,py=p[1]+Y-N/2;i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke()},N/2,N/2,N)}
+x.fillStyle='rgba(236,236,236,.92)';x.fillRect(22,0,8,N);x.fillRect(N-30,0,8,N);
+x.fillStyle='rgba(255,205,40,.94)';for(let k=0;k<4;k++)x.fillRect(N/2-4,k*128+20,8,76);
+for(let n=0;n<3000;n++){x.fillStyle=`rgba(${58+rnd()*14},${58+rnd()*14},${62+rnd()*14},.65)`;x.fillRect(rnd()*N,rnd()*N,1+rnd()*2.5,1+rnd()*2.5)}
+grain(c,14);return c},
+bark(){seed=31;const c=paint((u,v)=>{const t=fbm(u,v,14,3,4,2),g=fbm(u,v,5,2,3,4),k=.55+.45*ss(.35,.5,g);const col=mix([50,33,21],[150,108,66],t);return[col[0]*k,col[1]*k,col[2]*k]});grain(c,14);return c},
+leaves(){seed=41;const c=paint((u,v)=>mix([22,78,30],[40,110,40],fbm(u,v,4,4,3,5)));const x=c.getContext('2d');
+for(let n=0;n<1100;n++){const px=rnd()*N,py=rnd()*N,a=rnd()*6.3,rx=11+rnd()*6,ry=5+rnd()*3;const L=20+n/1100*38+rnd()*8;
+const f=`hsl(${85+rnd()*45},${55+rnd()*20}%,${L}%)`;
+at((X,Y)=>{x.save();x.translate(X,Y);x.rotate(a);x.fillStyle=f;x.beginPath();x.ellipse(0,0,rx,ry,0,0,6.3);x.fill();x.strokeStyle='rgba(0,40,0,.35)';x.lineWidth=1;x.beginPath();x.moveTo(-rx,0);x.lineTo(rx,0);x.stroke();x.restore()},px,py,20)}
+return c},
+brick(){seed=51;const c=mk(),x=c.getContext('2d');x.fillStyle='#c9bdaa';x.fillRect(0,0,N,N);
+for(let r=0;r<8;r++)for(let k=0;k<5;k++){const x0=k*128+(r%2)*64-64,y0=r*64;x.fillStyle=`hsl(${8+rnd()*14},${48+rnd()*14}%,${34+rnd()*12}%)`;
+for(const dx of[0,N])x.fillRect(x0+dx+4,y0+4,120,56)}
+const id=x.getImageData(0,0,N,N),d=id.data;for(let i=0;i<d.length;i+=4){const n=(rnd()-.5)*26;d[i]+=n;d[i+1]+=n;d[i+2]+=n}x.putImageData(id,0,0);return c},
+siding(){seed=61;return paint((u,v)=>{const b=(v*8)%1,sh=b<.08?.55:b>.92?.8:.86+.14*b,gr=.94+.06*fbm(u,v,2,40,3,9),k=sh*gr;
+const col=mix([232,216,182],[246,234,206],fbm(u,v,3,8,3,6));return[col[0]*k,col[1]*k,col[2]*k]})},
+roof(){seed=71;return paint((u,v)=>{const rr=v*8,r=Math.floor(rr),fy=rr-r,cc=u*8+(r%2)*.5,ci=Math.floor(cc),fx=cc-ci;
+const h=hash(((ci%8)+8)%8,r,3),col=mix([150,56,40],[190,90,58],h);let k=.7+.35*(1-fy);if(fy>.86)k*=.55;if(fx<.05||fx>.96)k*=.6;k*=.95+.1*fbm(u,v,16,16,2,4);
+return[col[0]*k,col[1]*k,col[2]*k]})},
+window(){seed=81;const c=mk(),x=c.getContext('2d');x.fillStyle='#f4f1ea';x.fillRect(0,0,N,N);
+const g=x.createLinearGradient(0,0,N,N);g.addColorStop(0,'#bfe6ff');g.addColorStop(.5,'#6fb4ec');g.addColorStop(1,'#3a78c4');
+for(const [px,py] of[[44,44],[272,44],[44,272],[272,272]]){x.fillStyle=g;x.fillRect(px,py,196,196);
+x.fillStyle='rgba(255,255,255,.35)';x.beginPath();x.moveTo(px,py+110);x.lineTo(px+110,py);x.lineTo(px+160,py);x.lineTo(px,py+160);x.fill();
+x.strokeStyle='rgba(0,0,0,.25)';x.lineWidth=3;x.strokeRect(px,py,196,196)}
+x.strokeStyle='rgba(0,0,0,.3)';x.lineWidth=4;x.strokeRect(2,2,N-4,N-4);return c}
+};
+const items=[['grass','Grama','Verde vivo com folhas e florzinhas'],['leaves','Folhas de árvore','Copa densa em vários tons'],['bark','Tronco','Casca com sulcos fundos'],
+['street','Rua','Asfalto, rachaduras e faixas'],['sand','Chão de areia','Dunas suaves com grão'],['brick','Parede de tijolo','Tijolos com cimento'],
+['siding','Parede de madeira','Tábuas horizontais'],['roof','Telhado','Telhas vermelhas'],['window','Janela','Vidro com reflexo']];
+const g=document.getElementById('g'),views=[];
+items.forEach(([id,name,desc])=>{const src=TEX[id]();const card=document.createElement('div');card.className='card';
+const v=document.createElement('canvas');v.width=v.height=320;card.appendChild(v);
+card.insertAdjacentHTML('beforeend',`<h3>${name}</h3><small>${desc}</small>`);
+const b=document.createElement('button');b.textContent='Baixar PNG';b.onclick=()=>{const a=document.createElement('a');a.download=id+'.png';a.href=src.toDataURL('image/png');a.click()};card.appendChild(b);g.appendChild(card);views.push([v,src,id])});
+function render(){const t=document.getElementById('tile').checked;views.forEach(([v,s,id])=>{const x=v.getContext('2d');x.clearRect(0,0,320,320);
+if(t&&id!=='window'){for(let i=0;i<2;i++)for(let j=0;j<2;j++)x.drawImage(s,i*160,j*160,160,160)}else x.drawImage(s,0,0,320,320)})}
+document.getElementById('tile').onchange=render;render();
+window.TEX=TEX;
+</script></body></html>

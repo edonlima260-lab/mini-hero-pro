@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { unityCharacterWeatherUniforms } from './unityHdrpRig';
+import { packFortniteCanvasRgba } from './fortniteTextures';
 
 export interface TerrainLakeInput {
   x: number;
@@ -76,376 +77,77 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-// Seeded PRNG so procedural terrain layer textures look identical and crisp across sessions
-function makePrng(seed: number): () => number {
-  let s = seed >>> 0;
-  return () => {
-    s = (Math.imul(1664525, s) + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-}
 
 /**
- * Generates 4 tileable 512x512 RGBA terrain layers (RGB = photorealistic sRGB albedo, A = linear height/relief):
- *   Layer 0: Olive Meadow Grass
- *   Layer 1: Packed Clay-Loam Dirt & Pebbles
- *   Layer 2: Sunlit Coastal / Inland Sand Ripples
- *   Layer 3: Weathered Hillside Limestone / Rock Strata
+ * Generates 4 tileable RGBA terrain layers (RGB = exact sRGB albedo, A = linear height/relief):
+ *   Layer 0: Exact verbatim TEX.grass() (vivid green grass with blades & tiny flowers)
+ *   Layer 1: Lightweight warm packed trail earth (blends softly with grass/sand)
+ *   Layer 2: Exact verbatim TEX.sand() (warm sand dunes with ripples & grain)
+ *   Layer 3: Lightweight hillside granite rock strata
  */
-// Module-level cache so procedural terrain layers bake ONCE per session (instant map switching!)
 const _terrainLayerCache = new Map<string, Uint8Array[]>();
 
-function generateTerrainLayerPixels(size: number, isBermuda: boolean): Uint8Array[] {
-  const cacheKey = `${size}_${isBermuda ? 1 : 0}`;
+function generateTerrainLayerPixels(size: number, _isBermuda: boolean): Uint8Array[] {
+  const cacheKey = `fortnite_v1_${size}`;
   const cached = _terrainLayerCache.get(cacheKey);
   if (cached) return cached;
 
-  const makeCanvasPair = () => {
-    const c = document.createElement('canvas');
-    c.width = c.height = size;
-    const h = document.createElement('canvas');
-    h.width = h.height = size;
-    return { c, g: c.getContext('2d')!, h, hg: h.getContext('2d')! };
+  // Layer 0 & Layer 2: EXACT verbatim TEX.grass() and TEX.sand() with zero alterations
+  const grassBytes = packFortniteCanvasRgba('grass', size);
+  const sandBytes = packFortniteCanvasRgba('sand', size);
+
+  // Ultra-fast lightweight dirt & rock companions (pure typed-array periodic value noise, <3ms total!)
+  const dirtBytes = new Uint8Array(size * size * 4);
+  const rockBytes = new Uint8Array(size * size * 4);
+  const inv = 1 / size;
+  const pHash = (ix: number, iy: number, s: number) => {
+    let h = (ix * 374761393 + iy * 668265263 + s * 982451653) | 0;
+    h = (h ^ (h >>> 13)) * 1274126177 | 0;
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+  };
+  const pVn = (x: number, y: number, p: number, s: number) => {
+    const xi = Math.floor(x);
+    const yi = Math.floor(y);
+    const xf = x - xi;
+    const yf = y - yi;
+    const u = xf * xf * (3 - 2 * xf);
+    const v = yf * yf * (3 - 2 * yf);
+    const x0 = ((xi % p) + p) % p;
+    const y0 = ((yi % p) + p) % p;
+    const x1 = (x0 + 1) % p;
+    const y1 = (y0 + 1) % p;
+    const a = pHash(x0, y0, s);
+    const b = pHash(x1, y0, s);
+    const c = pHash(x0, y1, s);
+    const d = pHash(x1, y1, s);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
   };
 
-  const packRgba = (c: HTMLCanvasElement, h: HTMLCanvasElement): Uint8Array => {
-    const cg = c.getContext('2d')!;
-    const hg = h.getContext('2d')!;
-    const rgb = cg.getImageData(0, 0, size, size).data;
-    const hgt = hg.getImageData(0, 0, size, size).data;
-    const out = new Uint8Array(size * size * 4);
-    for (let i = 0; i < size * size; i++) {
-      const o = i * 4;
-      out[o] = rgb[o];
-      out[o + 1] = rgb[o + 1];
-      out[o + 2] = rgb[o + 2];
-      out[o + 3] = hgt[o]; // grayscale height stored in linear Alpha channel
-    }
-    return out;
-  };
+  for (let j = 0; j < size; j++) {
+    const v = j * inv;
+    for (let i = 0; i < size; i++) {
+      const u = i * inv;
+      const o = (j * size + i) * 4;
+      const n1 = pVn(u * 6, v * 6, 6, 17) * 0.65 + pVn(u * 14, v * 14, 14, 29) * 0.35;
+      const gFine = (pHash(i, j, 53) - 0.5) * 18;
 
-  const drawWrappedEllipse = (
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    rx: number,
-    ry: number,
-    rot: number,
-    style: string,
-  ) => {
-    ctx.fillStyle = style;
-    const pad = Math.max(rx, ry) + 4;
-    for (const ox of [-size, 0, size]) {
-      if (x + ox < -pad || x + ox > size + pad) continue;
-      for (const oy of [-size, 0, size]) {
-        if (y + oy < -pad || y + oy > size + pad) continue;
-        ctx.beginPath();
-        ctx.ellipse(x + ox, y + oy, rx, ry, rot, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-  };
+      // Layer 1: Warm sunlit earth path matching the vivid stylized palette
+      dirtBytes[o] = Math.min(255, Math.max(0, Math.round(134 + n1 * 48 + gFine)));
+      dirtBytes[o + 1] = Math.min(255, Math.max(0, Math.round(104 + n1 * 38 + gFine * 0.85)));
+      dirtBytes[o + 2] = Math.min(255, Math.max(0, Math.round(68 + n1 * 28 + gFine * 0.7)));
+      dirtBytes[o + 3] = Math.min(255, Math.max(0, Math.round(90 + n1 * 135)));
 
-  const texScale = size / 512;
-  const densityScale = texScale * texScale;
-
-  // =========================================================================
-  // LAYER 0: Photorealistic Olive Meadow Grass + Dry Straw Blades
-  // =========================================================================
-  const grass = makeCanvasPair();
-  {
-    const rng = makePrng(104729);
-    const { g, hg } = grass;
-    g.fillStyle = isBermuda ? '#505b34' : '#526037';
-    g.fillRect(0, 0, size, size);
-    hg.fillStyle = '#5c5c5c';
-    hg.fillRect(0, 0, size, size);
-
-    // Seamless organic meadow & shaded earth clumps
-    const clumpCount = Math.max(48, Math.round(160 * densityScale));
-    for (let i = 0; i < clumpCount; i++) {
-      const px = rng() * size;
-      const py = rng() * size;
-      const rx = (14 + rng() * 38) * texScale;
-      const ry = (10 + rng() * 30) * texScale;
-      const rot = rng() * Math.PI;
-      const col =
-        i % 4 === 0
-          ? 'rgba(134, 124, 86, 0.22)'
-          : i % 5 === 0
-            ? 'rgba(48, 46, 28, 0.22)'
-            : i % 3 === 0
-              ? 'rgba(104, 118, 60, 0.20)'
-              : 'rgba(54, 72, 34, 0.20)';
-      const hCol = i % 4 === 0 ? 'rgba(64,64,64,0.28)' : 'rgba(156,156,156,0.22)';
-      drawWrappedEllipse(g, px, py, rx, ry, rot, col);
-      drawWrappedEllipse(hg, px, py, rx, ry, rot, hCol);
-    }
-
-    // Fine underlying soil specks
-    const speckCount = Math.max(420, Math.round(1600 * densityScale));
-    for (let i = 0; i < speckCount; i++) {
-      const sx = rng() * size;
-      const sy = rng() * size;
-      g.fillStyle = i % 3 === 0 ? 'rgba(164, 148, 112, 0.26)' : 'rgba(40, 38, 22, 0.28)';
-      g.fillRect(sx, sy, 1.5, 1.5);
-    }
-
-    // Crisp wrapped olive & dry-straw grass blades with high-relief alpha tips
-    const bladeCount = Math.max(1800, Math.round(7800 * densityScale));
-    for (let i = 0; i < bladeCount; i++) {
-      const bx = rng() * size;
-      const by = rng() * size;
-      const len = (4 + rng() * 9.5) * texScale;
-      const tilt = (rng() - 0.5) * 7.5 * texScale;
-      const isDry = i % 7 === 0;
-      const hue = isDry ? 40 + ((rng() * 14) | 0) : 68 + ((rng() * 30) | 0);
-      const sat = 24 + ((rng() * 16) | 0);
-      const lum = isDry ? 40 + ((rng() * 15) | 0) : 21 + ((rng() * 19) | 0);
-      const lw = Math.max(0.7, (0.8 + rng() * 1.1) * texScale);
-
-      const strokeBlade = (ox: number, oy: number) => {
-        g.strokeStyle = `hsla(${hue},${sat}%,${lum}%,0.86)`;
-        g.lineWidth = lw;
-        g.beginPath();
-        g.moveTo(bx + ox, by + oy);
-        g.lineTo(bx + ox + tilt, by + oy - len);
-        g.stroke();
-
-        const hv = Math.min(250, Math.max(92, (124 + (lum - 18) * 4.5) | 0));
-        hg.strokeStyle = `rgb(${hv},${hv},${hv})`;
-        hg.lineWidth = Math.max(0.9, 1.25 * texScale);
-        hg.beginPath();
-        hg.moveTo(bx + ox, by + oy);
-        hg.lineTo(bx + ox + tilt, by + oy - len);
-        hg.stroke();
-      };
-
-      strokeBlade(0, 0);
-      if (bx < 12 * texScale) strokeBlade(size, 0);
-      else if (bx > size - 12 * texScale) strokeBlade(-size, 0);
-      if (by < 14 * texScale) strokeBlade(0, size);
+      // Layer 3: Crisp coastal cliff stone / granite strata
+      const strata = pVn(u * 5, v * 12, 12, 71) * 0.6 + pVn(u * 16, v * 16, 16, 89) * 0.4;
+      const rTone = 104 + strata * 58 + gFine;
+      rockBytes[o] = Math.min(255, Math.max(0, Math.round(rTone + 4)));
+      rockBytes[o + 1] = Math.min(255, Math.max(0, Math.round(rTone + 2)));
+      rockBytes[o + 2] = Math.min(255, Math.max(0, Math.round(rTone)));
+      rockBytes[o + 3] = Math.min(255, Math.max(0, Math.round(70 + strata * 170)));
     }
   }
 
-  // =========================================================================
-  // LAYER 1: Packed Natural Earth / Terracotta Clay-Loam Dirt + Pebbles
-  // =========================================================================
-  const dirt = makeCanvasPair();
-  {
-    const rng = makePrng(229403);
-    const { g, hg } = dirt;
-    g.fillStyle = '#82694a';
-    g.fillRect(0, 0, size, size);
-    hg.fillStyle = '#767676';
-    hg.fillRect(0, 0, size, size);
-
-    // Seamless soil tonal clods & damp humus patches
-    const clodCount = Math.max(55, Math.round(150 * densityScale));
-    for (let i = 0; i < clodCount; i++) {
-      const px = rng() * size;
-      const py = rng() * size;
-      const rx = (12 + rng() * 44) * texScale;
-      const ry = (9 + rng() * 32) * texScale;
-      const rot = rng() * Math.PI;
-      const col =
-        i % 3 === 0
-          ? 'rgba(104, 80, 52, 0.28)'
-          : i % 4 === 0
-            ? 'rgba(162, 138, 102, 0.24)'
-            : 'rgba(64, 48, 32, 0.24)';
-      const hCol = i % 3 === 0 ? 'rgba(154,154,154,0.28)' : 'rgba(68,68,68,0.26)';
-      drawWrappedEllipse(g, px, py, rx, ry, rot, col);
-      drawWrappedEllipse(hg, px, py, rx, ry, rot, hCol);
-    }
-
-    // Subtle sun-baked soil crevices / root fissures
-    const fissureCount = Math.max(24, Math.round(58 * densityScale));
-    for (let i = 0; i < fissureCount; i++) {
-      let cx = rng() * size;
-      let cy = rng() * size;
-      const ang = rng() * Math.PI * 2;
-      g.strokeStyle = 'rgba(52, 38, 24, 0.34)';
-      g.lineWidth = Math.max(0.8, (1.2 + rng() * 1.4) * texScale);
-      hg.strokeStyle = 'rgba(32, 32, 32, 0.52)';
-      hg.lineWidth = Math.max(1.0, 1.8 * texScale);
-      g.beginPath();
-      hg.beginPath();
-      g.moveTo(cx, cy);
-      hg.moveTo(cx, cy);
-      for (let s = 0; s < 5; s++) {
-        cx += Math.cos(ang + (rng() - 0.5) * 1.1) * (8 + rng() * 12) * texScale;
-        cy += Math.sin(ang + (rng() - 0.5) * 1.1) * (8 + rng() * 12) * texScale;
-        g.lineTo(cx, cy);
-        hg.lineTo(cx, cy);
-      }
-      g.stroke();
-      hg.stroke();
-    }
-
-    // Natural packed gravel & embedded pebbles (raised height pops through transitions)
-    const pebbleCount = Math.max(260, Math.round(980 * densityScale));
-    for (let i = 0; i < pebbleCount; i++) {
-      const px = rng() * size;
-      const py = rng() * size;
-      const pr = Math.max(0.9, (1.1 + rng() * 3.1) * texScale);
-      const tone = 112 + ((rng() * 72) | 0);
-      const col = `rgba(${tone}, ${(tone * 0.91) | 0}, ${(tone * 0.77) | 0}, 0.72)`;
-      const hVal = Math.min(248, 178 + ((rng() * 68) | 0));
-      drawWrappedEllipse(g, px, py, pr, pr * (0.65 + rng() * 0.35), rng() * Math.PI, col);
-      drawWrappedEllipse(hg, px, py, pr, pr * 0.8, rng() * Math.PI, `rgba(${hVal},${hVal},${hVal},0.78)`);
-    }
-
-    // Micro silt grit
-    const siltCount = Math.max(950, Math.round(3800 * densityScale));
-    for (let i = 0; i < siltCount; i++) {
-      const sx = rng() * size;
-      const sy = rng() * size;
-      g.fillStyle = i % 2 === 0 ? 'rgba(176, 152, 118, 0.24)' : 'rgba(58, 44, 28, 0.26)';
-      g.fillRect(sx, sy, 1.4, 1.4);
-      hg.fillStyle = i % 2 === 0 ? 'rgba(182,182,182,0.22)' : 'rgba(72,72,72,0.22)';
-      hg.fillRect(sx, sy, 1.4, 1.4);
-    }
-  }
-
-  // =========================================================================
-  // LAYER 2: Photorealistic Golden Coastal & Inland Sand Ripples
-  // =========================================================================
-  const sand = makeCanvasPair();
-  {
-    const rng = makePrng(381977);
-    const { g, hg } = sand;
-    g.fillStyle = '#c6b38c';
-    g.fillRect(0, 0, size, size);
-    hg.fillStyle = '#7c7c7c';
-    hg.fillRect(0, 0, size, size);
-
-    // Soft dune tonal sweeps
-    for (let i = 0; i < 85; i++) {
-      const px = rng() * size;
-      const py = rng() * size;
-      const col = i % 2 === 0 ? 'rgba(156, 136, 98, 0.16)' : 'rgba(228, 214, 184, 0.18)';
-      drawWrappedEllipse(g, px, py, 28 + rng() * 38, 14 + rng() * 20, (rng() - 0.5) * 0.35, col);
-    }
-
-    // Seamless periodic wind-sculpted sand ripples (exact edge match at x=0 and x=size!)
-    const rippleRows = 48;
-    for (let i = 0; i < rippleRows; i++) {
-      const baseY = ((i + 0.5) / rippleRows) * size;
-      const phase = (i % 6) * 1.047;
-      g.strokeStyle = i % 2 === 0 ? 'rgba(136, 116, 80, 0.25)' : 'rgba(238, 226, 198, 0.26)';
-      g.lineWidth = 3.0;
-      hg.strokeStyle = i % 2 === 0 ? 'rgba(66, 66, 66, 0.44)' : 'rgba(202, 202, 202, 0.44)';
-      hg.lineWidth = 3.4;
-
-      g.beginPath();
-      hg.beginPath();
-      for (let x = 0; x <= size; x += 16) {
-        const y = baseY + Math.sin((x / size) * Math.PI * 2 + phase) * 4.5;
-        if (x === 0) {
-          g.moveTo(x, y);
-          hg.moveTo(x, y);
-        } else {
-          g.lineTo(x, y);
-          hg.lineTo(x, y);
-        }
-      }
-      g.stroke();
-      hg.stroke();
-    }
-
-    // Granular quartz, mineral & tiny coastal shell grains
-    const sandGrainCount = Math.max(1400, Math.round(5800 * densityScale));
-    for (let i = 0; i < sandGrainCount; i++) {
-      const sx = rng() * size;
-      const sy = rng() * size;
-      g.fillStyle =
-        i % 5 === 0
-          ? 'rgba(248, 240, 220, 0.36)'
-          : i % 3 === 0
-            ? 'rgba(116, 98, 68, 0.26)'
-            : 'rgba(164, 144, 108, 0.24)';
-      g.fillRect(sx, sy, 1.5, 1.5);
-      hg.fillStyle = i % 2 === 0 ? 'rgba(218,218,218,0.28)' : 'rgba(62,62,62,0.28)';
-      hg.fillRect(sx, sy, 1.5, 1.5);
-    }
-  }
-
-  // =========================================================================
-  // LAYER 3: Weathered Hillside Limestone / Granite Rock & Scree Gravel
-  // =========================================================================
-  const rock = makeCanvasPair();
-  {
-    const rng = makePrng(519283);
-    const { g, hg } = rock;
-    g.fillStyle = '#736f67';
-    g.fillRect(0, 0, size, size);
-    hg.fillStyle = '#808080';
-    hg.fillRect(0, 0, size, size);
-
-    // Layered mineral strata & weathered limestone slabs
-    const slabCount = Math.max(60, Math.round(145 * densityScale));
-    for (let i = 0; i < slabCount; i++) {
-      const px = rng() * size;
-      const py = rng() * size;
-      const rx = (18 + rng() * 52) * texScale;
-      const ry = (8 + rng() * 24) * texScale;
-      const rot = (rng() - 0.5) * 0.45;
-      const shade = 86 + ((rng() * 68) | 0);
-      const warm = i % 3 === 0 ? 8 : 0;
-      const col = `rgba(${shade + warm}, ${shade + (warm >> 1)}, ${shade - 4}, 0.42)`;
-      const hVal = Math.min(245, Math.max(40, (shade * 1.45) | 0));
-      drawWrappedEllipse(g, px, py, rx, ry, rot, col);
-      drawWrappedEllipse(hg, px, py, rx, ry, rot, `rgba(${hVal},${hVal},${hVal},0.48)`);
-    }
-
-    // Crisp geological strata cracks & shadow fractures
-    const crackCount = Math.max(24, Math.round(44 * texScale));
-    for (let i = 0; i < crackCount; i++) {
-      const baseY = (i / crackCount) * size;
-      g.strokeStyle = 'rgba(34, 32, 28, 0.48)';
-      g.lineWidth = Math.max(1.0, (1.6 + rng() * 1.8) * texScale);
-      hg.strokeStyle = 'rgba(20, 20, 20, 0.72)';
-      hg.lineWidth = Math.max(1.4, 2.4 * texScale);
-      g.beginPath();
-      hg.beginPath();
-      for (let x = 0; x <= size; x += 24) {
-        const y = baseY + Math.sin((x / size) * Math.PI * 2 + i * 0.9) * 8 * texScale + (rng() - 0.5) * 4;
-        if (x === 0) {
-          g.moveTo(x, y);
-          hg.moveTo(x, y);
-        } else {
-          g.lineTo(x, y);
-          hg.lineTo(x, y);
-        }
-      }
-      g.stroke();
-      hg.stroke();
-    }
-
-    // Subtle olive lichen/moss dust & angular scree chips
-    const screeCount = Math.max(900, Math.round(3200 * densityScale));
-    for (let i = 0; i < screeCount; i++) {
-      const sx = rng() * size;
-      const sy = rng() * size;
-      g.fillStyle =
-        i % 9 === 0
-          ? 'rgba(94, 104, 68, 0.30)'
-          : i % 2 === 0
-            ? 'rgba(182, 176, 166, 0.28)'
-            : 'rgba(46, 44, 40, 0.32)';
-      g.fillRect(sx, sy, 2, 1.6);
-      hg.fillStyle = i % 2 === 0 ? 'rgba(232,232,232,0.34)' : 'rgba(38,38,38,0.34)';
-      hg.fillRect(sx, sy, 2, 1.6);
-    }
-  }
-
-  const result = [
-    packRgba(grass.c, grass.h),
-    packRgba(dirt.c, dirt.h),
-    packRgba(sand.c, sand.h),
-    packRgba(rock.c, rock.h),
-  ];
+  const result = [grassBytes, dirtBytes, sandBytes, rockBytes];
   _terrainLayerCache.set(cacheKey, result);
   return result;
 }
@@ -788,9 +490,10 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
     typeof window !== 'undefined' &&
     (Boolean(window.matchMedia?.('(pointer:coarse)').matches) ||
       /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
-  const LAYER_SZ = isMobileTerrain ? 384 : 512;
+  // Exact native 512x512 resolution of TEX.grass() & TEX.sand() for razor-sharp blades & zero rescaling overhead
+  const LAYER_SZ = 512;
   const layerPixels = generateTerrainLayerPixels(LAYER_SZ, isBermuda);
-  const clampedAniso = Math.min(isMobileTerrain ? 8 : 16, Math.max(1, maxAniso));
+  const clampedAniso = Math.min(isMobileTerrain ? 4 : 8, Math.max(1, maxAniso));
 
   let textureArray: THREE.DataArrayTexture | null = null;
   const fallbackTextures: THREE.DataTexture[] = [];
@@ -828,7 +531,7 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
   }
 
   const splatMap = buildWorldSplatMap({
-    size: useFullHeightfield ? 512 : 384,
+    size: isMobileTerrain ? 256 : 384,
     terrainHalf,
     halfGround,
     isClash,
@@ -843,17 +546,17 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
   const material = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     roughness: 0.90,
-    metalness: 0.02,
-    envMapIntensity: 0.42,
+    metalness: 0.0,
+    envMapIntensity: 0.35,
   });
 
   const useArray = Boolean(textureArray);
-  material.customProgramCacheKey = () => (useArray ? 'terrain-texarray-splat-8k-v3' : 'terrain-2dsplat-8k-v3');
+  material.customProgramCacheKey = () => (useArray ? 'terrain-texarray-fortnite-v1' : 'terrain-2dsplat-fortnite-v1');
 
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSplatMap = { value: splatMap };
     shader.uniforms.uTerrainHalf = { value: terrainHalf };
-    shader.uniforms.uTileScale = { value: isClash ? 0.145 : 0.125 };
+    shader.uniforms.uTileScale = { value: isClash ? 0.135 : 0.115 };
     shader.uniforms.uRainWetness = unityCharacterWeatherUniforms.uRainWetness;
     shader.uniforms.uSnowCover = unityCharacterWeatherUniforms.uSnowCover;
     shader.uniforms.uMaxVibrancy = unityCharacterWeatherUniforms.uMaxVibrancy;
@@ -962,56 +665,28 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
         vec3 c2 = terrainSrgbToLinear(t2.rgb);
         vec3 c3 = terrainSrgbToLinear(t3.rgb);
 
-        // Zero-fetch harmonic macro anti-tiling modulation (looks natural even from plane altitude)
-        float macroA = sin(wp.x * 0.017 + cos(wp.y * 0.013) * 1.4) * cos(wp.y * 0.019 - sin(wp.x * 0.011));
-        float macroB = sin(wp.x * 0.053 - wp.y * 0.041) * 0.5 + 0.5;
-        float macroShade = mix(0.87, 1.11, macroA * 0.32 + macroB * 0.36 + 0.32);
+        // Preserve exact verbatim TEX.grass() & TEX.sand() colors cleanly with ultra-light macro variance
+        float macroShade = 0.96 + 0.06 * sin(wp.x * 0.019 + cos(wp.y * 0.015));
+        vec3 blendedCol = (c0 * b.r + c1 * b.g + c2 * b.b + c3 * b.a) * macroShade;
+        tSplatHeight = clamp(t0.a * b.r + t1.a * b.g + t2.a * b.b + t3.a * b.a, 0.0, 1.0);
+        tSplatRough = b.r * 0.92 + b.g * 0.88 + b.b * 0.84 + b.a * 0.80;
 
-        // 8K close-up procedural micro-grain (crisp grass blades, quartz sand & rock pores up close!)
-        float tCamDist = length(vViewPosition);
-        float microFade = 1.0 - smoothstep(10.0, 40.0, tCamDist);
-        float tMicroGrain = 0.0;
-        if (microFade > 0.01) {
-          float g1 = fract(sin(dot(floor(wp * 6.5), vec2(127.1, 311.7))) * 43758.5453);
-          float g2 = sin(wp.x * 9.4 + sin(wp.y * 7.8) * 1.3) * cos(wp.y * 8.9 - cos(wp.x * 6.7));
-          tMicroGrain = ((g1 - 0.5) * 0.14 + g2 * 0.07) * microFade;
-        }
-
-        // Warm sunlit straw tint in drier grass zones
-        c0 *= mix(vec3(1.0), vec3(1.12, 1.05, 0.88), smoothstep(0.15, 0.65, w.g + w.b) * 0.58);
-
-        vec3 blendedCol = (c0 * b.r + c1 * b.g + c2 * b.b + c3 * b.a) * (macroShade + tMicroGrain);
-        tSplatHeight = clamp(t0.a * b.r + t1.a * b.g + t2.a * b.b + t3.a * b.a + tMicroGrain * 0.65, 0.0, 1.0);
-
-        // Subtle crevice AO darkening in deep height pockets for 8K depth pop
-        blendedCol *= mix(0.86, 1.08, smoothstep(0.16, 0.84, tSplatHeight));
-
-        // Per-biome physical roughness (Grass 0.92, Dirt 0.88, Sand 0.84, Rock 0.78)
-        tSplatRough = b.r * 0.92 + b.g * 0.88 + b.b * 0.84 + b.a * 0.78;
-
-        // Wet shoreline sand + deep submerged riverbed/lakebed attenuation & aqua-teal color absorption
+        // Wet shoreline sand + submerged water tint
         float shoreWet = smoothstep(-0.02, -0.38, vTerrainWPos.y) * (b.b + b.g * 0.65 + b.a * 0.55);
         float submergeDepth = smoothstep(-0.18, -2.15, vTerrainWPos.y);
         float rainWet = clamp(uRainWetness, 0.0, 1.0);
-        float totalWet = clamp(max(shoreWet, rainWet * (0.48 + 0.35 * (b.g + b.a))), 0.0, 0.94);
+        float totalWet = clamp(max(shoreWet, rainWet * 0.45), 0.0, 0.88);
 
-        blendedCol *= mix(1.0, 0.64, shoreWet * 0.82 + rainWet * 0.22);
-        blendedCol = mix(blendedCol, blendedCol * vec3(0.42, 0.74, 0.80), submergeDepth * 0.80);
-        tSplatRough = mix(tSplatRough, 0.18, totalWet * 0.88);
+        blendedCol *= mix(1.0, 0.72, shoreWet * 0.75 + rainWet * 0.18);
+        blendedCol = mix(blendedCol, blendedCol * vec3(0.45, 0.76, 0.82), submergeDepth * 0.78);
+        tSplatRough = mix(tSplatRough, 0.22, totalWet * 0.82);
 
-        // Frost & snow dusting during Neve & Geada climate (accumulates naturally on hills, grass & rock ridges)
+        // Frost & snow dusting during Neve & Geada climate
         float snowAmt = clamp(uSnowCover, 0.0, 1.0);
         if (snowAmt > 0.01) {
-          float snowHeightMask = smoothstep(-0.08, 0.45, vTerrainWPos.y) * (0.45 + 0.55 * tSplatHeight);
-          float snowMask = clamp(snowAmt * snowHeightMask * (0.68 + 0.32 * macroB), 0.0, 0.82);
-          blendedCol = mix(blendedCol, vec3(0.86, 0.92, 0.98), snowMask);
-          tSplatRough = mix(tSplatRough, 0.36, snowMask * 0.72);
-        }
-
-        // 8K photorealistic natural vibrancy & depth balance
-        if (uMaxVibrancy > 1.01) {
-          float lum = dot(blendedCol, vec3(0.2126, 0.7152, 0.0722));
-          blendedCol = mix(vec3(lum), blendedCol, 1.18);
+          float snowMask = clamp(snowAmt * smoothstep(-0.08, 0.45, vTerrainWPos.y) * 0.72, 0.0, 0.75);
+          blendedCol = mix(blendedCol, vec3(0.88, 0.93, 0.98), snowMask);
+          tSplatRough = mix(tSplatRough, 0.38, snowMask * 0.65);
         }
 
         diffuseColor.rgb = blendedCol;
@@ -1024,21 +699,6 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
       `
       #include <roughnessmap_fragment>
       roughnessFactor = tSplatRough;
-      `,
-    );
-
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <normal_fragment_maps>',
-      `
-      #include <normal_fragment_maps>
-      {
-        // Crisp 8K relief normal perturbation that fades smoothly at long range to prevent shimmering
-        float camDist = length(vViewPosition);
-        float bumpFade = 1.0 - smoothstep(48.0, 165.0, camDist);
-        if (bumpFade > 0.01) {
-          normal = perturbTerrainNormal(-vViewPosition, normal, tSplatHeight, 0.52 * bumpFade);
-        }
-      }
       `,
     );
   };

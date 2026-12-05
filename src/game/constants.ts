@@ -276,20 +276,6 @@ export const MAP_LIST: MapMeta[] = [
     accent: '#10b981',
   },
   {
-    id: 'novo_recomeco',
-    name: 'Novo Recomeço',
-    subtitle: 'Cidade Central · Favela do Morro · Delegacia & Heliponto · Fazendas · Porto',
-    badge: 'RANK & CLÁSSICO',
-    accent: '#38bdf8',
-  },
-  {
-    id: 'bermuda',
-    name: 'Bermuda',
-    subtitle: 'Peak · Clock Tower · Factory · Pochinok · Mill',
-    badge: 'RANK & CLÁSSICO',
-    accent: '#fbbf24',
-  },
-  {
     id: 'ilha_tropical',
     name: 'Ilha Tropical',
     subtitle: 'Casas c/ Muros, Móveis & Vidros · Rio · Ponte',
@@ -305,20 +291,6 @@ export const CLASH_MAP_LIST: MapMeta[] = [
     subtitle: 'Cidade · Favelas · Porto Industrial · 6 Piers · Ilha da Ponte',
     badge: 'A ILHA',
     accent: '#10b981',
-  },
-  {
-    id: 'novo_recomeco',
-    name: 'Novo Recomeço (1v1 / 2v2 / 4v4)',
-    subtitle: 'Cidade Central · Favela do Morro · Delegacia · Fazendas · Porto Sul',
-    badge: 'NOVO RECOMEÇO',
-    accent: '#38bdf8',
-  },
-  {
-    id: 'bermuda',
-    name: 'Bermuda (1v1 / 2v2 / 4v4)',
-    subtitle: 'Clock Tower · Peak · Pochinok · Factory · Bimasakti',
-    badge: 'BERMUDA ARENA',
-    accent: '#fbbf24',
   },
   {
     id: 'ilha_tropical',
@@ -366,8 +338,6 @@ export const CLASH_MAP_LIST: MapMeta[] = [
 
 export const ALL_MAP_IDS: MapId[] = [
   'a_ilha',
-  'novo_recomeco',
-  'bermuda',
   'ilha_tropical',
   'cs_ilha',
   'cs_favela',
@@ -381,7 +351,7 @@ export function isClashMapId(id: string | null | undefined): boolean {
 }
 
 export function isLargeIslandMapId(id: string | null | undefined): boolean {
-  return id === 'a_ilha' || id === 'bermuda' || id === 'ilha_tropical' || id === 'novo_recomeco';
+  return id === 'a_ilha' || id === 'ilha_tropical';
 }
 
 export function getMapMeta(id: MapId): MapMeta {
@@ -392,7 +362,7 @@ export function normalizeMapId(raw: unknown): MapId {
   if (typeof raw === 'string' && (ALL_MAP_IDS as string[]).includes(raw)) {
     return raw as MapId;
   }
-  return 'bermuda';
+  return 'a_ilha';
 }
 
 export const MAP_HALF = 700;
@@ -2463,7 +2433,7 @@ export const DEFAULT_LOADOUT: LoadoutConfig = {
   touchHud: isCoarsePointer,
   gameFormat: 'br',
   matchMode: 'classic',
-  mapId: 'bermuda',
+  mapId: 'a_ilha',
   hudLayout: cloneDefaultHudLayout(),
   hudCustom: { ...DEFAULT_HUD_CUSTOM },
   savedHudSlots: {},
@@ -2784,7 +2754,7 @@ export function loadSavedLoadout(): LoadoutConfig {
         customGlbName: typeof parsed.customGlbName === 'string' ? parsed.customGlbName : undefined,
       };
       if (merged.gameFormat === 'br' && !isLargeIslandMapId(merged.mapId)) {
-        merged.mapId = 'bermuda';
+        merged.mapId = 'a_ilha';
       }
       try {
         if (isCoarsePointer) {

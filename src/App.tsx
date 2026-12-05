@@ -2,7 +2,6 @@ import { Component, ErrorInfo, ReactNode, useCallback, useEffect, useMemo, useRe
 import { AppUpdatePromptModal } from './components/AppUpdatePromptModal';
 import { BetaSitePage } from './components/BetaSitePage';
 import { ChristmasLoadingVideo } from './components/ChristmasLoadingVideo';
-import { ChristmasProgressBar, ChristmasSunsetBackdrop } from './components/ChristmasSunsetBackdrop';
 import { FriendsPanel } from './components/FriendsPanel';
 import { IntroDropOverlay } from './components/IntroDropOverlay';
 import { LoadScreen } from './components/LoadScreen';
@@ -12,7 +11,6 @@ import { LobbyVideoLoadScreen } from './components/LobbyVideoLoadScreen';
 import { MatchHud } from './components/MatchHud';
 import { MatchSummaryModal } from './components/MatchSummaryModal';
 import { NotificationCenter } from './components/NotificationCenter';
-import { ReturnLoadScreen } from './components/ReturnLoadScreen';
 import { isClientVersionOutdated } from './components/UpdateBanner';
 import { useFirebase } from './contexts/FirebaseContext';
 import {
@@ -28,7 +26,6 @@ import type { ShopTransactionRequest } from './game/ff2026ShopSystem';
 import {
   APP_VERSION,
   BASE_CHARACTERS,
-  HEROES,
   GAME_SLUG,
   HUD_PRESET_LAYOUTS,
   PASS_FREE,
@@ -55,7 +52,6 @@ import {
   mergeHudLayout,
   normalizeMapId,
   parsePassReward,
-  resolveLook,
   resolveRankTier,
   saveFriends,
   saveInventory,
@@ -553,10 +549,7 @@ export default function App() {
         .filter((f): f is FriendItem => Boolean(f)),
     [friends, squadIds],
   );
-  const resolvedHeroLook = useMemo(() => resolveLook(loadout), [loadout]);
-  const equippedHeroDef = loadout.hr ? HEROES[loadout.hr - 1] : null;
-  const equippedHeroLabel = equippedHeroDef?.n || BASE_CHARACTERS[loadout.sel]?.n || 'Operador';
-  const equippedHeroAbility = equippedHeroDef?.ab;
+  const launchingMatchRef = useRef(false);
 
   useEffect(() => {
     engineRef.current?.setSquad(squadFriends);
@@ -1395,7 +1388,7 @@ export default function App() {
             });
           }
           setSummary(matchSummary);
-          setPhase('match_ending');
+          setPhase('ended');
         },
         onContextLost: (lost) => setContextLost(lost),
         onIntroDropProgress: (dropHud) => setIntroDropState(dropHud),
@@ -2297,33 +2290,40 @@ export default function App() {
   }, [clearUrlInviteQuery, handleAddFriend, pushToast, urlInviterId]);
 
   const launchMatchNow = useCallback(() => {
+    if (launchingMatchRef.current) return;
+    launchingMatchRef.current = true;
     clearMatchmakingTimers();
     void (async () => {
-      if (pendingJoinPromiseRef.current && !activeOnlineRoomRef.current) {
-        await Promise.race([
-          pendingJoinPromiseRef.current,
-          new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1800)),
-        ]);
-      }
-      if (phaseRef.current !== 'matchmaking') return;
-      const eng = engineRef.current;
-      if (!eng) {
-        setPhase('lobby');
-        pushToast('Motor 3D ainda inicializando. Aguarde um instante e tente novamente.');
-        return;
-      }
-      eng.updateLoadout(loadoutRef.current);
-      const ok = eng.startMatch(squadFriends, activeOnlineRoomRef.current);
-      if (ok) {
-        setPhase('playing');
-      } else {
-        setPhase('lobby');
-        pushToast('Não foi possível iniciar a partida. Tente novamente.');
+      try {
+        if (pendingJoinPromiseRef.current && !activeOnlineRoomRef.current) {
+          await Promise.race([
+            pendingJoinPromiseRef.current,
+            new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 750)),
+          ]);
+        }
+        if (phaseRef.current !== 'matchmaking') return;
+        const eng = engineRef.current;
+        if (!eng) {
+          setPhase('lobby');
+          pushToast('Motor 3D ainda inicializando. Aguarde um instante e tente novamente.');
+          return;
+        }
+        eng.updateLoadout(loadoutRef.current);
+        const ok = eng.startMatch(squadFriends, activeOnlineRoomRef.current);
+        if (ok) {
+          setPhase('playing');
+        } else {
+          setPhase('lobby');
+          pushToast('Não foi possível iniciar a partida. Tente novamente.');
+        }
+      } finally {
+        launchingMatchRef.current = false;
       }
     })();
   }, [clearMatchmakingTimers, pushToast, squadFriends]);
 
   const cancelMatchmaking = useCallback(() => {
+    launchingMatchRef.current = false;
     clearMatchmakingTimers();
     pendingJoinPromiseRef.current = null;
     mpRef.current?.leaveOnlineMatch();
@@ -2448,34 +2448,40 @@ export default function App() {
           }
           matchmakingTimeoutRef.current = window.setTimeout(() => {
             matchmakingTimeoutRef.current = null;
+            if (launchingMatchRef.current) return;
+            launchingMatchRef.current = true;
             void (async () => {
-              if (pendingJoinPromiseRef.current && !activeOnlineRoomRef.current) {
-                await Promise.race([
-                  pendingJoinPromiseRef.current,
-                  new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1400)),
-                ]);
-              }
-              if (phaseRef.current !== 'matchmaking') return;
-              // Yield one paint frame so the 100% progress bar renders cleanly before match spawn
-              await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
-              if (phaseRef.current !== 'matchmaking') return;
-              const eng = engineRef.current;
-              if (!eng) {
-                setPhase('lobby');
-                pushToast('Motor 3D indisponível no momento. Tente novamente.');
-                return;
-              }
-              const ok = eng.startMatch(squadFriends, activeOnlineRoomRef.current);
-              if (ok) {
-                setPhase('playing');
-              } else {
-                setPhase('lobby');
-                pushToast('Não foi possível iniciar a partida. Tente novamente.');
+              try {
+                if (pendingJoinPromiseRef.current && !activeOnlineRoomRef.current) {
+                  await Promise.race([
+                    pendingJoinPromiseRef.current,
+                    new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 750)),
+                  ]);
+                }
+                if (phaseRef.current !== 'matchmaking') return;
+                // Yield one paint frame so the 100% progress bar renders cleanly before match spawn
+                await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+                if (phaseRef.current !== 'matchmaking') return;
+                const eng = engineRef.current;
+                if (!eng) {
+                  setPhase('lobby');
+                  pushToast('Motor 3D indisponível no momento. Tente novamente.');
+                  return;
+                }
+                const ok = eng.startMatch(squadFriends, activeOnlineRoomRef.current);
+                if (ok) {
+                  setPhase('playing');
+                } else {
+                  setPhase('lobby');
+                  pushToast('Não foi possível iniciar a partida. Tente novamente.');
+                }
+              } finally {
+                launchingMatchRef.current = false;
               }
             })();
-          }, 180);
+          }, 120);
         }
-      }, 115);
+      }, 95);
     },
     [activeSquadId, clearMatchmakingTimers, inventory.prem, localPlayerId, pushToast, squadFriends, squadIds, squadLeaderId],
   );
@@ -2498,6 +2504,8 @@ export default function App() {
   );
 
   const handleReturnLobby = useCallback(() => {
+    launchingMatchRef.current = false;
+    clearMatchmakingTimers();
     mpRef.current?.leaveOnlineMatch();
     activeOnlineRoomRef.current = null;
     setActiveRoomId(null);
@@ -2506,8 +2514,8 @@ export default function App() {
     setHud(null);
     engineRef.current?.returnToLobby();
     engineRef.current?.setSquad(squadFriends);
-    setPhase('returning');
-  }, [squadFriends]);
+    setPhase('lobby');
+  }, [clearMatchmakingTimers, squadFriends]);
 
   const bindMinimap = useCallback((canvas: HTMLCanvasElement | null) => {
     engineRef.current?.setMinimapCanvas(canvas);
@@ -2632,7 +2640,7 @@ export default function App() {
   }, [startMatchFlow]);
 
   const handleStartTraining = useCallback(() => {
-    const nextLoadout = { ...loadoutRef.current, gameFormat: 'training' as const, mapId: 'bermuda' as const };
+    const nextLoadout = { ...loadoutRef.current, gameFormat: 'training' as const, mapId: 'a_ilha' as const };
     handleUpdateLoadout(nextLoadout);
     engineRef.current?.updateLoadout(nextLoadout);
     engineRef.current?.setCustomRoomRules(null);
@@ -3021,51 +3029,25 @@ export default function App() {
       )}
 
       {phase === 'playing' && !hud && (
-        <div className="fixed inset-0 z-40 bg-[#050a14] text-white flex flex-col justify-end overflow-hidden select-none">
-          <ChristmasSunsetBackdrop
-            intensity="full"
-            showStringLights
-            showGiftDrops
-            scrimStrength="light"
-          />
-          <footer className="relative z-10 mhp-safe-x mhp-safe-bottom pb-2.5 sm:px-6 sm:pb-4">
-            <div className="max-w-xs sm:max-w-sm mx-auto rounded-xl bg-[#070d1a]/92 backdrop-blur-md border border-amber-400/40 px-3 py-2 flex items-center justify-between gap-2.5 shadow-xl">
-              <div className="flex-1 min-w-0">
-                <ChristmasProgressBar
-                  progress={72}
-                  indeterminate
-                  label="SINCRONIZANDO…"
-                  sublabel="Preparando mapa 3D e controles…"
-                  rightText="…"
-                />
+        <div className="fixed inset-0 z-40 bg-[#050a14]/92 text-white flex items-end justify-center pb-5 px-4 select-none">
+          <div className="w-full max-w-xs rounded-xl bg-[#08101f]/95 border border-amber-400/35 px-3.5 py-2.5 flex items-center justify-between gap-3 shadow-xl">
+            <div className="min-w-0">
+              <div className="text-[11px] font-display font-bold uppercase tracking-wider text-amber-300">
+                Sincronizando mapa 3D…
               </div>
-              <button
-                type="button"
-                onClick={handleReturnLobby}
-                className="h-7 px-2.5 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-bold text-[10px] whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Lobby
-              </button>
+              <div className="text-[10px] text-slate-400 truncate">
+                Preparando terreno e controles
+              </div>
             </div>
-          </footer>
+            <button
+              type="button"
+              onClick={handleReturnLobby}
+              className="h-7 px-2.5 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-bold text-[10px] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Lobby
+            </button>
+          </div>
         </div>
-      )}
-
-      {phase === 'match_ending' && summary && (
-        <ReturnLoadScreen
-          variant="match_ending"
-          playerName={loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Jogador'}
-          hasElitePass={inventory.prem}
-          heroLook={resolvedHeroLook}
-          heroLabel={equippedHeroLabel}
-          heroAbility={equippedHeroAbility}
-          matchMode={summary.matchMode}
-          mapId={loadout.mapId}
-          victory={summary.victory}
-          placement={summary.placement}
-          kills={summary.kills}
-          onComplete={() => setPhase('ended')}
-        />
       )}
 
       {phase === 'ended' && summary && (
@@ -3076,20 +3058,6 @@ export default function App() {
           onGiveKillerLike={handleGiveLike}
           onPlayAgain={() => startMatchFlow()}
           onReturnLobby={handleReturnLobby}
-        />
-      )}
-
-      {phase === 'returning' && (
-        <ReturnLoadScreen
-          variant="returning"
-          playerName={loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Jogador'}
-          hasElitePass={inventory.prem}
-          heroLook={resolvedHeroLook}
-          heroLabel={equippedHeroLabel}
-          heroAbility={equippedHeroAbility}
-          matchMode={loadout.matchMode}
-          mapId={loadout.mapId}
-          onComplete={() => setPhase('lobby')}
         />
       )}
       {serverRestartCountdown && (

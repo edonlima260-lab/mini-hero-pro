@@ -49,6 +49,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { ElitePassEmblemSvg } from '../game/partnershipPass';
+import { VehicleHud } from './VehicleHud';
 import {
   AmmoCaliber,
   BACKPACK_CONFIGS,
@@ -366,6 +367,21 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
   const joyActiveRingRef = useRef<HTMLDivElement | null>(null);
   const joyKnobRef = useRef<HTMLDivElement | null>(null);
   const joyIdleGuideRef = useRef<HTMLDivElement | null>(null);
+
+  // Automatically clear held on-foot joystick/fire state when entering or exiting a vehicle
+  useEffect(() => {
+    joyState.current.id = null;
+    if (joyActiveRingRef.current) {
+      joyActiveRingRef.current.style.opacity = '0';
+      joyActiveRingRef.current.style.transform = 'translate3d(-999px, -999px, 0)';
+    }
+    if (joyIdleGuideRef.current) {
+      joyIdleGuideRef.current.style.opacity = '1';
+    }
+    onTouchJoystick(0, 0, false);
+    onTouchFire(false);
+    setEmoteWheelOpen(false);
+  }, [hud.inVehicle, onTouchFire, onTouchJoystick]);
   const updateJoyDom = (active: boolean, ox: number, oy: number, dx: number, dy: number) => {
     const ring = joyActiveRingRef.current;
     const knob = joyKnobRef.current;
@@ -1056,8 +1072,8 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
         </div>
       )}
 
-      {/* Dynamic Custom Center Crosshair + Hitmarker */}
-      {!isSpectating && !hud.scoped && !(hud.ads && hud.scopeVariant >= 1 && hud.scopeVariant <= 3) && !hud.paused && !hud.droneActive && (
+      {/* Dynamic Custom Center Crosshair + Hitmarker (hidden inside cars/motos; shown on foot or heli gunship) */}
+      {!isSpectating && !hud.scoped && !(hud.ads && hud.scopeVariant >= 1 && hud.scopeVariant <= 3) && !hud.paused && !hud.droneActive && (!hud.inVehicle || hud.vehicleType === 'heli') && (
         <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none">
           {renderCustomCrosshair()}
         </div>
@@ -1211,9 +1227,10 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
 
       {!isSpectating && loadout.touchHud && !hud.paused && (
         <>
-          <div
-            data-hud-interactive="true"
-            className="pointer-events-auto touch-none fixed left-0 bottom-0 top-14 w-1/2 z-[1]"
+          {!hud.inVehicle && (
+            <div
+              data-hud-interactive="true"
+              className="pointer-events-auto touch-none fixed left-0 bottom-0 top-14 w-1/2 z-[1]"
             onPointerDown={(e) => {
               if (joyState.current.id !== null) return;
               try {
@@ -1276,6 +1293,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
               onTouchJoystick(0, 0, false);
             }}
           />
+          )}
 
           <div
             data-hud-interactive="true"
@@ -1312,18 +1330,20 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
             }}
           />
 
-          {/* Active Dynamic Virtual Joystick Visual (Zero-React-Render GPU Transform Layer) */}
-          <div
-            ref={joyActiveRingRef}
-            className="fixed top-0 left-0 z-[15] w-28 h-28 rounded-full border-2 bg-black/25 pointer-events-none will-change-transform"
-            style={{ opacity: 0, transform: 'translate3d(-999px, -999px, 0)', borderColor: accent }}
-          >
+          {/* Active Dynamic Virtual Joystick Visual (On-Foot Only — hidden automatically in vehicles) */}
+          {!hud.inVehicle && (
             <div
-              ref={joyKnobRef}
-              className="w-11 h-11 rounded-full bg-white/85 absolute left-1/2 top-1/2 -ml-[22px] -mt-[22px] shadow-md will-change-transform"
-              style={{ transform: 'translate3d(0px, 0px, 0)' }}
-            />
-          </div>
+              ref={joyActiveRingRef}
+              className="fixed top-0 left-0 z-[15] w-28 h-28 rounded-full border-2 bg-black/25 pointer-events-none will-change-transform"
+              style={{ opacity: 0, transform: 'translate3d(-999px, -999px, 0)', borderColor: accent }}
+            >
+              <div
+                ref={joyKnobRef}
+                className="w-11 h-11 rounded-full bg-white/85 absolute left-1/2 top-1/2 -ml-[22px] -mt-[22px] shadow-md will-change-transform"
+                style={{ transform: 'translate3d(0px, 0px, 0)' }}
+              />
+            </div>
+          )}
         </>
       )}
 
@@ -1544,9 +1564,11 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                           {hasPing && (
                             <span className="hidden xl:inline text-[8.5px] opacity-75">±{jitterVal}</span>
                           )}
-                          <span className="hidden lg:inline text-[8.5px] uppercase tracking-wider opacity-85">
-                            {pingTierTag}
-                          </span>
+                          {hasPing && (
+                            <span className="hidden lg:inline text-[8.5px] uppercase tracking-wider opacity-85">
+                              {pingTierTag}
+                            </span>
+                          )}
                         </span>
                       </div>
                     );
@@ -2436,9 +2458,9 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
           );
         })()}
 
-        {/* GRID AREA: MID-RIGHT — MODULE 22 Tactical Utilities (Drone, Ping, Mic, Silencer) */}
+        {/* GRID AREA: MID-RIGHT — MODULE 22 Tactical Utilities (On-Foot Only — auto-hidden in vehicles) */}
         <div className="match-hud-area-mid-right">
-          {!isSpectating && loadout.touchHud && !hud.paused && hudLayout.touchUtils.visible && (() => {
+          {!isSpectating && loadout.touchHud && !hud.paused && !hud.inVehicle && hudLayout.touchUtils.visible && (() => {
             const mod = getGridModStyle('touchUtils', 'right center', 68, 28);
             return (
               <div
@@ -2568,7 +2590,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
             </button>
           )}
 
-          {!isSpectating && loadout.touchHud && !hud.paused && (
+          {!isSpectating && loadout.touchHud && !hud.paused && !hud.inVehicle && (
             <div className="grid grid-flow-col auto-cols-max items-end gap-2.5">
               {/* Idle Virtual Joystick Guide (opacity toggled via ref with zero React re-renders) */}
               {hudLayout.joystick.visible && (() => {
@@ -2722,343 +2744,23 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
             </div>
           )}
 
-          {/* EXCLUSIVE REMASTERED CAR, MOTO & HELI COCKPIT HUD */}
-          {!isSpectating && !hud.paused && hud.inVehicle && !hud.droneActive && (() => {
-            const isMoto = hud.vehicleType === 'moto';
-            const isHeli = hud.vehicleType === 'heli';
-            const maxKmh = Math.max(
-              40,
-              hud.vehicleMaxSpeedKmh || (isHeli ? 145 : isMoto ? 148 : 112),
-            );
-            const speedKmh = Math.max(0, Math.round(hud.vehicleSpeedKmh));
-            const speedRatio = Math.max(0, Math.min(1, speedKmh / maxKmh));
-            const fuelPct = Math.max(0, Math.min(100, Math.round(hud.vehicleFuelPct)));
-            const nitroPct = Math.max(0, Math.min(100, Math.round(hud.vehicleNitroPct ?? 100)));
-            const vehHpPct = Math.max(0, Math.min(100, Math.round(hud.vehicleHpPct ?? 100)));
-            const rpmPct = Math.max(0, Math.min(100, Math.round(hud.vehicleRpmPct ?? speedRatio * 100)));
-            const gearLabel = hud.vehicleGear || (speedKmh > 2 ? '1' : 'N');
-            const isLowFuel = fuelPct > 0 && fuelPct < 20;
-            const isEmptyFuel = fuelPct <= 0;
-            const isCriticalVehHp = vehHpPct <= 30;
-            const arcLen = 169.65;
-            const arcOffset = arcLen * (1 - speedRatio);
-            const speedColor = isEmptyFuel
-              ? '#ef4444'
-              : hud.vehicleBoosting
-                ? '#38bdf8'
-                : speedRatio > 0.8
-                  ? '#f59e0b'
-                  : isMoto
-                    ? '#fb923c'
-                    : accent;
-            const fuelBarColor = isEmptyFuel || isLowFuel ? '#ef4444' : fuelPct < 45 ? '#fbbf24' : '#10b981';
-            const vehHpBarColor = vehHpPct <= 30 ? '#ef4444' : vehHpPct <= 60 ? '#f59e0b' : '#22c55e';
-            const vehicleLabel =
-              hud.vehicleName ||
-              (isHeli
-                ? `Helicóptero · Alt ${hud.altitude}m`
-                : isMoto
-                  ? 'Moto Superbike 1000cc'
-                  : 'Viatura Blindada V8');
-
-            return (
-              <div
-                data-hud-interactive="true"
-                onPointerDown={(e) => e.stopPropagation()}
-                className={`pointer-events-auto w-full max-w-[490px] px-3 py-2 sm:px-3.5 sm:py-2.5 ${panelShapeClass}`}
-                style={{
-                  ...plateStyle(true),
-                  borderColor: isCriticalVehHp
-                    ? 'rgba(239,68,68,0.85)'
-                    : hud.vehicleBoosting
-                      ? 'rgba(56,189,248,0.85)'
-                      : isMoto
-                        ? 'rgba(251,146,60,0.65)'
-                        : 'rgba(148,163,184,0.35)',
-                }}
-              >
-                {(isLowFuel || isEmptyFuel || isCriticalVehHp) && (
-                  <div
-                    className={`mb-1.5 px-2.5 py-1 rounded border flex items-center justify-center gap-1.5 text-[10px] sm:text-[11px] font-display font-bold uppercase tracking-wider ${
-                      isEmptyFuel || isCriticalVehHp
-                        ? 'bg-red-950/90 border-red-400 text-red-200'
-                        : 'bg-amber-950/90 border-amber-400 text-amber-200'
-                    }`}
-                  >
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                    <span>
-                      {isCriticalVehHp
-                        ? `MOTOR EM CHAMAS (${vehHpPct}%) — ABANDONE O VEÍCULO!`
-                        : isEmptyFuel
-                          ? 'TANQUE VAZIO — REABASTEÇA NUM GALÃO!'
-                          : `COMBUSTÍVEL BAIXO (${fuelPct}%) — PROCURE GALÃO`}
-                    </span>
-                  </div>
-                )}
-
-                {isMoto && (
-                  <div className="mb-1.5">
-                    <div className="flex items-center justify-between text-[10px] font-mono-num text-slate-300 mb-0.5">
-                      <span className="font-display font-bold uppercase tracking-wider text-orange-300">
-                        {vehicleLabel} · 6 Marchas
-                      </span>
-                      <span className={rpmPct > 84 ? 'text-red-400 font-bold' : 'text-amber-300'}>
-                        {(rpmPct * 0.14).toFixed(1)}k RPM
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-14 gap-0.5 h-1.5">
-                      {Array.from({ length: 14 }).map((_, idx) => {
-                        const threshold = ((idx + 1) / 14) * 100;
-                        const lit = rpmPct >= threshold - 3;
-                        const segColor = idx >= 11 ? '#ef4444' : idx >= 8 ? '#f59e0b' : '#22c55e';
-                        return (
-                          <div
-                            key={idx}
-                            className="rounded-[2px] transition-colors duration-75"
-                            style={{
-                              backgroundColor: lit ? segColor : 'rgba(15,23,42,0.85)',
-                              boxShadow: lit && idx >= 11 ? '0 0 6px #ef4444' : undefined,
-                            }}
-                          />
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2.5 sm:gap-3">
-                  {isMoto ? (
-                    <div className="w-[104px] sm:w-[116px] rounded-lg bg-slate-950/90 border border-orange-400/35 px-2 py-1.5 flex items-center justify-between">
-                      <div className="flex flex-col leading-none">
-                        <span className="font-mono-num text-xl sm:text-2xl font-extrabold text-white tracking-tight">
-                          {speedKmh}
-                        </span>
-                        <span className="text-[9px] font-bold uppercase tracking-widest text-orange-300 mt-0.5">
-                          KM/H
-                        </span>
-                      </div>
-                      <div className="flex flex-col items-center justify-center w-8 h-10 rounded bg-orange-500/20 border border-orange-400/60">
-                        <span className="text-[8px] font-bold uppercase text-orange-200 leading-none">M</span>
-                        <span className="font-mono-num text-base font-extrabold text-white leading-none mt-0.5">
-                          {gearLabel}
-                        </span>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="relative w-[102px] sm:w-[118px] h-[64px] sm:h-[72px] flex flex-col items-center justify-end">
-                      <svg viewBox="0 0 140 82" className="w-full h-full overflow-visible" aria-hidden="true">
-                        <path
-                          d="M 16 70 A 54 54 0 0 1 124 70"
-                          fill="none"
-                          stroke="rgba(148,163,184,0.22)"
-                          strokeWidth="10"
-                          strokeLinecap="round"
-                        />
-                        <path
-                          d="M 16 70 A 54 54 0 0 1 124 70"
-                          fill="none"
-                          stroke={speedColor}
-                          strokeWidth="10"
-                          strokeLinecap="round"
-                          strokeDasharray={arcLen}
-                          strokeDashoffset={arcOffset}
-                          style={{ transition: 'stroke-dashoffset 80ms linear, stroke 140ms ease' }}
-                        />
-                      </svg>
-                      <div className="absolute inset-x-0 bottom-0 flex flex-col items-center leading-none">
-                        <div className="flex items-baseline gap-1">
-                          <span className="font-mono-num text-lg sm:text-xl font-extrabold text-white tracking-tight">
-                            {speedKmh}
-                          </span>
-                          {!isHeli && (
-                            <span className="font-mono-num text-[10px] font-bold px-1 rounded bg-amber-400/20 border border-amber-400/50 text-amber-300">
-                              {gearLabel}
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[8px] sm:text-[9px] font-bold uppercase tracking-widest text-slate-400 mt-0.5">
-                          {isHeli ? `ALT ${hud.altitude}M` : 'KM/H · V8'}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="min-w-0 space-y-1.5">
-                    {!isMoto && (
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-display font-bold uppercase tracking-wide text-white truncate">
-                          <Gauge className="w-3.5 h-3.5 shrink-0" style={{ color: accent }} />
-                          <span className="truncate">{vehicleLabel}</span>
-                        </span>
-                        <span className="font-mono-num text-[10px] sm:text-[11px] text-amber-300 font-bold shrink-0">
-                          {isHeli ? `${speedKmh} km/h` : `${(rpmPct * 0.08).toFixed(1)}k RPM`}
-                        </span>
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-3 gap-1.5">
-                      <div>
-                        <div className="flex items-center justify-between text-[10px] font-mono-num mb-0.5">
-                          <span className="inline-flex items-center gap-1 text-slate-300">
-                            <Shield className="w-3 h-3" /> CHASSI
-                          </span>
-                          <span
-                            className={
-                              isCriticalVehHp
-                                ? 'text-red-400 font-bold'
-                                : vehHpPct <= 60
-                                  ? 'text-amber-300 font-bold'
-                                  : 'text-emerald-300 font-bold'
-                            }
-                          >
-                            {vehHpPct}%
-                          </span>
-                        </div>
-                        <div className="h-2 rounded-sm bg-slate-950 border border-white/15 overflow-hidden">
-                          <div
-                            className="h-full transition-all duration-150"
-                            style={{ width: `${vehHpPct}%`, backgroundColor: vehHpBarColor }}
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <div className="flex items-center justify-between text-[10px] font-mono-num mb-0.5">
-                          <span className="inline-flex items-center gap-1 text-slate-300">
-                            <Fuel className="w-3 h-3" /> COMB
-                          </span>
-                          <span className={isEmptyFuel || isLowFuel ? 'text-red-400 font-bold' : 'text-emerald-300 font-bold'}>
-                            {fuelPct}%
-                          </span>
-                        </div>
-                        <div className="h-2 rounded-sm bg-slate-950 border border-white/15 overflow-hidden">
-                          <div
-                            className="h-full transition-all duration-150"
-                            style={{ width: `${fuelPct}%`, backgroundColor: fuelBarColor }}
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <div className="flex items-center justify-between text-[10px] font-mono-num mb-0.5">
-                          <span className="inline-flex items-center gap-1 text-sky-300">
-                            <Zap className="w-3 h-3" /> NITRO
-                          </span>
-                          <span className={hud.vehicleBoosting ? 'text-sky-200 font-bold' : 'text-sky-300 font-bold'}>
-                            {nitroPct}%
-                          </span>
-                        </div>
-                        <div className="h-2 rounded-sm bg-slate-950 border border-white/15 overflow-hidden">
-                          <div
-                            className="h-full transition-all duration-100"
-                            style={{
-                              width: `${nitroPct}%`,
-                              backgroundColor: hud.vehicleBoosting ? '#38bdf8' : '#0284c7',
-                            }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 pt-0.5">
-                      {!isHeli && (
-                        <>
-                          <button
-                            type="button"
-                            data-hud-interactive="true"
-                            onPointerDown={(e) => {
-                              e.stopPropagation();
-                              onVehicleBoost?.(true);
-                            }}
-                            onPointerUp={() => onVehicleBoost?.(false)}
-                            onPointerLeave={() => onVehicleBoost?.(false)}
-                            onPointerCancel={() => onVehicleBoost?.(false)}
-                            className={`min-h-[40px] px-2.5 rounded-lg border font-display font-bold text-[11px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors ${
-                              hud.vehicleBoosting
-                                ? 'bg-sky-500 border-white text-slate-950 shadow-[0_0_12px_rgba(56,189,248,0.7)]'
-                                : 'bg-sky-950/90 hover:bg-sky-900 border-sky-400/60 text-sky-200'
-                            }`}
-                            title="Ativar Turbo / Nitro [SHIFT]"
-                          >
-                            <Zap className="w-3.5 h-3.5 shrink-0" />
-                            <span>Turbo</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            data-hud-interactive="true"
-                            onClick={() => onVehicleHorn?.()}
-                            className="min-h-[40px] px-2.5 rounded-lg bg-slate-900/95 hover:bg-slate-800 border border-amber-400/50 text-amber-200 font-display font-bold text-[11px] flex items-center justify-center gap-1 cursor-pointer"
-                            title="Buzinar [H]"
-                          >
-                            <Megaphone className="w-3.5 h-3.5 shrink-0" />
-                            <span className="hidden sm:inline">Buzina</span>
-                          </button>
-                        </>
-                      )}
-
-                      {isHeli && loadout.touchHud && (
-                        <div className="grid grid-cols-2 gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onPointerDown={(e) => {
-                              e.stopPropagation();
-                              onTouchJump(true);
-                            }}
-                            onPointerUp={() => onTouchJump(false)}
-                            onPointerCancel={() => onTouchJump(false)}
-                            className="h-[40px] px-2.5 rounded-lg bg-slate-900 border border-sky-400/50 text-sky-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                            title="Subir Helicóptero"
-                          >
-                            <ArrowUp className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={onToggleCrouch}
-                            className="h-[40px] px-2.5 rounded-lg bg-slate-900 border border-amber-400/50 text-amber-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                            title="Descer Helicóptero"
-                          >
-                            <ArrowDown className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      )}
-
-                      <button
-                        type="button"
-                        data-hud-interactive="true"
-                        onClick={onExitVehicle}
-                        className="flex-1 min-h-[40px] px-2.5 py-1.5 rounded-lg bg-red-600/90 hover:bg-red-500 active:scale-[0.99] border border-amber-300/70 text-white font-display font-bold text-xs tracking-wide flex items-center justify-center gap-1.5 shadow-lg transition-all cursor-pointer whitespace-nowrap"
-                      >
-                        <LogOut className="w-3.5 h-3.5 shrink-0" />
-                        <span>Sair</span>
-                        <span className="font-mono-num text-[10px] px-1.5 py-0.5 rounded bg-black/35 border border-white/25">
-                          [{formatKeyLabel(loadout.keybinds.interact)}]
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Compact Tactical Vitals (HP + Colete Durability) visible while piloting in 1ª & 3ª Pessoa */}
-                {hudLayout.status.visible && (
-                  <div className="mt-1.5 pt-1.5 border-t border-white/10">
-                    <TacticalCombatVitalsHud
-                      hp={hud.hp}
-                      maxHp={hud.maxHp}
-                      armor={hud.armor}
-                      armorMax={hud.armorMax}
-                      vestTier={hud.vestTier}
-                      vestDurabilityPct={hud.vestDurabilityPct}
-                      healing={hud.healing}
-                      cameraMode={hud.cameraMode}
-                      compact
-                      onCycleCamera={onCycleCamera}
-                    />
-                  </div>
-                )}
-              </div>
-            );
-          })()}
+          {/* DEDICATED COMPACT VEHICLE COCKPIT & STEERING WHEEL HUD */}
+          {!isSpectating && !hud.paused && hud.inVehicle && !hud.droneActive && (
+            <VehicleHud
+              hud={hud}
+              interactKeyLabel={formatKeyLabel(loadout.keybinds.interact)}
+              showTouchControls={Boolean(loadout.touchHud)}
+              accent={accent}
+              onDriveInput={onTouchJoystick}
+              onVehicleBoost={onVehicleBoost}
+              onVehicleHorn={onVehicleHorn}
+              onExitVehicle={onExitVehicle}
+              onCycleCamera={onCycleCamera}
+              onTouchJump={onTouchJump}
+              onToggleCrouch={onToggleCrouch}
+              onTouchFire={onTouchFire}
+            />
+          )}
 
           {/* ON-FOOT COMBAT DOCK: Responsive CSS Grid uniting Player Vitals (MODULE 7) + Weapon Hotbar (MODULE 9) */}
           {!isSpectating && !hud.inVehicle && (
@@ -3418,7 +3120,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
             </div>
           )}
 
-          {!isSpectating && loadout.touchHud && !hud.paused && (
+          {!isSpectating && loadout.touchHud && !hud.paused && !hud.inVehicle && (
             <div className="grid grid-cols-4 gap-1.5 sm:gap-2 items-end justify-items-center">
               {/* Row 1: Tactical Consumables & ADS Scope */}
               {hudLayout.btnSmoke.visible ? (() => {

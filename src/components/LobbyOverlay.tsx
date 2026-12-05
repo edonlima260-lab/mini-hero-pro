@@ -655,7 +655,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
     const nextIdx = (currentModeIdx + delta + HANGAR_MODES.length) % HANGAR_MODES.length;
     const nextMode = HANGAR_MODES[nextIdx];
     const brMap: MapId =
-      loadout.mapId === 'a_ilha' || loadout.mapId === 'ilha_tropical' || loadout.mapId === 'novo_recomeco'
+      loadout.mapId === 'a_ilha' || loadout.mapId === 'ilha_tropical'
         ? loadout.mapId
         : 'a_ilha';
     update({

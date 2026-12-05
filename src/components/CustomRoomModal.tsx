@@ -55,9 +55,7 @@ const MAP_OPTIONS: { id: MapId; label: string; forClash: boolean }[] = [
   { id: 'cs_favela', label: 'Favela CS', forClash: true },
   { id: 'cs_cidade', label: 'Cidade CS', forClash: true },
   { id: 'a_ilha', label: 'A Ilha BR', forClash: false },
-  { id: 'bermuda', label: 'Bermuda BR', forClash: false },
   { id: 'ilha_tropical', label: 'Ilha Tropical BR', forClash: false },
-  { id: 'novo_recomeco', label: 'Novo Recomeço BR', forClash: false },
 ];
 
 export const CustomRoomModal: React.FC<CustomRoomModalProps> = ({
@@ -113,7 +111,7 @@ export const CustomRoomModal: React.FC<CustomRoomModalProps> = ({
     onUiClick();
     setFormat(nextFmt);
     if (nextFmt === 'br' && mapId.startsWith('cs_')) {
-      setMapId('bermuda');
+      setMapId('a_ilha');
     } else if (nextFmt !== 'br' && !mapId.startsWith('cs_')) {
       setMapId('cs_arena');
     }

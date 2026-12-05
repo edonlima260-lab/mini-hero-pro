@@ -23,6 +23,9 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="screen-orientation" content="landscape" />
     <meta name="x5-orientation" content="landscape" />
+    <meta name="full-screen" content="yes" />
+    <meta name="x5-fullscreen" content="true" />
+    <meta name="browsermode" content="application" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta property="og:image" content="/pwa-512x512.png" />
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
@@ -46,11 +49,16 @@
           var pw = Math.round((window.visualViewport && window.visualViewport.width) || window.innerWidth || 0);
           var ph = Math.round((window.visualViewport && window.visualViewport.height) || window.innerHeight || 0);
           var wantsSite = /[?&]site=1(&|$)/.test(window.location.search) || window.location.pathname.indexOf('/site') === 0;
-          if (!wantsSite && isTouch && ph > pw && pw < 1024) {
-            var h = document.documentElement;
-            h.dataset.landscapeRotated = '1';
-            h.style.setProperty('--mhp-stage-w', ph + 'px');
-            h.style.setProperty('--mhp-stage-h', pw + 'px');
+          if (!wantsSite && isTouch) {
+            if (ph > pw && pw < 1024) {
+              var h = document.documentElement;
+              h.dataset.landscapeRotated = '1';
+              h.style.setProperty('--mhp-stage-w', ph + 'px');
+              h.style.setProperty('--mhp-stage-h', pw + 'px');
+            }
+            if (window.screen && window.screen.orientation && typeof window.screen.orientation.lock === 'function') {
+              window.screen.orientation.lock('landscape').catch(function () {});
+            }
           }
         } catch (e) {}
       })();

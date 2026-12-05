@@ -1187,7 +1187,7 @@ export class GameEngine {
     this.world = buildWorld(
       this.scene,
       this.floatCaps.maxAnisotropy,
-      this.loadout.mapId || 'bermuda',
+      this.loadout.mapId || 'a_ilha',
       this.floatCaps.isWebGL2,
     );
     this.buildStaticMinimapCanvas();
@@ -1558,8 +1558,8 @@ export class GameEngine {
     const is120 = (this.loadout.targetFps ?? 120) >= 120;
     const caps = isMobileGpu
       ? is120
-        ? [0.48, 0.60, 0.72, 0.84]
-        : [0.50, 0.64, 0.76, 0.88]
+        ? [0.45, 0.55, 0.65, 0.75]
+        : [0.46, 0.58, 0.68, 0.78]
       : is120
         ? [0.75, 0.92, 1.05, 1.25]
         : [0.80, 0.96, 1.10, 1.30];
@@ -1618,11 +1618,13 @@ export class GameEngine {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = !this.sunLight.castShadow;
     const wantReflections = this.loadout.unityReflections ?? true;
-    this.scene.environment = wantReflections ? this.unityPbrEnv : null;
-    this.baseEnvIntensity = wantReflections ? (q === 3 ? 0.96 : q === 2 ? 0.86 : 0.74) : 0;
-    this.baseRimIntensity = wantReflections ? (q >= 2 ? 0.42 : 0.30) : 0.20;
-    // Engine 6 AgX Filmic Tone Mapping on High/Ultra (rich highlight roll-off) + ACES on Performance
-    this.renderer.toneMapping = q >= 2 ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
+    // Skip expensive per-pixel PMREM IBL cubemap sampling during active mobile matches (+30% GPU fill-rate!)
+    const useSceneEnv = wantReflections && (!isMobileGpu || !this.inMatch);
+    this.scene.environment = useSceneEnv ? this.unityPbrEnv : null;
+    this.baseEnvIntensity = useSceneEnv ? (q === 3 ? 0.96 : q === 2 ? 0.86 : 0.74) : 0;
+    this.baseRimIntensity = wantReflections ? (q >= 2 ? 0.44 : 0.32) : 0.22;
+    // Fast ACES on mobile GPUs, AgX Filmic on desktop High/Ultra
+    this.renderer.toneMapping = !isMobileGpu && q >= 2 ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = q === 3 ? 1.10 : q === 2 ? 1.06 : 1.02;
     const allowPost = !this.isSoftwareGl && !isCoarse && !this.isAndroid && !this.isIos && this.perfAutoTier === 0;
     if (this.ssaoPass) {
@@ -1676,7 +1678,7 @@ export class GameEngine {
       }
     }
     const maxAniso = this.floatCaps.maxAnisotropy;
-    const targetAniso = isMobileGpu ? (q >= 3 ? 8 : q === 2 ? 4 : 2) : q >= 3 ? 16 : q === 2 ? 8 : 4;
+    const targetAniso = isMobileGpu ? (q >= 3 ? 4 : 2) : q >= 3 ? 16 : q === 2 ? 8 : 4;
     this.world.setTerrainAnisotropy(Math.min(targetAniso, maxAniso));
     this.updateSky(this.currentHour, true);
     this.forceWorldLod = true;
@@ -9493,7 +9495,11 @@ export class GameEngine {
         }
       }
 
-      const driveInput = v.fuel > 0 ? mz : 0;
+      const rawDrive = v.fuel > 0 ? mz : 0;
+      const driveInput =
+        v.car !== 2 && v.fuel > 0 && this.vehicleBoostHeld && rawDrive <= 0.1 && rawDrive > -0.1
+          ? -1
+          : rawDrive;
       if (this.vehicleBoostSfxCd > 0) this.vehicleBoostSfxCd -= dt;
       const wantBoost =
         v.car !== 2 &&
@@ -9517,7 +9523,13 @@ export class GameEngine {
       const maxSpd = v.m * (this.vehicleBoostingNow ? 1.32 : 1.0);
       v.sp += (-driveInput * accelForce * (this.vehicleBoostingNow ? 1.62 : 1.0) - v.sp * (v.fuel > 0 ? 0.35 : 1.15)) * dt;
       v.sp = Math.max(-8.5, Math.min(maxSpd, v.sp));
-      v.yaw += -mx * dt * 1.7 * (v.car === 2 ? 0.85 : (v.sp / v.m) * (v.car ? 1 : 1.35));
+      const steerFactor =
+        v.car === 2
+          ? 0.85
+          : Math.abs(v.sp) > 0.35
+            ? Math.sign(v.sp) * Math.max(0.32, Math.min(1.05, Math.abs(v.sp) / Math.max(5, v.m * 0.45))) * (v.car ? 1 : 1.32)
+            : 0;
+      v.yaw += -mx * dt * 1.75 * steerFactor;
       v.x += -Math.sin(v.yaw) * v.sp * dt;
       v.z += -Math.cos(v.yaw) * v.sp * dt;
       const pushV = { x: v.x, y: v.y, z: v.z, hit: 0 };
@@ -16032,22 +16044,22 @@ export class GameEngine {
             const minDrs = !this.inMatch
               ? 0.90
               : isMobileGpu
-                ? 0.58
+                ? 0.52
                 : this.perfAutoTier >= 1
                   ? 0.72
                   : 0.80;
             const dropNeeded = this.inMatch
-              ? measuredFps < 48 || avgWorkMs > 13.5 || this.framePacing.isUnderThermalStress(targetFpsGoal)
+              ? measuredFps < 48 || avgWorkMs > 13.0 || this.framePacing.isUnderThermalStress(targetFpsGoal)
               : measuredFps < 44 || (isMobileGpu && avgWorkMs > 14.0);
             const canRecover =
               measuredFps >= 58 && avgWorkMs < 7.5 && this.framePacing.hasHeadroom(Math.min(60, targetFpsGoal));
 
             if (dropNeeded && this.drs > minDrs) {
               this.drsHighCount = 0;
-              if (++this.drsLowCount >= (severeLag ? 2 : 3)) {
+              if (++this.drsLowCount >= (severeLag ? 1 : 2)) {
                 this.drsLowCount = 0;
-                this.drsCooldown = 5.0;
-                this.drs = Math.max(minDrs, this.drs - 0.12);
+                this.drsCooldown = isMobileGpu ? 2.4 : 4.2;
+                this.drs = Math.max(minDrs, this.drs - (isMobileGpu ? 0.14 : 0.12));
                 this.applyDynamicScale();
               }
             } else {

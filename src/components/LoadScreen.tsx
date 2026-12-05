@@ -223,7 +223,7 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
 
   const statusText =
     progress < 40
-      ? 'Carregando terreno 3D de Bermuda e arenas 4v4…'
+      ? 'Carregando terreno 3D de A Ilha e arenas 4v4…'
       : progress < 78
         ? 'Preparando heróis 3D, arsenal PBR e clima de Natal…'
         : progress < 100

@@ -29,17 +29,15 @@ type ServerMapId =
 function normalizeServerMapId(raw: unknown): ServerMapId {
   switch (raw) {
     case 'a_ilha':
-    case 'novo_recomeco':
     case 'ilha_tropical':
     case 'cs_ilha':
     case 'cs_favela':
     case 'cs_cidade':
     case 'cs_floresta':
     case 'cs_arena':
-    case 'bermuda':
       return raw;
     default:
-      return 'bermuda';
+      return 'a_ilha';
   }
 }
 

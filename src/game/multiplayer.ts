@@ -190,6 +190,7 @@ export class MultiplayerClient {
   private openWaiters: Array<(connected: boolean) => void> = [];
 
   public activeRoomId: string | null = null;
+  private lastPingTickAt = 0;
 
   constructor(playerId: string, callbacks: MultiplayerCallbacks = {}) {
     this.playerId = playerId;
@@ -512,13 +513,21 @@ export class MultiplayerClient {
     if (typeof document !== 'undefined' && document.hidden) return;
     const now = performance.now();
 
-    // Dead-socket watchdog: if a pong hasn't returned in 3.6s, force fast reconnect instead of hanging silently!
-    if (this.pingInFlightAt > 0 && now - this.pingInFlightAt >= 3600) {
+    // If the main thread stalled (e.g. map build / shader warm-up), don't falsely blame or kill the live WebSocket!
+    if (this.lastPingTickAt > 0 && now - this.lastPingTickAt > 2400) {
+      this.pingInFlightAt = 0;
+      this.missedPings = 0;
+    }
+    this.lastPingTickAt = now;
+
+    // Dead-socket watchdog: tolerate temporary mobile radio jitter & require 2 consecutive missed probes (8s) before reconnecting
+    if (this.pingInFlightAt > 0 && now - this.pingInFlightAt >= 8000) {
       this.missedPings += 1;
       this.pingInFlightAt = 0;
-      this.packetStabilityPct = Math.max(45, this.packetStabilityPct - 18);
+      this.packetStabilityPct = Math.max(55, this.packetStabilityPct - 12);
       this.emitNetworkStats();
-      if (this.missedPings >= 1) {
+      if (this.missedPings >= 2) {
+        this.missedPings = 0;
         try {
           this.ws.close();
         } catch {
@@ -529,8 +538,8 @@ export class MultiplayerClient {
     }
 
     // Never enqueue ping probes behind a heavily congested write queue or overlap in-flight pings
-    if (this.ws.bufferedAmount > 1024) return;
-    if (this.pingInFlightAt > 0 && now - this.pingInFlightAt < 520) return;
+    if (this.ws.bufferedAmount > 2048) return;
+    if (this.pingInFlightAt > 0 && now - this.pingInFlightAt < 650) return;
     this.pingInFlightAt = now;
     this.ws.send(`p${now.toFixed(1)}`);
   }
@@ -539,6 +548,7 @@ export class MultiplayerClient {
     this.stopPingLoop();
     this.rttSamples = [];
     this.pingInFlightAt = 0;
+    this.lastPingTickAt = performance.now();
     if (!this.visibilityListenerBound && typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.onVisibilityChange);
       window.addEventListener('online', this.onNetworkOnline);
@@ -548,18 +558,18 @@ export class MultiplayerClient {
     this.pingWarmupTimer = window.setTimeout(() => {
       this.pingWarmupTimer = null;
       this.sendPingFrame();
-    }, 120);
+    }, 220);
     this.pingWarmupTimer2 = window.setTimeout(() => {
       this.pingWarmupTimer2 = null;
       this.sendPingFrame();
-    }, 280);
+    }, 520);
     this.pingWarmupTimer3 = window.setTimeout(() => {
       this.pingWarmupTimer3 = null;
       this.sendPingFrame();
-    }, 480);
+    }, 900);
     this.pingTimer = window.setInterval(() => {
       this.sendPingFrame();
-    }, 850);
+    }, 1200);
   }
 
   private stopPingLoop(): void {

@@ -79,6 +79,9 @@ export class SoundEngine {
   private lastWhizMs = 0;
   private lastListenerSyncMs = 0;
   private lastNearbyVehicleSyncMs = 0;
+  private lastEngineParamSyncMs = 0;
+  private lastSkydiveWindSyncMs = 0;
+  private unlockBound = false;
   private syncedListenerX = 0;
   private syncedListenerY = 0;
   private syncedListenerZ = 0;
@@ -282,46 +285,76 @@ export class SoundEngine {
         wpnShaper.connect(wpnBus);
         this.weaponsShaper = wpnShaper;
 
-        // Shared outdoor valley/urban echo convolver bus (mono IR on mobile for 2x lower audio CPU)
+        // Outdoor echo bus: lightweight DelayNode on mobile (eliminates dual FFT ConvolverNode crackles/underruns!), full Convolver on desktop
         const echoIn = this.ctx.createGain();
         echoIn.gain.value = 1.0;
-        const echoHpf = this.ctx.createBiquadFilter();
-        echoHpf.type = 'highpass';
-        echoHpf.frequency.value = 95;
-        const echoLpf = this.ctx.createBiquadFilter();
-        echoLpf.type = 'lowpass';
-        echoLpf.frequency.value = 3400;
-        const conv = this.ctx.createConvolver();
-        conv.buffer = this.buildOutdoorEchoIR(this.ctx, this.isMobileAudio);
-        const echoOut = this.ctx.createGain();
-        echoOut.gain.value = this.isMobileAudio ? 0.66 : 0.78;
-        echoIn.connect(echoHpf);
-        echoHpf.connect(echoLpf);
-        echoLpf.connect(conv);
-        conv.connect(echoOut);
-        echoOut.connect(comp);
-        this.echoInput = echoIn;
-        this.echoConvolver = conv;
+        if (this.isMobileAudio) {
+          const echoDelay = this.ctx.createDelay(0.25);
+          echoDelay.delayTime.value = 0.095;
+          const echoLpf = this.ctx.createBiquadFilter();
+          echoLpf.type = 'lowpass';
+          echoLpf.frequency.value = 1900;
+          const echoOut = this.ctx.createGain();
+          echoOut.gain.value = 0.34;
+          echoIn.connect(echoDelay);
+          echoDelay.connect(echoLpf);
+          echoLpf.connect(echoOut);
+          echoOut.connect(comp);
+          this.echoInput = echoIn;
+          this.echoConvolver = null;
+          this.indoorReverbInput = null;
+          this.indoorReverbWet = null;
+        } else {
+          const echoHpf = this.ctx.createBiquadFilter();
+          echoHpf.type = 'highpass';
+          echoHpf.frequency.value = 95;
+          const echoLpf = this.ctx.createBiquadFilter();
+          echoLpf.type = 'lowpass';
+          echoLpf.frequency.value = 3400;
+          const conv = this.ctx.createConvolver();
+          conv.buffer = this.buildOutdoorEchoIR(this.ctx, false);
+          const echoOut = this.ctx.createGain();
+          echoOut.gain.value = 0.78;
+          echoIn.connect(echoHpf);
+          echoHpf.connect(echoLpf);
+          echoLpf.connect(conv);
+          conv.connect(echoOut);
+          echoOut.connect(comp);
+          this.echoInput = echoIn;
+          this.echoConvolver = conv;
 
-        // Shared indoor/hangar room convolution reverb bus (modulated smoothly by player indoor state)
-        const roomIn = this.ctx.createGain();
-        roomIn.gain.value = 1.0;
-        const roomHpf = this.ctx.createBiquadFilter();
-        roomHpf.type = 'highpass';
-        roomHpf.frequency.value = 130;
-        const roomConv = this.ctx.createConvolver();
-        roomConv.buffer = this.buildIndoorRoomIR(this.ctx, this.isMobileAudio);
-        const roomWet = this.ctx.createGain();
-        roomWet.gain.value = 0.0;
-        roomIn.connect(roomHpf);
-        roomHpf.connect(roomConv);
-        roomConv.connect(roomWet);
-        roomWet.connect(comp);
-        this.indoorReverbInput = roomIn;
-        this.indoorReverbWet = roomWet;
+          // Shared indoor/hangar room convolution reverb bus (desktop only for clean mobile audio headroom)
+          const roomIn = this.ctx.createGain();
+          roomIn.gain.value = 1.0;
+          const roomHpf = this.ctx.createBiquadFilter();
+          roomHpf.type = 'highpass';
+          roomHpf.frequency.value = 130;
+          const roomConv = this.ctx.createConvolver();
+          roomConv.buffer = this.buildIndoorRoomIR(this.ctx, false);
+          const roomWet = this.ctx.createGain();
+          roomWet.gain.value = 0.0;
+          roomIn.connect(roomHpf);
+          roomHpf.connect(roomConv);
+          roomConv.connect(roomWet);
+          roomWet.connect(comp);
+          this.indoorReverbInput = roomIn;
+          this.indoorReverbWet = roomWet;
+        }
+
+        // Automatically resume AudioContext cleanly if mobile OS suspends it on background/rotation
+        if (!this.unlockBound) {
+          this.unlockBound = true;
+          const resumeIfSuspended = () => {
+            if (this.enabled && this.ctx && this.ctx.state === 'suspended') {
+              void this.ctx.resume().catch(() => {});
+            }
+          };
+          window.addEventListener('pointerdown', resumeIfSuspended, { passive: true });
+          window.addEventListener('keydown', resumeIfSuspended, { passive: true });
+        }
       }
       if (this.ctx.state === 'suspended') {
-        void this.ctx.resume();
+        void this.ctx.resume().catch(() => {});
       }
       return this.ctx;
     } catch {
@@ -542,19 +575,22 @@ export class SoundEngine {
     try {
       const c = this.getCtx();
       const dest = this.getDest();
-      if (!c || !dest) return;
+      if (!c || !dest || c.state !== 'running') return;
+      const safeFreq = Math.max(28, Math.min(14000, freq));
+      const safeDur = Math.max(0.015, Math.min(2.5, dur));
+      const safeVol = Math.max(0.002, Math.min(0.85, vol));
       const o = c.createOscillator();
       const g = c.createGain();
       const now = c.currentTime;
       o.type = type;
-      o.frequency.setValueAtTime(freq, now);
-      o.frequency.exponentialRampToValueAtTime(Math.max(22, freq * 0.35), now + dur);
-      g.gain.setValueAtTime(vol, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      o.frequency.setValueAtTime(safeFreq, now);
+      o.frequency.exponentialRampToValueAtTime(Math.max(22, safeFreq * 0.35), now + safeDur);
+      g.gain.setValueAtTime(safeVol, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + safeDur);
       o.connect(g);
       g.connect(dest);
       o.start(now);
-      o.stop(now + dur + 0.02);
+      o.stop(now + safeDur + 0.02);
     } catch {
       // ignore audio lock before gesture
     }
@@ -693,12 +729,12 @@ export class SoundEngine {
       if (!c || !dest || !rawDest || !buf) return;
 
       // Never pile up distant bot gunfire into a suspended AudioContext
-      if (distMeters > 0 && c.state !== 'running') return;
+      if (c.state !== 'running') return;
 
       // Rate-limit overlapping remote bot gunfire to protect audio thread & frame pacing (local shots are NEVER throttled)
-      if (distMeters > 12) {
+      if (distMeters > 10) {
         const nowMs = performance.now();
-        const minGap = this.isMobileAudio ? 58 : 40;
+        const minGap = this.isMobileAudio ? 95 : 48;
         if (nowMs - this.lastRemoteGunshotMs < minGap) return;
         this.lastRemoteGunshotMs = nowMs;
       }
@@ -2570,6 +2606,10 @@ export class SoundEngine {
         this.skydiveWind = { src, flt, gain };
       }
 
+      const nowMs = performance.now();
+      if (nowMs - this.lastSkydiveWindSyncMs < 48) return;
+      this.lastSkydiveWindSyncMs = nowMs;
+
       const now = c.currentTime;
       const spd = Math.max(0, Math.min(1.2, speedNorm));
       const targetFreq = isParachute ? 290 + spd * 190 : 340 + spd * 640;
@@ -2910,12 +2950,21 @@ export class SoundEngine {
       this.musicTimer = null;
     }
     if (this.musicGain) {
+      const oldGain = this.musicGain;
+      this.musicGain = null;
       try {
-        this.musicGain.disconnect();
+        const now = this.ctx?.currentTime ?? 0;
+        if (this.ctx) oldGain.gain.setTargetAtTime(0.0001, now, 0.025);
+        window.setTimeout(() => {
+          try {
+            oldGain.disconnect();
+          } catch {
+            // ignore
+          }
+        }, 90);
       } catch {
         // ignore
       }
-      this.musicGain = null;
     }
     if (!on || !this.musicEnabled || !this.enabled) return;
 
@@ -2937,7 +2986,7 @@ export class SoundEngine {
       let step = 0;
 
       const playBar = () => {
-        if (!this.musicGain || !this.enabled || !this.musicEnabled) return;
+        if (!this.musicGain || !this.enabled || !this.musicEnabled || c.state !== 'running') return;
         const t = c.currentTime;
         const ch = chords[step++ % chords.length];
         ch.forEach((m, i) => {
@@ -2945,9 +2994,9 @@ export class SoundEngine {
           const e = c.createGain();
           o.type = 'triangle';
           o.frequency.value = 440 * Math.pow(2, (m - 69) / 12);
-          e.gain.setValueAtTime(0, t);
+          e.gain.setValueAtTime(0.0001, t);
           e.gain.linearRampToValueAtTime(0.45, t + 0.4);
-          e.gain.linearRampToValueAtTime(0, t + 3.5);
+          e.gain.linearRampToValueAtTime(0.0001, t + 3.5);
           o.connect(e);
           e.connect(master);
           o.start(t);
@@ -3031,15 +3080,17 @@ export class SoundEngine {
       this.ambSrc = src;
       this.ambLfo = lfo;
 
-      // Occasional natural two-note distant tropical island bird calls
+      // Occasional natural two-note distant tropical island bird calls (skipped if context suspended)
       this.ambTimer = window.setInterval(() => {
-        if (!this.enabled || Math.random() >= 0.42) return;
+        if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || Math.random() >= 0.42) return;
         const base = 1850 + Math.random() * 1150;
         this.tone(base, 0.055, 'sine', 0.013);
         setTimeout(() => {
-          if (this.enabled) this.tone(base * (1.14 + Math.random() * 0.18), 0.075, 'sine', 0.011);
+          if (this.enabled && this.ctx?.state === 'running') {
+            this.tone(base * (1.14 + Math.random() * 0.18), 0.075, 'sine', 0.011);
+          }
         }, 75 + Math.floor(Math.random() * 45));
-      }, 3800);
+      }, 4200);
     } catch {
       // ignore
     }
@@ -3195,6 +3246,10 @@ export class SoundEngine {
           lastPopAt: 0,
         };
       }
+
+      const nowMs = performance.now();
+      if (nowMs - this.lastEngineParamSyncMs < 46) return;
+      this.lastEngineParamSyncMs = nowMs;
 
       const ratio = Math.min(1.25, Math.abs(vehicle.sp || 0) / Math.max(10, vehicle.m || 30));
       const now = c.currentTime;

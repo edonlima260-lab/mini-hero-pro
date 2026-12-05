@@ -157,7 +157,7 @@ export const CinematicModeSelectorModal: React.FC<CinematicModeSelectorModalProp
     onUiClick();
     const nextMap: MapId =
       fmt === 'br'
-        ? loadout.mapId === 'a_ilha' || loadout.mapId === 'ilha_tropical' || loadout.mapId === 'novo_recomeco'
+        ? loadout.mapId === 'a_ilha' || loadout.mapId === 'ilha_tropical'
           ? loadout.mapId
           : 'a_ilha'
         : loadout.mapId || 'a_ilha';

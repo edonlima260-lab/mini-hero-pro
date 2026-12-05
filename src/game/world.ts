@@ -4832,6 +4832,7 @@ export function buildWorld(
         o += pc;
         g.dispose();
       });
+      list.length = 0;
       const geom = new THREE.BufferGeometry();
       geom.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       geom.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
@@ -5007,6 +5008,7 @@ export function buildWorld(
         minCellSize: 36,
       }),
     );
+    boxes.length = 0;
   };
 
   const instUnitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -6207,50 +6209,56 @@ export function buildWorld(
       const steelCableMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35, metalness: 0.82 });
       const railMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.45, metalness: 0.65 });
 
-      const addBeamBetween = (a: THREE.Vector3, b: THREE.Vector3, radius: number, mat: THREE.Material) => {
+      const _beamUp = new THREE.Vector3(0, 1, 0);
+      const _beamDir = new THREE.Vector3();
+      const _beamMid = new THREE.Vector3();
+      const _beamQuat = new THREE.Quaternion();
+      const addBeamBetween = (a: THREE.Vector3, b: THREE.Vector3, radius: number, bucket: BucketKey, hex: number) => {
         const dist = a.distanceTo(b);
         if (dist < 0.05) return;
-        const geo = new THREE.CylinderGeometry(radius, radius, dist, 6);
-        const mesh = new THREE.Mesh(geo, mat);
-        mesh.position.copy(a).add(b).multiplyScalar(0.5);
-        mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-        worldGroup.add(mesh);
+        const geo = new THREE.CylinderGeometry(radius, radius, dist, 5, 1, true);
+        _beamDir.subVectors(b, a).normalize();
+        _beamQuat.setFromUnitVectors(_beamUp, _beamDir);
+        geo.applyQuaternion(_beamQuat);
+        _beamMid.addVectors(a, b).multiplyScalar(0.5);
+        pushGeom(bucket, geo, _beamMid.x, _beamMid.y, _beamMid.z, hex);
       };
 
+      const beaconEmissiveGeos: THREE.BufferGeometry[] = [];
       for (const ti of [i1, i2]) {
         const f = frameAt(ti);
         for (const s of [-1, 1]) {
           const legH = pylonTop + 6.5;
-          const leg = new THREE.Mesh(new THREE.BoxGeometry(2.4, legH, 2.6), concretePylonMat);
+          const legGeo = new THREE.BoxGeometry(2.4, legH, 2.6);
+          legGeo.rotateY(f.ry);
           const pos = ptOnBridge(ti, s, halfW + 1.0, (pylonTop - 6.5) * 0.5);
-          leg.position.copy(pos);
-          leg.rotation.y = f.ry;
-          leg.castShadow = true;
-          leg.receiveShadow = true;
-          worldGroup.add(leg);
-          // Red aviation beacon light at pylon peak
-          const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 8), beaconMat);
-          beacon.position.set(pos.x, pylonTop + 0.55, pos.z);
-          worldGroup.add(beacon);
+          pushGeom('cement', legGeo, pos.x, pos.y, pos.z, 0xcbd5e1);
+          const beaconGeo = new THREE.SphereGeometry(0.55, 7, 6);
+          beaconGeo.translate(pos.x, pylonTop + 0.55, pos.z);
+          beaconEmissiveGeos.push(beaconGeo);
         }
         // Upper & middle portal cross-beams bracing the H-pylon
         for (const beamY of [pylonTop - 2.2, pylonTop - 11.5]) {
-          const beam = new THREE.Mesh(new THREE.BoxGeometry(halfW * 2 + 4.4, 2.0, 2.0), concretePylonMat);
-          beam.position.copy(ptOnBridge(ti, 0, 0, beamY));
-          beam.rotation.y = f.ry;
-          worldGroup.add(beam);
+          const beamGeo = new THREE.BoxGeometry(halfW * 2 + 4.4, 2.0, 2.0);
+          beamGeo.rotateY(f.ry);
+          const bp = ptOnBridge(ti, 0, 0, beamY);
+          pushGeom('cement', beamGeo, bp.x, bp.y, bp.z, 0xcbd5e1);
         }
       }
+      if (beaconEmissiveGeos.length) {
+        const mergedBeacons = mergeSimpleGeoms(beaconEmissiveGeos);
+        if (mergedBeacons) worldGroup.add(new THREE.Mesh(mergedBeacons, beaconMat));
+      }
 
-      // Sweeping Parabolic Main Suspension Cables + Vertical Suspender Hangers + Guardrails!
+      // Sweeping Parabolic Main Suspension Cables + Vertical Suspender Hangers + Guardrails (100% chunk-batched!)
       for (const s of [-1, 1]) {
         // Side safety guardrail + steel posts
         for (let k = a0; k < b0; k++) {
           const pA = ptOnBridge(k, s, halfW - 0.15, nodes[k].y + 1.15);
           const pB = ptOnBridge(k + 1, s, halfW - 0.15, nodes[k + 1].y + 1.15);
-          addBeamBetween(pA, pB, 0.12, railMat);
-          if (k % 2 === 0) {
-            addBeamBetween(ptOnBridge(k, s, halfW - 0.15, nodes[k].y), pA, 0.1, railMat);
+          addBeamBetween(pA, pB, 0.12, 'iron', 0xe2e8f0);
+          if (k % 3 === 0) {
+            addBeamBetween(ptOnBridge(k, s, halfW - 0.15, nodes[k].y), pA, 0.1, 'iron', 0xcbd5e1);
           }
         }
         // Main span catenary cable between Pylon 1 & Pylon 2
@@ -6262,9 +6270,9 @@ export function buildWorld(
           const yB = dkb + 3.2 + (pylonTop - dkb - 3.2) * Math.pow(2 * tB - 1, 2);
           const cA = ptOnBridge(k, s, halfW + 1.0, yA);
           const cB = ptOnBridge(k + 1, s, halfW + 1.0, yB);
-          addBeamBetween(cA, cB, 0.24, steelCableMat);
-          if ((k - i1) % 2 === 1) {
-            addBeamBetween(cA, ptOnBridge(k, s, halfW - 0.15, nodes[k].y + 1.15), 0.08, steelCableMat);
+          addBeamBetween(cA, cB, 0.24, 'iron', 0x334155);
+          if ((k - i1) % 3 === 1) {
+            addBeamBetween(cA, ptOnBridge(k, s, halfW - 0.15, nodes[k].y + 1.15), 0.08, 'iron', 0x475569);
           }
         }
         // Approach cable (Start -> Pylon 1)
@@ -6276,9 +6284,9 @@ export function buildWorld(
           const yB = nodes[k + 1].y + 1.8 + (pylonTop - nodes[k + 1].y - 1.8) * tB * tB;
           const cA = ptOnBridge(k, s, halfW + 1.0, yA);
           const cB = ptOnBridge(k + 1, s, halfW + 1.0, yB);
-          addBeamBetween(cA, cB, 0.22, steelCableMat);
-          if (k % 3 === 0 && k > a0) {
-            addBeamBetween(cA, ptOnBridge(k, s, halfW - 0.15, nodes[k].y + 1.15), 0.075, steelCableMat);
+          addBeamBetween(cA, cB, 0.22, 'iron', 0x334155);
+          if (k % 4 === 0 && k > a0) {
+            addBeamBetween(cA, ptOnBridge(k, s, halfW - 0.15, nodes[k].y + 1.15), 0.075, 'iron', 0x475569);
           }
         }
         // Exit cable (Pylon 2 -> End)
@@ -6290,22 +6298,40 @@ export function buildWorld(
           const yB = pylonTop - (pylonTop - nodes[b0].y - 1.8) * Math.pow(tB, 0.62);
           const cA = ptOnBridge(k, s, halfW + 1.0, yA);
           const cB = ptOnBridge(k + 1, s, halfW + 1.0, yB);
-          addBeamBetween(cA, cB, 0.22, steelCableMat);
-          if (k % 3 === 0) {
-            addBeamBetween(cA, ptOnBridge(k, s, halfW - 0.15, nodes[k].y + 1.15), 0.075, steelCableMat);
+          addBeamBetween(cA, cB, 0.22, 'iron', 0x334155);
+          if (k % 4 === 0) {
+            addBeamBetween(cA, ptOnBridge(k, s, halfW - 0.15, nodes[k].y + 1.15), 0.075, 'iron', 0x475569);
           }
         }
       }
+      void concretePylonMat;
+      void steelCableMat;
+      void railMat;
     }
 
-    // 3. SIX REALISTIC COASTAL WOODEN PIERS ("Pier 1" .. "Pier 6") + DOCKED BOATS
+    // 3. SIX REALISTIC COASTAL WOODEN PIERS ("Pier 1" .. "Pier 6") + DOCKED BOATS (100% chunk-batched!)
     {
-      const timberDeckMat = new THREE.MeshStandardMaterial({ color: 0x8b6743, roughness: 0.86, metalness: 0.03 });
-      const timberPostMat = new THREE.MeshStandardMaterial({ color: 0x4b3522, roughness: 0.92, metalness: 0.02 });
-      const ropeMat = new THREE.MeshStandardMaterial({ color: 0xc9b38c, roughness: 0.9 });
-      const boatHullMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.42, metalness: 0.12 });
-      const boatTrimMat = new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.48, metalness: 0.18 });
       const lanternMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 1.6 });
+      const pierGlowGeos: THREE.BufferGeometry[] = [];
+      const pushLocal = (
+        bucket: BucketKey,
+        geo: THREE.BufferGeometry,
+        lx: number,
+        ly: number,
+        lz: number,
+        cx: number,
+        cy: number,
+        cz: number,
+        yaw: number,
+        hex: number,
+      ) => {
+        const cYaw = Math.cos(yaw);
+        const sYaw = Math.sin(yaw);
+        const wx = cx + lx * cYaw + lz * sYaw;
+        const wz = cz - lx * sYaw + lz * cYaw;
+        geo.rotateY(yaw);
+        pushGeom(bucket, geo, wx, cy + ly, wz, hex);
+      };
 
       for (const pier of aIlhaData.piers) {
         const ca = Math.cos(pier.angle);
@@ -6315,66 +6341,45 @@ export function buildWorld(
         const cx = pier.wx + ca * (pierL * 0.5);
         const cz = pier.wz + sa * (pierL * 0.5);
         const yaw = -pier.angle + Math.PI * 0.5;
+        const cy = pier.deckY;
+        const cYaw = Math.cos(yaw);
+        const sYaw = Math.sin(yaw);
 
-        const grp = new THREE.Group();
-        grp.position.set(cx, pier.deckY, cz);
-        grp.rotation.y = yaw;
+        // Weathered timber plank deck + T-head mooring platform
+        pushLocal('cement', new THREE.BoxGeometry(pierW, 0.36, pierL), 0, 0, 0, cx, cy, cz, yaw, 0x8b6743);
+        pushLocal('cement', new THREE.BoxGeometry(pierW * 1.9, 0.38, 6.2), 0, 0.02, pierL * 0.5 - 3.1, cx, cy, cz, yaw, 0x7c5a38);
 
-        // Weathered timber plank deck + cross-bearers
-        const deck = new THREE.Mesh(new THREE.BoxGeometry(pierW, 0.36, pierL), timberDeckMat);
-        deck.receiveShadow = true;
-        deck.castShadow = true;
-        grp.add(deck);
-        // Wide T-head fishing/mooring platform at end of pier
-        const tHead = new THREE.Mesh(new THREE.BoxGeometry(pierW * 1.9, 0.38, 6.2), timberDeckMat);
-        tHead.position.set(0, 0.02, pierL * 0.5 - 3.1);
-        tHead.receiveShadow = true;
-        grp.add(tHead);
-
-        // Heavy timber pilings driven down into the seabed + wooden mooring bollards & lanterns
-        for (let zOff = -pierL * 0.46; zOff <= pierL * 0.48; zOff += 5.4) {
+        // Heavy timber pilings driven down into the seabed
+        for (let zOff = -pierL * 0.46; zOff <= pierL * 0.48; zOff += 6.4) {
           for (const sx of [-1, 1]) {
-            const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 6.8, 7), timberPostMat);
-            piling.position.set(sx * (pierW * 0.45), -2.2, zOff);
-            grp.add(piling);
+            pushLocal('cement', new THREE.CylinderGeometry(0.24, 0.28, 6.8, 6), sx * (pierW * 0.45), -2.2, zOff, cx, cy, cz, yaw, 0x4b3522);
           }
         }
         // Lantern posts at pier entrance & end
         for (const zOff of [-pierL * 0.42, pierL * 0.44]) {
-          const lp = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 3.1, 6), timberPostMat);
-          lp.position.set(pierW * 0.42, 1.55, zOff);
-          grp.add(lp);
-          const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), lanternMat);
-          bulb.position.set(pierW * 0.42, 3.2, zOff);
-          grp.add(bulb);
+          const lx = pierW * 0.42;
+          pushLocal('cement', new THREE.CylinderGeometry(0.09, 0.11, 3.1, 6), lx, 1.55, zOff, cx, cy, cz, yaw, 0x4b3522);
+          const bulbGeo = new THREE.SphereGeometry(0.22, 6, 6);
+          bulbGeo.translate(cx + lx * cYaw + zOff * sYaw, cy + 3.2, cz - lx * sYaw + zOff * cYaw);
+          pierGlowGeos.push(bulbGeo);
         }
-        // Side guard rope rail along outer half
+        // Side guard rope rail
         for (const sx of [-1, 1]) {
-          const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, pierL - 4), ropeMat);
-          rail.position.set(sx * (pierW * 0.45), 1.05, 0);
-          grp.add(rail);
+          pushLocal('cement', new THREE.BoxGeometry(0.08, 0.08, pierL - 4), sx * (pierW * 0.45), 1.05, 0, cx, cy, cz, yaw, 0xc9b38c);
         }
 
         // Moored realistic multi-part coastal boat docked right alongside the pier!
-        const boat = new THREE.Group();
-        boat.position.set(pierW * 0.5 + 2.3, -pier.deckY + WATER_LEVEL + 0.32, pierL * 0.22);
-        const hull = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.82, 6.4), boatHullMat);
-        boat.add(hull);
-        const bow = new THREE.Mesh(new THREE.ConeGeometry(1.45, 2.2, 4), boatHullMat);
-        bow.rotation.x = Math.PI * 0.5;
-        bow.rotation.y = Math.PI * 0.25;
-        bow.scale.set(0.85, 1.0, 0.48);
-        bow.position.set(0, 0.05, 4.1);
-        boat.add(bow);
-        const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.25, 2.1), boatTrimMat);
-        cabin.position.set(0, 0.92, -0.5);
-        boat.add(cabin);
-        const roof = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.14, 2.4), boatHullMat);
-        roof.position.set(0, 1.62, -0.5);
-        boat.add(roof);
-        grp.add(boat);
-
-        worldGroup.add(grp);
+        const bx = pierW * 0.5 + 2.3;
+        const by = -pier.deckY + WATER_LEVEL + 0.32;
+        const bz = pierL * 0.22;
+        pushLocal('iron', new THREE.BoxGeometry(2.3, 0.82, 6.4), bx, by, bz, cx, cy, cz, yaw, 0xf1f5f9);
+        const bowGeo = new THREE.ConeGeometry(1.45, 2.2, 4);
+        bowGeo.rotateX(Math.PI * 0.5);
+        bowGeo.rotateY(Math.PI * 0.25);
+        bowGeo.scale(0.85, 1.0, 0.48);
+        pushLocal('iron', bowGeo, bx, by + 0.05, bz + 4.1, cx, cy, cz, yaw, 0xf1f5f9);
+        pushLocal('iron', new THREE.BoxGeometry(1.75, 1.25, 2.1), bx, by + 0.92, bz - 0.5, cx, cy, cz, yaw, 0x0369a1);
+        pushLocal('iron', new THREE.BoxGeometry(1.95, 0.14, 2.4), bx, by + 1.62, bz - 0.5, cx, cy, cz, yaw, 0xf1f5f9);
 
         // Register 100% walkable oriented roof deck + shore approach ramp so players can run to the end of EVERY pier!
         const obPier = makeOriented(cx, cz, yaw, pierW * 0.5 + 0.4, pierL * 0.5 + 0.5);
@@ -6389,6 +6394,10 @@ export function buildWorld(
         // Tactical supply loot right on the pier head!
         lajeLootSpots.push([tcx, pier.deckY + 0.26, tcz]);
       }
+      if (pierGlowGeos.length) {
+        const mergedLanterns = mergeSimpleGeoms(pierGlowGeos);
+        if (mergedLanterns) worldGroup.add(new THREE.Mesh(mergedLanterns, lanternMat));
+      }
     }
 
     // 4. THREE AUTHENTIC BRAZILIAN FAVELAS (Bairro Alto, Serra & Porto)
@@ -6396,14 +6405,26 @@ export function buildWorld(
       buildFavela(fav.x, fav.z, fav.spread, fav.y);
     }
 
-    // 5. ALL ARCHITECTURAL LANDMARKS & STRUCTURES ACROSS ALL 4 SECTORS
+    // 5. ALL ARCHITECTURAL LANDMARKS & STRUCTURES ACROSS ALL 4 SECTORS (100% chunk-batched!)
     {
-      const craneYellowMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.42, metalness: 0.58 });
-      const craneDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.52, metalness: 0.65 });
-      const siloMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.36, metalness: 0.52 });
-      const lhWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65, metalness: 0.05 });
-      const lhRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.58, metalness: 0.08 });
       const lhGlowMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfbbf24, emissiveIntensity: 2.6, roughness: 0.15 });
+      const pushRot = (
+        bucket: BucketKey,
+        geo: THREE.BufferGeometry,
+        lx: number,
+        ly: number,
+        lz: number,
+        cx: number,
+        cy: number,
+        cz: number,
+        yaw: number,
+        hex: number,
+      ) => {
+        const cYaw = Math.cos(yaw);
+        const sYaw = Math.sin(yaw);
+        geo.rotateY(yaw);
+        pushGeom(bucket, geo, cx + lx * cYaw + lz * sYaw, cy + ly, cz - lx * sYaw + lz * cYaw, hex);
+      };
 
       for (const lot of aIlhaData.lots) {
         if (lot.kind === 'house') {
@@ -6439,82 +6460,39 @@ export function buildWorld(
           });
           lajeLootSpots.push([lot.x, baseY + totalH + 0.16, lot.z]);
         } else if (lot.kind === 'crane') {
-          // Multi-part Industrial Harbor Gantry Crane (Guindaste Portuário)
-          const cg = new THREE.Group();
-          cg.position.set(lot.x, lot.y, lot.z);
-          cg.rotation.y = lot.rotY;
+          // Multi-part Industrial Harbor Gantry Crane (Guindaste Portuário — chunk-batched!)
           for (const sx of [-2.4, 2.4]) {
             for (const sz of [-2.4, 2.4]) {
-              const leg = new THREE.Mesh(new THREE.BoxGeometry(0.55, 8.5, 0.55), craneDarkMat);
-              leg.position.set(sx, 4.25, sz);
-              cg.add(leg);
+              pushRot('iron', new THREE.BoxGeometry(0.55, 8.5, 0.55), sx, 4.25, sz, lot.x, lot.y, lot.z, lot.rotY, 0x1e293b);
             }
           }
-          const deck = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.65, 5.8), craneDarkMat);
-          deck.position.y = 8.6;
-          cg.add(deck);
-          const mast = new THREE.Mesh(new THREE.BoxGeometry(1.9, 13.5, 1.9), craneYellowMat);
-          mast.position.y = 15.4;
-          mast.castShadow = true;
-          cg.add(mast);
-          const cab = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.4, 3.0), craneYellowMat);
-          cab.position.set(0, 17.5, 1.8);
-          cg.add(cab);
-          const boom = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 22.0), craneYellowMat);
-          boom.position.set(0, 21.8, 6.2);
-          boom.castShadow = true;
-          cg.add(boom);
-          const counterWt = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.0, 3.2), craneDarkMat);
-          counterWt.position.set(0, 21.4, -4.6);
-          cg.add(counterWt);
-          const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 11.0, 5), craneDarkMat);
-          cable.position.set(0, 16.0, 14.5);
-          cg.add(cable);
-          worldGroup.add(cg);
+          pushRot('iron', new THREE.BoxGeometry(5.8, 0.65, 5.8), 0, 8.6, 0, lot.x, lot.y, lot.z, lot.rotY, 0x1e293b);
+          pushRot('iron', new THREE.BoxGeometry(1.9, 13.5, 1.9), 0, 15.4, 0, lot.x, lot.y, lot.z, lot.rotY, 0xeab308);
+          pushRot('iron', new THREE.BoxGeometry(2.6, 2.4, 3.0), 0, 17.5, 1.8, lot.x, lot.y, lot.z, lot.rotY, 0xeab308);
+          pushRot('iron', new THREE.BoxGeometry(1.1, 1.1, 22.0), 0, 21.8, 6.2, lot.x, lot.y, lot.z, lot.rotY, 0xeab308);
+          pushRot('iron', new THREE.BoxGeometry(2.4, 2.0, 3.2), 0, 21.4, -4.6, lot.x, lot.y, lot.z, lot.rotY, 0x1e293b);
+          pushRot('iron', new THREE.CylinderGeometry(0.06, 0.06, 11.0, 5), 0, 16.0, 14.5, lot.x, lot.y, lot.z, lot.rotY, 0x334155);
           colliders.push([lot.x - 2.8, lot.z - 2.8, lot.x + 2.8, lot.z + 2.8, lot.y + 8.8]);
         } else if (lot.kind === 'silo') {
-          // Industrial Refinery Silo Tank + Dome Cap
-          const sg = new THREE.Group();
-          sg.position.set(lot.x, lot.y, lot.z);
-          const body = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.5, 9.6, 18), siloMat);
-          body.position.y = 4.8;
-          body.castShadow = true;
-          body.receiveShadow = true;
-          sg.add(body);
-          const dome = new THREE.Mesh(new THREE.SphereGeometry(3.4, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), craneDarkMat);
-          dome.position.y = 9.6;
-          sg.add(dome);
-          const band = new THREE.Mesh(new THREE.CylinderGeometry(3.52, 3.52, 0.8, 18), lhRedMat);
-          band.position.y = 7.4;
-          sg.add(band);
-          worldGroup.add(sg);
+          // Industrial Refinery Silo Tank + Dome Cap (chunk-batched!)
+          pushGeom('iron', new THREE.CylinderGeometry(3.4, 3.5, 9.6, 14), lot.x, lot.y + 4.8, lot.z, 0xdbeafe);
+          pushGeom('iron', new THREE.SphereGeometry(3.4, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), lot.x, lot.y + 9.6, lot.z, 0x1e293b);
+          pushGeom('iron', new THREE.CylinderGeometry(3.52, 3.52, 0.8, 14), lot.x, lot.y + 7.4, lot.z, 0xdc2626);
           colliders.push([lot.x - 3.6, lot.z - 3.6, lot.x + 3.6, lot.z + 3.6, lot.y + 10.5]);
         } else if (lot.kind === 'lighthouse') {
           // Iconic 32m Red & White Coastal Lighthouse ("Farol Coral") on Parte 4 · Ilha da Ponte!
-          const lg = new THREE.Group();
-          lg.position.set(lot.x, lot.y, lot.z);
-          const base = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 5.4, 3.2, 12), lhWhiteMat);
-          base.position.y = 1.6;
-          lg.add(base);
-          const bandColors = [lhWhiteMat, lhRedMat, lhWhiteMat, lhRedMat, lhWhiteMat, lhRedMat];
-          for (let bi = 0; bi < bandColors.length; bi++) {
+          pushGeom('cement', new THREE.CylinderGeometry(4.8, 5.4, 3.2, 12), lot.x, lot.y + 1.6, lot.z, 0xf8fafc);
+          const bandHex = [0xf8fafc, 0xdc2626, 0xf8fafc, 0xdc2626, 0xf8fafc, 0xdc2626];
+          for (let bi = 0; bi < bandHex.length; bi++) {
             const rBot = 4.2 - bi * 0.34;
             const rTop = 4.2 - (bi + 1) * 0.34;
-            const seg = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, 4.1, 16), bandColors[bi]);
-            seg.position.y = 3.2 + bi * 4.1 + 2.05;
-            seg.castShadow = true;
-            lg.add(seg);
+            pushGeom('cement', new THREE.CylinderGeometry(rTop, rBot, 4.1, 14), lot.x, lot.y + 3.2 + bi * 4.1 + 2.05, lot.z, bandHex[bi]);
           }
-          const gallery = new THREE.Mesh(new THREE.CylinderGeometry(2.9, 2.6, 0.7, 16), craneDarkMat);
-          gallery.position.y = 28.1;
-          lg.add(gallery);
-          const lantern = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.75, 2.8, 14), lhGlowMat);
-          lantern.position.y = 29.8;
-          lg.add(lantern);
-          const cap = new THREE.Mesh(new THREE.ConeGeometry(2.25, 2.2, 14), lhRedMat);
-          cap.position.y = 32.3;
-          lg.add(cap);
-          worldGroup.add(lg);
+          pushGeom('iron', new THREE.CylinderGeometry(2.9, 2.6, 0.7, 14), lot.x, lot.y + 28.1, lot.z, 0x1e293b);
+          const lanternMesh = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.75, 2.8, 12), lhGlowMat);
+          lanternMesh.position.set(lot.x, lot.y + 29.8, lot.z);
+          worldGroup.add(lanternMesh);
+          pushGeom('iron', new THREE.ConeGeometry(2.25, 2.2, 12), lot.x, lot.y + 32.3, lot.z, 0xdc2626);
           colliders.push([lot.x - 4.8, lot.z - 4.8, lot.x + 4.8, lot.z + 4.8, lot.y + 32]);
         }
       }
@@ -6522,17 +6500,29 @@ export function buildWorld(
       // Helipad Concrete Circles + Yellow "H" Markings for Helicopter Spawns (Cidade, Porto & Ilha da Ponte)
       for (const [hx, hz] of aIlhaData.helipads) {
         const hy = groundHeight(hx, hz);
-        const padGeo = new THREE.CylinderGeometry(8.2, 8.6, 0.34, 24);
+        const padGeo = new THREE.CylinderGeometry(8.2, 8.6, 0.34, 18);
         pushGeom('cement', padGeo, hx, hy + 0.14, hz, 0x334155);
         addBox('iron', 1.1, 0.12, 6.2, hx - 2.2, hy + 0.34, hz, 0xfbbf24);
         addBox('iron', 1.1, 0.12, 6.2, hx + 2.2, hy + 0.34, hz, 0xfbbf24);
         addBox('iron', 4.4, 0.12, 1.1, hx, hy + 0.34, hz, 0xfbbf24);
       }
+
+      // CRITICAL: Flush ALL A Ilha building, favela, warehouse, hospital, bridge, pier, crane, silo & lighthouse buckets + instanced detail/struct layers!
+      flushBucket('roads', roadBucketMat, false);
+      flushBucket('brick', brickBucketMat);
+      flushBucket('favelaBrick', favelaBucketMat);
+      flushBucket('cement', cementBucketMat);
+      flushBucket('iron', ironBucketMat);
+      flushBucket('glass', glassBucketMat, false);
+      registerInstBoxLayer('detail', detailIronBoxes, instUnitBoxGeo, ironBucketMat, false, 118, 118);
+      registerInstBoxLayer('detail', detailGlassBoxes, instUnitBoxGeo, glassBucketMat, false, 118, 118);
+      registerInstBoxLayer('detail', detailCementBoxes, instUnitBoxGeo, cementBucketMat, false, 118, 118);
+      registerInstBoxLayer('struct', structIronBoxes, instUnitBoxGeo, ironBucketMat, true, 420, 420);
+      registerInstBoxLayer('struct', structGlassBoxes, instUnitBoxGeo, glassBucketMat, false, 420, 420);
     }
 
-    // 6. RICH MULTI-BIOME VEGETATION (Dense Serra Pines, Broadleaf Woods, Coastal Coconut Palms, Rocks & Grass)
-    // Pine & Broadleaf forests concentrated organically in Parte 2 · Floresta e Serra & rural hillsides
-    for (let i = 0, fn = 0; i < 6500 && fn < 980; i++) {
+    // 6. RICH MULTI-BIOME VEGETATION (Balanced for fast load & 60 FPS across mobile + desktop!)
+    for (let i = 0, fn = 0; i < 4200 && fn < 680; i++) {
       const x = rnd(-H + 22, H - 22);
       const z = rnd(-H + 22, H - 22);
       const gy = groundHeight(x, z);
@@ -6540,8 +6530,7 @@ export function buildWorld(
       if (!isFreeGround(x, z, 3.0)) continue;
       const sec = aIlhaData.getSectorAt(x, z);
       const moist = aIlhaData.getMoisture(x, z);
-      // Natural density: dense forest in Sector 1 (Floresta e Serra), light shade trees in Cidade/Porto/Ilha da Ponte
-      const chance = sec === 1 ? 0.85 : sec === 3 ? 0.28 : moist > 0.52 ? 0.42 : 0.14;
+      const chance = sec === 1 ? 0.82 : sec === 3 ? 0.26 : moist > 0.52 ? 0.38 : 0.13;
       if (Math.random() > chance) continue;
       fn++;
       const s2 = rnd(0.95, 1.72);
@@ -6561,14 +6550,14 @@ export function buildWorld(
         TL.b1.push([x, 4.8 * s2, z, s2 * 1.14, s2, s2 * 1.14, ry, hc(gh2, 0.52, rnd(0.56, 0.78))]);
         TL.b2.push([x + 0.72 * s2, 6.5 * s2, z - 0.42 * s2, s2 * 0.94, s2 * 0.92, s2 * 0.94, ry + 1.15, hc(gh2 + 4, 0.5, rnd(0.64, 0.86))]);
       }
-      if (fn % 5 === 0) {
+      if (fn % 6 === 0) {
         bushes.push({ x: x + 2.1, z: z - 1.4 });
         TL.bu.push([x + 2.1, 0.9, z - 1.4, 1.24, 1.02, 1.24, rnd(0, 6), hc(rnd(94, 132), 0.48, rnd(0.54, 0.76))]);
       }
     }
 
     // Coastal Coconut Palms lining all golden sandy beaches (0.4m .. 2.3m elevation) & Parte 4 · Ilha da Ponte!
-    for (let i = 0, pn = 0; i < 4200 && pn < 240; i++) {
+    for (let i = 0, pn = 0; i < 2800 && pn < 175; i++) {
       const x = rnd(-H + 18, H - 18);
       const z = rnd(-H + 18, H - 18);
       const gy = groundHeight(x, z);
@@ -6582,7 +6571,7 @@ export function buildWorld(
     }
 
     // Scenic Serra Alta & Coastal Granite Boulders
-    for (let i = 0, rn = 0; i < 600 && rn < 135; i++) {
+    for (let i = 0, rn = 0; i < 420 && rn < 105; i++) {
       const rx = rnd(-H + 20, H - 20);
       const rz = rnd(-H + 20, H - 20);
       const gy = groundHeight(rx, rz);
@@ -6594,7 +6583,7 @@ export function buildWorld(
     }
 
     // Tactical Concealment Bushes across open meadows
-    for (let i = 0, bn = 0; i < 1200 && bn < 190; i++) {
+    for (let i = 0, bn = 0; i < 800 && bn < 130; i++) {
       const x = rnd(-H + 24, H - 24);
       const z = rnd(-H + 24, H - 24);
       const gy = groundHeight(x, z);
@@ -6608,8 +6597,8 @@ export function buildWorld(
 
     buildSpatialIndex();
 
-    // Quadtree-culled Wind-Animated Tall Grass & Meadow Understory (strictly on dry grassy land!)
-    for (let i = 0, n = 0; i < 20000 && n < 5600; i++) {
+    // Quadtree-culled Wind-Animated Tall Grass & Meadow Understory (fast lightweight cap for smooth mobile FPS!)
+    for (let i = 0, n = 0; i < 10500 && n < 3200; i++) {
       const x = rnd(-H + 18, H - 18);
       const z = rnd(-H + 18, H - 18);
       const gy = groundHeight(x, z);
@@ -6628,12 +6617,12 @@ export function buildWorld(
         rnd(0, 6.28),
         isDryTuft ? hc(rnd(44, 62), rnd(0.26, 0.40), rnd(0.58, 0.78)) : hc(rnd(68, 102), rnd(0.28, 0.44), rnd(0.46, 0.72)),
       ]);
-      if (SHRUB.length < 2200 && n % 2 === 0) {
+      if (SHRUB.length < 1100 && n % 3 === 0) {
         const sk = rnd(0.92, 1.75);
         SHRUB.push([x + rnd(-0.6, 0.6), 0, z + rnd(-0.6, 0.6), sk, sk * rnd(0.9, 1.4), sk, rnd(0, 6.28), hc(rnd(70, 104), 0.3, rnd(0.42, 0.66))]);
       }
-      if (n % 16 === 0) FN.push([x, 0.14, z, rnd(0.85, 1.5), 0.52, rnd(0.85, 1.5), rnd(0, 6), hc(rnd(78, 108), 0.36, rnd(0.22, 0.34))]);
-      if (n % 28 === 0) FW.push([x + 0.3, 0.42 * k, z, k * 0.82, k * 0.82, k * 0.82, 0, [0xe8dc96, 0xd9a87a, 0xe8e2d5, 0xd4c898][n % 4]]);
+      if (n % 18 === 0) FN.push([x, 0.14, z, rnd(0.85, 1.5), 0.52, rnd(0.85, 1.5), rnd(0, 6), hc(rnd(78, 108), 0.36, rnd(0.22, 0.34))]);
+      if (n % 30 === 0) FW.push([x + 0.3, 0.42 * k, z, k * 0.82, k * 0.82, k * 0.82, 0, [0xe8dc96, 0xd9a87a, 0xe8e2d5, 0xd4c898][n % 4]]);
     }
   } else {
     buildSpatialIndex();
@@ -7909,14 +7898,14 @@ void main(){
 
     const effectiveVis = isClash ? Math.max(maxVisDist, 220) : maxVisDist;
     const isAirborneView = !isClash && (camAltY > 28 || effectiveVis >= 440);
-    // Keep realistic airborne draw radius + ALWAYS keep 6-plane camera frustum culling active!
+    // Keep crisp airborne building visibility across the entire island + 6-plane camera frustum culling
     const chunkCutoff = isAirborneView
       ? mobileTier >= 2
-        ? 440
+        ? 680
         : mobileTier === 1
-          ? 560
-          : 860
-      : effectiveVis + CHUNK_RADIUS + 48;
+          ? 840
+          : 1120
+      : effectiveVis + CHUNK_RADIUS + 64;
     const chunkCutoffSq = chunkCutoff * chunkCutoff;
     const frustum = camFrustum ? camFrustum.frustum : null;
 

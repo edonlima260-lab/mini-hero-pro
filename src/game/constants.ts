@@ -269,10 +269,17 @@ export interface MapMeta {
 
 export const MAP_LIST: MapMeta[] = [
   {
+    id: 'a_ilha',
+    name: 'A Ilha',
+    subtitle: 'Cidade · Favelas · Floresta & Serra · Porto c/ Galpões · 6 Piers · Ponte Suspensa',
+    badge: 'NOVO · RANK & CLÁSSICO',
+    accent: '#10b981',
+  },
+  {
     id: 'novo_recomeco',
     name: 'Novo Recomeço',
     subtitle: 'Cidade Central · Favela do Morro · Delegacia & Heliponto · Fazendas · Porto',
-    badge: 'NOVO · RANK & CLÁSSICO',
+    badge: 'RANK & CLÁSSICO',
     accent: '#38bdf8',
   },
   {
@@ -292,6 +299,13 @@ export const MAP_LIST: MapMeta[] = [
 ];
 
 export const CLASH_MAP_LIST: MapMeta[] = [
+  {
+    id: 'a_ilha',
+    name: 'A Ilha (1v1 / 2v2 / 4v4)',
+    subtitle: 'Cidade · Favelas · Porto Industrial · 6 Piers · Ilha da Ponte',
+    badge: 'A ILHA',
+    accent: '#10b981',
+  },
   {
     id: 'novo_recomeco',
     name: 'Novo Recomeço (1v1 / 2v2 / 4v4)',
@@ -351,6 +365,7 @@ export const CLASH_MAP_LIST: MapMeta[] = [
 ];
 
 export const ALL_MAP_IDS: MapId[] = [
+  'a_ilha',
   'novo_recomeco',
   'bermuda',
   'ilha_tropical',
@@ -366,7 +381,7 @@ export function isClashMapId(id: string | null | undefined): boolean {
 }
 
 export function isLargeIslandMapId(id: string | null | undefined): boolean {
-  return id === 'bermuda' || id === 'ilha_tropical' || id === 'novo_recomeco';
+  return id === 'a_ilha' || id === 'bermuda' || id === 'ilha_tropical' || id === 'novo_recomeco';
 }
 
 export function getMapMeta(id: MapId): MapMeta {

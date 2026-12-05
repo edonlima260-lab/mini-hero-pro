@@ -26,6 +26,8 @@ export interface UnifiedTerrainParams {
   lakes: TerrainLakeInput[];
   riverPath?: TerrainRiverPoint[];
   groundHeight: (x: number, z: number) => number;
+  useFullHeightfield?: boolean;
+  getMoisture?: (x: number, z: number) => number;
 }
 
 export interface UnifiedTerrainResult {
@@ -461,8 +463,10 @@ function buildWorldSplatMap(params: {
   lakes: TerrainLakeInput[];
   riverPath?: TerrainRiverPoint[];
   groundHeight: (x: number, z: number) => number;
+  useFullHeightfield?: boolean;
+  getMoisture?: (x: number, z: number) => number;
 }): THREE.DataTexture {
-  const { size, terrainHalf, halfGround, isClash, lakes, riverPath, groundHeight } = params;
+  const { size, terrainHalf, halfGround, isClash, lakes, riverPath, groundHeight, useFullHeightfield, getMoisture } = params;
   const data = new Uint8Array(size * size * 4);
   const fullSpan = terrainHalf * 2;
 
@@ -491,10 +495,13 @@ function buildWorldSplatMap(params: {
       const nMed = fbm2D(vx * 0.036 - 11.4, vz * 0.036 + 7.9);
       const nDetail = valueNoise2D(vx * 0.11 + 19.3, vz * 0.11 + 5.1);
 
-      // 1. Coastal beach sand around island perimeter with organic shoreline feathering
+      // 1. Coastal beach sand around island perimeter (organic height coastline for full heightfields!)
       const edgeDist = Math.max(Math.abs(vx), Math.abs(vz));
       const shoreWobble = (nMed - 0.5) * (isClash ? 8 : 26);
-      let sandW = smoothstep(halfGround - (isClash ? 10 : 38), halfGround - 1.5, edgeDist + shoreWobble);
+      const preH = useFullHeightfield ? groundHeight(vx, vz) : 0;
+      let sandW = useFullHeightfield
+        ? 1.0 - smoothstep(0.65, 1.85, preH + (nMed - 0.5) * 0.45)
+        : smoothstep(halfGround - (isClash ? 10 : 38), halfGround - 1.5, edgeDist + shoreWobble);
 
       // 2. Sandy shorelines & submerged beds around natural lakes
       for (let i = 0; i < lakes.length; i++) {
@@ -554,7 +561,7 @@ function buildWorldSplatMap(params: {
       let dirtW = smoothstep(0.49, 0.70, biomeField) * (1.0 - sandW * 0.55) * (isClash ? 0.78 : 0.88);
 
       // 5. Terrain elevation & slope -> rocky hillside cliffs, dirt foothills & pebbly underwater beds
-      const hC = groundHeight(vx, vz);
+      const hC = useFullHeightfield ? preH : groundHeight(vx, vz);
       let rockW = 0;
       if (hC > 0.05) {
         const hX = groundHeight(vx + 3.0, vz) - groundHeight(vx - 3.0, vz);
@@ -562,6 +569,14 @@ function buildWorldSplatMap(params: {
         const slope = Math.hypot(hX, hZ) / 6.0;
         // Steep flanks reveal layered limestone/rock; gentler hill shoulders expose natural packed earth
         rockW = smoothstep(0.20, 0.52, slope + (nMed - 0.5) * 0.14);
+        if (useFullHeightfield) {
+          // Serra Alta mountain peaks (>17m) transition cleanly into natural alpine granite strata
+          const highPeakRock = smoothstep(15.5, 22.5, hC + (nMed - 0.5) * 3.0);
+          rockW = Math.max(rockW, highPeakRock);
+          // Moisture-driven emerald forests reduce bare dirt in Parte 2 · Floresta e Serra
+          const moist = getMoisture ? getMoisture(vx, vz) : 0.45;
+          dirtW *= 1.0 - smoothstep(0.45, 0.78, moist) * 0.65;
+        }
         const foothillDirt = smoothstep(0.3, 4.5, hC) * (1.0 - smoothstep(9.0, 18.0, hC)) * 0.42;
         dirtW = Math.max(dirtW, foothillDirt * (1.0 - rockW * 0.65));
         // Keep high rocky slopes dry & non-sandy
@@ -619,13 +634,14 @@ function buildUnifiedTerrainGeometry(params: {
   isClash: boolean;
   hills: [number, number, number, number, number?][];
   groundHeight: (x: number, z: number) => number;
+  useFullHeightfield?: boolean;
 }): THREE.BufferGeometry {
-  const { beachOuter, halfGround, isClash, hills, groundHeight } = params;
+  const { beachOuter, halfGround, isClash, hills, groundHeight, useFullHeightfield } = params;
   const beachHalf = beachOuter * 0.5;
   const beachWidth = Math.max(8, beachHalf - halfGround);
 
   // 1. Continuous base island + coastal beach slopes + sculpted underwater river/lake basins (1 mesh!)
-  const baseSegs = isClash ? 24 : 124;
+  const baseSegs = isClash ? 24 : useFullHeightfield ? 192 : 124;
   const baseGeo = new THREE.PlaneGeometry(beachOuter, beachOuter, baseSegs, baseSegs);
   baseGeo.rotateX(-Math.PI / 2);
 
@@ -636,8 +652,8 @@ function buildUnifiedTerrainGeometry(params: {
     const edgeDist = Math.max(Math.abs(vx), Math.abs(vz));
     // Carve real negative underwater lake/river beds directly into the seamless base mesh
     const gh = groundHeight(vx, vz);
-    let vy = gh < 0 ? gh : 0;
-    if (edgeDist > halfGround) {
+    let vy = useFullHeightfield ? gh : gh < 0 ? gh : 0;
+    if (!useFullHeightfield && edgeDist > halfGround) {
       // Smooth parabolic coastal beach slope dipping gracefully toward the sea (y = -1.35)
       const t = Math.min(1, (edgeDist - halfGround) / beachWidth);
       const beachY = -t * t * 0.92;
@@ -748,7 +764,20 @@ function buildUnifiedTerrainGeometry(params: {
  *  - Per-biome roughness + wet shoreline sheen + live rain wetness response
  */
 export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedTerrainResult {
-  const { halfSize, isClash, isBermuda, isTropical, maxAniso, isWebGL2, hills, lakes, riverPath, groundHeight } = params;
+  const {
+    halfSize,
+    isClash,
+    isBermuda,
+    isTropical,
+    maxAniso,
+    isWebGL2,
+    hills,
+    lakes,
+    riverPath,
+    groundHeight,
+    useFullHeightfield,
+    getMoisture,
+  } = params;
 
   const groundSpan = isClash ? 2 * halfSize - 4 : 2 * halfSize - 40;
   const halfGround = groundSpan * 0.5;
@@ -799,7 +828,7 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
   }
 
   const splatMap = buildWorldSplatMap({
-    size: 256,
+    size: useFullHeightfield ? 384 : 256,
     terrainHalf,
     halfGround,
     isClash,
@@ -807,6 +836,8 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
     lakes,
     riverPath,
     groundHeight,
+    useFullHeightfield,
+    getMoisture,
   });
 
   const material = new THREE.MeshStandardMaterial({
@@ -1005,6 +1036,7 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
     isClash,
     hills,
     groundHeight,
+    useFullHeightfield,
   });
 
   const mesh = new THREE.Mesh(geometry, material);

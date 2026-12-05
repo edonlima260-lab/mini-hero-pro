@@ -16,6 +16,7 @@ import {
 } from './src/game/rechargeCatalog.ts';
 
 type ServerMapId =
+  | 'a_ilha'
   | 'novo_recomeco'
   | 'bermuda'
   | 'ilha_tropical'
@@ -27,6 +28,7 @@ type ServerMapId =
 
 function normalizeServerMapId(raw: unknown): ServerMapId {
   switch (raw) {
+    case 'a_ilha':
     case 'novo_recomeco':
     case 'ilha_tropical':
     case 'cs_ilha':

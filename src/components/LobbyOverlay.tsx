@@ -655,12 +655,12 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
     const nextIdx = (currentModeIdx + delta + HANGAR_MODES.length) % HANGAR_MODES.length;
     const nextMode = HANGAR_MODES[nextIdx];
     const brMap: MapId =
-      loadout.mapId === 'ilha_tropical' || loadout.mapId === 'novo_recomeco'
+      loadout.mapId === 'a_ilha' || loadout.mapId === 'ilha_tropical' || loadout.mapId === 'novo_recomeco'
         ? loadout.mapId
-        : 'bermuda';
+        : 'a_ilha';
     update({
       gameFormat: nextMode.format,
-      mapId: nextMode.format === 'br' ? brMap : loadout.mapId || 'bermuda',
+      mapId: nextMode.format === 'br' ? brMap : loadout.mapId || 'a_ilha',
     });
   };
 
@@ -1073,11 +1073,13 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                         onClick={() => update({ gameFormat: 'br', mapId: mp.id })}
                         className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                           isActiveMap
-                            ? mp.id === 'novo_recomeco'
-                              ? 'bg-sky-500/25 text-sky-200 border border-sky-400/60'
-                              : mp.id === 'ilha_tropical'
-                                ? 'bg-teal-500/25 text-teal-200 border border-teal-400/60'
-                                : 'bg-amber-500/25 text-amber-200 border border-amber-400/60'
+                            ? mp.id === 'a_ilha'
+                              ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/60'
+                              : mp.id === 'novo_recomeco'
+                                ? 'bg-sky-500/25 text-sky-200 border border-sky-400/60'
+                                : mp.id === 'ilha_tropical'
+                                  ? 'bg-teal-500/25 text-teal-200 border border-teal-400/60'
+                                  : 'bg-amber-500/25 text-amber-200 border border-amber-400/60'
                             : 'text-slate-400 hover:text-slate-200 border border-transparent'
                         }`}
                       >

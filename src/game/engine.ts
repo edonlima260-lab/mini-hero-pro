@@ -3940,30 +3940,53 @@ export class GameEngine {
     this.world.airBase.helipads.forEach(([hx, hz], idx) => {
       addVeh(2, hx, hz, idx % 2 === 0 ? -Math.PI / 2 : -Math.PI / 2 + 0.15);
     });
-    // 2 Brazilian Army patrol cars near the Air Base main gate
-    addVeh(1, 174, -292, Math.PI);
-    addVeh(1, 174, -268, 0);
-    for (let i = 0; i < 12; i++) {
-      let placed = false;
-      for (let attempt = 0; attempt < 8 && !placed; attempt++) {
-        const k = (rnd(-4, 4) | 0) * 56;
-        const vx = rnd(-half + 35, half - 35);
-        const vz = k + (i % 2 ? 2.8 : -2.8);
-        if (this.world.isFreeGround(vx, vz, 2.8)) {
-          addVeh(1, vx, vz, 1.57);
-          placed = true;
+    // 2 Brazilian Army patrol cars near the Air Base main gate (or dry road/POI on A Ilha)
+    if (this.world.mapId === 'a_ilha' && this.world.aIlhaData) {
+      const roadCars: [number, number, number][] = [];
+      for (const rd of this.world.aIlhaData.roads) {
+        for (let k = 8; k < rd.nodes.length - 8; k += 18) {
+          const n = rd.nodes[k];
+          const nx = rd.nodes[Math.min(rd.nodes.length - 1, k + 1)];
+          if (!n.isBridge && n.y > this.world.waterLevel + 0.65 && this.world.isFreeGround(n.x, n.z, 2.8)) {
+            const yaw = Math.atan2(nx.x - n.x, nx.z - n.z);
+            roadCars.push([n.x, n.z, yaw]);
+          }
         }
       }
-    }
-    for (let i = 0; i < 7; i++) {
-      let placed = false;
-      for (let attempt = 0; attempt < 8 && !placed; attempt++) {
-        const k = (rnd(-4, 4) | 0) * 56;
-        const vx = k + (i % 2 ? 2.8 : -2.8);
-        const vz = rnd(-half + 35, half - 35);
-        if (this.world.isFreeGround(vx, vz, 2.4)) {
-          addVeh(0, vx, vz, 0);
-          placed = true;
+      for (let i = 0; i < Math.min(14, roadCars.length); i++) {
+        const pick = roadCars[Math.floor((i * roadCars.length) / Math.min(14, roadCars.length))];
+        addVeh(1, pick[0], pick[1], pick[2]);
+      }
+      for (let i = 0; i < Math.min(8, roadCars.length); i++) {
+        const idx = (Math.floor((i * roadCars.length) / Math.min(8, roadCars.length)) + 3) % roadCars.length;
+        const pick = roadCars[idx];
+        addVeh(0, pick[0] + 2.2, pick[1] + 2.2, pick[2]);
+      }
+    } else {
+      addVeh(1, 174, -292, Math.PI);
+      addVeh(1, 174, -268, 0);
+      for (let i = 0; i < 12; i++) {
+        let placed = false;
+        for (let attempt = 0; attempt < 8 && !placed; attempt++) {
+          const k = (rnd(-4, 4) | 0) * 56;
+          const vx = rnd(-half + 35, half - 35);
+          const vz = k + (i % 2 ? 2.8 : -2.8);
+          if (this.world.isFreeGround(vx, vz, 2.8)) {
+            addVeh(1, vx, vz, 1.57);
+            placed = true;
+          }
+        }
+      }
+      for (let i = 0; i < 7; i++) {
+        let placed = false;
+        for (let attempt = 0; attempt < 8 && !placed; attempt++) {
+          const k = (rnd(-4, 4) | 0) * 56;
+          const vx = k + (i % 2 ? 2.8 : -2.8);
+          const vz = rnd(-half + 35, half - 35);
+          if (this.world.isFreeGround(vx, vz, 2.4)) {
+            addVeh(0, vx, vz, 0);
+            placed = true;
+          }
         }
       }
     }
@@ -3994,6 +4017,20 @@ export class GameEngine {
       };
     } else {
       this.zoneCenter = { x: rnd(-240, 240), z: rnd(-240, 240) };
+    }
+    if (this.world.mapId === 'a_ilha' && this.world.aIlhaData) {
+      if (this.world.groundHeight(this.zoneCenter.x, this.zoneCenter.z) < this.world.waterLevel + 0.9) {
+        const dryPois = this.world.aIlhaData.pois.filter(
+          (pt) => pt.major && this.world.groundHeight(pt.wx, pt.wz) > this.world.waterLevel + 1.0,
+        );
+        if (dryPois.length > 0) {
+          const seedIdx =
+            typeof onlineRoom?.zoneSeed === 'number'
+              ? Math.abs(Math.floor(onlineRoom.zoneSeed * 1000)) % dryPois.length
+              : (Math.random() * dryPois.length) | 0;
+          this.zoneCenter = { x: dryPois[seedIdx].wx, z: dryPois[seedIdx].wz };
+        }
+      }
     }
       this.zoneRadius = 980;
       this.world.zoneMesh.scale.set(this.zoneRadius, 1, this.zoneRadius);
@@ -4887,7 +4924,7 @@ export class GameEngine {
     spawnA: [number, number, number][];
     spawnB: [number, number, number][];
   } {
-    if (this.world.mapId !== 'bermuda' && this.world.mapId !== 'ilha_tropical' && this.world.mapId !== 'novo_recomeco') {
+    if (this.world.mapId !== 'a_ilha' && this.world.mapId !== 'bermuda' && this.world.mapId !== 'ilha_tropical' && this.world.mapId !== 'novo_recomeco') {
       const half = this.world.halfSize;
       const baseA: [number, number, number][] =
         this.world.spawnA && this.world.spawnA.length >= 4
@@ -4919,7 +4956,12 @@ export class GameEngine {
     }
 
     const LARGE_ARENAS: { name: string; x: number; z: number }[] =
-      this.world.mapId === 'novo_recomeco'
+      this.world.mapId === 'a_ilha' && this.world.aIlhaData
+        ? this.world.aIlhaData.pois
+            .filter((pt) => pt.major)
+            .slice(0, 7)
+            .map((pt) => ({ name: `${pt.name} · A Ilha`, x: pt.wx, z: pt.wz }))
+        : this.world.mapId === 'novo_recomeco'
         ? [
             { name: 'Cidade Central · Novo Recomeço', x: 35, z: -15 },
             { name: 'Delegacia Central · Novo Recomeço', x: 222, z: 148 },
@@ -5525,8 +5567,8 @@ export class GameEngine {
 
   private spawnMatchZombies(isClash: boolean): void {
     if (isClash) {
-      // Bermuda, Ilha Tropical & Novo Recomeço 1v1/2v2/4v4 are pure competitive team arenas without stray zombies
-      if (this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical' || this.world.mapId === 'novo_recomeco') return;
+      // A Ilha, Bermuda, Ilha Tropical & Novo Recomeço 1v1/2v2/4v4 are pure competitive team arenas without stray zombies
+      if (this.world.mapId === 'a_ilha' || this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical' || this.world.mapId === 'novo_recomeco') return;
       const clashSpots: [number, number][] = [
         [-22, -6],
         [22, 6],
@@ -5542,7 +5584,12 @@ export class GameEngine {
     }
 
     const islandSpots: [number, number][] =
-      this.world.mapId === 'novo_recomeco'
+      this.world.mapId === 'a_ilha' && this.world.aIlhaData
+        ? this.world.aIlhaData.pois
+            .filter((pt) => this.world.groundHeight(pt.wx, pt.wz) > this.world.waterLevel + 0.8)
+            .slice(0, 14)
+            .map((pt) => [pt.wx, pt.wz] as [number, number])
+        : this.world.mapId === 'novo_recomeco'
         ? [
             [-445, -215], // Bosque Noroeste
             [-320, -390], // Enseada Norte
@@ -8921,8 +8968,8 @@ export class GameEngine {
       }
     }
 
-    // Battle Royale 5-Minute Danger Zone Bombardment Cycle (Bermuda, Ilha Tropical & Novo Recomeço)
-    if (!this.clashActive && (this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical' || this.world.mapId === 'novo_recomeco')) {
+    // Battle Royale 5-Minute Danger Zone Bombardment Cycle (A Ilha, Bermuda, Ilha Tropical & Novo Recomeço)
+    if (!this.clashActive && (this.world.mapId === 'a_ilha' || this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical' || this.world.mapId === 'novo_recomeco')) {
       if (this.dangerWarningLeft <= 0 && this.dangerActiveLeft <= 0 && this.matchTime >= this.nextDangerAt) {
         this.dangerWarningLeft = 7.0;
         this.dangerActiveLeft = 22.0;
@@ -9401,7 +9448,7 @@ export class GameEngine {
       }
       p.x = Math.max(5 - half, Math.min(half - 5, p.x));
       p.z = Math.max(5 - half, Math.min(half - 5, p.z));
-      if (this.clashActive && (this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical' || this.world.mapId === 'novo_recomeco')) {
+      if (this.clashActive && (this.world.mapId === 'a_ilha' || this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical' || this.world.mapId === 'novo_recomeco')) {
         // Keep player cleanly inside the active Bermuda 2v2/4v4 arena & behind spawn line during buy phase
         const maxBound = this.clashArenaRadius + 6;
         const dxA = p.x - this.clashArenaCenter.x;
@@ -11568,7 +11615,7 @@ export class GameEngine {
       }
       e.x = Math.max(5 - half, Math.min(half - 5, e.x));
       e.z = Math.max(5 - half, Math.min(half - 5, e.z));
-      if (this.clashActive && (this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical' || this.world.mapId === 'novo_recomeco')) {
+      if (this.clashActive && (this.world.mapId === 'a_ilha' || this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical' || this.world.mapId === 'novo_recomeco')) {
         const maxBotBound = this.clashArenaRadius + 4;
         const bdxA = e.x - this.clashArenaCenter.x;
         const bdzA = e.z - this.clashArenaCenter.z;
@@ -13043,11 +13090,16 @@ export class GameEngine {
     const clash = isClashMapId(this.world.mapId);
     const margin = clash ? 2 : 20;
 
-    // 1. Bathymetric deep ocean backdrop (vibrant turquoise for Ilha Tropical, cerulean azure for Novo Recomeço)
+    // 1. Bathymetric deep ocean backdrop (organic archipelago raster for A Ilha, turquoise for Ilha Tropical, azure for Novo Recomeço)
+    const isAIlhaMap = this.world.mapId === 'a_ilha' && Boolean(this.world.aIlhaData);
     const isTropicalMap = this.world.mapId === 'ilha_tropical';
     const isNovoRecomecoMap = this.world.mapId === 'novo_recomeco';
     const seaGrad = mc.createRadialGradient(cs * 0.5, cs * 0.5, cs * 0.25, cs * 0.5, cs * 0.5, cs * 0.72);
-    if (isTropicalMap) {
+    if (isAIlhaMap) {
+      seaGrad.addColorStop(0, '#1397c4');
+      seaGrad.addColorStop(0.62, '#0a6c96');
+      seaGrad.addColorStop(1, '#063d5e');
+    } else if (isTropicalMap) {
       seaGrad.addColorStop(0, '#1ab4cf');
       seaGrad.addColorStop(0.65, '#0f86a8');
       seaGrad.addColorStop(1, '#085273');
@@ -13063,74 +13115,203 @@ export class GameEngine {
     mc.fillStyle = seaGrad;
     mc.fillRect(0, 0, cs, cs);
 
-    // Subtle coastal surf wave rings around island
-    const ix = X(-half + margin);
-    const iy = Y(-half + margin);
-    const iw = (2 * half - margin * 2) * k0;
-    const ih = (2 * half - margin * 2) * k0;
-    mc.fillStyle = isTropicalMap ? '#42cce0' : isNovoRecomecoMap ? '#38b2d8' : '#3b8fc2';
-    mc.fillRect(ix - 18, iy - 18, iw + 36, ih + 36);
-    mc.fillStyle = isTropicalMap ? '#8ae5ee' : isNovoRecomecoMap ? '#7fd6ec' : '#6ec2de';
-    mc.fillRect(ix - 9, iy - 9, iw + 18, ih + 18);
-
-    // 2. Sandy shoreline perimeter
-    mc.fillStyle = isTropicalMap || isNovoRecomecoMap ? '#ead59d' : '#d7bf86';
-    mc.fillRect(ix - 5, iy - 5, iw + 10, ih + 10);
-
-    // 3. Multi-tone biome terrain interior (tropical meadow + tactical soil variations)
-    const landGrad = mc.createLinearGradient(ix, iy, ix + iw, iy + ih);
-    if (this.world.mapId === 'cs_favela') {
-      landGrad.addColorStop(0, '#9d825d');
-      landGrad.addColorStop(0.5, '#86704e');
-      landGrad.addColorStop(1, '#6f6548');
-    } else if (this.world.mapId === 'cs_cidade') {
-      landGrad.addColorStop(0, '#626d66');
-      landGrad.addColorStop(0.5, '#59665e');
-      landGrad.addColorStop(1, '#4f5d56');
-    } else if (this.world.mapId === 'cs_floresta') {
-      landGrad.addColorStop(0, '#3e6e39');
-      landGrad.addColorStop(0.5, '#2f5c2f');
-      landGrad.addColorStop(1, '#396736');
-    } else if (isTropicalMap) {
-      landGrad.addColorStop(0, '#448238');
-      landGrad.addColorStop(0.5, '#559642');
-      landGrad.addColorStop(1, '#66a34a');
-    } else if (isNovoRecomecoMap) {
-      landGrad.addColorStop(0, '#4a8539');
-      landGrad.addColorStop(0.5, '#558f41');
-      landGrad.addColorStop(1, '#639b48');
-    } else {
-      landGrad.addColorStop(0, '#5c9347');
-      landGrad.addColorStop(0.5, '#4d823e');
-      landGrad.addColorStop(1, '#65964a');
-    }
-    mc.fillStyle = landGrad;
-    mc.fillRect(ix, iy, iw, ih);
-
-    // Organic satellite micro-grain & scrubland patches (deterministic PRNG)
-    const patCanvas = document.createElement('canvas');
-    patCanvas.width = 96;
-    patCanvas.height = 96;
-    const pc = patCanvas.getContext('2d');
-    if (pc) {
-      let seed = 1337 + this.world.mapId.length * 97;
-      const rnd = () => {
-        seed = (seed * 1664525 + 1013904223) >>> 0;
-        return seed / 4294967296;
-      };
-      for (let i = 0; i < 240; i++) {
-        const px = rnd() * 96;
-        const py = rnd() * 96;
-        const r = 0.8 + rnd() * 2.2;
-        pc.fillStyle = rnd() > 0.5 ? 'rgba(255, 255, 255, 0.045)' : 'rgba(12, 26, 14, 0.08)';
-        pc.beginPath();
-        pc.arc(px, py, r, 0, Math.PI * 2);
-        pc.fill();
+    if (isAIlhaMap && this.world.aIlhaData) {
+      // Photorealistic Organic Archipelago Heightfield + Coastal Shallows + Satellite Island + Hillshade
+      const aData = this.world.aIlhaData;
+      const rw = 200;
+      const rh = 200;
+      const rCanvas = document.createElement('canvas');
+      rCanvas.width = rw;
+      rCanvas.height = rh;
+      const rCtx = rCanvas.getContext('2d');
+      if (rCtx) {
+        const img = rCtx.createImageData(rw, rh);
+        const buf = img.data;
+        const wl = aData.waterLevel;
+        for (let py = 0; py < rh; py++) {
+          const wz = (py / (rh - 1)) * fullSpan - half - 30;
+          for (let px = 0; px < rw; px++) {
+            const wx = (px / (rw - 1)) * fullSpan - half - 30;
+            const idx4 = (py * rw + px) * 4;
+            const h = aData.groundHeight(wx, wz);
+            if (h < wl - 0.05) {
+              // Ocean bathymetry (turquoise coastal shallows -> deep ocean blue)
+              const shallow = Math.max(0, Math.min(1, (h - (wl - 2.6)) / 2.55));
+              const foam = h > wl - 0.28 ? 1 : 0;
+              if (foam) {
+                buf[idx4] = 136;
+                buf[idx4 + 1] = 224;
+                buf[idx4 + 2] = 236;
+                buf[idx4 + 3] = 210;
+              } else {
+                buf[idx4] = Math.round(9 + shallow * 38);
+                buf[idx4 + 1] = Math.round(78 + shallow * 118);
+                buf[idx4 + 2] = Math.round(122 + shallow * 98);
+                buf[idx4 + 3] = Math.round(shallow * 215);
+              }
+            } else {
+              // Directional topographic hillshade
+              const hx2 = aData.groundHeight(wx + 5, wz);
+              const hz2 = aData.groundHeight(wx, wz + 5);
+              const shade = Math.max(0.76, Math.min(1.18, 1.0 - (hx2 - h) * 0.045 - (hz2 - h) * 0.045));
+              const m = aData.getMoisture(wx, wz);
+              let r = 82;
+              let g = 142;
+              let b = 68;
+              if (h < wl + 1.25) {
+                // Golden sandy beach perimeter
+                r = 228;
+                g = 207;
+                b = 146;
+              } else if (h > 15.5) {
+                // Rocky highland ridge / mountain summit
+                r = 134;
+                g = 138;
+                b = 128;
+              } else if (h > 9.5) {
+                // Mountain slopes & dense pine highland
+                r = 64;
+                g = 108;
+                b = 58;
+              } else {
+                // Coastal emerald forest (serra moisture) vs sunny meadow (cidade/porto)
+                r = Math.round(94 - m * 40);
+                g = Math.round(150 - m * 24);
+                b = Math.round(72 - m * 16);
+              }
+              buf[idx4] = Math.min(255, Math.round(r * shade));
+              buf[idx4 + 1] = Math.min(255, Math.round(g * shade));
+              buf[idx4 + 2] = Math.min(255, Math.round(b * shade));
+              buf[idx4 + 3] = 255;
+            }
+          }
+        }
+        rCtx.putImageData(img, 0, 0);
+        mc.save();
+        mc.imageSmoothingEnabled = true;
+        mc.drawImage(rCanvas, 0, 0, cs, cs);
+        mc.restore();
       }
-      const grain = mc.createPattern(patCanvas, 'repeat');
-      if (grain) {
-        mc.fillStyle = grain;
-        mc.fillRect(ix, iy, iw, ih);
+
+      // Draw all 6 Wooden Coastal Piers clearly on the minimap
+      mc.save();
+      mc.lineCap = 'round';
+      for (const p of aData.piers) {
+        const x1 = X(p.wx);
+        const y1 = Y(p.wz);
+        const x2 = X(p.wx + Math.cos(p.angle) * p.length);
+        const y2 = Y(p.wz + Math.sin(p.angle) * p.length);
+        mc.strokeStyle = 'rgba(20, 14, 8, 0.55)';
+        mc.lineWidth = Math.max(4, 7.2 * k0);
+        mc.beginPath();
+        mc.moveTo(x1, y1);
+        mc.lineTo(x2, y2);
+        mc.stroke();
+        mc.strokeStyle = '#c89b63';
+        mc.lineWidth = Math.max(2.4, 5.2 * k0);
+        mc.beginPath();
+        mc.moveTo(x1, y1);
+        mc.lineTo(x2, y2);
+        mc.stroke();
+      }
+
+      // Draw the Grand Suspension Bridge (Main Island <-> Parte 4 · Ilha da Ponte)
+      if (aData.mainBridge) {
+        const mb = aData.mainBridge;
+        const a0 = mb.nodes[mb.startIdx];
+        const b0 = mb.nodes[mb.endIdx];
+        mc.strokeStyle = 'rgba(15, 23, 42, 0.72)';
+        mc.lineWidth = Math.max(6, (mb.width + 4) * k0);
+        mc.beginPath();
+        mc.moveTo(X(a0.x), Y(a0.z));
+        mc.lineTo(X(b0.x), Y(b0.z));
+        mc.stroke();
+        mc.strokeStyle = '#e2e8f0';
+        mc.lineWidth = Math.max(3.6, mb.width * k0);
+        mc.beginPath();
+        mc.moveTo(X(a0.x), Y(a0.z));
+        mc.lineTo(X(b0.x), Y(b0.z));
+        mc.stroke();
+        // Twin pylon markers
+        for (const pi of [mb.pylon1Idx, mb.pylon2Idx]) {
+          const pn = mb.nodes[pi];
+          mc.fillStyle = '#f97316';
+          mc.beginPath();
+          mc.arc(X(pn.x), Y(pn.z), Math.max(3, 5.5 * k0), 0, Math.PI * 2);
+          mc.fill();
+        }
+      }
+      mc.restore();
+    } else {
+      // Subtle coastal surf wave rings around island
+      const ix = X(-half + margin);
+      const iy = Y(-half + margin);
+      const iw = (2 * half - margin * 2) * k0;
+      const ih = (2 * half - margin * 2) * k0;
+      mc.fillStyle = isTropicalMap ? '#42cce0' : isNovoRecomecoMap ? '#38b2d8' : '#3b8fc2';
+      mc.fillRect(ix - 18, iy - 18, iw + 36, ih + 36);
+      mc.fillStyle = isTropicalMap ? '#8ae5ee' : isNovoRecomecoMap ? '#7fd6ec' : '#6ec2de';
+      mc.fillRect(ix - 9, iy - 9, iw + 18, ih + 18);
+
+      // 2. Sandy shoreline perimeter
+      mc.fillStyle = isTropicalMap || isNovoRecomecoMap ? '#ead59d' : '#d7bf86';
+      mc.fillRect(ix - 5, iy - 5, iw + 10, ih + 10);
+
+      // 3. Multi-tone biome terrain interior (tropical meadow + tactical soil variations)
+      const landGrad = mc.createLinearGradient(ix, iy, ix + iw, iy + ih);
+      if (this.world.mapId === 'cs_favela') {
+        landGrad.addColorStop(0, '#9d825d');
+        landGrad.addColorStop(0.5, '#86704e');
+        landGrad.addColorStop(1, '#6f6548');
+      } else if (this.world.mapId === 'cs_cidade') {
+        landGrad.addColorStop(0, '#626d66');
+        landGrad.addColorStop(0.5, '#59665e');
+        landGrad.addColorStop(1, '#4f5d56');
+      } else if (this.world.mapId === 'cs_floresta') {
+        landGrad.addColorStop(0, '#3e6e39');
+        landGrad.addColorStop(0.5, '#2f5c2f');
+        landGrad.addColorStop(1, '#396736');
+      } else if (isTropicalMap) {
+        landGrad.addColorStop(0, '#448238');
+        landGrad.addColorStop(0.5, '#559642');
+        landGrad.addColorStop(1, '#66a34a');
+      } else if (isNovoRecomecoMap) {
+        landGrad.addColorStop(0, '#4a8539');
+        landGrad.addColorStop(0.5, '#558f41');
+        landGrad.addColorStop(1, '#639b48');
+      } else {
+        landGrad.addColorStop(0, '#5c9347');
+        landGrad.addColorStop(0.5, '#4d823e');
+        landGrad.addColorStop(1, '#65964a');
+      }
+      mc.fillStyle = landGrad;
+      mc.fillRect(ix, iy, iw, ih);
+
+      // Organic satellite micro-grain & scrubland patches (deterministic PRNG)
+      const patCanvas = document.createElement('canvas');
+      patCanvas.width = 96;
+      patCanvas.height = 96;
+      const pc = patCanvas.getContext('2d');
+      if (pc) {
+        let seed = 1337 + this.world.mapId.length * 97;
+        const rnd = () => {
+          seed = (seed * 1664525 + 1013904223) >>> 0;
+          return seed / 4294967296;
+        };
+        for (let i = 0; i < 240; i++) {
+          const px = rnd() * 96;
+          const py = rnd() * 96;
+          const r = 0.8 + rnd() * 2.2;
+          pc.fillStyle = rnd() > 0.5 ? 'rgba(255, 255, 255, 0.045)' : 'rgba(12, 26, 14, 0.08)';
+          pc.beginPath();
+          pc.arc(px, py, r, 0, Math.PI * 2);
+          pc.fill();
+        }
+        const grain = mc.createPattern(patCanvas, 'repeat');
+        if (grain) {
+          mc.fillStyle = grain;
+          mc.fillRect(ix, iy, iw, ih);
+        }
       }
     }
 
@@ -13521,7 +13702,7 @@ export class GameEngine {
     mc.arc(X(this.zoneCenter.x), Y(this.zoneCenter.z), this.zoneRadius * k0, 0, 6.28);
     mc.stroke();
 
-    if ((this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical' || this.world.mapId === 'novo_recomeco') && (this.dangerWarningLeft > 0 || this.dangerActiveLeft > 0)) {
+    if ((this.world.mapId === 'a_ilha' || this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical' || this.world.mapId === 'novo_recomeco') && (this.dangerWarningLeft > 0 || this.dangerActiveLeft > 0)) {
       const dx = X(this.dangerCenterX);
       const dz = Y(this.dangerCenterZ);
       const dr = this.dangerRadius * k0;
@@ -14882,7 +15063,7 @@ export class GameEngine {
           }
         : null;
 
-    const isBrIsland = this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical' || this.world.mapId === 'novo_recomeco';
+    const isBrIsland = this.world.mapId === 'a_ilha' || this.world.mapId === 'bermuda' || this.world.mapId === 'ilha_tropical' || this.world.mapId === 'novo_recomeco';
     const dangerWarning = isBrIsland && this.dangerWarningLeft > 0;
     const dangerActive = isBrIsland && !dangerWarning && this.dangerActiveLeft > 0;
     const insideDanger =

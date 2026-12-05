@@ -79,6 +79,12 @@ const MAP_VISUALS: Record<
     terrainMeta: string;
   }
 > = {
+  a_ilha: {
+    image: storeEventHeroesWarImg,
+    tintClass: 'from-emerald-950/35 via-teal-950/25 to-[#050912]',
+    fallbackGradient: 'from-emerald-900 via-teal-950 to-slate-950',
+    terrainMeta: 'Cidade · 3 Favelas · Floresta & Serra · Porto c/ Galpões · 6 Piers · Ponte Suspensa',
+  },
   novo_recomeco: {
     image: storeEventTacticalPassImg,
     tintClass: 'from-sky-950/35 via-slate-950/25 to-[#050912]',
@@ -151,10 +157,10 @@ export const CinematicModeSelectorModal: React.FC<CinematicModeSelectorModalProp
     onUiClick();
     const nextMap: MapId =
       fmt === 'br'
-        ? loadout.mapId === 'ilha_tropical' || loadout.mapId === 'novo_recomeco'
+        ? loadout.mapId === 'a_ilha' || loadout.mapId === 'ilha_tropical' || loadout.mapId === 'novo_recomeco'
           ? loadout.mapId
-          : 'bermuda'
-        : loadout.mapId || 'bermuda';
+          : 'a_ilha'
+        : loadout.mapId || 'a_ilha';
     onUpdateLoadout({ gameFormat: fmt, mapId: nextMap });
   };
 

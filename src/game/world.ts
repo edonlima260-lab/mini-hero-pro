@@ -3,6 +3,7 @@ import { CLASH_MAP_HALF, MAP_HALF, isClashMapId, normalizeMapId } from './consta
 import { ClashArenaResult, buildClashArena } from './clashMaps';
 import { CampfireGroup, buildAnimatedCampfire } from './models';
 import { ClashMapId, MapId, MapPoiDef } from './types';
+import { AIlhaMapData, getAIlhaMapData } from './aIlhaGenerator';
 import {
   InstancedLayerKind,
   MobileCullTier,
@@ -178,6 +179,7 @@ export interface RoadSegmentDef {
 export interface WorldData {
   mapId: MapId;
   halfSize: number;
+  aIlhaData?: AIlhaMapData;
   worldGroup: THREE.Group;
   pois: MapPoiDef[];
   roadSegments: RoadSegmentDef[];
@@ -1078,7 +1080,9 @@ export function buildWorld(
   const isBermuda = mapId === 'bermuda';
   const isTropical = mapId === 'ilha_tropical';
   const isNovoRecomeco = mapId === 'novo_recomeco';
-  const isLargeMap = isBermuda || isTropical || isNovoRecomeco;
+  const isAIlha = mapId === 'a_ilha';
+  const aIlhaData: AIlhaMapData | undefined = isAIlha ? getAIlhaMapData(2026) : undefined;
+  const isLargeMap = isBermuda || isTropical || isNovoRecomeco || isAIlha;
 
   // Inland Water Surface Level (lakes & rivers carve real underwater beds down to -2.3m beneath this level)
   const WATER_LEVEL = -0.18;
@@ -1261,7 +1265,7 @@ export function buildWorld(
     towerH: number;
     name: string;
   }
-  const giantHillTowers: GiantHillTowerSpec[] = isClash
+  const giantHillTowers: GiantHillTowerSpec[] = isClash || isAIlha
     ? []
     : isNovoRecomeco
       ? [
@@ -1341,13 +1345,21 @@ export function buildWorld(
             [125, 425],
           ],
         }
-      : {
-          x: 0,
-          z: 0,
-          w: 0,
-          d: 0,
-          helipads: [],
-        };
+      : isAIlha && aIlhaData
+        ? {
+            x: aIlhaData.helipads[0]?.[0] ?? 0,
+            z: aIlhaData.helipads[0]?.[1] ?? 0,
+            w: 0,
+            d: 0,
+            helipads: aIlhaData.helipads,
+          }
+        : {
+            x: 0,
+            z: 0,
+            w: 0,
+            d: 0,
+            helipads: [],
+          };
 
   // Spatial Hash Grids (24m cells) for O(1) surfaceHeight, physics pushOut, and raycasting
   const SPATIAL_CELL = 24;
@@ -1861,6 +1873,9 @@ export function buildWorld(
   }));
 
   const groundHeight = (x: number, z: number): number => {
+    if (isAIlha && aIlhaData) {
+      return aIlhaData.groundHeight(x, z);
+    }
     let y = 0;
     for (let i = 0; i < hills.length; i++) {
       const h = hills[i];
@@ -2062,7 +2077,9 @@ export function buildWorld(
             { name: 'Praia Sul Oeste', x: -245, z: 545, major: true },
             { name: 'Praia Sul Leste', x: 260, z: 540, major: true },
           ]
-        : [];
+        : isAIlha && aIlhaData
+          ? aIlhaData.pois.map((p) => ({ name: p.name, x: p.wx, z: p.wz, major: p.major }))
+          : [];
 
   const nearLake = (x: number, z: number, margin = 4): boolean =>
     lakeCaches.some((lc) => {
@@ -2090,6 +2107,8 @@ export function buildWorld(
     lakes,
     riverPath,
     groundHeight,
+    useFullHeightfield: isAIlha,
+    getMoisture: aIlhaData?.getMoisture,
   });
   const groundMesh = unifiedTerrain.mesh;
 
@@ -2237,13 +2256,13 @@ export function buildWorld(
   const seaMesh = new THREE.Mesh(
     seaGeo,
     createRealWaterMaterial(
-      isNovoRecomeco ? 0x0b7da8 : isTropical ? 0x16a4c6 : 0x1b79b8,
-      isNovoRecomeco || isTropical ? 0.94 : 0.96,
-      0.06,
+      isAIlha ? 0x0c88b8 : isNovoRecomeco ? 0x0b7da8 : isTropical ? 0x16a4c6 : 0x1b79b8,
+      isAIlha ? 0.90 : isNovoRecomeco || isTropical ? 0.94 : 0.96,
+      isAIlha ? 0.08 : 0.06,
       true,
     ),
   );
-  seaMesh.position.y = -1.35;
+  seaMesh.position.y = isAIlha ? WATER_LEVEL : -1.35;
   seaMesh.castShadow = false;
   seaMesh.receiveShadow = true;
   worldGroup.add(seaMesh);
@@ -2682,7 +2701,23 @@ export function buildWorld(
           [222, 180, 95, 392], // Delegacia Central -> Porto Sul
           [448, -238, 225, -152], // Mirante Leste -> Avenida Norte
         ]
-      : [];
+      : isAIlha && aIlhaData
+        ? (() => {
+            const zList: [number, number, number, number][] = [];
+            const s0 = aIlhaData.pois.find((p) => p.sector === 0);
+            const s1 = aIlhaData.pois.find((p) => p.sector === 1);
+            const s2 = aIlhaData.pois.find((p) => p.sector === 2);
+            const s3 = aIlhaData.pois.find((p) => p.sector === 3);
+            if (s0 && s1) zList.push([s0.wx + 16, s0.wz + 16, s1.wx - 16, s1.wz - 16]);
+            if (s1 && s2) zList.push([s1.wx + 14, s1.wz + 14, s2.wx - 14, s2.wz - 14]);
+            if (s2 && s0) zList.push([s2.wx - 14, s2.wz + 14, s0.wx + 14, s0.wz - 14]);
+            if (s2 && s3) zList.push([s2.wx + 18, s2.wz + 18, s3.wx - 18, s3.wz - 18]);
+            if (aIlhaData.favelas[0] && s0) {
+              zList.push([aIlhaData.favelas[0].x + 28, aIlhaData.favelas[0].z, s0.wx - 18, s0.wz]);
+            }
+            return zList;
+          })()
+        : [];
   const FV: [number, number][] = isBermuda
     ? [
         [-525, 215], // Morro Rim Nam (Favela Costeira)
@@ -2817,6 +2852,7 @@ export function buildWorld(
     ZQ.some((q) => [[q[0], q[1]], [q[2], q[3]]].some((p) => Math.hypot(x - p[0], z - p[1]) < r));
 
   const isFreeGround = (x: number, z: number, m: number) =>
+    (!isAIlha || (groundHeight(x, z) >= WATER_LEVEL + 0.55 && !aIlhaData?.isOnRoadMask(x, z))) &&
     !onRoad(x, z, m + 3.8) &&
     !nearZipline(x, z, 6) &&
     !nearAirBase(x, z, m + 4) &&
@@ -4007,7 +4043,7 @@ export function buildWorld(
   };
 
   // Authentic Brazilian Morro & Favelas (Terraced Hillside Plateaus, Climbable Escadarias, Enterable Brick/Plaster Houses, Concrete Lajes & Guaranteed Loot)
-  const buildFavela = (cx: number, cz: number, spread = 4) => {
+  const buildFavela = (cx: number, cz: number, spread = 4, groundOffset = 0) => {
     const plasterTints = [0xe89b72, 0xf2c97d, 0x9dc79c, 0x8fb8de, 0xf4a261, 0xe76f51, 0xd4a373, 0xe2e8f0];
     const cementColor = 0xb9bec4;
     const ironColor = 0x22272d;
@@ -4019,16 +4055,20 @@ export function buildWorld(
     const t2H = 4.8;
     const canBuildMorro = !boxOverlapsRoad(cx - t1Half, cz - t1Half, cx + t1Half, cz + t1Half, 2.0) && !nearLake(cx, cz, 8);
     if (canBuildMorro) {
-      addBox('cement', t1Half * 2, t1H, t1Half * 2, cx, t1H * 0.5, cz, 0x9ca3af, 4.0);
-      roofs.push({ x1: cx - t1Half, z1: cz - t1Half, x2: cx + t1Half, z2: cz + t1Half, topY: t1H, minY: 0 });
-      addBox('cement', t2Half * 2, t2H - t1H, t2Half * 2, cx, t1H + (t2H - t1H) * 0.5, cz, 0x8b929c, 4.0);
-      roofs.push({ x1: cx - t2Half, z1: cz - t2Half, x2: cx + t2Half, z2: cz + t2Half, topY: t2H, minY: t1H - 0.4 });
+      // Deep foundation plinth skirt when placed on elevated hillside plateaus (zero floating corners!)
+      if (groundOffset > 0.1) {
+        addBox('cement', t1Half * 2 + 1.4, 2.4, t1Half * 2 + 1.4, cx, groundOffset - 1.15, cz, 0x737a84, 4.0);
+      }
+      addBox('cement', t1Half * 2, t1H, t1Half * 2, cx, groundOffset + t1H * 0.5, cz, 0x9ca3af, 4.0);
+      roofs.push({ x1: cx - t1Half, z1: cz - t1Half, x2: cx + t1Half, z2: cz + t1Half, topY: groundOffset + t1H, minY: groundOffset });
+      addBox('cement', t2Half * 2, t2H - t1H, t2Half * 2, cx, groundOffset + t1H + (t2H - t1H) * 0.5, cz, 0x8b929c, 4.0);
+      roofs.push({ x1: cx - t2Half, z1: cz - t2Half, x2: cx + t2Half, z2: cz + t2Half, topY: groundOffset + t2H, minY: groundOffset + t1H - 0.4 });
 
       // Wide Real Concrete Escadarias climbing both levels of the Morro (south & north access)
-      addStaircase(cx, 0, cz + t1Half + 5.8, 'z', -1, 3.6, t1H, 6.2, 10, 'cement', 0xc4c9cf, ironColor);
-      addStaircase(cx, 0, cz - t1Half - 5.8, 'z', 1, 3.6, t1H, 6.2, 10, 'cement', 0xc4c9cf, ironColor);
-      addStaircase(cx + t2Half + 5.2, t1H, cz, 'x', -1, 3.2, t2H - t1H, 5.6, 10, 'cement', 0xc4c9cf, ironColor);
-      addStaircase(cx - t2Half - 5.2, t1H, cz, 'x', 1, 3.2, t2H - t1H, 5.6, 10, 'cement', 0xc4c9cf, ironColor);
+      addStaircase(cx, groundOffset, cz + t1Half + 5.8, 'z', -1, 3.6, t1H, 6.2, 10, 'cement', 0xc4c9cf, ironColor);
+      addStaircase(cx, groundOffset, cz - t1Half - 5.8, 'z', 1, 3.6, t1H, 6.2, 10, 'cement', 0xc4c9cf, ironColor);
+      addStaircase(cx + t2Half + 5.2, groundOffset + t1H, cz, 'x', -1, 3.2, t2H - t1H, 5.6, 10, 'cement', 0xc4c9cf, ironColor);
+      addStaircase(cx - t2Half - 5.2, groundOffset + t1H, cz, 'x', 1, 3.2, t2H - t1H, 5.6, 10, 'cement', 0xc4c9cf, ironColor);
     }
 
     const stepDist = 11.4;
@@ -4052,11 +4092,11 @@ export function buildWorld(
         }
 
         // Determine exact base elevation on the terraced Morro
-        let yBase = 0;
+        let yBase = groundOffset;
         if (canBuildMorro) {
           const inT2 = Math.abs(x - cx) < t2Half - w * 0.45 && Math.abs(z - cz) < t2Half - d * 0.45;
           const inT1 = Math.abs(x - cx) < t1Half - w * 0.45 && Math.abs(z - cz) < t1Half - d * 0.45;
-          yBase = inT2 ? t2H : inT1 ? t1H : 0;
+          yBase = groundOffset + (inT2 ? t2H : inT1 ? t1H : 0);
         }
 
         const twoStory = Math.random() < 0.48;
@@ -4276,79 +4316,95 @@ export function buildWorld(
     addBox('iron', 4.6, 0.16, 4.6, x1 + 4, 3.1, bz + 12, ironColor);
   };
 
-  // Reusable Steel Industrial Warehouse ("Galpão") — strictly road-safe via findClearLot
-  const buildWarehouse = (wx: number, wz: number, w = 22, d = 14, h = 7.4, roofHex = 0x334155, wallHex = 0xcbd5e1) => {
-    const lot = findClearLot(wx, wz, w / 2 + 1.5, d / 2 + 1.5, 2.6, 2.6);
+  // Reusable Steel Industrial Warehouse ("Galpão") — strictly road-safe & elevation-aware
+  const buildWarehouse = (wx: number, wz: number, w = 22, d = 14, h = 7.4, roofHex = 0x334155, wallHex = 0xcbd5e1, yBase = 0, exactPos = false) => {
+    const lot = exactPos ? ([wx, wz] as [number, number]) : findClearLot(wx, wz, w / 2 + 1.5, d / 2 + 1.5, 2.6, 2.6);
     if (!lot) return;
     const [cx, cz] = lot;
-    addBox('cement', w + 3.2, 0.22, d + 3.2, cx, 0.11, cz, 0x94a3b8, 2.8);
+    if (yBase > 0.1) {
+      addBox('cement', w + 3.6, 2.2, d + 3.6, cx, yBase - 1.05, cz, 0x64748b, 2.8);
+    }
+    addBox('cement', w + 3.2, 0.22, d + 3.2, cx, yBase + 0.11, cz, 0x94a3b8, 2.8);
     // Back & side walls with wide front/rear loading openings
-    wlBucket('cement', cx - w / 2, cz - d / 2, cx - w / 2 + 0.6, cz + d / 2, h, wallHex);
-    wlBucket('cement', cx + w / 2 - 0.6, cz - d / 2, cx + w / 2, cz + d / 2, h, wallHex);
-    wlBucket('cement', cx - w / 2, cz - d / 2, cx - 3.6, cz - d / 2 + 0.6, h, wallHex);
-    wlBucket('cement', cx + 3.6, cz - d / 2, cx + w / 2, cz - d / 2 + 0.6, h, wallHex);
-    wlBucket('cement', cx - w / 2, cz + d / 2 - 0.6, cx - 3.6, cz + d / 2, h, wallHex);
-    wlBucket('cement', cx + 3.6, cz + d / 2 - 0.6, cx + w / 2, cz + d / 2, h, wallHex);
-    // Steel corrugated roof & clerestory skylight windows
-    addBox('iron', w + 1.2, 0.45, d + 1.2, cx, h + 0.22, cz, roofHex);
-    addBox('glass', w - 4, 1.25, 0.22, cx, h - 1.4, cz - d / 2 + 0.5, 0x7dd3fc);
-    addBox('glass', w - 4, 1.25, 0.22, cx, h - 1.4, cz + d / 2 - 0.5, 0x7dd3fc);
-    addBox('iron', 7.4, 0.55, 0.5, cx, 5.2, cz + d / 2 - 0.25, 0xf59e0b);
-    addStaircase(cx + w / 2 + 0.9, 0, cz - d * 0.28, 'z', 1, 1.2, h + 0.4, d * 0.56, 12, 'iron', 0x3a414a, 0x1e293b);
+    wlSeg('cement', cx - w / 2, cz - d / 2, cx - w / 2 + 0.6, cz + d / 2, h, wallHex, yBase);
+    wlSeg('cement', cx + w / 2 - 0.6, cz - d / 2, cx + w / 2, cz + d / 2, h, wallHex, yBase);
+    wlSeg('cement', cx - w / 2, cz - d / 2, cx - 3.6, cz - d / 2 + 0.6, h, wallHex, yBase);
+    wlSeg('cement', cx + 3.6, cz - d / 2, cx + w / 2, cz - d / 2 + 0.6, h, wallHex, yBase);
+    wlSeg('cement', cx - w / 2, cz + d / 2 - 0.6, cx - 3.6, cz + d / 2, h, wallHex, yBase);
+    wlSeg('cement', cx + 3.6, cz + d / 2 - 0.6, cx + w / 2, cz + d / 2, h, wallHex, yBase);
+    // Steel corrugated roof, ridge truss & clerestory skylight windows
+    addBox('iron', w + 1.2, 0.45, d + 1.2, cx, yBase + h + 0.22, cz, roofHex);
+    addBox('iron', w + 0.4, 0.72, 1.4, cx, yBase + h + 0.72, cz, 0x475569);
+    addBox('glass', w - 4, 1.25, 0.22, cx, yBase + h - 1.4, cz - d / 2 + 0.5, 0x7dd3fc);
+    addBox('glass', w - 4, 1.25, 0.22, cx, yBase + h - 1.4, cz + d / 2 - 0.5, 0x7dd3fc);
+    addBox('iron', 7.4, 0.55, 0.5, cx, yBase + 5.2, cz + d / 2 - 0.25, 0xf59e0b);
+    // Interior storage crates & tactical cover
+    addBox('cement', 2.2, 1.5, 2.2, cx - w * 0.28, yBase + 0.95, cz - d * 0.18, 0xb45309);
+    colliders.push([cx - w * 0.28 - 1.1, cz - d * 0.18 - 1.1, cx - w * 0.28 + 1.1, cz - d * 0.18 + 1.1, yBase + 1.8]);
+    addBox('cement', 2.0, 1.4, 2.0, cx + w * 0.26, yBase + 0.9, cz + d * 0.16, 0x92400e);
+    colliders.push([cx + w * 0.26 - 1.0, cz + d * 0.16 - 1.0, cx + w * 0.26 + 1.0, cz + d * 0.16 + 1.0, yBase + 1.7]);
+    addStaircase(cx + w / 2 + 0.9, yBase, cz - d * 0.28, 'z', 1, 1.2, h + 0.4, d * 0.56, 12, 'iron', 0x3a414a, 0x1e293b);
     houses.push([cx - w / 2, cz - d / 2, cx + w / 2, cz + d / 2, 2]);
-    roofs.push({ x1: cx - w / 2 - 0.5, z1: cz - d / 2 - 0.5, x2: cx + w / 2 + 0.5, z2: cz + d / 2 + 0.5, topY: h + 0.45, minY: h - 0.6 });
-    shelters.push({ x1: cx - w / 2, z1: cz - d / 2, x2: cx + w / 2, z2: cz + d / 2, roofY: h + 0.45, baseY: 0 });
+    roofs.push({ x1: cx - w / 2 - 0.5, z1: cz - d / 2 - 0.5, x2: cx + w / 2 + 0.5, z2: cz + d / 2 + 0.5, topY: yBase + h + 0.45, minY: yBase + h - 0.6 });
+    shelters.push({ x1: cx - w / 2, z1: cz - d / 2, x2: cx + w / 2, z2: cz + d / 2, roofY: yBase + h + 0.45, baseY: yBase });
+    indoorLootSpots.push([cx, yBase + 0.25, cz]);
+    lajeLootSpots.push([cx, yBase + h + 0.52, cz]);
   };
 
   // Multi-story Clinical Hospital Central with Ambulance Portico, Glass Atrium & Red Cross Helipad Roof
-  const buildHospitalCentral = (hx: number, hz: number) => {
-    const lot = findClearLot(hx, hz, 20, 14, 3.0, 3.0);
+  const buildHospitalCentral = (hx: number, hz: number, yBase = 0, exactPos = false) => {
+    const lot = exactPos ? ([hx, hz] as [number, number]) : findClearLot(hx, hz, 20, 14, 3.0, 3.0);
     if (!lot) return;
     const [cx, cz] = lot;
     const w = 34;
     const d = 20;
     const h = 13.6;
+    if (yBase > 0.1) {
+      addBox('cement', w + 10.6, 2.4, d + 10.6, cx, yBase - 1.15, cz, 0x94a3b8, 4.0);
+    }
     // Paved clinical plaza & ambulance drop-off apron
-    addBox('cement', w + 10, 0.24, d + 10, cx, 0.12, cz, 0xcbd5e1, 4.0);
+    addBox('cement', w + 10, 0.24, d + 10, cx, yBase + 0.12, cz, 0xcbd5e1, 4.0);
     // Ground floor & upper clinical wings (white concrete + clinical teal accent band)
-    wlBucket('cement', cx - w / 2, cz - d / 2, cx + w / 2, cz - d / 2 + 0.7, h, 0xf1f5f9);
-    wlBucket('cement', cx - w / 2, cz - d / 2, cx - w / 2 + 0.7, cz + d / 2, h, 0xf1f5f9);
-    wlBucket('cement', cx + w / 2 - 0.7, cz - d / 2, cx + w / 2, cz + d / 2, h, 0xf1f5f9);
-    wlBucket('cement', cx - w / 2, cz + d / 2 - 0.7, cx - 4.2, cz + d / 2, h, 0xf1f5f9);
-    wlBucket('cement', cx + 4.2, cz + d / 2 - 0.7, cx + w / 2, cz + d / 2, h, 0xf1f5f9);
+    wlSeg('cement', cx - w / 2, cz - d / 2, cx + w / 2, cz - d / 2 + 0.7, h, 0xf1f5f9, yBase);
+    wlSeg('cement', cx - w / 2, cz - d / 2, cx - w / 2 + 0.7, cz + d / 2, h, 0xf1f5f9, yBase);
+    wlSeg('cement', cx + w / 2 - 0.7, cz - d / 2, cx + w / 2, cz + d / 2, h, 0xf1f5f9, yBase);
+    wlSeg('cement', cx - w / 2, cz + d / 2 - 0.7, cx - 4.2, cz + d / 2, h, 0xf1f5f9, yBase);
+    wlSeg('cement', cx + 4.2, cz + d / 2 - 0.7, cx + w / 2, cz + d / 2, h, 0xf1f5f9, yBase);
     // Floor slab + roof deck
-    addBox('cement', w, 0.35, d, cx, 6.8, cz, 0xe2e8f0);
-    addBox('cement', w + 1.2, 0.55, d + 1.2, cx, h + 0.25, cz, 0xe2e8f0);
+    addBox('cement', w, 0.35, d, cx, yBase + 6.8, cz, 0xe2e8f0);
+    addBox('cement', w + 1.2, 0.55, d + 1.2, cx, yBase + h + 0.25, cz, 0xe2e8f0);
     // Teal medical trim & ribbon windows across all floors
-    addBox('iron', w + 0.5, 0.75, d + 0.5, cx, 6.9, cz, 0x0d9488);
-    addBox('iron', w + 0.6, 0.65, d + 0.6, cx, h + 0.55, cz, 0x0f766e);
+    addBox('iron', w + 0.5, 0.75, d + 0.5, cx, yBase + 6.9, cz, 0x0d9488);
+    addBox('iron', w + 0.6, 0.65, d + 0.6, cx, yBase + h + 0.55, cz, 0x0f766e);
     for (const fy of [3.2, 10.1]) {
-      addBox('glass', w - 6, 2.2, 0.25, cx, fy, cz - d / 2 + 0.4, 0x93c5fd);
-      addBox('glass', 9.5, 2.2, 0.25, cx - 10.2, fy, cz + d / 2 - 0.35, 0x93c5fd);
-      addBox('glass', 9.5, 2.2, 0.25, cx + 10.2, fy, cz + d / 2 - 0.35, 0x93c5fd);
+      addBox('glass', w - 6, 2.2, 0.25, cx, yBase + fy, cz - d / 2 + 0.4, 0x93c5fd);
+      addBox('glass', 9.5, 2.2, 0.25, cx - 10.2, yBase + fy, cz + d / 2 - 0.35, 0x93c5fd);
+      addBox('glass', 9.5, 2.2, 0.25, cx + 10.2, yBase + fy, cz + d / 2 - 0.35, 0x93c5fd);
     }
     // Front Glass Emergency Atrium + Ambulance Canopy Porch
-    addBox('glass', 8.2, 4.4, 0.25, cx, 9.6, cz + d / 2 - 0.3, 0x7dd3fc);
-    addBox('cement', 11.5, 0.42, 5.4, cx, 4.4, cz + d / 2 + 2.7, 0xf8fafc);
-    addBox('iron', 11.8, 0.36, 0.3, cx, 4.75, cz + d / 2 + 5.2, 0xdc2626); // Red Emergency bar
+    addBox('glass', 8.2, 4.4, 0.25, cx, yBase + 9.6, cz + d / 2 - 0.3, 0x7dd3fc);
+    addBox('cement', 11.5, 0.42, 5.4, cx, yBase + 4.4, cz + d / 2 + 2.7, 0xf8fafc);
+    addBox('iron', 11.8, 0.36, 0.3, cx, yBase + 4.75, cz + d / 2 + 5.2, 0xdc2626); // Red Emergency bar
     for (const px of [-4.8, 4.8]) {
-      addBox('cement', 0.55, 4.3, 0.55, cx + px, 2.15, cz + d / 2 + 4.8, 0xe2e8f0);
+      addBox('cement', 0.55, 4.3, 0.55, cx + px, yBase + 2.15, cz + d / 2 + 4.8, 0xe2e8f0);
     }
     // Bold Red Cross (+) Emblem on Front Facade AND Roof Helipad
-    addBox('iron', 3.4, 1.0, 0.35, cx, 11.6, cz + d / 2 + 0.1, 0xdc2626);
-    addBox('iron', 1.0, 3.4, 0.35, cx, 11.6, cz + d / 2 + 0.1, 0xdc2626);
+    addBox('iron', 3.4, 1.0, 0.35, cx, yBase + 11.6, cz + d / 2 + 0.1, 0xdc2626);
+    addBox('iron', 1.0, 3.4, 0.35, cx, yBase + 11.6, cz + d / 2 + 0.1, 0xdc2626);
     // Roof Helipad Circle + Red Cross
     const hPad = new THREE.CylinderGeometry(6.8, 7.0, 0.18, 24);
-    pushGeom('cement', hPad, cx, h + 0.62, cz, 0x475569);
-    addBox('iron', 6.8, 0.12, 2.1, cx, h + 0.75, cz, 0xdc2626);
-    addBox('iron', 2.1, 0.12, 6.8, cx, h + 0.75, cz, 0xdc2626);
+    pushGeom('cement', hPad, cx, yBase + h + 0.62, cz, 0x475569);
+    addBox('iron', 6.8, 0.12, 2.1, cx, yBase + h + 0.75, cz, 0xdc2626);
+    addBox('iron', 2.1, 0.12, 6.8, cx, yBase + h + 0.75, cz, 0xdc2626);
     // Exterior access staircase to roof
-    addStaircase(cx + w / 2 + 1.0, 0, cz - 5.5, 'z', 1, 1.4, 6.8, 8.2, 12, 'cement', 0xcbd5e1, 0x0f766e);
-    addStaircase(cx + w / 2 + 1.0, 6.8, cz + 2.8, 'z', -1, 1.4, 6.8, 8.2, 12, 'cement', 0xcbd5e1, 0x0f766e);
+    addStaircase(cx + w / 2 + 1.0, yBase, cz - 5.5, 'z', 1, 1.4, 6.8, 8.2, 12, 'cement', 0xcbd5e1, 0x0f766e);
+    addStaircase(cx + w / 2 + 1.0, yBase + 6.8, cz + 2.8, 'z', -1, 1.4, 6.8, 8.2, 12, 'cement', 0xcbd5e1, 0x0f766e);
 
     houses.push([cx - w / 2, cz - d / 2, cx + w / 2, cz + d / 2, 1]);
-    roofs.push({ x1: cx - w / 2 - 0.6, z1: cz - d / 2 - 0.6, x2: cx + w / 2 + 0.6, z2: cz + d / 2 + 0.6, topY: h + 0.62, minY: h - 0.8 });
-    shelters.push({ x1: cx - w / 2, z1: cz - d / 2, x2: cx + w / 2, z2: cz + d / 2, roofY: h + 0.62, baseY: 0 });
+    roofs.push({ x1: cx - w / 2 - 0.6, z1: cz - d / 2 - 0.6, x2: cx + w / 2 + 0.6, z2: cz + d / 2 + 0.6, topY: yBase + h + 0.62, minY: yBase + h - 0.8 });
+    indoorLootSpots.push([cx, yBase + 0.25, cz]);
+    lajeLootSpots.push([cx, yBase + h + 0.7, cz]);
+    shelters.push({ x1: cx - w / 2, z1: cz - d / 2, x2: cx + w / 2, z2: cz + d / 2, roofY: yBase + h + 0.62, baseY: yBase });
   };
 
   if (isBermuda) {
@@ -4707,6 +4763,8 @@ export function buildWorld(
     });
     // Also build Morro & Favela compounds on Ilha Tropical
     FV.forEach((f) => buildFavela(f[0], f[1], 3));
+  } else if (isAIlha) {
+    // A Ilha builds its complete custom 4-sector world, favelas, warehouses, piers & suspension bridge below
   } else {
     // 18 & 19. 4 Full Morro & Favela compounds across Bermuda (Rim Nam, Keraton, Morro Norte, Morro Sul)
     FV.forEach((f) => buildFavela(f[0], f[1], 4));
@@ -5968,6 +6026,615 @@ export function buildWorld(
       if (n % 16 === 0) FN.push([x, 0.14, z, rnd(0.85, 1.55), 0.52, rnd(0.85, 1.55), rnd(0, 6), hc(rnd(78, 108), 0.36, rnd(0.22, 0.34))]);
       if (n % 26 === 0) FW.push([x + 0.3, 0.42 * k, z, k * 0.82, k * 0.82, k * 0.82, 0, [0xe8dc96, 0xd9a87a, 0xe8e2d5, 0xd4c898][n % 4]]);
     }
+  } else if (isAIlha && aIlhaData) {
+    // =========================================================================
+    // "A ILHA" — COMPLETE PHOTOREALISTIC 3D ARCHIPELAGO (SEED 2026)
+    //   Parte 1 · Cidade (Casas, Prédios, Hospital Central, Favela do Bairro Alto)
+    //   Parte 2 · Floresta e Serra (Mata densa, Cabanas, Mirantes, Favela da Serra)
+    //   Parte 3 · Porto Industrial (Galpões, Contêineres, Guindastes, Silos, Favela do Porto)
+    //   Parte 4 · Ilha da Ponte (Ponte Suspensa gigante, Farol Coral, Resort, Heliponto)
+    //   + 6 Piers de Madeira Costeiros sobre o mar azul com barcos e caixas táticas
+    // =========================================================================
+
+    // 1. A* ORGANIC ASPHALT ROAD NETWORK & WALKABLE/DRIVEABLE BRIDGES
+    {
+      const roadPos: number[] = [];
+      const roadUv: number[] = [];
+      const roadIdx: number[] = [];
+      const bridgePos: number[] = [];
+      const bridgeUv: number[] = [];
+      const bridgeIdx: number[] = [];
+      let vRun = 0;
+
+      const pushRibbonSeg = (
+        arrPos: number[],
+        arrUv: number[],
+        arrIdx: number[],
+        ax: number,
+        ay: number,
+        az: number,
+        bx: number,
+        by: number,
+        bz: number,
+        halfW: number,
+        v0: number,
+        v1: number,
+      ) => {
+        const dx = bx - ax;
+        const dz = bz - az;
+        const len = Math.hypot(dx, dz) || 1;
+        const nx = (-dz / len) * halfW;
+        const nz = (dx / len) * halfW;
+        const base = arrPos.length / 3;
+        arrPos.push(
+          ax + nx, ay, az + nz,
+          ax - nx, ay, az - nz,
+          bx + nx, by, bz + nz,
+          bx - nx, by, bz - nz,
+        );
+        arrUv.push(0, v0, 1, v0, 0, v1, 1, v1);
+        arrIdx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+      };
+
+      const bridgePiers: [number, number, number][] = [];
+
+      for (const rd of aIlhaData.roads) {
+        const nodes = rd.nodes;
+        const halfW = rd.width * 0.5;
+        for (let i = 0; i < nodes.length - 1; i++) {
+          const a = nodes[i];
+          const b = nodes[i + 1];
+          const segLen = Math.hypot(b.x - a.x, b.z - a.z);
+          if (segLen < 0.4) continue;
+          const isBr = a.isBridge || b.isBridge;
+          const lift = isBr ? 0 : 0.14;
+          const vNext = vRun + segLen * 0.08;
+          if (isBr) {
+            pushRibbonSeg(bridgePos, bridgeUv, bridgeIdx, a.x, a.y, a.z, b.x, b.y, b.z, halfW + 0.55, vRun, vNext);
+            // Make EVERY bridge segment 100% walkable & driveable via oriented stairRamps / roofs!
+            const mx = (a.x + b.x) * 0.5;
+            const mz = (a.z + b.z) * 0.5;
+            const ang = Math.atan2(b.x - a.x, b.z - a.z);
+            const ob = makeOriented(mx, mz, ang, halfW + 0.8, segLen * 0.5 + 0.9);
+            const [bx1, bz1, bx2, bz2] = orientedBounds(ob);
+            if (Math.abs(b.y - a.y) > 0.18) {
+              const dir: 1 | -1 = b.y >= a.y ? 1 : -1;
+              stairRamps.push({
+                x1: bx1,
+                z1: bz1,
+                x2: bx2,
+                z2: bz2,
+                axis: 'z',
+                dir,
+                baseY: Math.min(a.y, b.y),
+                topY: Math.max(a.y, b.y),
+                oriented: ob,
+              });
+            } else {
+              const topY = Math.max(a.y, b.y);
+              roofs.push({ x1: bx1, z1: bz1, x2: bx2, z2: bz2, topY, minY: topY - 1.5, oriented: ob });
+            }
+            // Support bridge piers descending into the ocean bed
+            if (i % 2 === 0 && a.y > groundHeight(a.x, a.z) + 0.8) {
+              bridgePiers.push([a.x, a.y, a.z]);
+            }
+          } else {
+            pushRibbonSeg(roadPos, roadUv, roadIdx, a.x, a.y + lift, a.z, b.x, b.y + lift, b.z, halfW, vRun, vNext);
+          }
+          // Register segments for minimap rendering (sample every 2nd segment for ultra-clean curves)
+          if (i % 2 === 0 || isBr) {
+            roadSegments.push({ x1: a.x, z1: a.z, x2: b.x, z2: b.z, w: rd.width, bridge: isBr });
+          }
+          vRun = vNext;
+        }
+      }
+
+      if (roadPos.length > 0) {
+        const rg = new THREE.BufferGeometry();
+        rg.setAttribute('position', new THREE.Float32BufferAttribute(roadPos, 3));
+        rg.setAttribute('uv', new THREE.Float32BufferAttribute(roadUv, 2));
+        rg.setIndex(roadIdx);
+        rg.computeVertexNormals();
+        const roadMat = new THREE.MeshStandardMaterial({
+          map: asphaltTex,
+          color: 0xd0d4dc,
+          roughness: 0.88,
+          metalness: 0.04,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+          side: THREE.DoubleSide,
+        });
+        const roadMesh = new THREE.Mesh(rg, roadMat);
+        roadMesh.receiveShadow = true;
+        worldGroup.add(roadMesh);
+      }
+
+      if (bridgePos.length > 0) {
+        const bg = new THREE.BufferGeometry();
+        bg.setAttribute('position', new THREE.Float32BufferAttribute(bridgePos, 3));
+        bg.setAttribute('uv', new THREE.Float32BufferAttribute(bridgeUv, 2));
+        bg.setIndex(bridgeIdx);
+        bg.computeVertexNormals();
+        const bridgeMat = new THREE.MeshStandardMaterial({
+          map: asphaltTex,
+          color: 0xd8dce3,
+          roughness: 0.78,
+          metalness: 0.08,
+          side: THREE.DoubleSide,
+        });
+        const bridgeMesh = new THREE.Mesh(bg, bridgeMat);
+        bridgeMesh.receiveShadow = true;
+        worldGroup.add(bridgeMesh);
+      }
+
+      // Reinforced concrete bridge piers planted firmly into the ocean floor
+      for (const [px, py, pz] of bridgePiers) {
+        const pierH = py + 5.2;
+        addBox('cement', 2.4, pierH, 2.4, px, py - pierH * 0.5 - 0.12, pz, 0x9ca3af);
+        addBox('cement', 3.4, 0.9, 3.4, px, py - 0.55, pz, 0x7c8591);
+      }
+    }
+
+    // 2. THE GRAND SUSPENSION BRIDGE ("Ponte Suspensa" linking Main Island <-> Parte 4 · Ilha da Ponte)
+    if (aIlhaData.mainBridge) {
+      const mb = aIlhaData.mainBridge;
+      const nodes = mb.nodes;
+      const a0 = mb.startIdx;
+      const b0 = mb.endIdx;
+      const halfW = mb.width * 0.5 + 0.65;
+      const dkb = mb.deckY;
+      const pylonTop = dkb + 28;
+      const i1 = mb.pylon1Idx;
+      const i2 = mb.pylon2Idx;
+
+      const frameAt = (k: number) => {
+        const p0 = nodes[Math.max(0, k - 1)];
+        const p1 = nodes[Math.min(nodes.length - 1, k + 1)];
+        const dx = p1.x - p0.x;
+        const dz = p1.z - p0.z;
+        const ln = Math.hypot(dx, dz) || 1;
+        return { nx: -dz / ln, nz: dx / ln, ry: Math.atan2(dx, dz) };
+      };
+      const ptOnBridge = (k: number, side: number, lat: number, y: number) => {
+        const f = frameAt(k);
+        return new THREE.Vector3(nodes[k].x + f.nx * side * lat, y, nodes[k].z + f.nz * side * lat);
+      };
+
+      // Twin Monumental Reinforced-Concrete H-Frame Suspension Pylons + Red Aviation Beacons
+      const concretePylonMat = new THREE.MeshStandardMaterial({ color: 0xd6d3cb, roughness: 0.72, metalness: 0.08 });
+      const beaconMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 2.2, roughness: 0.2 });
+      const steelCableMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35, metalness: 0.82 });
+      const railMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.45, metalness: 0.65 });
+
+      const addBeamBetween = (a: THREE.Vector3, b: THREE.Vector3, radius: number, mat: THREE.Material) => {
+        const dist = a.distanceTo(b);
+        if (dist < 0.05) return;
+        const geo = new THREE.CylinderGeometry(radius, radius, dist, 6);
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.copy(a).add(b).multiplyScalar(0.5);
+        mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+        worldGroup.add(mesh);
+      };
+
+      for (const ti of [i1, i2]) {
+        const f = frameAt(ti);
+        for (const s of [-1, 1]) {
+          const legH = pylonTop + 6.5;
+          const leg = new THREE.Mesh(new THREE.BoxGeometry(2.4, legH, 2.6), concretePylonMat);
+          const pos = ptOnBridge(ti, s, halfW + 1.0, (pylonTop - 6.5) * 0.5);
+          leg.position.copy(pos);
+          leg.rotation.y = f.ry;
+          leg.castShadow = true;
+          leg.receiveShadow = true;
+          worldGroup.add(leg);
+          // Red aviation beacon light at pylon peak
+          const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 8), beaconMat);
+          beacon.position.set(pos.x, pylonTop + 0.55, pos.z);
+          worldGroup.add(beacon);
+        }
+        // Upper & middle portal cross-beams bracing the H-pylon
+        for (const beamY of [pylonTop - 2.2, pylonTop - 11.5]) {
+          const beam = new THREE.Mesh(new THREE.BoxGeometry(halfW * 2 + 4.4, 2.0, 2.0), concretePylonMat);
+          beam.position.copy(ptOnBridge(ti, 0, 0, beamY));
+          beam.rotation.y = f.ry;
+          worldGroup.add(beam);
+        }
+      }
+
+      // Sweeping Parabolic Main Suspension Cables + Vertical Suspender Hangers + Guardrails!
+      for (const s of [-1, 1]) {
+        // Side safety guardrail + steel posts
+        for (let k = a0; k < b0; k++) {
+          const pA = ptOnBridge(k, s, halfW - 0.15, nodes[k].y + 1.15);
+          const pB = ptOnBridge(k + 1, s, halfW - 0.15, nodes[k + 1].y + 1.15);
+          addBeamBetween(pA, pB, 0.12, railMat);
+          if (k % 2 === 0) {
+            addBeamBetween(ptOnBridge(k, s, halfW - 0.15, nodes[k].y), pA, 0.1, railMat);
+          }
+        }
+        // Main span catenary cable between Pylon 1 & Pylon 2
+        const spanN = Math.max(1, i2 - i1);
+        for (let k = i1; k < i2; k++) {
+          const tA = (k - i1) / spanN;
+          const tB = (k + 1 - i1) / spanN;
+          const yA = dkb + 3.2 + (pylonTop - dkb - 3.2) * Math.pow(2 * tA - 1, 2);
+          const yB = dkb + 3.2 + (pylonTop - dkb - 3.2) * Math.pow(2 * tB - 1, 2);
+          const cA = ptOnBridge(k, s, halfW + 1.0, yA);
+          const cB = ptOnBridge(k + 1, s, halfW + 1.0, yB);
+          addBeamBetween(cA, cB, 0.24, steelCableMat);
+          if ((k - i1) % 2 === 1) {
+            addBeamBetween(cA, ptOnBridge(k, s, halfW - 0.15, nodes[k].y + 1.15), 0.08, steelCableMat);
+          }
+        }
+        // Approach cable (Start -> Pylon 1)
+        const app1 = Math.max(1, i1 - a0);
+        for (let k = a0; k < i1; k++) {
+          const tA = (k - a0) / app1;
+          const tB = (k + 1 - a0) / app1;
+          const yA = nodes[k].y + 1.8 + (pylonTop - nodes[k].y - 1.8) * tA * tA;
+          const yB = nodes[k + 1].y + 1.8 + (pylonTop - nodes[k + 1].y - 1.8) * tB * tB;
+          const cA = ptOnBridge(k, s, halfW + 1.0, yA);
+          const cB = ptOnBridge(k + 1, s, halfW + 1.0, yB);
+          addBeamBetween(cA, cB, 0.22, steelCableMat);
+          if (k % 3 === 0 && k > a0) {
+            addBeamBetween(cA, ptOnBridge(k, s, halfW - 0.15, nodes[k].y + 1.15), 0.075, steelCableMat);
+          }
+        }
+        // Exit cable (Pylon 2 -> End)
+        const app2 = Math.max(1, b0 - i2);
+        for (let k = i2; k < b0; k++) {
+          const tA = (k - i2) / app2;
+          const tB = (k + 1 - i2) / app2;
+          const yA = pylonTop - (pylonTop - nodes[b0].y - 1.8) * Math.pow(tA, 0.62);
+          const yB = pylonTop - (pylonTop - nodes[b0].y - 1.8) * Math.pow(tB, 0.62);
+          const cA = ptOnBridge(k, s, halfW + 1.0, yA);
+          const cB = ptOnBridge(k + 1, s, halfW + 1.0, yB);
+          addBeamBetween(cA, cB, 0.22, steelCableMat);
+          if (k % 3 === 0) {
+            addBeamBetween(cA, ptOnBridge(k, s, halfW - 0.15, nodes[k].y + 1.15), 0.075, steelCableMat);
+          }
+        }
+      }
+    }
+
+    // 3. SIX REALISTIC COASTAL WOODEN PIERS ("Pier 1" .. "Pier 6") + DOCKED BOATS
+    {
+      const timberDeckMat = new THREE.MeshStandardMaterial({ color: 0x8b6743, roughness: 0.86, metalness: 0.03 });
+      const timberPostMat = new THREE.MeshStandardMaterial({ color: 0x4b3522, roughness: 0.92, metalness: 0.02 });
+      const ropeMat = new THREE.MeshStandardMaterial({ color: 0xc9b38c, roughness: 0.9 });
+      const boatHullMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.42, metalness: 0.12 });
+      const boatTrimMat = new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.48, metalness: 0.18 });
+      const lanternMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 1.6 });
+
+      for (const pier of aIlhaData.piers) {
+        const ca = Math.cos(pier.angle);
+        const sa = Math.sin(pier.angle);
+        const pierW = 6.2;
+        const pierL = pier.length;
+        const cx = pier.wx + ca * (pierL * 0.5);
+        const cz = pier.wz + sa * (pierL * 0.5);
+        const yaw = -pier.angle + Math.PI * 0.5;
+
+        const grp = new THREE.Group();
+        grp.position.set(cx, pier.deckY, cz);
+        grp.rotation.y = yaw;
+
+        // Weathered timber plank deck + cross-bearers
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(pierW, 0.36, pierL), timberDeckMat);
+        deck.receiveShadow = true;
+        deck.castShadow = true;
+        grp.add(deck);
+        // Wide T-head fishing/mooring platform at end of pier
+        const tHead = new THREE.Mesh(new THREE.BoxGeometry(pierW * 1.9, 0.38, 6.2), timberDeckMat);
+        tHead.position.set(0, 0.02, pierL * 0.5 - 3.1);
+        tHead.receiveShadow = true;
+        grp.add(tHead);
+
+        // Heavy timber pilings driven down into the seabed + wooden mooring bollards & lanterns
+        for (let zOff = -pierL * 0.46; zOff <= pierL * 0.48; zOff += 5.4) {
+          for (const sx of [-1, 1]) {
+            const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 6.8, 7), timberPostMat);
+            piling.position.set(sx * (pierW * 0.45), -2.2, zOff);
+            grp.add(piling);
+          }
+        }
+        // Lantern posts at pier entrance & end
+        for (const zOff of [-pierL * 0.42, pierL * 0.44]) {
+          const lp = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 3.1, 6), timberPostMat);
+          lp.position.set(pierW * 0.42, 1.55, zOff);
+          grp.add(lp);
+          const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), lanternMat);
+          bulb.position.set(pierW * 0.42, 3.2, zOff);
+          grp.add(bulb);
+        }
+        // Side guard rope rail along outer half
+        for (const sx of [-1, 1]) {
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, pierL - 4), ropeMat);
+          rail.position.set(sx * (pierW * 0.45), 1.05, 0);
+          grp.add(rail);
+        }
+
+        // Moored realistic multi-part coastal boat docked right alongside the pier!
+        const boat = new THREE.Group();
+        boat.position.set(pierW * 0.5 + 2.3, -pier.deckY + WATER_LEVEL + 0.32, pierL * 0.22);
+        const hull = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.82, 6.4), boatHullMat);
+        boat.add(hull);
+        const bow = new THREE.Mesh(new THREE.ConeGeometry(1.45, 2.2, 4), boatHullMat);
+        bow.rotation.x = Math.PI * 0.5;
+        bow.rotation.y = Math.PI * 0.25;
+        bow.scale.set(0.85, 1.0, 0.48);
+        bow.position.set(0, 0.05, 4.1);
+        boat.add(bow);
+        const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.25, 2.1), boatTrimMat);
+        cabin.position.set(0, 0.92, -0.5);
+        boat.add(cabin);
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.14, 2.4), boatHullMat);
+        roof.position.set(0, 1.62, -0.5);
+        boat.add(roof);
+        grp.add(boat);
+
+        worldGroup.add(grp);
+
+        // Register 100% walkable oriented roof deck + shore approach ramp so players can run to the end of EVERY pier!
+        const obPier = makeOriented(cx, cz, yaw, pierW * 0.5 + 0.4, pierL * 0.5 + 0.5);
+        const [px1, pz1, px2, pz2] = orientedBounds(obPier);
+        roofs.push({ x1: px1, z1: pz1, x2: px2, z2: pz2, topY: pier.deckY + 0.2, minY: -0.5, oriented: obPier });
+        const tcx = pier.wx + ca * (pierL - 3.1);
+        const tcz = pier.wz + sa * (pierL - 3.1);
+        const obHead = makeOriented(tcx, tcz, yaw, pierW * 0.98, 3.4);
+        const [hx1, hz1, hx2, hz2] = orientedBounds(obHead);
+        roofs.push({ x1: hx1, z1: hz1, x2: hx2, z2: hz2, topY: pier.deckY + 0.22, minY: -0.5, oriented: obHead });
+
+        // Tactical supply loot right on the pier head!
+        lajeLootSpots.push([tcx, pier.deckY + 0.26, tcz]);
+      }
+    }
+
+    // 4. THREE AUTHENTIC BRAZILIAN FAVELAS (Bairro Alto, Serra & Porto)
+    for (const fav of aIlhaData.favelas) {
+      buildFavela(fav.x, fav.z, fav.spread, fav.y);
+    }
+
+    // 5. ALL ARCHITECTURAL LANDMARKS & STRUCTURES ACROSS ALL 4 SECTORS
+    {
+      const craneYellowMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.42, metalness: 0.58 });
+      const craneDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.52, metalness: 0.65 });
+      const siloMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.36, metalness: 0.52 });
+      const lhWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65, metalness: 0.05 });
+      const lhRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.58, metalness: 0.08 });
+      const lhGlowMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfbbf24, emissiveIntensity: 2.6, roughness: 0.15 });
+
+      for (const lot of aIlhaData.lots) {
+        if (lot.kind === 'house') {
+          buildHouse(lot.x, lot.z, lot.colorHex, lot.y, false, Boolean(lot.twoStory));
+        } else if (lot.kind === 'tower') {
+          buildTower(lot.x, lot.z, lot.w, lot.d, lot.h, lot.y, true);
+        } else if (lot.kind === 'warehouse') {
+          buildWarehouse(lot.x, lot.z, lot.w, lot.d, lot.h, lot.colorHex, 0xd4dbe4, lot.y, true);
+        } else if (lot.kind === 'hospital') {
+          buildHospitalCentral(lot.x, lot.z, lot.y, true);
+        } else if (lot.kind === 'container') {
+          // Realistic stacked Shipping Containers in Porto Industrial (walkable tops + cover!)
+          const stackTwo = Math.random() < 0.38;
+          const cw = lot.rotY % Math.PI === 0 ? lot.w : lot.d;
+          const cd = lot.rotY % Math.PI === 0 ? lot.d : lot.w;
+          const ch = lot.h;
+          const baseY = lot.y;
+          addBox('iron', cw, ch, cd, lot.x, baseY + ch * 0.5, lot.z, lot.colorHex);
+          addBox('iron', cw + 0.12, 0.22, cd + 0.12, lot.x, baseY + ch + 0.08, lot.z, 0x334155);
+          const totalH = stackTwo ? ch * 2 : ch;
+          if (stackTwo) {
+            const topCol = [0x1d4ed8, 0xd97706, 0xb91c1c, 0x15803d][((lot.x + lot.z) | 0) & 3];
+            addBox('iron', cw, ch, cd, lot.x, baseY + ch * 1.5, lot.z, topCol);
+          }
+          colliders.push([lot.x - cw * 0.5, lot.z - cd * 0.5, lot.x + cw * 0.5, lot.z + cd * 0.5, baseY + totalH]);
+          roofs.push({
+            x1: lot.x - cw * 0.5,
+            z1: lot.z - cd * 0.5,
+            x2: lot.x + cw * 0.5,
+            z2: lot.z + cd * 0.5,
+            topY: baseY + totalH + 0.1,
+            minY: baseY + totalH - 0.8,
+          });
+          lajeLootSpots.push([lot.x, baseY + totalH + 0.16, lot.z]);
+        } else if (lot.kind === 'crane') {
+          // Multi-part Industrial Harbor Gantry Crane (Guindaste Portuário)
+          const cg = new THREE.Group();
+          cg.position.set(lot.x, lot.y, lot.z);
+          cg.rotation.y = lot.rotY;
+          for (const sx of [-2.4, 2.4]) {
+            for (const sz of [-2.4, 2.4]) {
+              const leg = new THREE.Mesh(new THREE.BoxGeometry(0.55, 8.5, 0.55), craneDarkMat);
+              leg.position.set(sx, 4.25, sz);
+              cg.add(leg);
+            }
+          }
+          const deck = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.65, 5.8), craneDarkMat);
+          deck.position.y = 8.6;
+          cg.add(deck);
+          const mast = new THREE.Mesh(new THREE.BoxGeometry(1.9, 13.5, 1.9), craneYellowMat);
+          mast.position.y = 15.4;
+          mast.castShadow = true;
+          cg.add(mast);
+          const cab = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.4, 3.0), craneYellowMat);
+          cab.position.set(0, 17.5, 1.8);
+          cg.add(cab);
+          const boom = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 22.0), craneYellowMat);
+          boom.position.set(0, 21.8, 6.2);
+          boom.castShadow = true;
+          cg.add(boom);
+          const counterWt = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.0, 3.2), craneDarkMat);
+          counterWt.position.set(0, 21.4, -4.6);
+          cg.add(counterWt);
+          const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 11.0, 5), craneDarkMat);
+          cable.position.set(0, 16.0, 14.5);
+          cg.add(cable);
+          worldGroup.add(cg);
+          colliders.push([lot.x - 2.8, lot.z - 2.8, lot.x + 2.8, lot.z + 2.8, lot.y + 8.8]);
+        } else if (lot.kind === 'silo') {
+          // Industrial Refinery Silo Tank + Dome Cap
+          const sg = new THREE.Group();
+          sg.position.set(lot.x, lot.y, lot.z);
+          const body = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.5, 9.6, 18), siloMat);
+          body.position.y = 4.8;
+          body.castShadow = true;
+          body.receiveShadow = true;
+          sg.add(body);
+          const dome = new THREE.Mesh(new THREE.SphereGeometry(3.4, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), craneDarkMat);
+          dome.position.y = 9.6;
+          sg.add(dome);
+          const band = new THREE.Mesh(new THREE.CylinderGeometry(3.52, 3.52, 0.8, 18), lhRedMat);
+          band.position.y = 7.4;
+          sg.add(band);
+          worldGroup.add(sg);
+          colliders.push([lot.x - 3.6, lot.z - 3.6, lot.x + 3.6, lot.z + 3.6, lot.y + 10.5]);
+        } else if (lot.kind === 'lighthouse') {
+          // Iconic 32m Red & White Coastal Lighthouse ("Farol Coral") on Parte 4 · Ilha da Ponte!
+          const lg = new THREE.Group();
+          lg.position.set(lot.x, lot.y, lot.z);
+          const base = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 5.4, 3.2, 12), lhWhiteMat);
+          base.position.y = 1.6;
+          lg.add(base);
+          const bandColors = [lhWhiteMat, lhRedMat, lhWhiteMat, lhRedMat, lhWhiteMat, lhRedMat];
+          for (let bi = 0; bi < bandColors.length; bi++) {
+            const rBot = 4.2 - bi * 0.34;
+            const rTop = 4.2 - (bi + 1) * 0.34;
+            const seg = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, 4.1, 16), bandColors[bi]);
+            seg.position.y = 3.2 + bi * 4.1 + 2.05;
+            seg.castShadow = true;
+            lg.add(seg);
+          }
+          const gallery = new THREE.Mesh(new THREE.CylinderGeometry(2.9, 2.6, 0.7, 16), craneDarkMat);
+          gallery.position.y = 28.1;
+          lg.add(gallery);
+          const lantern = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.75, 2.8, 14), lhGlowMat);
+          lantern.position.y = 29.8;
+          lg.add(lantern);
+          const cap = new THREE.Mesh(new THREE.ConeGeometry(2.25, 2.2, 14), lhRedMat);
+          cap.position.y = 32.3;
+          lg.add(cap);
+          worldGroup.add(lg);
+          colliders.push([lot.x - 4.8, lot.z - 4.8, lot.x + 4.8, lot.z + 4.8, lot.y + 32]);
+        }
+      }
+
+      // Helipad Concrete Circles + Yellow "H" Markings for Helicopter Spawns (Cidade, Porto & Ilha da Ponte)
+      for (const [hx, hz] of aIlhaData.helipads) {
+        const hy = groundHeight(hx, hz);
+        const padGeo = new THREE.CylinderGeometry(8.2, 8.6, 0.34, 24);
+        pushGeom('cement', padGeo, hx, hy + 0.14, hz, 0x334155);
+        addBox('iron', 1.1, 0.12, 6.2, hx - 2.2, hy + 0.34, hz, 0xfbbf24);
+        addBox('iron', 1.1, 0.12, 6.2, hx + 2.2, hy + 0.34, hz, 0xfbbf24);
+        addBox('iron', 4.4, 0.12, 1.1, hx, hy + 0.34, hz, 0xfbbf24);
+      }
+    }
+
+    // 6. RICH MULTI-BIOME VEGETATION (Dense Serra Pines, Broadleaf Woods, Coastal Coconut Palms, Rocks & Grass)
+    // Pine & Broadleaf forests concentrated organically in Parte 2 · Floresta e Serra & rural hillsides
+    for (let i = 0, fn = 0; i < 6500 && fn < 980; i++) {
+      const x = rnd(-H + 22, H - 22);
+      const z = rnd(-H + 22, H - 22);
+      const gy = groundHeight(x, z);
+      if (gy < 1.35 || gy > 24.5) continue;
+      if (!isFreeGround(x, z, 3.0)) continue;
+      const sec = aIlhaData.getSectorAt(x, z);
+      const moist = aIlhaData.getMoisture(x, z);
+      // Natural density: dense forest in Sector 1 (Floresta e Serra), light shade trees in Cidade/Porto/Ilha da Ponte
+      const chance = sec === 1 ? 0.85 : sec === 3 ? 0.28 : moist > 0.52 ? 0.42 : 0.14;
+      if (Math.random() > chance) continue;
+      fn++;
+      const s2 = rnd(0.95, 1.72);
+      const ry = rnd(0, 6.28);
+      colliders.push([x - 0.5, z - 0.5, x + 0.5, z + 0.5, gy + 4.5]);
+      TL.t.push([x, 1.65 * s2, z, s2, s2 * 1.1, s2, ry, hc(rnd(24, 34), 0.36, rnd(0.36, 0.52))]);
+      treePositions.push([x, gy + 1.65 * s2, z]);
+      const isPine = sec === 1 || gy > 10.5 || fn % 3 === 0;
+      if (isPine) {
+        const ph = rnd(106, 138);
+        TL.p1.push([x, 3.6 * s2, z, s2, s2, s2, ry, hc(ph, 0.44, rnd(0.34, 0.48))]);
+        TL.p2.push([x, 5.2 * s2, z, s2, s2, s2, ry + 0.5, hc(ph + 3, 0.46, rnd(0.38, 0.52))]);
+        TL.p3.push([x, 6.7 * s2, z, s2, s2, s2, ry + 1.0, hc(ph + 5, 0.46, rnd(0.42, 0.58))]);
+        TL.p4.push([x, 7.9 * s2, z, s2, s2, s2, ry + 1.5, hc(ph + 8, 0.48, rnd(0.48, 0.64))]);
+      } else {
+        const gh2 = rnd(94, 132);
+        TL.b1.push([x, 4.8 * s2, z, s2 * 1.14, s2, s2 * 1.14, ry, hc(gh2, 0.52, rnd(0.56, 0.78))]);
+        TL.b2.push([x + 0.72 * s2, 6.5 * s2, z - 0.42 * s2, s2 * 0.94, s2 * 0.92, s2 * 0.94, ry + 1.15, hc(gh2 + 4, 0.5, rnd(0.64, 0.86))]);
+      }
+      if (fn % 5 === 0) {
+        bushes.push({ x: x + 2.1, z: z - 1.4 });
+        TL.bu.push([x + 2.1, 0.9, z - 1.4, 1.24, 1.02, 1.24, rnd(0, 6), hc(rnd(94, 132), 0.48, rnd(0.54, 0.76))]);
+      }
+    }
+
+    // Coastal Coconut Palms lining all golden sandy beaches (0.4m .. 2.3m elevation) & Parte 4 · Ilha da Ponte!
+    for (let i = 0, pn = 0; i < 4200 && pn < 240; i++) {
+      const x = rnd(-H + 18, H - 18);
+      const z = rnd(-H + 18, H - 18);
+      const gy = groundHeight(x, z);
+      if (gy < 0.42 || gy > 2.45) continue;
+      if (!isFreeGround(x, z, 2.8)) continue;
+      pn++;
+      const s2 = rnd(0.88, 1.42);
+      const ry = rnd(0, 6.28);
+      colliders.push([x - 0.42, z - 0.42, x + 0.42, z + 0.42, gy + 4.3]);
+      PL.t.push([x, 3.2 * s2, z, s2, s2, s2, ry, hc(rnd(28, 38), 0.32, rnd(0.60, 0.78))]);
+    }
+
+    // Scenic Serra Alta & Coastal Granite Boulders
+    for (let i = 0, rn = 0; i < 600 && rn < 135; i++) {
+      const rx = rnd(-H + 20, H - 20);
+      const rz = rnd(-H + 20, H - 20);
+      const gy = groundHeight(rx, rz);
+      if (gy < 0.25) continue;
+      if (!isFreeGround(rx, rz, 2.6)) continue;
+      rn++;
+      const k = rnd(0.8, 2.5);
+      TL.ro.push([rx, 0.36 * k, rz, k * 1.22, k * 0.8, k, rnd(0, 6), gy > 13 ? 0x6b7280 : 0x818a91]);
+    }
+
+    // Tactical Concealment Bushes across open meadows
+    for (let i = 0, bn = 0; i < 1200 && bn < 190; i++) {
+      const x = rnd(-H + 24, H - 24);
+      const z = rnd(-H + 24, H - 24);
+      const gy = groundHeight(x, z);
+      if (gy < 1.1 || !isFreeGround(x, z, 3.2)) continue;
+      bn++;
+      bushes.push({ x, z });
+      for (const o of [[0, 0], [1.0, 0.5], [-0.85, 0.65]]) {
+        TL.bu.push([x + o[0], 0.88, z + o[1], 1.15, 0.92, 1.15, rnd(0, 6), hc(rnd(94, 130), 0.48, rnd(0.60, 0.82))]);
+      }
+    }
+
+    buildSpatialIndex();
+
+    // Quadtree-culled Wind-Animated Tall Grass & Meadow Understory (strictly on dry grassy land!)
+    for (let i = 0, n = 0; i < 20000 && n < 5600; i++) {
+      const x = rnd(-H + 18, H - 18);
+      const z = rnd(-H + 18, H - 18);
+      const gy = groundHeight(x, z);
+      if (gy < 1.35 || gy > 19.5) continue;
+      if (aIlhaData.isOnRoadMask(x, z) || pointBlocked(x, gy + 0.5, z, 0.6)) continue;
+      n++;
+      const k = rnd(0.86, 1.65);
+      const isDryTuft = n % 5 === 0;
+      GR2.push([
+        x,
+        0,
+        z,
+        k,
+        k * rnd(0.9, 1.44),
+        k,
+        rnd(0, 6.28),
+        isDryTuft ? hc(rnd(44, 62), rnd(0.26, 0.40), rnd(0.58, 0.78)) : hc(rnd(68, 102), rnd(0.28, 0.44), rnd(0.46, 0.72)),
+      ]);
+      if (SHRUB.length < 2200 && n % 2 === 0) {
+        const sk = rnd(0.92, 1.75);
+        SHRUB.push([x + rnd(-0.6, 0.6), 0, z + rnd(-0.6, 0.6), sk, sk * rnd(0.9, 1.4), sk, rnd(0, 6.28), hc(rnd(70, 104), 0.3, rnd(0.42, 0.66))]);
+      }
+      if (n % 16 === 0) FN.push([x, 0.14, z, rnd(0.85, 1.5), 0.52, rnd(0.85, 1.5), rnd(0, 6), hc(rnd(78, 108), 0.36, rnd(0.22, 0.34))]);
+      if (n % 28 === 0) FW.push([x + 0.3, 0.42 * k, z, k * 0.82, k * 0.82, k * 0.82, 0, [0xe8dc96, 0xd9a87a, 0xe8e2d5, 0xd4c898][n % 4]]);
+    }
   } else {
     buildSpatialIndex();
   }
@@ -6609,12 +7276,34 @@ export function buildWorld(
             ['jp_nr_porto', 22, 392, 0.12, -0.99, 30, 21.0, 'Catapulta Porto Sul → Cidade'],
             ['jp_nr_delegacia', 198, 134, -0.76, -0.65, 29, 20.5, 'Catapulta Delegacia → Centro'],
           ]
-        : [
-            ['jp_tr_oeste', -138, -14, 0.98, 0.16, 31, 21.5, 'Catapulta Vila Oeste → Leste'],
-            ['jp_tr_leste', 138, 22, -0.98, -0.18, 31, 21.5, 'Catapulta Vila Leste → Oeste'],
-            ['jp_tr_porto_w', -182, 208, 0.88, -0.47, 30, 21.0, 'Catapulta Porto Oeste → Ponte'],
-            ['jp_tr_norte', -28, -162, 0.86, 0.51, 30, 21.0, 'Catapulta Ponte Norte → Rio'],
-          ];
+        : isAIlha && aIlhaData
+          ? (() => {
+              const jps: Array<[string, number, number, number, number, number, number, string]> = [];
+              const picks = aIlhaData.pois.filter((p) => p.major).slice(0, 5);
+              picks.forEach((p, idx) => {
+                const target = picks[(idx + 1) % picks.length];
+                const dx = target.wx - p.wx;
+                const dz = target.wz - p.wz;
+                const d = Math.hypot(dx, dz) || 1;
+                jps.push([
+                  `jp_ilha_${idx}`,
+                  p.wx + (dx / d) * 18,
+                  p.wz + (dz / d) * 18,
+                  dx / d,
+                  dz / d,
+                  31,
+                  22.0,
+                  `Catapulta ${p.name} → ${target.name}`,
+                ]);
+              });
+              return jps;
+            })()
+          : [
+              ['jp_tr_oeste', -138, -14, 0.98, 0.16, 31, 21.5, 'Catapulta Vila Oeste → Leste'],
+              ['jp_tr_leste', 138, 22, -0.98, -0.18, 31, 21.5, 'Catapulta Vila Leste → Oeste'],
+              ['jp_tr_porto_w', -182, 208, 0.88, -0.47, 30, 21.0, 'Catapulta Porto Oeste → Ponte'],
+              ['jp_tr_norte', -28, -162, 0.86, 0.51, 30, 21.0, 'Catapulta Ponte Norte → Rio'],
+            ];
 
     const jpBaseGeo = new THREE.CylinderGeometry(1.85, 2.25, 0.34, 16);
     const jpRingGeo = new THREE.TorusGeometry(1.58, 0.11, 8, 24);
@@ -6697,12 +7386,17 @@ export function buildWorld(
             ['vm_nr_porto', 28, 412, 3.0, 'Porto Sul'],
             ['vm_nr_vila', 352, -18, -1.5, 'Vila Leste'],
           ]
-        : [
-            ['vm_tr_oeste', -164, -18, 1.2, 'Vila Oeste'],
-            ['vm_tr_leste', 164, 18, -1.2, 'Vila Leste'],
-            ['vm_tr_porto_w', -204, 212, 0.6, 'Porto Oeste'],
-            ['vm_tr_porto_e', 204, 218, -0.6, 'Porto Leste'],
-          ];
+        : isAIlha && aIlhaData
+          ? aIlhaData.pois
+              .filter((p) => p.major)
+              .slice(0, 6)
+              .map((p, idx) => [`vm_ilha_${idx}`, p.wx + 12, p.wz - 10, idx * 0.9, p.name] as [string, number, number, number, string])
+          : [
+              ['vm_tr_oeste', -164, -18, 1.2, 'Vila Oeste'],
+              ['vm_tr_leste', 164, 18, -1.2, 'Vila Leste'],
+              ['vm_tr_porto_w', -204, 212, 0.6, 'Porto Oeste'],
+              ['vm_tr_porto_e', 204, 218, -0.6, 'Porto Leste'],
+            ];
 
     const vmBodyGeo = new THREE.BoxGeometry(1.42, 2.35, 1.05);
     const vmScreenGeo = new THREE.PlaneGeometry(0.96, 1.18);
@@ -7867,6 +8561,7 @@ void main(){
   return {
     mapId,
     halfSize: H,
+    aIlhaData,
     worldGroup,
     pois,
     roadSegments,

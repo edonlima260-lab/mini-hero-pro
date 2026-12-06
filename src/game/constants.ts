@@ -1566,6 +1566,27 @@ export const VENDING_SHOP_ITEMS: VendingShopItemHud[] = [
     cost: 320,
     accent: '#facc15',
   },
+  {
+    id: 'revive_squad',
+    name: 'Cartão Reviver Esquadrão',
+    detail: 'Reanima aliados abatidos com salto de paraquedas',
+    cost: 300,
+    accent: '#22c55e',
+  },
+  {
+    id: 'custom_drop',
+    name: 'Drop Personalizado EDON',
+    detail: 'Chama um Drop Tático exclusivo na sua posição',
+    cost: 340,
+    accent: '#06b6d4',
+  },
+  {
+    id: 'bounty_contract',
+    name: 'Contrato Caçador (+450)',
+    detail: 'Marca o rival mais próximo no radar por 50s',
+    cost: 100,
+    accent: '#ef4444',
+  },
 ];
 
 // Loja — Heróis 3D GLB + Arsenal Evolutivo HDR + Skins Realistas + 13 Paraquedas Reais

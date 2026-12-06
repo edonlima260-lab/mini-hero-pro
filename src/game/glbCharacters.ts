@@ -1591,7 +1591,13 @@ export function attachGlbHeroController(
     return copy;
   };
 
-  // Configure per-instance shadow & frustum flags (only local/lobby heroes pay SkinnedMesh shadow-map pass!)
+  // Configure per-instance shadow & frustum flags + collect 2027 facial blink morphs & secondary cloth/gear sway nodes once
+  const blinkTargets: Array<{ mesh: THREE.Mesh; idx: number }> = [];
+  const gearSwayNodes: Array<{ node: THREE.Object3D; baseRx: number; baseRz: number }> = [];
+  const blinkPhaseOffset = Math.random() * 6.28;
+  let gearSwayX = 0;
+  let gearSwayZ = 0;
+
   cloned.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (mesh.isMesh || (mesh as THREE.SkinnedMesh).isSkinnedMesh) {
@@ -1603,6 +1609,21 @@ export function attachGlbHeroController(
           ? mesh.material.map(applyTintToMat)
           : applyTintToMat(mesh.material);
       }
+      if (mesh.morphTargetDictionary && mesh.morphTargetInfluences) {
+        for (const [mName, mIdx] of Object.entries(mesh.morphTargetDictionary)) {
+          if (/blink|eye.?close|eyelid/i.test(mName)) {
+            blinkTargets.push({ mesh, idx: mIdx });
+          }
+        }
+      }
+    }
+    if (
+      obj !== cloned &&
+      !(obj as THREE.SkinnedMesh).isSkinnedMesh &&
+      obj.name &&
+      /backpack|cape|cloak|scarf|ponytail|braid|strap|pouch|charm|antenna|satchel/i.test(obj.name)
+    ) {
+      gearSwayNodes.push({ node: obj, baseRx: obj.rotation.x, baseRz: obj.rotation.z });
     }
   });
 
@@ -3465,9 +3486,40 @@ export function attachGlbHeroController(
       chestBone.rotation.z += curChestZ;
     }
     if (headBone) {
-      headBone.rotation.x += curHeadX;
-      headBone.rotation.y += curHeadY;
+      const microLookY = state.inLobby ? Math.sin(tClock * 1.15 + blinkPhaseOffset) * 0.032 : 0;
+      const microLookX = state.inLobby ? Math.cos(tClock * 0.85 + blinkPhaseOffset) * 0.018 : 0;
+      headBone.rotation.x += curHeadX + microLookX;
+      headBone.rotation.y += curHeadY + microLookY;
       headBone.rotation.z += curHeadZ;
+    }
+
+    // 2027 Natural Eye-Blink Morph Cadence (zero-GC, organic 3.8s-5.2s interval)
+    if (blinkTargets.length > 0) {
+      const blinkCycle = (tClock + blinkPhaseOffset) % 4.4;
+      const blinkVal =
+        blinkCycle > 4.22 ? Math.sin(((blinkCycle - 4.22) / 0.18) * Math.PI) : 0;
+      for (let bi = 0; bi < blinkTargets.length; bi++) {
+        const bt = blinkTargets[bi];
+        if (bt.mesh.morphTargetInfluences) {
+          bt.mesh.morphTargetInfluences[bt.idx] = blinkVal;
+        }
+      }
+    }
+
+    // 2027 Secondary Cloth, Backpack & Accessory Spring Sway
+    if (gearSwayNodes.length > 0) {
+      const targetSwayX =
+        (state.moving ? (state.sprint ? 0.16 : 0.08) + Math.abs(Math.sin(walkCycleTime)) * 0.08 : 0) +
+        (state.air ? Math.max(-0.22, Math.min(0.28, -(state.vy ?? 0) * 0.025)) : 0) +
+        sqWave * 0.14;
+      const targetSwayZ = state.moving ? Math.sin(walkCycleTime) * (state.sprint ? 0.09 : 0.045) : Math.sin(tClock * 1.6) * 0.015;
+      gearSwayX = THREE.MathUtils.damp(gearSwayX, targetSwayX, 12, dt);
+      gearSwayZ = THREE.MathUtils.damp(gearSwayZ, targetSwayZ, 12, dt);
+      for (let gi = 0; gi < gearSwayNodes.length; gi++) {
+        const gn = gearSwayNodes[gi];
+        gn.node.rotation.x = gn.baseRx + gearSwayX;
+        gn.node.rotation.z = gn.baseRz + gearSwayZ;
+      }
     }
 
     if (!showWeapon) {

@@ -807,11 +807,48 @@ export interface ClashHudState {
 }
 
 export interface VendingShopItemHud {
-  id: 'vest3' | 'medkit2' | 'gloo3' | 'ammo_pack' | 'frags2' | 'uav_drone' | 'adrenaline' | 'awm_drop';
+  id:
+    | 'vest3'
+    | 'medkit2'
+    | 'gloo3'
+    | 'ammo_pack'
+    | 'frags2'
+    | 'uav_drone'
+    | 'adrenaline'
+    | 'awm_drop'
+    | 'revive_squad'
+    | 'custom_drop'
+    | 'bounty_contract';
   name: string;
   detail: string;
   cost: number;
   accent: string;
+}
+
+export interface WorldEventHud {
+  active: boolean;
+  kind: 'satellite' | 'convoy' | 'storm_surge';
+  title: string;
+  subtitle: string;
+  x: number;
+  z: number;
+  distM: number;
+  bearingDeg: number;
+  timeLeftSec: number;
+  hpPct?: number;
+  collected?: boolean;
+}
+
+export interface TacticalContractHud {
+  active: boolean;
+  kind: 'bounty' | 'supply_run';
+  title: string;
+  targetName: string;
+  distM: number;
+  timeLeftSec: number;
+  rewardTokens: number;
+  x: number;
+  z: number;
 }
 
 export interface NearbyThreatCue {
@@ -977,6 +1014,11 @@ export interface HudSnapshot {
   vendingLocationName?: string;
   jumpPadFlying?: boolean;
   prematch?: PrematchHudState | null;
+  worldEvent?: WorldEventHud | null;
+  tacticalContract?: TacticalContractHud | null;
+  tacticalReloadActive?: boolean;
+  vehicleLeanOut?: boolean;
+  killcamReplayActive?: boolean;
 }
 
 export interface PrematchHudState {

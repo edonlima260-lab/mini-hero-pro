@@ -2617,8 +2617,20 @@ export default function App() {
       toggleClashShop: () => engineRef.current?.toggleClashShop(),
       buyClashItem: (itemId: string) => engineRef.current?.buyClashItem(itemId),
       skipClashBuy: () => engineRef.current?.skipClashBuyPhase(),
-      buyVendingItem: (itemId: 'vest3' | 'medkit2' | 'gloo3' | 'ammo_pack' | 'frags2' | 'uav_drone' | 'adrenaline' | 'awm_drop') =>
-        engineRef.current?.buyVendingItem(itemId),
+      buyVendingItem: (
+        itemId:
+          | 'vest3'
+          | 'medkit2'
+          | 'gloo3'
+          | 'ammo_pack'
+          | 'frags2'
+          | 'uav_drone'
+          | 'adrenaline'
+          | 'awm_drop'
+          | 'revive_squad'
+          | 'custom_drop'
+          | 'bounty_contract',
+      ) => engineRef.current?.buyVendingItem(itemId),
       closeVending: () => engineRef.current?.closeVendingMachine(),
       toggleSprint: () => engineRef.current?.toggleSprint(),
       peek: (dir: -1 | 0 | 1) => engineRef.current?.setPeek(dir),
@@ -2649,6 +2661,7 @@ export default function App() {
       captureLobbyPhoto: () => engineRef.current?.captureLobbyPhotoDataUrl() ?? null,
       skipPrematchWait: () => engineRef.current?.skipPrematchWait(),
       completePrematchBoarding: () => engineRef.current?.completePrematchBoarding(),
+      replayKillcam: () => engineRef.current?.replayKillcam(),
     }),
     [],
   );
@@ -3061,6 +3074,7 @@ export default function App() {
             onBuyVendingItem={engineActions.buyVendingItem}
             onCloseVending={engineActions.closeVending}
             onSkipPrematchWait={engineActions.skipPrematchWait}
+            onReplayKillcam={engineActions.replayKillcam}
           />
         </HudErrorBoundary>
       )}

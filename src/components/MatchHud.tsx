@@ -225,6 +225,7 @@ interface MatchHudProps {
   onBuyVendingItem?: (itemId: VendingShopItemHud['id']) => boolean | void;
   onCloseVending?: () => void;
   onSkipPrematchWait?: () => void;
+  onReplayKillcam?: () => void;
 }
 
 export const MatchHud: React.FC<MatchHudProps> = React.memo(({
@@ -303,6 +304,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
   onBuyVendingItem,
   onCloseVending,
   onSkipPrematchWait,
+  onReplayKillcam,
 }) => {
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const teammateOverlayRef = useRef<HTMLDivElement | null>(null);
@@ -1157,8 +1159,8 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
         </div>
       )}
 
-      {/* Dynamic Custom Center Crosshair + Hitmarker (hidden inside cars/motos and during Pre-Match Lobby) */}
-      {!isPrematch && !isSpectating && !hud.scoped && !(hud.ads && hud.scopeVariant >= 1 && hud.scopeVariant <= 3) && !hud.paused && !hud.droneActive && (!hud.inVehicle || hud.vehicleType === 'heli') && (
+      {/* Dynamic Custom Center Crosshair + Hitmarker (shown on foot, in helicopter, or during vehicle Drive-By lean-out) */}
+      {!isPrematch && !isSpectating && !hud.scoped && !(hud.ads && hud.scopeVariant >= 1 && hud.scopeVariant <= 3) && !hud.paused && !hud.droneActive && (!hud.inVehicle || hud.vehicleType === 'heli' || Boolean(hud.vehicleLeanOut)) && (
         <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none">
           {renderCustomCrosshair()}
         </div>
@@ -4361,11 +4363,88 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
         </div>
       )}
 
+      {/* 2027 Dynamic World Event & Tactical Contract Tracker (Clean, zero-blur solid dark surface) */}
+      {!hud.paused && !isSpectating && !hud.prematch?.active && (hud.worldEvent?.active || hud.tacticalContract?.active) && (
+        <div className="fixed top-[86px] left-3 z-[26] pointer-events-none flex flex-col gap-2 max-w-[260px]">
+          {hud.worldEvent?.active && (
+            <div className="rounded-xl border border-sky-400/35 bg-[#071120]/92 px-3 py-2 shadow-lg">
+              <div className="flex items-center justify-between gap-2 text-[10px] font-bold tracking-wide text-sky-300">
+                <span className="truncate">{hud.worldEvent.title}</span>
+                <span className="font-mono tabular-nums text-white/90 shrink-0">{hud.worldEvent.timeLeftSec}s</span>
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-300 leading-tight">{hud.worldEvent.subtitle}</div>
+              {hud.worldEvent.kind !== 'storm_surge' && (
+                <div className="mt-1.5 flex items-center gap-2 text-[10px] font-mono tabular-nums text-slate-400">
+                  <span>{hud.worldEvent.distM}m</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{hud.worldEvent.bearingDeg}°</span>
+                  {typeof hud.worldEvent.hpPct === 'number' && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-amber-300 font-bold">HP {hud.worldEvent.hpPct}%</span>
+                    </>
+                  )}
+                </div>
+              )}
+              {typeof hud.worldEvent.hpPct === 'number' && (
+                <div className="mt-1.5 h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full bg-amber-400 transition-transform duration-150"
+                    style={{ width: `${Math.max(0, Math.min(100, hud.worldEvent.hpPct))}%` }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {hud.tacticalContract?.active && (
+            <div className="rounded-xl border border-rose-500/45 bg-[#180a10]/92 px-3 py-2 shadow-lg">
+              <div className="flex items-center justify-between gap-2 text-[10px] font-bold tracking-wide text-rose-300">
+                <span className="truncate">{hud.tacticalContract.title}</span>
+                <span className="font-mono tabular-nums text-white shrink-0">{hud.tacticalContract.timeLeftSec}s</span>
+              </div>
+              <div className="mt-0.5 text-xs font-bold text-white truncate">{hud.tacticalContract.targetName}</div>
+              <div className="mt-1 flex items-center gap-2 text-[10px] font-mono tabular-nums text-slate-300">
+                <span>Alvo a {hud.tacticalContract.distM}m</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-amber-300 font-bold">+{hud.tacticalContract.rewardTokens} Moedas</span>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 2027 Tactical Reload (+1) & Drive-By Lean-Out Subtle Action Feedback */}
+      {!hud.paused && !isSpectating && (hud.tacticalReloadActive || hud.vehicleLeanOut) && (
+        <div className="fixed bottom-32 left-1/2 -translate-x-1/2 z-[26] pointer-events-none flex items-center gap-3 rounded-lg border border-white/15 bg-[#08101c]/90 px-3 py-1 text-[11px] font-semibold text-slate-100">
+          {hud.tacticalReloadActive && (
+            <span className="text-emerald-300 whitespace-nowrap">Recarga Tática Rápida · +1 na Câmara</span>
+          )}
+          {hud.vehicleLeanOut && (
+            <span className="text-amber-300 whitespace-nowrap">Combate pela Janela Ativo</span>
+          )}
+        </div>
+      )}
+
       {/* Instant Killcam Recap Card (Shown on Elimination / Spectator Mode) */}
       {isSpectating && hud.killcam && (
-        <div className="fixed top-16 right-4 z-[36] pointer-events-none w-72 max-w-[88vw] rounded-xl border border-rose-500/50 bg-slate-950/92 p-3.5 shadow-2xl">
-          <div className="text-[10px] font-black uppercase tracking-widest text-rose-400 mb-1">
-            RECAP DA ELIMINAÇÃO · KILLCAM
+        <div
+          data-hud-interactive="true"
+          className="fixed top-16 right-4 z-[36] pointer-events-auto w-72 max-w-[88vw] rounded-xl border border-rose-500/50 bg-slate-950/95 p-3.5 shadow-2xl"
+        >
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <span className="text-[10px] font-black uppercase tracking-widest text-rose-400">
+              {hud.killcamReplayActive ? 'KILLCAM 3D ATIVA' : 'RECAP DA ELIMINAÇÃO'}
+            </span>
+            {onReplayKillcam && (
+              <button
+                type="button"
+                onClick={() => onReplayKillcam()}
+                className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold transition-colors whitespace-nowrap"
+              >
+                Rever Killcam
+              </button>
+            )}
           </div>
           <div className="text-sm font-black text-white flex items-center justify-between gap-2">
             <span className="truncate">{hud.killcam.killerNick}</span>

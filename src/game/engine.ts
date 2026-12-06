@@ -128,6 +128,7 @@ import { ProximityVoiceManager } from './voice';
 import { getEmoteDef } from './emotes';
 import { CombatUpgradesManager, computeFlashbangBlindIntensity } from './combatUpgrades';
 import { GyroController } from './gyroControls';
+import { WorldEvent2027Manager } from './worldEvents2027';
 import {
   AttachmentTier,
   BackpackLevel,
@@ -888,6 +889,7 @@ export class GameEngine {
   private particleSystem!: ParticleSystem;
   private realismFx!: RealismEffectsSystem;
   private combatUpgrades!: CombatUpgradesManager;
+  private worldEvents2027!: WorldEvent2027Manager;
   private gyro = new GyroController();
   private activeCustomRules: CustomRoomRules | null = null;
   private trainingMode = false;
@@ -902,6 +904,14 @@ export class GameEngine {
   private vaultDirZ = 0;
   private flashBlindAlpha = 0;
   private lastKillcamRecap: KillcamRecap | null = null;
+  private killcamReplayTimer = 0;
+  private killcamOrbitYaw = 0;
+  private tacticalReloadActive = false;
+  private vehicleLeanOut = false;
+  private vehicleLeanBlend = 0;
+  private bountyTargetActor: Actor | null = null;
+  private bountyTimer = 0;
+  private orbitalScanTimer = 0;
   private reviveProgress = 0;
   private reviverName: string | undefined = undefined;
   private dynamicDayTick = 0;
@@ -1192,6 +1202,67 @@ export class GameEngine {
     this.particleSystem = new ParticleSystem(this.scene);
     this.realismFx = new RealismEffectsSystem(this.scene, this.isCoarse);
     this.combatUpgrades = new CombatUpgradesManager(this.scene);
+    this.worldEvents2027 = new WorldEvent2027Manager(this.scene, {
+      groundHeight: (x, z) => (this.world ? this.world.groundHeight(x, z) : 0),
+      onBanner: (msg) => this.setBanner(msg),
+      onSatelliteImpact: (x, y, z) => {
+        this.camShake = Math.min(1, this.camShake + 0.55);
+        this.sound.playThunder(120, 0);
+        this.particleSystem.spawnBurst(_fxPos.set(x, y + 0.8, z), 0x38bdf8, 22, 14, this.loadout.particleDensity);
+        this.particleSystem.spawnBurst(_fxPos.set(x, y + 0.8, z), 0xfacc15, 12, 10, this.loadout.particleDensity);
+        this.realismFx.spawnBulletDecal(x, y + 0.05, z, 0, 1, 0, 3.6);
+        this.setBanner('🛰 SATÉLITE EDON CAIU! Corra até o feixe azul para saque mítico + Scan Orbital!');
+      },
+      onSatelliteCollect: (x, y, z) => {
+        const p = this.player;
+        if (!p) return;
+        const caps = this.getBackpackCaps();
+        this.matchTokens += 350;
+        p.ar = Math.max(p.ar, 120);
+        p.ic = Math.min(caps.maxIceWalls, p.ic + 2);
+        this.playerDrones = Math.min(caps.maxDrones, this.playerDrones + 1);
+        this.orbitalScanTimer = 14;
+        this.impactPulse = Math.max(this.impactPulse, 0.72);
+        this.sound.tone(720, 0.14, 'triangle', 0.14);
+        this.sound.tone(1080, 0.22, 'sine', 0.13);
+        this.particleSystem.spawnBurst(_fxPos.set(x, y + 1.1, z), 0x38bdf8, 16, 7, this.loadout.particleDensity);
+        this.setBanner('🛰 NÚCLEO ORBITAL COLETADO! +350🪙 · Colete 100% · +1 Drone · Scan Orbital 14s!');
+        this.emitHud();
+      },
+      onConvoyDestroyed: (x, y, z) => {
+        const p = this.player;
+        this.camShake = Math.min(1, this.camShake + 0.6);
+        this.sound.explosion(0.95);
+        this.particleSystem.spawnBurst(_fxPos.set(x, y + 1.4, z), 0xff6b1a, 24, 15, this.loadout.particleDensity);
+        this.particleSystem.spawnBurst(_fxPos.set(x, y + 1.4, z), 0xfacc15, 14, 11, this.loadout.particleDensity);
+        if (p && p.hp > 0) {
+          const caps = this.getBackpackCaps();
+          this.matchTokens += 400;
+          p.ar = Math.max(p.ar, 120);
+          p.med = Math.min(caps.maxMedkits, p.med + 2);
+          p.ic = Math.min(caps.maxIceWalls, p.ic + 2);
+          this.spawnDropAt(x, z, 'COFRE DO COMBOIO');
+          this.setBanner('💥 COMBOIO BLINDADO DESTRUÍDO! +400🪙 · Colete MAX · Cofre Lendário liberado!');
+          this.emitHud();
+        }
+      },
+      onStormSurgeToggle: (active) => {
+        if (active) {
+          this.weatherFrom = this.weatherBlend >= 0.5 ? this.weatherTo : this.weatherFrom;
+          this.weatherTo = 2;
+          this.weatherBlend = 0;
+        } else if (this.inMatch && this.player && this.player.hp > 0) {
+          this.matchTokens += 200;
+          this.weatherFrom = 2;
+          this.weatherTo = 0;
+          this.weatherBlend = 0;
+          this.setBanner('☀️ Tempestade Tática encerrada · +200🪙 Bônus de Sobrevivência!');
+        }
+      },
+      onEmitSmoke: (x, y, z, hpRatio) => {
+        this.realismFx.spawnVehicleDamageSmoke(x, y, z, hpRatio);
+      },
+    });
     if (this.loadout.gyroMode && this.loadout.gyroMode !== 'off') {
       this.gyro.start();
     }
@@ -4648,10 +4719,18 @@ export class GameEngine {
     this.particleSystem.clear();
     this.realismFx?.clear();
     this.combatUpgrades?.clear();
+    this.worldEvents2027?.reset();
     this.flashBlindAlpha = 0;
     this.slideTimer = 0;
     this.vaultTimer = 0;
     this.weaponHeat = 0;
+    this.tacticalReloadActive = false;
+    this.vehicleLeanOut = false;
+    this.vehicleLeanBlend = 0;
+    this.bountyTargetActor = null;
+    this.bountyTimer = 0;
+    this.orbitalScanTimer = 0;
+    this.killcamReplayTimer = 0;
     this.peekDir = 0;
     this.peekBlend = 0;
     this.fpBobPhase = 0;
@@ -6712,12 +6791,23 @@ export class GameEngine {
       if (by === this.player && e !== this.player) {
         this.kills++;
         this.matchTokens += 150;
+        if (this.bountyTargetActor === e && this.bountyTimer > 0) {
+          this.bountyTargetActor = null;
+          this.bountyTimer = 0;
+          this.matchTokens += 450;
+          this.player.ar = Math.max(this.player.ar, 120);
+          this.sound.tone(920, 0.16, 'triangle', 0.15);
+          this.sound.tone(1240, 0.24, 'sine', 0.14);
+          this.setBanner(`🎯 CONTRATO CAÇADOR CONCLUÍDO! ${e.n} abatido · +450🪙 + Colete 100%!`);
+        }
         this.killBannerTimer = isRoyaleLegendaryKill ? 2.35 : 1.8;
         this.killBannerGoldenSkull = isRoyaleLegendaryKill;
         this.killBannerSkinName = isRoyaleLegendaryKill ? killerSkin?.n || '' : '';
         this.spectatorsCount = Math.min(8, this.spectatorsCount + (Math.random() < 0.72 ? 1 : 0));
         if (this.lastHeadshotFlag) this.headshots++;
-        this.setBanner(`☠ ${e.n} eliminado · ${this.kills} abate${this.kills > 1 ? 's' : ''}`);
+        if (!this.bannerMessage.includes('CONTRATO CAÇADOR')) {
+          this.setBanner(`☠ ${e.n} eliminado · ${this.kills} abate${this.kills > 1 ? 's' : ''}`);
+        }
         this.sound.killStinger();
         if (isRoyaleLegendaryKill) {
           this.sound.tone(190, 0.28, 'sawtooth', 0.14);
@@ -7231,6 +7321,18 @@ export class GameEngine {
         this.particleSystem.spawnImpactBurst(res.p, true, Boolean(res.hs), this.loadout.particleDensity);
         this.hurtZombie(res.z, w.dmg * dmgScale, p, Boolean(res.hs));
       } else if (!hitVehicleChassis) {
+        const convoyHit = this.worldEvents2027?.checkBulletHitConvoy(o, d, shotDist, w.dmg * dmgScale);
+        if (convoyHit) {
+          this.sound.playTargetSteelPing(convoyHit.destroyed);
+          this.hitMarker = convoyHit.destroyed ? 'head' : 'body';
+          this.hitMarkerTimer = 0.16;
+          this.particleSystem.spawnImpactBurst(convoyHit.hitPoint, false, convoyHit.destroyed, this.loadout.particleDensity, 'metal');
+          this.spawnFloatingDamage(convoyHit.hitPoint, Math.round(w.dmg * dmgScale), convoyHit.destroyed, {
+            kind: convoyHit.destroyed ? 'crit' : 'armor_break',
+            isLethal: convoyHit.destroyed,
+          });
+          continue;
+        }
         const trainingHit = this.trainingMode
           ? this.combatUpgrades.checkTrainingTargetHit(o, d, w.rng, w.dmg * dmgScale)
           : null;
@@ -7308,8 +7410,11 @@ export class GameEngine {
     const cal = getWeaponCaliber(p.w);
     const amArr = p.am as number[];
     const maxMag = this.getEffectiveMagCap(p.w);
-    if (p.rl > 0 || amArr[p.w] >= maxMag || p.ammoReserve[cal] <= 0 || p.veh) return;
-    p.rl = this.getEffectiveReloadTime(p.w);
+    const hasChambered = amArr[p.w] > 0;
+    if (p.rl > 0 || amArr[p.w] >= (hasChambered ? maxMag + 1 : maxMag) || p.ammoReserve[cal] <= 0) return;
+    this.tacticalReloadActive = hasChambered;
+    const baseReload = this.getEffectiveReloadTime(p.w);
+    p.rl = hasChambered ? Math.max(0.55, baseReload * 0.72) : baseReload;
     p.ads = 0;
     this.sound.playReload({
       weaponIndex: p.w,
@@ -7650,6 +7755,49 @@ export class GameEngine {
     this.world.addDynamicCollider(b);
     this.mpClient?.sendIceWall({ cx, cz, y0, sx, sz });
     this.sound.playIceWallDeploy();
+  }
+
+  private deployBotIceWall(bot: Actor, threatYaw: number): void {
+    if (bot.ic <= 0 || this.matchTime - bot.icd < 6.5) return;
+    bot.ic--;
+    bot.icd = this.matchTime;
+    const fx = -Math.sin(threatYaw);
+    const fz = -Math.cos(threatYaw);
+    const cx = bot.x + fx * 3.1;
+    const cz = bot.z + fz * 3.1;
+    const al = Math.abs(fx) > Math.abs(fz);
+    const sx = al ? 0.42 : 3.2;
+    const sz = al ? 3.2 : 0.42;
+    const y0 = this.world.groundHeight(cx, cz);
+    const wallHeight = 2.45;
+    const g = new THREE.BoxGeometry(sx, wallHeight, sz);
+    const m = new THREE.Mesh(
+      g,
+      new THREE.MeshStandardMaterial({
+        color: 0x7dd3fc,
+        transparent: true,
+        opacity: 0.72,
+        roughness: 0.14,
+        metalness: 0.25,
+        emissive: 0x0e4d6c,
+        emissiveIntensity: 0.3,
+      }),
+    );
+    m.position.set(cx, y0 + wallHeight * 0.5, cz);
+    this.scene.add(m);
+    const b: ColliderBox = Object.assign(
+      [cx - sx / 2, cz - sz / 2, cx + sx / 2, cz + sz / 2, y0 + wallHeight] as [number, number, number, number, number],
+      { ice: true, hp: 150, m },
+    );
+    m.userData = {
+      isGlooWall: true,
+      hp: b.hp,
+      takeDamage: (dmg: number, hitPt?: THREE.Vector3) => this.iceHit(b, dmg, hitPt, true),
+    };
+    this.world.addDynamicCollider(b);
+    if (Math.hypot(bot.x - this.player.x, bot.z - this.player.z) < 55) {
+      this.sound.playIceWallDeploy();
+    }
   }
 
   public markEnemyPing(): void {
@@ -8016,6 +8164,58 @@ export class GameEngine {
       this.switchWeapon(awmSlot);
       this.impactPulse = Math.max(this.impactPulse, 0.72);
       this.setBanner('🎯 Sniper AWM Lendária + 25 munições .338 equipada!');
+    } else if (itemId === 'revive_squad') {
+      const deadAllies = this.actors.filter((a) => a !== p && a.team === 0 && a.hp <= 0);
+      if (deadAllies.length > 0) {
+        deadAllies.forEach((ally, idx) => {
+          ally.hp = 100;
+          ally.ar = 75;
+          ally.downed = false;
+          ally.air = 3;
+          ally.x = p.x + Math.cos(idx * 2.1) * 10;
+          ally.z = p.z + Math.sin(idx * 2.1) * 10;
+          ally.y = this.world.groundHeight(ally.x, ally.z) + 42;
+          ally.vy = -8;
+          ally.g.visible = true;
+          ally.g.position.set(ally.x, ally.y, ally.z);
+          if (ally.canopy) ally.canopy.visible = true;
+          if (ally.marker) ally.marker.visible = true;
+        });
+        this.setBanner(`🪂 ${deadAllies.length} aliado(s) reanimado(s) de paraquedas!`);
+      } else {
+        p.hp = p.maxHp ?? 100;
+        p.ar = Math.max(p.ar, 120);
+        p.med = Math.min(caps.maxMedkits, p.med + 1);
+        this.setBanner('💚 Reforço Tático Completo · HP 100% + Colete MAX + 1 Kit Médico!');
+      }
+      this.sound.playReviveComplete();
+    } else if (itemId === 'custom_drop') {
+      const dropX = p.x + rnd(-9, 9);
+      const dropZ = p.z + rnd(-9, 9);
+      this.spawnDropAt(dropX, dropZ, 'DROP PERSONALIZADO EDON');
+      this.closeVendingMachine();
+    } else if (itemId === 'bounty_contract') {
+      let bestTarget: Actor | null = null;
+      let bestDistSq = Infinity;
+      for (let i = 0; i < this.actors.length; i++) {
+        const a = this.actors[i];
+        if (a === p || a.team === 0 || a.hp <= 0 || a.air !== 0) continue;
+        const dSq = (a.x - p.x) * (a.x - p.x) + (a.z - p.z) * (a.z - p.z);
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestTarget = a;
+        }
+      }
+      if (bestTarget) {
+        this.bountyTargetActor = bestTarget;
+        this.bountyTimer = 50;
+        this.setBanner(`🎯 CONTRATO CAÇADOR ATIVO! Alvo: ${bestTarget.n} (${Math.round(Math.sqrt(bestDistSq))}m) · +450🪙`);
+        this.closeVendingMachine();
+      } else {
+        this.matchTokens += item.cost;
+        this.setBanner('Nenhum rival em solo disponível para Contrato Caçador.');
+        return false;
+      }
     }
     this.sound.tone(740, 0.09, 'triangle', 0.12);
     this.sound.tone(980, 0.14, 'triangle', 0.11);
@@ -8100,6 +8300,13 @@ export class GameEngine {
       zz = Math.max(40 - half, Math.min(half - 40, this.zoneCenter.z + Math.sin(a) * rr));
       if (this.world.isFreeGround(xx, zz, 4.5) && !this.world.inHill(xx, zz, 5)) break;
     }
+    this.spawnDropAt(xx, zz);
+  }
+
+  private spawnDropAt(xx: number, zz: number, customLabel?: string): void {
+    const half = this.world.halfSize;
+    xx = Math.max(25 - half, Math.min(half - 25, xx));
+    zz = Math.max(25 - half, Math.min(half - 25, zz));
     const themeIdx = (this.dropIdCounter - 1) % TACTICAL_LOOT_THEMES.length;
     const theme = TACTICAL_LOOT_THEMES[themeIdx] || TACTICAL_LOOT_THEMES[0];
     const g = buildSupplyDrop(themeIdx);
@@ -8212,7 +8419,7 @@ export class GameEngine {
       themeIdx,
       items,
     });
-    this.setBanner(`DROP ${theme.label} a caminho! Veja no mapa`);
+    this.setBanner(`🪂 ${customLabel || `DROP ${theme.label}`} a caminho! Veja no mapa`);
     this.sound.tone(500, 0.3, 'triangle', 0.14);
   }
 
@@ -9006,12 +9213,22 @@ export class GameEngine {
     const target = candidates[initialIdx];
     this.spectateYaw = target ? target.yaw : 0.35;
     this.spectatePitch = -0.24;
+    this.killcamReplayTimer = 3.8;
+    this.killcamOrbitYaw = this.spectateYaw - 0.85;
     this.emitNotification(
       'kill',
       `Você foi eliminado em #${summary.placement}`,
-      target ? `Assistindo ${target.n} ao vivo · Deixe um Like!` : 'Assistindo a partida ao vivo',
+      target ? `Killcam ativa · Assistindo ${target.n} ao vivo!` : 'Assistindo a partida ao vivo',
       'red',
     );
+    this.emitHud();
+  }
+
+  public replayKillcam(): void {
+    if (!this.spectating || !this.lastKillcamRecap) return;
+    this.killcamReplayTimer = 3.8;
+    this.killcamOrbitYaw = this.spectateYaw - 0.9;
+    this.sound.uiClick();
     this.emitHud();
   }
 
@@ -9284,12 +9501,41 @@ export class GameEngine {
           const cal = getWeaponCaliber(p.w);
           const amArr = p.am as number[];
           const avail = p.ammoReserve[cal] || 0;
-          const maxMag = this.getEffectiveMagCap(p.w);
-          const t = Math.min(maxMag - amArr[p.w], avail);
+          const maxMag = this.getEffectiveMagCap(p.w) + (this.tacticalReloadActive ? 1 : 0);
+          const t = Math.min(Math.max(0, maxMag - amArr[p.w]), avail);
           amArr[p.w] += t;
           p.ammoReserve[cal] = avail - t;
+          this.tacticalReloadActive = false;
           this.syncPlayerReserve(p);
         }
+      }
+      if (this.orbitalScanTimer > 0) {
+        this.orbitalScanTimer = Math.max(0, this.orbitalScanTimer - dt);
+      }
+      if (this.bountyTimer > 0) {
+        this.bountyTimer = Math.max(0, this.bountyTimer - dt);
+        if (!this.bountyTargetActor || this.bountyTargetActor.hp <= 0 || this.bountyTimer <= 0) {
+          if (this.bountyTargetActor && this.bountyTargetActor.hp <= 0) {
+            this.matchTokens += 150;
+            this.setBanner('🎯 Alvo do contrato foi eliminado por outro jogador · +150🪙 bônus!');
+          } else if (this.bountyTimer <= 0 && this.bountyTargetActor) {
+            this.setBanner('⏱ Contrato Caçador expirou.');
+          }
+          this.bountyTargetActor = null;
+          this.bountyTimer = 0;
+        }
+      }
+      if (!this.trainingMode && !this.clashActive && !this.prematchActive && p.hp > 0) {
+        this.worldEvents2027?.update(
+          dt,
+          p.x,
+          p.y,
+          p.z,
+          this.zoneCenter.x,
+          this.zoneCenter.z,
+          this.zoneRadius,
+          p.air === 0,
+        );
       }
       if (p.hl > 0) {
         p.hl -= dt;
@@ -10129,7 +10375,14 @@ export class GameEngine {
           p.cd = 0.085;
           this.sound.tone(150, 0.06, 'sawtooth', 0.09);
         }
+        this.vehicleLeanOut = false;
       } else {
+        // 2027 Drive-By Lean-Out Shooting from cars & sportbikes!
+        const canLeanShoot = p.w >= 0 && !p.downed && (this.fireHeld || Boolean(p.ads));
+        this.vehicleLeanOut = canLeanShoot;
+        if (canLeanShoot && this.fireHeld && p.cd <= 0 && p.rl <= 0) {
+          this.shootPlayer();
+        }
         const rawVehY = this.world.surfaceHeight(v.x, v.z, v.y + 1.85);
         // Realistic shallow-water driving resistance & floor clearance in rivers/lakes
         const vehWaterDepth = rawVehY < this.world.waterLevel ? this.world.waterLevel - rawVehY : 0;
@@ -10501,11 +10754,21 @@ export class GameEngine {
           : p.spd * (sprint && !p.cr ? 10.2 : 6.2) * (p.cr ? 0.55 : 1) * (p.ads ? 0.6 : 1) * waterSpeedMult;
         let targetVx = 0;
         let targetVz = 0;
+        this.vehicleLeanOut = false;
         if (this.slideTimer > 0 && !p.downed) {
-          this.slideTimer = Math.max(0, this.slideTimer - dt);
-          const slidePower = 8.4 + 5.6 * (this.slideTimer / 0.62);
+          // 2027 Slope-Boosted Tactical Slide: accelerates smoothly downhill with extended momentum & dust!
+          const curH = this.world.groundHeight(p.x, p.z);
+          const aheadSlideH = this.world.groundHeight(p.x + this.slideDirX * 1.6, p.z + this.slideDirZ * 1.6);
+          const slopeDrop = Math.max(0, curH - aheadSlideH);
+          const downhillBoost = slopeDrop > 0.12 ? Math.min(4.2, slopeDrop * 4.5) : 0;
+          const decayRate = downhillBoost > 0.4 ? 0.62 : 1.0;
+          this.slideTimer = Math.max(0, this.slideTimer - dt * decayRate);
+          const slidePower = 8.6 + 5.8 * (this.slideTimer / 0.62) + downhillBoost;
           targetVx = this.slideDirX * slidePower;
           targetVz = this.slideDirZ * slidePower;
+          if (downhillBoost > 0.6 && Math.random() < 0.35 && this.loadout.particleDensity > 0) {
+            this.realismFx.spawnFootDust(p.x, p.y, p.z, targetVx * 0.4, targetVz * 0.4, this.detectSurfaceAt(p.x, p.y, p.z), 0.72);
+          }
           if (this.slideTimer <= 0) {
             p.cr = 0;
           }
@@ -10600,9 +10863,9 @@ export class GameEngine {
           const fZ = -Math.cos(p.yaw);
           const aheadX = p.x + fX * 1.15;
           const aheadZ = p.z + fZ * 1.15;
-          const aheadH = this.world.surfaceHeight(aheadX, aheadZ, p.y + 1.9);
+          const aheadH = this.world.surfaceHeight(aheadX, aheadZ, p.y + 2.15);
           const stepDelta = aheadH - p.y;
-          if (stepDelta >= 0.55 && stepDelta <= 1.85) {
+          if (stepDelta >= 0.48 && stepDelta <= 2.12) {
             this.vaultTimer = 0.36;
             this.vaultStartY = p.y;
             this.vaultTargetY = aheadH + 0.05;
@@ -12016,10 +12279,21 @@ export class GameEngine {
         } else if (activeFireDist < 34) {
           strafe = e.strafeSign * 2.1;
         }
-        // Reactive juke flip when taking fire so gunfights stay dynamic
+        // Reactive juke flip + 2027 Tactical AI Gloo Wall deployment when taking heavy fire in open ground!
         if ((e.flinchTimer ?? 0) > 0.14 && e.strafeTimer > 0.35) {
           e.strafeSign = -e.strafeSign;
           e.strafeTimer = rnd(0.32, 0.72);
+        }
+        if (
+          canSeeFireTarget &&
+          e.hp < 54 &&
+          e.ic > 0 &&
+          (e.flinchTimer ?? 0) > 0.06 &&
+          activeFireDist > 8 &&
+          activeFireDist < 62 &&
+          this.matchTime - e.icd > 6.5
+        ) {
+          this.deployBotIceWall(e, aimYaw);
         }
       } else if (e.botLootKind && typeof e.botLootX === 'number' && typeof e.botLootZ === 'number') {
         yw = Math.atan2(-(e.botLootX - e.x), -(e.botLootZ - e.z));
@@ -13228,19 +13502,26 @@ export class GameEngine {
       const target = this.getSpectateTarget();
       if (target) {
         target.g.visible = true;
-        const y = this.spectateYaw;
-        const pch = this.spectatePitch;
+        if (this.killcamReplayTimer > 0) {
+          this.killcamReplayTimer = Math.max(0, this.killcamReplayTimer - dt);
+          this.killcamOrbitYaw += dt * 0.62;
+        }
+        const inKillcam = this.killcamReplayTimer > 0;
+        const y = inKillcam ? this.killcamOrbitYaw : this.spectateYaw;
+        const pch = inKillcam ? -0.14 : this.spectatePitch;
+        const camDist = inKillcam ? 3.45 : 4.6;
         const d = _vCamDir.set(-Math.sin(y) * Math.cos(pch), Math.sin(pch), -Math.cos(y) * Math.cos(pch));
-        const h = _vCamHead.set(target.x, target.y + 1.75, target.z);
-        this.camera.position.copy(h).addScaledVector(d, -4.6);
+        const h = _vCamHead.set(target.x, target.y + (inKillcam ? 1.55 : 1.75), target.z);
+        this.camera.position.copy(h).addScaledVector(d, -camDist);
         this.camera.position.y = Math.max(
           this.world.groundHeight(this.camera.position.x, this.camera.position.z) + 0.65,
-          this.camera.position.y + 0.45,
+          this.camera.position.y + (inKillcam ? 0.25 : 0.45),
         );
-        this.camera.lookAt(h.x, h.y + 0.25, h.z);
+        this.camera.lookAt(h.x, h.y + (inKillcam ? 0.12 : 0.25), h.z);
       }
-      if (Math.abs(this.camera.fov - 72) > 0.1) {
-        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 72, 10, dt);
+      const targetFov = this.killcamReplayTimer > 0 ? 58 : 72;
+      if (Math.abs(this.camera.fov - targetFov) > 0.1) {
+        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 7, dt);
         this.camera.updateProjectionMatrix();
       }
       this.viewModel.visible = false;
@@ -13394,8 +13675,12 @@ export class GameEngine {
       this.camera.position.copy(h).addScaledVector(d, -3.2).addScaledVector(r, 0.9);
       this.camera.position.y += 0.3;
     } else {
-      this.camera.position.copy(h).addScaledVector(d, -7.2);
-      this.camera.position.y += 1.6;
+      this.vehicleLeanBlend = THREE.MathUtils.damp(this.vehicleLeanBlend, this.vehicleLeanOut && p.veh ? 1 : 0, 10, dt);
+      const leanSide = this.vehicleLeanBlend * 1.85;
+      const chaseBack = THREE.MathUtils.lerp(-7.2, -3.8, this.vehicleLeanBlend);
+      const chaseLift = THREE.MathUtils.lerp(1.6, 0.85, this.vehicleLeanBlend);
+      this.camera.position.copy(h).addScaledVector(d, chaseBack).addScaledVector(r, leanSide);
+      this.camera.position.y += chaseLift;
     }
 
     if (m > 0 && p.air !== 1) {
@@ -14349,6 +14634,50 @@ export class GameEngine {
       mc.lineWidth = 1;
       mc.fillRect(X(v.x) - 3, Y(v.z) - 3, 6, 6);
       mc.strokeRect(X(v.x) - 3, Y(v.z) - 3, 6, 6);
+    }
+
+    // 2027 World Event & Tactical Bounty Contract + Orbital Radar Scan markers on minimap
+    const activeEvt = this.worldEvents2027?.getHudState(p.x, p.z);
+    if (activeEvt && activeEvt.kind !== 'storm_surge') {
+      const ex = X(activeEvt.x);
+      const ez = Y(activeEvt.z);
+      const pulseR = 6 + Math.sin(this.matchTime * 6.5) * 2.4;
+      mc.save();
+      mc.strokeStyle = activeEvt.kind === 'satellite' ? '#38bdf8' : '#f59e0b';
+      mc.fillStyle = activeEvt.kind === 'satellite' ? 'rgba(56,189,248,0.28)' : 'rgba(245,158,11,0.28)';
+      mc.lineWidth = 2;
+      mc.beginPath();
+      mc.arc(ex, ez, pulseR, 0, Math.PI * 2);
+      mc.fill();
+      mc.stroke();
+      mc.restore();
+    }
+    if (this.bountyTargetActor && this.bountyTargetActor.hp > 0 && this.bountyTimer > 0) {
+      const bx = X(this.bountyTargetActor.x);
+      const bz = Y(this.bountyTargetActor.z);
+      const bR = 7.5 + Math.sin(this.matchTime * 8) * 2.2;
+      mc.save();
+      mc.strokeStyle = '#ef4444';
+      mc.fillStyle = 'rgba(239,68,68,0.26)';
+      mc.lineWidth = 2;
+      mc.beginPath();
+      mc.arc(bx, bz, bR, 0, Math.PI * 2);
+      mc.fill();
+      mc.stroke();
+      mc.restore();
+    }
+    if (this.orbitalScanTimer > 0) {
+      mc.save();
+      mc.fillStyle = '#38bdf8';
+      for (let oi = 0; oi < this.actors.length; oi++) {
+        const oa = this.actors[oi];
+        if (oa === p || oa.team === 0 || oa.hp <= 0) continue;
+        if (Math.hypot(oa.x - p.x, oa.z - p.z) > 190) continue;
+        mc.beginPath();
+        mc.arc(X(oa.x), Y(oa.z), 3.4, 0, Math.PI * 2);
+        mc.fill();
+      }
+      mc.restore();
     }
 
     // Allied squadmates on minimap (color-coded with slot numbers and friend names)
@@ -15935,6 +16264,26 @@ export class GameEngine {
       vendingItems: this.vendingOpen ? VENDING_SHOP_ITEMS : undefined,
       vendingLocationName: this.activeVendingMachine?.locationName,
       jumpPadFlying: this.jumpPadAirTimer > 0.05,
+      worldEvent: !this.prematchActive && !this.trainingMode && !this.clashActive
+        ? this.worldEvents2027?.getHudState(p.x, p.z) ?? null
+        : null,
+      tacticalContract:
+        this.bountyTargetActor && this.bountyTargetActor.hp > 0 && this.bountyTimer > 0
+          ? {
+              active: true,
+              kind: 'bounty',
+              title: 'Contrato Caçador',
+              targetName: this.bountyTargetActor.n,
+              distM: Math.round(Math.hypot(this.bountyTargetActor.x - p.x, this.bountyTargetActor.z - p.z)),
+              timeLeftSec: Math.max(0, Math.ceil(this.bountyTimer)),
+              rewardTokens: 450,
+              x: this.bountyTargetActor.x,
+              z: this.bountyTargetActor.z,
+            }
+          : null,
+      tacticalReloadActive: p.rl > 0 && this.tacticalReloadActive,
+      vehicleLeanOut: Boolean(p.veh && this.vehicleLeanOut),
+      killcamReplayActive: Boolean(this.spectating && this.killcamReplayTimer > 0),
       spectator: spectatorState,
       clash: this.clashActive
         ? {
@@ -17188,6 +17537,7 @@ export class GameEngine {
     this.particleSystem.dispose();
     this.realismFx?.dispose();
     this.combatUpgrades?.dispose();
+    this.worldEvents2027?.dispose();
     this.gyro.dispose();
     if (this.ssaoPass) {
       this.ssaoPass.dispose();

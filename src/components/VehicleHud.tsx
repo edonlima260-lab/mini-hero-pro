@@ -228,7 +228,7 @@ export const VehicleHud: React.FC<VehicleHudProps> = ({
         <div
           data-hud-interactive="true"
           onPointerDown={(e) => e.stopPropagation()}
-          className="pointer-events-auto relative overflow-hidden rounded-xl bg-[#070b12]/85 backdrop-blur-md border px-2.5 py-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.65)]"
+          className="pointer-events-auto relative overflow-hidden rounded-xl bg-[#070b12]/94 border px-2.5 py-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.65)]"
           style={{
             borderColor: isCriticalVehHp
               ? 'rgba(239,68,68,0.8)'
@@ -433,7 +433,7 @@ export const VehicleHud: React.FC<VehicleHudProps> = ({
             >
               {/* Subtle ambient steering base ring + active left/right turn indicator */}
               <div
-                className="absolute inset-0 rounded-full bg-[#070c14]/65 backdrop-blur-sm border transition-colors duration-100"
+                className="absolute inset-0 rounded-full bg-[#070c14]/78 border transition-colors duration-100"
                 style={{
                   borderColor:
                     Math.abs(steerVisual) > 0.12 ? 'rgba(251,191,36,0.7)' : 'rgba(255,255,255,0.16)',
@@ -727,38 +727,77 @@ export const VehicleHud: React.FC<VehicleHudProps> = ({
           ) : (
             /* CAR & MOTO DRIVING PEDALS: NITRO, FREIO/RÉ & ACELERADOR */
             <>
-              {/* Turbo / Nitro Trigger Button above pedals */}
-              <button
-                type="button"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  try {
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                  } catch {
-                    // ignore
-                  }
-                  setBoost(true);
-                }}
-                onPointerUp={(e) => {
-                  e.stopPropagation();
-                  setBoost(false);
-                }}
-                onPointerCancel={(e) => {
-                  e.stopPropagation();
-                  setBoost(false);
-                }}
-                className={`touch-none w-14 h-12 rounded-xl border-2 flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-transform ${
-                  boostActive || hud.vehicleBoosting
-                    ? 'bg-sky-400 border-white text-slate-950 shadow-[0_0_20px_rgba(56,189,248,0.8)]'
-                    : 'bg-[#080e18]/85 border-sky-400/70 text-sky-200'
-                }`}
-                title="Turbo / Nitro [SHIFT]"
-              >
-                <Zap className="w-4 h-4 fill-current" />
-                <span className="text-[9px] font-display font-extrabold tracking-wide leading-none">
-                  NITRO
-                </span>
-              </button>
+              {/* Drive-By Shoot + Turbo / Nitro Row above pedals */}
+              <div className="flex items-center gap-2">
+                {hud.weaponIndex >= 0 && (
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      try {
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                      } catch {
+                        // ignore
+                      }
+                      setHeliFireActive(true);
+                      onTouchFire(true);
+                    }}
+                    onPointerUp={(e) => {
+                      e.stopPropagation();
+                      setHeliFireActive(false);
+                      onTouchFire(false);
+                    }}
+                    onPointerCancel={(e) => {
+                      e.stopPropagation();
+                      setHeliFireActive(false);
+                      onTouchFire(false);
+                    }}
+                    className={`touch-none w-14 h-12 rounded-xl border-2 flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-transform ${
+                      heliFireActive || hud.vehicleLeanOut
+                        ? 'bg-red-500 border-white text-white shadow-[0_0_20px_rgba(239,68,68,0.8)]'
+                        : 'bg-[#080e18]/90 border-red-400/75 text-red-300'
+                    }`}
+                    title="Tiro em Movimento (Drive-By)"
+                  >
+                    <Crosshair className="w-4 h-4" />
+                    <span className="text-[8.5px] font-display font-extrabold tracking-wide leading-none">
+                      ATIRAR
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // ignore
+                    }
+                    setBoost(true);
+                  }}
+                  onPointerUp={(e) => {
+                    e.stopPropagation();
+                    setBoost(false);
+                  }}
+                  onPointerCancel={(e) => {
+                    e.stopPropagation();
+                    setBoost(false);
+                  }}
+                  className={`touch-none w-14 h-12 rounded-xl border-2 flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-transform ${
+                    boostActive || hud.vehicleBoosting
+                      ? 'bg-sky-400 border-white text-slate-950 shadow-[0_0_20px_rgba(56,189,248,0.8)]'
+                      : 'bg-[#080e18]/90 border-sky-400/70 text-sky-200'
+                  }`}
+                  title="Turbo / Nitro [SHIFT]"
+                >
+                  <Zap className="w-4 h-4 fill-current" />
+                  <span className="text-[9px] font-display font-extrabold tracking-wide leading-none">
+                    NITRO
+                  </span>
+                </button>
+              </div>
 
               {/* Metallic Brake / Reverse + Accelerator Pedals */}
               <div className="flex items-end gap-2.5">

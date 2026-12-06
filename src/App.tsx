@@ -2447,8 +2447,7 @@ export default function App() {
         pendingJoinPromiseRef.current = joinPromise;
       }
 
-      const isTouch = window.matchMedia?.('(pointer:coarse)').matches ?? false;
-      void enterFullscreen(isTouch);
+      void enterFullscreen(false);
 
       const targetTotalPlayers = getModeTotalPlayers(effectiveFormat, effectiveMap);
       let count = startCount;
@@ -2807,8 +2806,7 @@ export default function App() {
           autoUpdatingLabel={autoUpdatingLabel}
           onPlayWeb={() => {
             engineRef.current?.sound.uiClick();
-            const isTouch = window.matchMedia?.('(pointer:coarse)').matches ?? false;
-            void enterFullscreen(isTouch);
+            void enterFullscreen(false);
             setChristmasVideoDone(false);
             setPhase('loading');
           }}
@@ -2863,8 +2861,7 @@ export default function App() {
           onEnterLobby={() => {
             engineRef.current?.sound.uiClick();
             engineRef.current?.sound.setLobbyMusic(false);
-            const isTouch = window.matchMedia?.('(pointer:coarse)').matches ?? false;
-            void enterFullscreen(isTouch);
+            void enterFullscreen(false);
             setIntroDropState({
               progress: 0,
               altitudeM: 4200,

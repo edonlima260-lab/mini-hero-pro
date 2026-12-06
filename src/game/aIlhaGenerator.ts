@@ -66,7 +66,7 @@ export interface AIlhaBuildLot {
   x: number;
   z: number;
   y: number;
-  kind: 'house' | 'tower' | 'warehouse' | 'container' | 'hospital' | 'lighthouse' | 'silo' | 'crane';
+  kind: 'house' | 'tower' | 'warehouse' | 'hangar' | 'container' | 'hospital' | 'lighthouse' | 'silo' | 'crane';
   sector: AIlhaSector;
   rotY: number;
   w: number;
@@ -466,8 +466,8 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
       wx,
       wz,
       angle: bestAngle,
-      length: 34,
-      deckY: 0.92,
+      length: 40,
+      deckY: 1.05,
     });
     // Also register inland approach POI behind each pier so roads connect directly to the piers!
     const ix = Math.max(8, Math.min(N - 8, qx - Math.cos(bestAngle) * 4.5));
@@ -515,10 +515,21 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
         bestSite = { gx, gy, score };
       }
     }
+    if (!bestSite) {
+      for (let attempt = 0; attempt < 2000; attempt++) {
+        const gx = 20 + r() * (N - 40);
+        const gy = 20 + r() * (N - 40);
+        if (sectorOfGrid(gx, gy) !== targetSec) continue;
+        const h = rawNormH[(gy | 0) * N + (gx | 0)];
+        if (h < 0.37 || h > 0.72) continue;
+        if (pois.some((p) => Math.hypot(p.gx - gx, p.gy - gy) < 11)) continue;
+        if (!bestSite || h > bestSite.score) bestSite = { gx, gy, score: h };
+      }
+    }
     if (bestSite) {
       const fx = gridToWorld(bestSite.gx);
       const fz = gridToWorld(bestSite.gy);
-      const fy = flattenPad(fx, fz, 46, 24);
+      const fy = flattenPad(fx, fz, 50, 26);
       const name = favelaNames[targetSec];
       favelas.push({
         name,
@@ -573,12 +584,24 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
         bestBase = { gx, gy, score };
       }
     }
+    if (!bestBase) {
+      for (let attempt = 0; attempt < 2500; attempt++) {
+        const gx = 24 + r() * (N - 48);
+        const gy = 24 + r() * (N - 48);
+        if (sectorOfGrid(gx, gy) === 3) continue;
+        const h = rawNormH[(gy | 0) * N + (gx | 0)];
+        if (h < 0.35 || h > 0.62) continue;
+        if (pois.some((p) => Math.hypot(p.gx - gx, p.gy - gy) < 13)) continue;
+        const score = 1.0 - Math.abs(h - 0.44);
+        if (!bestBase || score > bestBase.score) bestBase = { gx, gy, score };
+      }
+    }
     if (bestBase) {
       const bx = gridToWorld(bestBase.gx);
       const bz = gridToWorld(bestBase.gy);
-      const by = flattenPad(bx, bz, 64, 28);
-      const bw = 112;
-      const bd = 76;
+      const by = flattenPad(bx, bz, 66, 28);
+      const bw = 116;
+      const bd = 80;
       militaryBase = {
         x: bx,
         z: bz,
@@ -1024,21 +1047,41 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
     }
 
     // Populate dense, sector-authentic structures around EVERY POI (City, Port, Forest Villages & Piers)
-    const attempts = p.kind === 'c' ? 54 : p.kind === 'g' ? 46 : p.kind === 'p' ? 18 : 34;
-    const maxLots = p.kind === 'c' ? 14 : p.kind === 'g' ? 13 : p.kind === 'p' ? 4 : 9;
+    const attempts = p.kind === 'c' ? 72 : p.kind === 'g' ? 58 : p.kind === 'p' ? 30 : 48;
+    const maxLots = p.kind === 'c' ? 18 : p.kind === 'g' ? 15 : p.kind === 'p' ? 6 : 12;
     let builtHere = 0;
+    let builtHangarsHere = 0;
 
     for (let a = 0; a < attempts && builtHere < maxLots; a++) {
       const ang = r() * Math.PI * 2;
-      const dist = (0.28 + Math.sqrt(r()) * 0.72) * p.radGrid;
+      const dist = (0.26 + Math.sqrt(r()) * 0.74) * p.radGrid;
       const bx = p.gx + Math.cos(ang) * dist;
       const by = p.gy + Math.sin(ang) * dist;
       if (bx < 8 || by < 8 || bx >= N - 8 || by >= N - 8) continue;
 
       if (p.kind === 'g') {
-        // SECTOR 2: PORTO INDUSTRIAL — Warehouses (Galpões), Shipping Containers, Cranes & Refinery Silos!
+        // SECTOR 2: PORTO INDUSTRIAL — 2027 Enterable Aviation/Cargo Hangars, Warehouses, Containers, Cranes & Silos!
         const roll = r();
-        if (roll < 0.34) {
+        if (builtHangarsHere < 1 && roll < 0.45) {
+          if (!markLotMask(bx, by, 3)) continue;
+          const wx = gridToWorld(bx);
+          const wz = gridToWorld(by);
+          const wy = flattenPad(wx, wz, 19, 12);
+          lots.push({
+            x: wx,
+            z: wz,
+            y: wy,
+            kind: 'hangar',
+            sector: 2,
+            rotY: 0,
+            w: 28,
+            d: 22,
+            h: 10.2,
+            colorHex: 0x334155,
+          });
+          builtHangarsHere++;
+          builtHere++;
+        } else if (roll < 0.34) {
           if (!markLotMask(bx, by, 3)) continue;
           const wx = gridToWorld(bx);
           const wz = gridToWorld(by);
@@ -1056,7 +1099,27 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
             colorHex: [0x334155, 0x1e3a5f, 0x3f3f46, 0x451a03][(builtHere) % 4],
           });
           builtHere++;
-        } else if (roll < 0.76) {
+        } else if (roll < 0.50) {
+          // Enterable 2-story Port Administration / Dockside House
+          if (!markLotMask(bx, by, 2)) continue;
+          const wx = gridToWorld(bx);
+          const wz = gridToWorld(by);
+          const wy = flattenPad(wx, wz, 11, 8);
+          lots.push({
+            x: wx,
+            z: wz,
+            y: wy,
+            kind: 'house',
+            sector: 2,
+            rotY: 0,
+            w: 14,
+            d: 12,
+            h: 7.6,
+            colorHex: HOUSE_COLORS[Math.floor(r() * HOUSE_COLORS.length)],
+            twoStory: true,
+          });
+          builtHere++;
+        } else if (roll < 0.80) {
           if (!markLotMask(bx, by, 2)) continue;
           const wx = gridToWorld(bx);
           const wz = gridToWorld(by);
@@ -1074,7 +1137,7 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
             colorHex: CONTAINER_COLORS[Math.floor(r() * CONTAINER_COLORS.length)],
           });
           builtHere++;
-        } else if (roll < 0.89) {
+        } else if (roll < 0.91) {
           if (!markLotMask(bx, by, 2)) continue;
           const wx = gridToWorld(bx);
           const wz = gridToWorld(by);
@@ -1112,8 +1175,8 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
           builtHere++;
         }
       } else if (p.kind === 'c') {
-        // SECTOR 0: CIDADE — Multi-story Urban Towers + Enterable 2-story City Houses
-        const isTower = builtHere < 2 && dist < p.radGrid * 0.58;
+        // SECTOR 0: CIDADE — Multi-story Urban Towers + Dense Enterable 2-Story Houses
+        const isTower = builtHere < 2 && dist < p.radGrid * 0.56;
         if (!markLotMask(bx, by, 2)) continue;
         const wx = gridToWorld(bx);
         const wz = gridToWorld(by);
@@ -1148,8 +1211,8 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
         }
         builtHere++;
       } else {
-        // SECTOR 1 (Floresta/Serra), SECTOR 3 (Ilha da Ponte), & Pier Villages — Houses + occasional supply warehouse
-        const isPierWarehouse = p.kind === 'p' && builtHere === 0;
+        // SECTOR 1 (Floresta/Serra), SECTOR 3 (Ilha da Ponte Resort), & Pier Coastal Villages — Rich 2-Story Enterable Houses!
+        const isPierWarehouse = p.kind === 'p' && builtHere === 0 && p.name === 'Pier 2';
         if (!markLotMask(bx, by, isPierWarehouse ? 3 : 2)) continue;
         const wx = gridToWorld(bx);
         const wz = gridToWorld(by);
@@ -1165,7 +1228,7 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
           d: isPierWarehouse ? 13 : 12,
           h: isPierWarehouse ? 7.0 : 7.6,
           colorHex: isPierWarehouse ? 0x1e3a5f : HOUSE_COLORS[Math.floor(r() * HOUSE_COLORS.length)],
-          twoStory: p.sector === 3 || r() < 0.7,
+          twoStory: p.sector === 3 || p.kind === 'p' || r() < 0.82,
         });
         builtHere++;
       }

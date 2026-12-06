@@ -85,7 +85,7 @@ export function isTouchOrMobileDevice(): boolean {
   );
 }
 
-let autoLandscapeEnabled = true;
+let autoLandscapeEnabled = false;
 
 export function isCssLandscapeRotated(): boolean {
   if (typeof document === 'undefined') return false;
@@ -149,31 +149,23 @@ export function clientToElementNormalized(
  */
 export function syncAutoLandscapeStage(enabled = autoLandscapeEnabled): boolean {
   if (typeof window === 'undefined' || typeof document === 'undefined') return false;
-  autoLandscapeEnabled = enabled;
+  autoLandscapeEnabled = Boolean(enabled);
   const html = document.documentElement;
-  const pw = Math.max(1, Math.round(window.visualViewport?.width || window.innerWidth));
-  const ph = Math.max(1, Math.round(window.visualViewport?.height || window.innerHeight));
-  const shouldRotate = Boolean(enabled && isTouchOrMobileDevice() && ph > pw && pw < 1024);
   const prevRotated = html.dataset.landscapeRotated === '1';
 
-  if (shouldRotate) {
-    html.dataset.landscapeRotated = '1';
-    html.style.setProperty('--mhp-stage-w', `${ph}px`);
-    html.style.setProperty('--mhp-stage-h', `${pw}px`);
-  } else {
-    if (html.dataset.landscapeRotated !== '0') {
-      html.dataset.landscapeRotated = '0';
-    }
-    html.style.removeProperty('--mhp-stage-w');
-    html.style.removeProperty('--mhp-stage-h');
+  // Never force CSS 90deg stage rotation so clicking Enter or opening the app never spins/flips the screen
+  if (html.dataset.landscapeRotated !== '0') {
+    html.dataset.landscapeRotated = '0';
   }
+  html.style.removeProperty('--mhp-stage-w');
+  html.style.removeProperty('--mhp-stage-h');
 
-  if (prevRotated !== shouldRotate) {
+  if (prevRotated) {
     window.requestAnimationFrame(() => {
       window.dispatchEvent(new Event('resize'));
     });
   }
-  return shouldRotate;
+  return false;
 }
 
 export function setAutoLandscapeStageEnabled(enabled: boolean): boolean {
@@ -212,9 +204,8 @@ export async function tryLockLandscape(): Promise<boolean> {
   return false;
 }
 
-export async function enterFullscreen(lockLandscapeOnTouch = true): Promise<boolean> {
+export async function enterFullscreen(lockLandscapeOnTouch = false): Promise<boolean> {
   if (typeof document === 'undefined') return false;
-  const isTouch = isTouchOrMobileDevice();
   try {
     const el = document.documentElement as HTMLElement & {
       webkitRequestFullscreen?: () => Promise<void> | void;
@@ -222,9 +213,7 @@ export async function enterFullscreen(lockLandscapeOnTouch = true): Promise<bool
       msRequestFullscreen?: () => Promise<void> | void;
     };
 
-    // On mobile/touch devices, ALWAYS request true DOM fullscreen (navigationUI: 'hide') whenever not yet in DOM fullscreen —
-    // even in standalone PWA mode — because Android requires DOM fullscreen to hide system status/nav bars AND to permit screen.orientation.lock('landscape')!
-    const shouldRequestDomFs = !isDomFullscreen() && isFullscreenApiSupported() && (isTouch || !isFullscreenActive());
+    const shouldRequestDomFs = !isDomFullscreen() && isFullscreenApiSupported() && !isFullscreenActive();
 
     if (shouldRequestDomFs) {
       try {
@@ -242,7 +231,7 @@ export async function enterFullscreen(lockLandscapeOnTouch = true): Promise<bool
           await el.msRequestFullscreen();
         }
       } catch {
-        // Continue to attempt orientation lock even if fullscreen is denied
+        // Ignore if fullscreen is blocked by browser policy
       }
     }
 
@@ -250,21 +239,18 @@ export async function enterFullscreen(lockLandscapeOnTouch = true): Promise<bool
       tryLockEscapeKey();
     }
 
-    if (lockLandscapeOnTouch || isTouch) {
+    if (lockLandscapeOnTouch) {
       await tryLockLandscape();
     }
 
-    syncAutoLandscapeStage(autoLandscapeEnabled);
+    syncAutoLandscapeStage(false);
 
     if (typeof window !== 'undefined') {
       window.scrollTo(0, 1);
     }
     return isDomFullscreen() || isFullscreenActive();
   } catch {
-    if (lockLandscapeOnTouch || isTouch) {
-      await tryLockLandscape();
-    }
-    syncAutoLandscapeStage(autoLandscapeEnabled);
+    syncAutoLandscapeStage(false);
     return isDomFullscreen() || isFullscreenActive();
   }
 }
@@ -295,17 +281,13 @@ export async function exitFullscreen(): Promise<void> {
  * Enforces permanent fullscreen: always activates/restores fullscreen
  * rather than exiting it.
  */
-export async function toggleFullscreen(lockLandscapeOnTouch = true): Promise<boolean> {
+export async function toggleFullscreen(lockLandscapeOnTouch = false): Promise<boolean> {
   return enterFullscreen(lockLandscapeOnTouch);
 }
 
 /**
- * Installs permanent fullscreen & automatic landscape orientation listeners across the entire app:
- * - Immediately activates the zero-latency CSS landscape stage when launched in mobile portrait.
- * - Uses ONLY valid browser user-activation events (click / touchend / pointerup / keydown) so
- *   Android Chrome never drops requestFullscreen({ navigationUI: 'hide' }) or screen.orientation.lock('landscape').
- * - Always enters true DOM immersive fullscreen on mobile (even in standalone PWA) to hide phone
- *   status/navigation bars and force hardware landscape rotation.
+ * Keeps immersive fullscreen state in sync cleanly without EVER forcing screen rotation
+ * or spinning the viewport when the user taps "Entrar" or interacts with the app.
  */
 export function installPermanentFullscreen(
   onChange?: (active: boolean) => void,
@@ -316,45 +298,31 @@ export function installPermanentFullscreen(
 
   let lastAttemptAt = 0;
   let inFlight = false;
-  const isTouch = isTouchOrMobileDevice();
 
   const notify = () => {
-    syncAutoLandscapeStage(autoLandscapeEnabled);
+    syncAutoLandscapeStage(false);
     const active = isDomFullscreen() || isFullscreenActive();
     if (active) {
       tryLockEscapeKey();
-      if (isTouch) {
-        void tryLockLandscape();
-      }
     }
     onChange?.(active);
   };
 
   const attemptEnter = (force = false) => {
-    syncAutoLandscapeStage(autoLandscapeEnabled);
-    const isPortraitNow = isTouch && window.innerHeight > window.innerWidth;
-
-    // On mobile, we want BOTH true DOM fullscreen (hiding Android system bars) AND native landscape!
-    if (isDomFullscreen() && !isPortraitNow) {
-      tryLockEscapeKey();
-      return;
-    }
-    if (!isTouch && isFullscreenActive()) {
+    syncAutoLandscapeStage(false);
+    if (isFullscreenActive()) {
       tryLockEscapeKey();
       return;
     }
     if (!isFullscreenApiSupported()) {
-      if (isTouch || isPortraitNow) {
-        void tryLockLandscape();
-      }
       return;
     }
 
     const now = performance.now();
-    if (!force && (inFlight || now - lastAttemptAt < 180)) return;
+    if (!force && (inFlight || now - lastAttemptAt < 400)) return;
     lastAttemptAt = now;
     inFlight = true;
-    void enterFullscreen(isTouch || isPortraitNow)
+    void enterFullscreen(false)
       .then(() => {
         notify();
       })
@@ -363,18 +331,14 @@ export function installPermanentFullscreen(
       });
   };
 
-  // Use valid activating gestures (click + touchend) — never touchstart/pointerdown!
-  // Let click bypass the short cooldown if a prior touchend attempt didn't achieve DOM fullscreen yet.
   const onClickActivation = () => {
-    const isPortraitNow = isTouch && window.innerHeight > window.innerWidth;
-    if (!isDomFullscreen() || isPortraitNow) {
-      attemptEnter(!isDomFullscreen());
+    if (!isFullscreenActive()) {
+      attemptEnter(false);
     }
   };
 
   const onTouchEndActivation = () => {
-    const isPortraitNow = isTouch && window.innerHeight > window.innerWidth;
-    if (!isDomFullscreen() || isPortraitNow) {
+    if (!isFullscreenActive()) {
       attemptEnter(false);
     }
   };
@@ -405,21 +369,14 @@ export function installPermanentFullscreen(
 
   const onVisibilityOrFocus = () => {
     notify();
-    if (document.visibilityState === 'visible') {
-      if (isTouch) void tryLockLandscape();
-      attemptEnter(false);
-    }
   };
 
   const onOrientation = () => {
     notify();
-    if (isTouch && window.innerHeight > window.innerWidth) {
-      void tryLockLandscape();
-    }
   };
 
   const onVisualViewportResize = () => {
-    syncAutoLandscapeStage(autoLandscapeEnabled);
+    syncAutoLandscapeStage(false);
   };
 
   document.addEventListener('fullscreenchange', notify);
@@ -443,12 +400,7 @@ export function installPermanentFullscreen(
   window.addEventListener('touchend', onTouchEndActivation, { capture: true, passive: true });
   window.addEventListener('keydown', onKeyDown, { capture: true, passive: true });
 
-  // Activate instant CSS landscape stage + attempt native orientation lock & fullscreen immediately on mount
-  syncAutoLandscapeStage(autoLandscapeEnabled);
-  if (isTouch) {
-    void tryLockLandscape();
-  }
-  attemptEnter(true);
+  syncAutoLandscapeStage(false);
   notify();
 
   return () => {

@@ -2768,18 +2768,19 @@ export function buildWorld(
     yBase = 0,
     forceOneStory = false,
     forceTwoStory = false,
+    exactPos = false,
   ) => {
     const w = 14;
     const d = 12;
     const lot =
-      isLargeMap && yBase <= 0.1
+      !exactPos && isLargeMap && yBase <= 0.1
         ? findClearLot(rawX, rawZ, w * 0.5, d * 0.5, 5.2, 2.6)
         : ([rawX, rawZ] as [number, number]);
     if (!lot) return;
     if (isTropical && inTropicalRiver(lot[0], lot[1], 14)) return;
     const x = lot[0];
     const z = lot[1];
-    const two = forceOneStory ? false : (forceTwoStory || Math.random() < 0.78);
+    const two = forceOneStory ? false : (forceTwoStory || Math.random() < 0.80);
     const brickWalls = Math.random() < 0.38;
     const t = 0.5;
     const h = two ? 7.6 : 4.2;
@@ -2939,7 +2940,10 @@ export function buildWorld(
     buildFloorWalls(yBase, groundFrontH, false);
     addDoubleDoor(yBase);
 
-    // Grounded weathered concrete foundation plinth & structural corner pillars (grounds every house naturally into grass/dirt)
+    // Grounded weathered concrete foundation plinth, hillside skirt & 2027 covered entrance porch
+    if (yBase > 0.1) {
+      addBox('cement', w + 0.72, 2.3, d + 0.72, x, yBase - 1.12, z, 0x7b766c, 3.0);
+    }
     for (const cx of [x1, x2]) {
       for (const cz of [z1, z2]) {
         addBox('cement', 0.65, h + 0.25, 0.65, cx, yBase + h / 2, cz, cementColor);
@@ -2950,6 +2954,11 @@ export function buildWorld(
     addBox('cement', 0.20, 0.62, d + 0.34, x1 - 0.08, yBase + 0.31, z, plinthColor);
     addBox('cement', 0.20, 0.62, d + 0.34, x2 + 0.08, yBase + 0.31, z, plinthColor);
     addBox('cement', w, 0.12, d, x, yBase + 0.06, z, 0xb5b1a8);
+    // Covered 2027 Entrance Porch Canopy + Steps
+    addBox('cement', 4.6, 0.2, 1.8, x, yBase + 3.06, z2 + 0.9, 0xd4cfc5);
+    addBox('iron', 0.14, 3.0, 0.14, x - 2.15, yBase + 1.5, z2 + 1.65, ironColor);
+    addBox('iron', 0.14, 3.0, 0.14, x + 2.15, yBase + 1.5, z2 + 1.65, ironColor);
+    addBox('cement', 3.8, 0.14, 1.1, x, yBase + 0.07, z2 + 0.55, 0xb5b0a6);
 
     // =========================================================================
     // 1ST FLOOR COMPLETE INTERIOR FURNITURE (Living Room + Dining + Kitchen)
@@ -3079,11 +3088,17 @@ export function buildWorld(
       // Bedroom Rug
       addBox('cement', 2.8, 0.04, 2.4, x + 2.6, yF2 + 0.02, z + 2.0, rugColor);
 
-      // 2nd floor front balcony connected cleanly to both exterior stairs and 2nd-floor doorway
+      // 2nd floor architectural cornice belt + front balcony with 2027 cedar pergola rafters
+      addBox('cement', w + 0.48, 0.22, d + 0.48, x, yBase + 4.22, z, 0xdad5cc);
       addBox('cement', w + 3.8, 0.24, 2.3, x, yBase + 4.15, z2 + 1.15, cementColor);
       addBox('iron', w + 3.8, 0.07, 0.07, x, yBase + 5.1, z2 + 2.25, ironColor);
       for (let i = -7; i <= 7; i += 1.4) {
         addBox('iron', 0.06, 0.92, 0.06, x + i, yBase + 4.64, z2 + 2.25, ironColor);
+      }
+      // Modern timber pergola beam canopy above 2nd floor balcony
+      addBox('iron', 6.4, 0.12, 0.14, x, yBase + 7.12, z2 + 2.05, woodDark);
+      for (let rx = -2.8; rx <= 2.8; rx += 1.12) {
+        addBox('iron', 0.1, 0.12, 2.2, x + rx, yBase + 7.22, z2 + 1.05, woodLight);
       }
       roofs.push({
         x1: x - w / 2 - 2.0,
@@ -3478,49 +3493,59 @@ export function buildWorld(
     }
   };
 
-  // Authentic Brazilian Morro & Favelas (Terraced Hillside Plateaus, Climbable Escadarias, Enterable Brick/Plaster Houses, Concrete Lajes & Guaranteed Loot)
+  // Authentic 2027 Brazilian Morro & Favelas (Tight Walkable Becos / Alleys, Stepped Escadarias, 100% Enterable 2-Story & 3-Story Houses, Overhead Alley Wires/Awnings, Warm Alley Lamps & Guaranteed Loot)
   const buildFavela = (cx: number, cz: number, spread = 4, groundOffset = 0, forceBuildMorro = false) => {
-    const plasterTints = [0xe89b72, 0xf2c97d, 0x9dc79c, 0x8fb8de, 0xf4a261, 0xe76f51, 0xd4a373, 0xe2e8f0];
+    const plasterTints = [0xe89b72, 0xf2c97d, 0x9dc79c, 0x8fb8de, 0xf4a261, 0xe76f51, 0xd4a373, 0xe2e8f0, 0xf59e0b, 0x60a5fa];
+    const laundryTints = [0xef4444, 0x3b82f6, 0xfacc15, 0x22c55e, 0xf8fafc, 0xf97316];
     const cementColor = 0xb9bec4;
     const ironColor = 0x22272d;
+    const alleyLampGeos: THREE.BufferGeometry[] = [];
 
-    // 1. Stepped Hillside "Morro" Concrete Terraces with Real Climbable Escadarias
-    const t1Half = Math.max(24, spread * 7.8);
-    const t2Half = Math.max(13, spread * 4.2);
+    // 1. Stepped Hillside "Morro" Concrete Terraces with Real Climbable Escadarias & Beco Corridors
+    const stepDist = 9.2; // Tight authentic 2.4m-3.0m Brazilian becos (walkable tactical alleys!) between staggered houses
+    const t1Half = Math.max(25, spread * 6.8);
+    const t2Half = Math.max(13.5, spread * 3.6);
     const t1H = 2.4;
     const t2H = 4.8;
     const canBuildMorro = forceBuildMorro || (!boxOverlapsRoad(cx - t1Half, cz - t1Half, cx + t1Half, cz + t1Half, 2.0) && !nearLake(cx, cz, 8));
     if (canBuildMorro) {
-      // Deep foundation plinth skirt when placed on elevated hillside plateaus (zero floating corners!)
       if (groundOffset > 0.1) {
-        addBox('cement', t1Half * 2 + 1.4, 2.4, t1Half * 2 + 1.4, cx, groundOffset - 1.15, cz, 0x737a84, 4.0);
+        addBox('cement', t1Half * 2 + 2.2, 2.8, t1Half * 2 + 2.2, cx, groundOffset - 1.35, cz, 0x737a84, 4.0);
       }
       addBox('cement', t1Half * 2, t1H, t1Half * 2, cx, groundOffset + t1H * 0.5, cz, 0x9ca3af, 4.0);
       roofs.push({ x1: cx - t1Half, z1: cz - t1Half, x2: cx + t1Half, z2: cz + t1Half, topY: groundOffset + t1H, minY: groundOffset });
       addBox('cement', t2Half * 2, t2H - t1H, t2Half * 2, cx, groundOffset + t1H + (t2H - t1H) * 0.5, cz, 0x8b929c, 4.0);
       roofs.push({ x1: cx - t2Half, z1: cz - t2Half, x2: cx + t2Half, z2: cz + t2Half, topY: groundOffset + t2H, minY: groundOffset + t1H - 0.4 });
 
-      // Wide Real Concrete Escadarias climbing both levels of the Morro (south & north access)
-      addStaircase(cx, groundOffset, cz + t1Half + 5.8, 'z', -1, 3.6, t1H, 6.2, 10, 'cement', 0xc4c9cf, ironColor);
-      addStaircase(cx, groundOffset, cz - t1Half - 5.8, 'z', 1, 3.6, t1H, 6.2, 10, 'cement', 0xc4c9cf, ironColor);
-      addStaircase(cx + t2Half + 5.2, groundOffset + t1H, cz, 'x', -1, 3.2, t2H - t1H, 5.6, 10, 'cement', 0xc4c9cf, ironColor);
-      addStaircase(cx - t2Half - 5.2, groundOffset + t1H, cz, 'x', 1, 3.2, t2H - t1H, 5.6, 10, 'cement', 0xc4c9cf, ironColor);
+      // Wide Concrete Escadarias climbing both levels of the Morro along all 4 Beco approaches
+      addStaircase(cx, groundOffset, cz + t1Half + 5.8, 'z', -1, 3.6, t1H, 6.2, 10, 'cement', 0xc4c9cf, 0xf59e0b);
+      addStaircase(cx, groundOffset, cz - t1Half - 5.8, 'z', 1, 3.6, t1H, 6.2, 10, 'cement', 0xc4c9cf, 0xf59e0b);
+      addStaircase(cx + t1Half + 5.8, groundOffset, cz, 'x', -1, 3.4, t1H, 6.2, 10, 'cement', 0xc4c9cf, 0x38bdf8);
+      addStaircase(cx - t1Half - 5.8, groundOffset, cz, 'x', 1, 3.4, t1H, 6.2, 10, 'cement', 0xc4c9cf, 0x38bdf8);
+      addStaircase(cx + t2Half + 5.2, groundOffset + t1H, cz, 'x', -1, 3.2, t2H - t1H, 5.6, 10, 'cement', 0xc4c9cf, 0xf59e0b);
+      addStaircase(cx - t2Half - 5.2, groundOffset + t1H, cz, 'x', 1, 3.2, t2H - t1H, 5.6, 10, 'cement', 0xc4c9cf, 0xf59e0b);
+      addStaircase(cx, groundOffset + t1H, cz + t2Half + 5.2, 'z', -1, 3.2, t2H - t1H, 5.6, 10, 'cement', 0xc4c9cf, 0x38bdf8);
+      addStaircase(cx, groundOffset + t1H, cz - t2Half - 5.2, 'z', 1, 3.2, t2H - t1H, 5.6, 10, 'cement', 0xc4c9cf, 0x38bdf8);
+
+      // Painted colorful Beco Escadaria riser stripes (iconic Rio Selarón / Brazilian community steps!)
+      addBox('roads', 3.4, 0.08, t1Half * 2 - 4, cx, groundOffset + t1H + 0.04, cz, 0x6b7280);
+      addBox('roads', t1Half * 2 - 4, 0.08, 3.4, cx, groundOffset + t1H + 0.04, cz, 0x6b7280);
     }
 
-    const stepDist = 11.4;
     for (let i = -spread; i <= spread; i++) {
       for (let j = -spread; j <= spread; j++) {
-        if (Math.random() < 0.24 || Math.hypot(i, j) > spread + 0.25) continue;
-        // Keep central escadaria corridors clear so players sprint smoothly up the morro
-        if (Math.abs(i) === 0 && Math.abs(j) >= spread - 1) continue;
-        if (Math.abs(j) === 0 && Math.abs(i) === 2) continue;
+        if (Math.hypot(i, j) > spread + 0.35) continue;
+        // Carve crisp central North-South & East-West Becos (real walkable narrow alley corridors!)
+        if (i === 0 && (j === 0 || Math.abs(j) === 2 || Math.abs(j) === spread)) continue;
+        if (j === 0 && (Math.abs(i) === 2 || Math.abs(i) === spread)) continue;
+        if (Math.random() < 0.14) continue;
 
-        const x = cx + i * stepDist + rnd(-0.6, 0.6);
-        const z = cz + j * stepDist + rnd(-0.6, 0.6);
-        const w = rnd(6.2, 7.6);
-        const d = rnd(6.0, 7.2);
+        const x = cx + i * stepDist + rnd(-0.35, 0.35);
+        const z = cz + j * stepDist + rnd(-0.35, 0.35);
+        const w = rnd(6.1, 6.7);
+        const d = rnd(5.9, 6.5);
         if (
-          (!forceBuildMorro && boxOverlapsRoad(x - w * 0.5 - 2.0, z - d * 0.5 - 1.5, x + w * 0.5 + 2.0, z + d * 0.5 + 2.2, 3.6)) ||
+          (!forceBuildMorro && boxOverlapsRoad(x - w * 0.5 - 1.8, z - d * 0.5 - 1.5, x + w * 0.5 + 1.8, z + d * 0.5 + 2.0, 3.2)) ||
           nearLake(x, z, 6) ||
           (isTropical && inTropicalRiver(x, z, 8))
         ) {
@@ -3530,16 +3555,20 @@ export function buildWorld(
         // Determine exact base elevation on the terraced Morro
         let yBase = groundOffset;
         if (canBuildMorro) {
-          const inT2 = Math.abs(x - cx) < t2Half - w * 0.45 && Math.abs(z - cz) < t2Half - d * 0.45;
-          const inT1 = Math.abs(x - cx) < t1Half - w * 0.45 && Math.abs(z - cz) < t1Half - d * 0.45;
+          const inT2 = Math.abs(x - cx) < t2Half - w * 0.42 && Math.abs(z - cz) < t2Half - d * 0.42;
+          const inT1 = Math.abs(x - cx) < t1Half - w * 0.42 && Math.abs(z - cz) < t1Half - d * 0.42;
           yBase = groundOffset + (inT2 ? t2H : inT1 ? t1H : 0);
         }
 
-        const twoStory = Math.random() < 0.48;
+        // Dense Brazilian favela skyline: 76% 2-story enterable, 14% 3-story peak laje!
+        const storyRoll = Math.random();
+        const twoStory = storyRoll < 0.78;
+        const threeStory = twoStory && Math.hypot(i, j) <= 2.3 && storyRoll < 0.22;
         const h1 = 3.25;
         const h2 = twoStory ? 3.05 : 0;
-        const h = h1 + h2;
-        const rawBrick = Math.random() < 0.52;
+        const h3 = threeStory ? 2.95 : 0;
+        const h = h1 + h2 + h3;
+        const rawBrick = Math.random() < 0.48;
         const mainBucket: BucketKey = rawBrick ? 'favelaBrick' : 'cement';
         const mainColor = rawBrick ? 0xffffff : plasterTints[(Math.random() * plasterTints.length) | 0];
         const x1 = x - w * 0.5;
@@ -3547,17 +3576,29 @@ export function buildWorld(
         const z1 = z - d * 0.5;
         const z2 = z + d * 0.5;
         const wt = 0.34;
+        const hasBackPassThrough = Math.random() < 0.48; // Walk right through ground floor from one beco into the next!
 
-        // Enterable Hollow Ground Floor (4 walls + 2.0m open doorway on front + interior concrete floor)
+        // Enterable Hollow Ground Floor (4 walls + 2.0m front doorway + optional rear beco pass-through doorway!)
         addBox('cement', w, 0.16, d, x, yBase + 0.08, z, 0xa8aeb5);
-        wlSeg(mainBucket, x1, z1, x2, z1 + wt, h1, mainColor, yBase); // Rear wall
         wlSeg(mainBucket, x1, z1, x1 + wt, z2, h1, mainColor, yBase); // Left wall
         wlSeg(mainBucket, x2 - wt, z1, x2, z2, h1, mainColor, yBase); // Right wall
-        // Front wall split around wide 2.0m enterable doorway
         const doorW = 2.0;
+        // Front wall split around wide 2.0m enterable doorway
         wlSeg(mainBucket, x1, z2 - wt, x - doorW * 0.5, z2, h1, mainColor, yBase);
         wlSeg(mainBucket, x + doorW * 0.5, z2 - wt, x2, z2, h1, mainColor, yBase);
         addBox(mainBucket, doorW + 0.12, h1 - 2.35, wt, x, yBase + 2.35 + (h1 - 2.35) * 0.5, z2 - wt * 0.5, mainColor);
+        if (hasBackPassThrough) {
+          wlSeg(mainBucket, x1, z1, x - doorW * 0.5, z1 + wt, h1, mainColor, yBase);
+          wlSeg(mainBucket, x + doorW * 0.5, z1, x2, z1 + wt, h1, mainColor, yBase);
+          addBox(mainBucket, doorW + 0.12, h1 - 2.35, wt, x, yBase + 2.35 + (h1 - 2.35) * 0.5, z1 + wt * 0.5, mainColor);
+        } else {
+          wlSeg(mainBucket, x1, z1, x2, z1 + wt, h1, mainColor, yBase);
+        }
+
+        // Corrugated zinc rain-awning jutting out over the front Beco doorway + iron doorway lintel
+        addBox('iron', doorW + 1.2, 0.08, 1.05, x, yBase + 2.68, z2 + 0.52, 0x5c646e);
+        addBox('iron', 0.08, 2.38, 0.12, x - doorW * 0.5, yBase + 1.19, z2, ironColor);
+        addBox('iron', 0.08, 2.38, 0.12, x + doorW * 0.5, yBase + 1.19, z2, ironColor);
 
         // Reinforced corner concrete columns + exposed iron rebar on top
         for (const sx of [-1, 1]) {
@@ -3572,41 +3613,80 @@ export function buildWorld(
         addBox('iron', 1.24, 0.06, 0.12, x + w * 0.28, yBase + 2.36, z2 + 0.05, ironColor);
         addBox('iron', 1.24, 0.06, 0.12, x + w * 0.28, yBase + 1.44, z2 + 0.05, ironColor);
 
+        // Warm Beco Alley Wall Lamp & Overhead Alley Power Wires / Colorful Clothesline spanning across the narrow Beco!
+        if ((Math.abs(i) + Math.abs(j)) % 2 === 0) {
+          addBox('iron', 0.08, 0.08, 0.65, x2 + 0.32, yBase + 3.05, z2 - 0.2, ironColor);
+          const lampGeo = new THREE.SphereGeometry(0.16, 6, 5);
+          lampGeo.translate(x2 + 0.62, yBase + 2.98, z2 - 0.2);
+          alleyLampGeos.push(lampGeo);
+          // Overhead power wire & hanging clothesline stretching across the narrow Beco to the neighboring house!
+          const spanLen = Math.max(2.1, stepDist - w + 0.4);
+          addBox('iron', spanLen, 0.035, 0.035, x2 + spanLen * 0.5 - 0.1, yBase + 3.85, z, 0x111827);
+          if (Math.random() < 0.65) {
+            for (let cl = 0; cl < 3; cl++) {
+              const cxOff = x2 + 0.45 + cl * 0.68;
+              const clothCol = laundryTints[(Math.abs(i * 3 + j + cl)) % laundryTints.length];
+              addBox('cement', 0.42, 0.48, 0.04, cxOff, yBase + 3.55, z, clothCol);
+            }
+          }
+        }
+
         // First concrete slab
         addBox('cement', w + 0.55, 0.24, d + 0.55, x, yBase + h1 + 0.12, z, cementColor);
         let lajeTopY = yBase + h1 + 0.24;
 
-        // Exterior real climbable stairs up to 1st laje (left side)
-        addStaircase(x1 - 0.78, yBase, z - d * 0.36, 'z', 1, 1.15, h1 + 0.24, d * 0.74, 9, 'cement', 0xbec3c8, ironColor);
+        // Exterior real climbable stairs up to 1st laje / 2nd floor (left side, tucked tightly so becos stay clear!)
+        addStaircase(x1 - 0.66, yBase, z - d * 0.35, 'z', 1, 1.05, h1 + 0.24, d * 0.72, 9, 'cement', 0xbec3c8, ironColor);
 
         if (twoStory) {
-          const upperBucket: BucketKey = Math.random() < 0.55 ? 'favelaBrick' : 'cement';
+          const upperBucket: BucketKey = Math.random() < 0.52 ? 'favelaBrick' : 'cement';
           const upperColor = upperBucket === 'favelaBrick' ? 0xffffff : plasterTints[(Math.random() * plasterTints.length) | 0];
           const y2 = yBase + h1 + 0.24;
-          // Walkable 2nd floor + enterable hollow upper room
-          roofs.push({ x1: x1 - 0.3, z1: z1 - 0.3, x2: x2 + 0.3, z2: z2 + 0.3, topY: y2, minY: yBase + h1 - 0.6 });
+          // Walkable 2nd floor + cantilevered front beco balcony + enterable hollow upper room
+          addBox('cement', w + 0.6, 0.2, 1.25, x, y2 - 0.1, z2 + 0.62, cementColor);
+          addBox('iron', w + 0.6, 0.06, 0.06, x, y2 + 0.88, z2 + 1.2, ironColor);
+          for (let bx = -w * 0.44; bx <= w * 0.44; bx += 1.1) {
+            addBox('iron', 0.05, 0.88, 0.05, x + bx, y2 + 0.44, z2 + 1.2, ironColor);
+          }
+          roofs.push({ x1: x1 - 0.35, z1: z1 - 0.3, x2: x2 + 0.35, z2: z2 + 1.25, topY: y2, minY: yBase + h1 - 0.6 });
           wlSeg(upperBucket, x1 + 0.1, z1 + 0.1, x2 - 0.1, z1 + 0.1 + wt, h2, upperColor, y2);
           wlSeg(upperBucket, x1 + 0.1, z1 + 0.1, x1 + 0.1 + wt, z2 - 0.1, h2, upperColor, y2);
           wlSeg(upperBucket, x2 - 0.1 - wt, z1 + 0.1, x2 - 0.1, z2 - 0.1, h2, upperColor, y2);
-          wlSeg(upperBucket, x1 + 0.1, z2 - 0.1 - wt, x - 0.9, z2 - 0.1, h2, upperColor, y2);
-          wlSeg(upperBucket, x + 0.9, z2 - 0.1 - wt, x2 - 0.1, z2 - 0.1, h2, upperColor, y2);
-          // 2nd floor exterior staircase to top laje (right side)
-          addStaircase(x2 + 0.78, y2, z + d * 0.34, 'z', -1, 1.15, h2 + 0.24, d * 0.72, 9, 'cement', 0xbec3c8, ironColor);
-          // Top Laje slab + corrugated metal sun-canopy on posts
+          wlSeg(upperBucket, x1 + 0.1, z2 - 0.1 - wt, x - 0.95, z2 - 0.1, h2, upperColor, y2);
+          wlSeg(upperBucket, x + 0.95, z2 - 0.1 - wt, x2 - 0.1, z2 - 0.1, h2, upperColor, y2);
+          addBox('glass', 1.1, 0.85, 0.08, x - w * 0.27, y2 + 1.65, z2 + 0.02, 0x7ec2eb);
+          // 2nd floor exterior staircase up to top laje / 3rd floor (right side)
+          addStaircase(x2 + 0.66, y2, z + d * 0.34, 'z', -1, 1.05, h2 + 0.24, d * 0.7, 9, 'cement', 0xbec3c8, ironColor);
           addBox('cement', w + 0.6, 0.24, d + 0.6, x, y2 + h2 + 0.12, z, cementColor);
           lajeTopY = y2 + h2 + 0.24;
+          indoorLootSpots.push([x, y2 + 0.12, z]);
+
+          if (threeStory) {
+            const y3 = lajeTopY;
+            const b3Color = plasterTints[(Math.abs(i * 5 + j * 3)) % plasterTints.length];
+            roofs.push({ x1: x1 - 0.3, z1: z1 - 0.3, x2: x2 + 0.3, z2: z2 + 0.3, topY: y3, minY: y2 + h2 - 0.6 });
+            wlSeg('favelaBrick', x1 + 0.2, z1 + 0.2, x2 - 0.2, z1 + 0.2 + wt, h3, 0xffffff, y3);
+            wlSeg('cement', x1 + 0.2, z1 + 0.2, x1 + 0.2 + wt, z2 - 0.2, h3, b3Color, y3);
+            wlSeg('cement', x2 - 0.2 - wt, z1 + 0.2, x2 - 0.2, z2 - 0.2, h3, b3Color, y3);
+            wlSeg('favelaBrick', x1 + 0.2, z2 - 0.2 - wt, x - 0.9, z2 - 0.2, h3, 0xffffff, y3);
+            wlSeg('favelaBrick', x + 0.9, z2 - 0.2 - wt, x2 - 0.2, z2 - 0.2, h3, 0xffffff, y3);
+            addBox('cement', w + 0.4, 0.24, d + 0.4, x, y3 + h3 + 0.12, z, cementColor);
+            lajeTopY = y3 + h3 + 0.24;
+            indoorLootSpots.push([x, y3 + 0.12, z]);
+          }
+
+          // Top Laje corrugated zinc sun-canopy on slim posts
           addBox('iron', w * 0.72, 0.08, d * 0.65, x, lajeTopY + 2.25, z, 0x5c646e);
           for (const sx of [-1, 1]) {
             addBox('iron', 0.07, 2.2, 0.07, x + sx * (w * 0.32), lajeTopY + 1.1, z + d * 0.28, ironColor);
             addBox('iron', 0.07, 2.2, 0.07, x + sx * (w * 0.32), lajeTopY + 1.1, z - d * 0.28, ironColor);
           }
-          indoorLootSpots.push([x, y2 + 0.1, z]);
         }
 
         // Low concrete mureta around walkable laje + blue caixa d'água
         addBox('cement', w + 0.5, 0.48, 0.22, x, lajeTopY + 0.24, z1 - 0.18, cementColor);
         addBox('cement', w + 0.5, 0.48, 0.22, x, lajeTopY + 0.24, z2 + 0.18, cementColor);
-        if (Math.random() < 0.52) {
+        if (Math.random() < 0.6) {
           addBox('cement', 1.35, 0.42, 1.35, x + w * 0.22, lajeTopY + 0.21, z - d * 0.2, cementColor);
           addBox('glass', 1.12, 1.05, 1.12, x + w * 0.22, lajeTopY + 0.94, z - d * 0.2, 0x1976d2);
         }
@@ -3625,6 +3705,19 @@ export function buildWorld(
         // Guaranteed Loot Inside EVERY Favela House AND On EVERY Favela Laje!
         indoorLootSpots.push([x, yBase + 0.22, z]);
         lajeLootSpots.push([x - 0.7, lajeTopY + 0.08, z + 0.5]);
+      }
+    }
+
+    if (alleyLampGeos.length) {
+      const mergedLamps = mergeSimpleGeoms(alleyLampGeos);
+      if (mergedLamps) {
+        const lampMat = new THREE.MeshStandardMaterial({
+          color: 0xfef08a,
+          emissive: 0xf59e0b,
+          emissiveIntensity: 1.85,
+          roughness: 0.2,
+        });
+        worldGroup.add(new THREE.Mesh(mergedLamps, lampMat));
       }
     }
   };
@@ -3676,38 +3769,11 @@ export function buildWorld(
       }
     });
 
-    // Primary Military Hangar 01
-    const hgx = x2 - 18;
-    const hgz = bz - 10;
-    const hgw = 24;
-    const hgd = 34;
-    wlSeg('brick', hgx + hgw / 2 - 0.7, hgz - hgd / 2, hgx + hgw / 2, hgz + hgd / 2, 9.5, 0xffffff, yBase);
-    wlSeg('cement', hgx - hgw / 2, hgz - hgd / 2, hgx + hgw / 2, hgz - hgd / 2 + 0.7, 9.5, cementColor, yBase);
-    wlSeg('cement', hgx - hgw / 2, hgz + hgd / 2 - 0.7, hgx + hgw / 2, hgz + hgd / 2, 9.5, cementColor, yBase);
-    addBox('iron', hgw + 1.2, 0.45, hgd + 1.2, hgx, yBase + 9.75, hgz, 0x3b444d);
-    addBox('glass', 0.2, 1.8, hgd - 4, hgx + hgw / 2 - 0.4, yBase + 7.8, hgz, 0x7cb9de);
-    for (let pz = -15; pz <= 15; pz += 7.5) {
-      addBox('iron', 0.5, 9.6, 0.5, hgx - hgw / 2 + 0.3, yBase + 4.8, hgz + pz, ironColor);
-    }
-    houses.push([hgx - hgw / 2, hgz - hgd / 2, hgx + hgw / 2, hgz + hgd / 2, 2]);
-    roofs.push({ x1: hgx - hgw / 2 - 0.5, z1: hgz - hgd / 2 - 0.5, x2: hgx + hgw / 2 + 0.5, z2: hgz + hgd / 2 + 0.5, topY: yBase + 9.98, minY: yBase + 8.5 });
-    shelters.push({ x1: hgx - hgw / 2, z1: hgz - hgd / 2, x2: hgx + hgw / 2, z2: hgz + hgd / 2, roofY: yBase + 9.98, baseY: yBase });
-    indoorLootSpots.push([hgx, yBase + 0.3, hgz - 6], [hgx, yBase + 0.3, hgz + 6]);
+    // Primary Military Curved-Arch Aviation Hangar 01 (2027 Enterable Drive-Through + Interior Catwalk!)
+    buildHangar2027(x2 - 18, bz - 10, 24, 34, 9.8, yBase, true);
 
-    // Secondary Air Base Steel Hangar ("Galpão Aeronáutico 02")
-    const hg2x = bx - 8;
-    const hg2z = z1 + 14;
-    const hg2w = 28;
-    const hg2d = 20;
-    wlSeg('cement', hg2x - hg2w / 2, hg2z - hg2d / 2, hg2x + hg2w / 2, hg2z - hg2d / 2 + 0.7, 8.2, 0x8d959e, yBase);
-    wlSeg('cement', hg2x - hg2w / 2, hg2z - hg2d / 2, hg2x - hg2w / 2 + 0.7, hg2z + hg2d / 2, 8.2, 0x8d959e, yBase);
-    wlSeg('cement', hg2x + hg2w / 2 - 0.7, hg2z - hg2d / 2, hg2x + hg2w / 2, hg2z + hg2d / 2, 8.2, 0x8d959e, yBase);
-    addBox('iron', hg2w + 1.0, 0.45, hg2d + 1.0, hg2x, yBase + 8.45, hg2z, 0x334155);
-    addBox('iron', hg2w + 0.6, 0.55, 0.5, hg2x, yBase + 8.1, hg2z + hg2d / 2, 0xf59e0b);
-    houses.push([hg2x - hg2w / 2, hg2z - hg2d / 2, hg2x + hg2w / 2, hg2z + hg2d / 2, 2]);
-    roofs.push({ x1: hg2x - hg2w / 2 - 0.4, z1: hg2z - hg2d / 2 - 0.4, x2: hg2x + hg2w / 2 + 0.4, z2: hg2z + hg2d / 2 + 0.4, topY: yBase + 8.68, minY: yBase + 7.4 });
-    shelters.push({ x1: hg2x - hg2w / 2, z1: hg2z - hg2d / 2, x2: hg2x + hg2w / 2, z2: hg2z + hg2d / 2, roofY: yBase + 8.68, baseY: yBase });
-    indoorLootSpots.push([hg2x - 5, yBase + 0.3, hg2z], [hg2x + 5, yBase + 0.3, hg2z]);
+    // Secondary Air Base Curved-Arch Hangar 02 ("Hangar Aeronáutico 02")
+    buildHangar2027(bx - 8, z1 + 14, 28, 20, 8.8, yBase, true);
 
     // Parked Tactical Fighter Jet on the Military Air Base Apron
     const buildParkedJet = (jx: number, jz: number, bodyHex: number) => {
@@ -3762,6 +3828,108 @@ export function buildWorld(
     wlSeg('brick', x1 + 2, bz + 10, x1 + 6, bz + 14, 3.0, 0xffffff, yBase);
     addBox('glass', 2.4, 1.1, 0.12, x1 + 4, yBase + 1.9, bz + 10.02, 0x82bde0);
     addBox('iron', 4.6, 0.16, 4.6, x1 + 4, yBase + 3.1, bz + 12, ironColor);
+  };
+
+  // Massive 2027 Enterable Curved-Arch Aviation & Cargo Hangar (Drive-Through Open Bays, Vaulted Steel Ribs, Interior Elevated Catwalk & High-Tier Loot!)
+  const buildHangar2027 = (
+    hx: number,
+    hz: number,
+    w = 28,
+    d = 22,
+    h = 10.0,
+    yBase = 0,
+    exactPos = false,
+  ) => {
+    const lot = exactPos ? ([hx, hz] as [number, number]) : findClearLot(hx, hz, w * 0.5 + 2, d * 0.5 + 2, 3.0, 3.0);
+    if (!lot) return;
+    const [cx, cz] = lot;
+    const x1 = cx - w * 0.5;
+    const x2 = cx + w * 0.5;
+    const z1 = cz - d * 0.5;
+    const z2 = cz + d * 0.5;
+    const ironDark = 0x1e293b;
+    const steelRoof = 0x3b4858;
+
+    // Grounded concrete apron + hillside skirt
+    if (yBase > 0.1) {
+      addBox('cement', w + 4.8, 2.6, d + 4.8, cx, yBase - 1.25, cz, 0x64748b, 4.0);
+    }
+    addBox('cement', w + 4.2, 0.24, d + 4.2, cx, yBase + 0.12, cz, 0x94a3b8, 4.0);
+    // Yellow aviation guide taxi line running straight through the open hangar bay
+    addBox('roads', 0.55, 0.08, d + 3.4, cx, yBase + 0.26, cz, 0xfacc15);
+
+    // Side structural walls + giant drive-through open bay doors on BOTH north & south ends!
+    const sideWallH = h * 0.74;
+    const doorHalfOpen = Math.min(7.2, w * 0.34);
+    wlSeg('cement', x1, z1, x1 + 0.72, z2, sideWallH, 0x9aa4b0, yBase);
+    wlSeg('cement', x2 - 0.72, z1, x2, z2, sideWallH, 0x9aa4b0, yBase);
+    // Front & rear side sliding bay door wings (leaving a massive 14m+ clear center portal!)
+    for (const endZ of [z1, z2 - 0.72]) {
+      wlSeg('iron', x1, endZ, cx - doorHalfOpen, endZ + 0.72, sideWallH, 0x334155, yBase);
+      wlSeg('iron', cx + doorHalfOpen, endZ, x2, endZ + 0.72, sideWallH, 0x334155, yBase);
+      // Aviation yellow/amber hazard portal header beam above the open bay
+      addBox('iron', doorHalfOpen * 2 + 1.2, 0.62, 0.85, cx, yBase + sideWallH - 0.22, endZ + 0.36, 0xf59e0b);
+    }
+    // Clerestory panoramic glass window ribbons along upper left & right walls
+    addBox('glass', 0.22, 1.55, d - 3.6, x1 + 0.52, yBase + sideWallH - 1.35, cz, 0x7dd3fc);
+    addBox('glass', 0.22, 1.55, d - 3.6, x2 - 0.52, yBase + sideWallH - 1.35, cz, 0x7dd3fc);
+
+    // 5-Step Vaulted Curved-Arch Steel Hangar Roof + Heavy Exterior Arch Ribs
+    const archRise = h - sideWallH + 1.4;
+    const archSteps = 5;
+    for (let s = 0; s < archSteps; s++) {
+      const t0 = s / (archSteps - 1);
+      const archY = yBase + sideWallH + Math.sin(t0 * Math.PI * 0.5) * archRise;
+      const archW = w * (1.04 - t0 * 0.68);
+      addBox('iron', archW, 0.42, d + 1.4, cx, archY, cz, s % 2 === 0 ? steelRoof : 0x475569);
+    }
+    // Exterior structural steel rib arches every ~5.5m
+    const ribCount = Math.max(3, Math.round(d / 5.5));
+    for (let r = 0; r <= ribCount; r++) {
+      const rz = z1 + (r / ribCount) * d;
+      addBox('iron', 0.55, sideWallH + 0.3, 0.55, x1 - 0.15, yBase + sideWallH * 0.5, rz, ironDark);
+      addBox('iron', 0.55, sideWallH + 0.3, 0.55, x2 + 0.15, yBase + sideWallH * 0.5, rz, ironDark);
+      addBox('iron', w * 0.92, 0.44, 0.42, cx, yBase + sideWallH + archRise * 0.55, rz, ironDark);
+    }
+
+    // Interior Elevated Tactical Catwalk Gallery (along right inner wall) + Real Climbable Steel Stairs!
+    const catY = yBase + 4.05;
+    const catW = 2.6;
+    const catX = x2 - 0.72 - catW * 0.5;
+    addBox('iron', catW, 0.22, d - 3.6, catX, catY, cz, 0x475569);
+    addBox('iron', 0.08, 0.95, d - 3.6, catX - catW * 0.48, catY + 0.5, cz, 0xf59e0b);
+    roofs.push({
+      x1: catX - catW * 0.5,
+      z1: z1 + 1.8,
+      x2: catX + catW * 0.5,
+      z2: z2 - 1.8,
+      topY: catY + 0.14,
+      minY: catY - 1.0,
+    });
+    addStaircase(catX - 0.1, yBase + 0.2, z1 + 2.4, 'z', 1, 1.45, catY - yBase, 5.4, 11, 'iron', 0x334155, 0xf59e0b);
+
+    // Interior tactical military supply crates & fuel drums (great CQB cover inside the hangar!)
+    addBox('cement', 2.4, 1.55, 2.4, x1 + 2.9, yBase + 0.98, cz - d * 0.22, 0x556b2f);
+    colliders.push([x1 + 1.7, cz - d * 0.22 - 1.2, x1 + 4.1, cz - d * 0.22 + 1.2, yBase + 1.8]);
+    addBox('cement', 2.2, 1.45, 2.2, x1 + 2.9, yBase + 0.92, cz + d * 0.24, 0x92400e);
+    colliders.push([x1 + 1.8, cz + d * 0.24 - 1.1, x1 + 4.0, cz + d * 0.24 + 1.1, yBase + 1.7]);
+    pushGeom('iron', new THREE.CylinderGeometry(0.45, 0.45, 1.2, 8), x1 + 2.2, yBase + 0.82, cz, 0xdc2626);
+    pushGeom('iron', new THREE.CylinderGeometry(0.45, 0.45, 1.2, 8), x1 + 3.2, yBase + 0.82, cz + 0.4, 0xeab308);
+
+    const topRoofY = yBase + sideWallH + archRise + 0.25;
+    houses.push([x1, z1, x2, z2, 2]);
+    roofs.push({ x1: x1 - 0.5, z1: z1 - 0.5, x2: x2 + 0.5, z2: z2 + 0.5, topY: topRoofY, minY: yBase + sideWallH - 0.4 });
+    shelters.push({ x1, z1, x2, z2, roofY: topRoofY, baseY: yBase });
+
+    // Guaranteed High-Tier Aviation Loot: Floor Bay + Elevated Catwalk + Roof!
+    indoorLootSpots.push(
+      [cx, yBase + 0.3, cz - d * 0.24],
+      [cx, yBase + 0.3, cz + d * 0.24],
+      [x1 + 4.6, yBase + 0.3, cz],
+      [catX, catY + 0.22, cz - 2.0],
+      [catX, catY + 0.22, cz + 3.0],
+    );
+    lajeLootSpots.push([cx, topRoofY + 0.14, cz]);
   };
 
   // Reusable Steel Industrial Warehouse ("Galpão") — strictly road-safe & elevation-aware
@@ -5756,9 +5924,9 @@ export function buildWorld(
       void railMat;
     }
 
-    // 3. SIX REALISTIC COASTAL WOODEN PIERS ("Pier 1" .. "Pier 6") + DOCKED BOATS (100% chunk-batched!)
+    // 3. SIX 2027 REALISTIC COASTAL WOODEN PIERS ("Pier 1" .. "Pier 6") WITH GORGEOUS ENTERABLE 2-STORY WATERFRONT STILT HOUSES + DOCKED BOATS (100% chunk-batched!)
     {
-      const lanternMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 1.6 });
+      const lanternMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 1.85, roughness: 0.18 });
       const pierGlowGeos: THREE.BufferGeometry[] = [];
       const pushLocal = (
         bucket: BucketKey,
@@ -5780,10 +5948,14 @@ export function buildWorld(
         pushGeom(bucket, geo, wx, cy + ly, wz, hex);
       };
 
-      for (const pier of aIlhaData.piers) {
+      const pierHouseWallTints = [0xfdfaf3, 0xf6efe2, 0xeef5fb, 0xfef7ec, 0xf2f6f0, 0xfaf3eb];
+      const pierTrimTints = [0x0369a1, 0x0f766e, 0x1d4ed8, 0x92400e, 0x0e7490, 0x1e40af];
+
+      for (let pi = 0; pi < aIlhaData.piers.length; pi++) {
+        const pier = aIlhaData.piers[pi];
         const ca = Math.cos(pier.angle);
         const sa = Math.sin(pier.angle);
-        const pierW = 6.2;
+        const pierW = 6.6;
         const pierL = pier.length;
         const cx = pier.wx + ca * (pierL * 0.5);
         const cz = pier.wz + sa * (pierL * 0.5);
@@ -5792,54 +5964,201 @@ export function buildWorld(
         const cYaw = Math.cos(yaw);
         const sYaw = Math.sin(yaw);
 
-        // Weathered timber plank deck + T-head mooring platform
+        // Weathered teakwood plank boardwalk + side curb beams
         pushLocal('cement', new THREE.BoxGeometry(pierW, 0.36, pierL), 0, 0, 0, cx, cy, cz, yaw, 0x8b6743);
-        pushLocal('cement', new THREE.BoxGeometry(pierW * 1.9, 0.38, 6.2), 0, 0.02, pierL * 0.5 - 3.1, cx, cy, cz, yaw, 0x7c5a38);
+        for (const sx of [-1, 1]) {
+          pushLocal('cement', new THREE.BoxGeometry(0.28, 0.44, pierL), sx * (pierW * 0.48), 0.06, 0, cx, cy, cz, yaw, 0x5c3a21);
+        }
 
-        // Heavy timber pilings driven down into the seabed
-        for (let zOff = -pierL * 0.46; zOff <= pierL * 0.48; zOff += 6.4) {
+        // Heavy dark marine pilings + handrail balusters driven deep into the seabed
+        for (let zOff = -pierL * 0.46; zOff <= pierL * 0.46; zOff += 5.4) {
           for (const sx of [-1, 1]) {
-            pushLocal('cement', new THREE.CylinderGeometry(0.24, 0.28, 6.8, 6), sx * (pierW * 0.45), -2.2, zOff, cx, cy, cz, yaw, 0x4b3522);
+            pushLocal('cement', new THREE.CylinderGeometry(0.25, 0.30, 7.6, 6), sx * (pierW * 0.45), -2.5, zOff, cx, cy, cz, yaw, 0x452d1a);
+            pushLocal('cement', new THREE.BoxGeometry(0.16, 1.15, 0.16), sx * (pierW * 0.45), 0.72, zOff, cx, cy, cz, yaw, 0xf8fafc);
           }
         }
-        // Lantern posts at pier entrance & end
-        for (const zOff of [-pierL * 0.42, pierL * 0.44]) {
-          const lx = pierW * 0.42;
-          pushLocal('cement', new THREE.CylinderGeometry(0.09, 0.11, 3.1, 6), lx, 1.55, zOff, cx, cy, cz, yaw, 0x4b3522);
-          const bulbGeo = new THREE.SphereGeometry(0.22, 6, 6);
-          bulbGeo.translate(cx + lx * cYaw + zOff * sYaw, cy + 3.2, cz - lx * sYaw + zOff * cYaw);
-          pierGlowGeos.push(bulbGeo);
-        }
-        // Side guard rope rail
+        // Crisp white coastal boardwalk handrails + warm glowing pier lantern posts along both sides!
         for (const sx of [-1, 1]) {
-          pushLocal('cement', new THREE.BoxGeometry(0.08, 0.08, pierL - 4), sx * (pierW * 0.45), 1.05, 0, cx, cy, cz, yaw, 0xc9b38c);
+          pushLocal('cement', new THREE.BoxGeometry(0.14, 0.10, pierL - 3.6), sx * (pierW * 0.45), 1.24, 0, cx, cy, cz, yaw, 0xf8fafc);
+          pushLocal('cement', new THREE.BoxGeometry(0.08, 0.08, pierL - 3.6), sx * (pierW * 0.45), 0.74, 0, cx, cy, cz, yaw, 0xd4c3a3);
         }
+        for (const zOff of [-pierL * 0.42, -pierL * 0.12, pierL * 0.18]) {
+          for (const sx of [-1, 1]) {
+            const lx = sx * (pierW * 0.43);
+            pushLocal('iron', new THREE.CylinderGeometry(0.08, 0.10, 3.2, 6), lx, 1.65, zOff, cx, cy, cz, yaw, 0x1e293b);
+            const bulbGeo = new THREE.SphereGeometry(0.20, 6, 6);
+            bulbGeo.translate(cx + lx * cYaw + zOff * sYaw, cy + 3.32, cz - lx * sYaw + zOff * cYaw);
+            pierGlowGeos.push(bulbGeo);
+          }
+        }
+        // Cozy wooden pier benches + nautical red/white life-buoy accents
+        pushLocal('cement', new THREE.BoxGeometry(0.65, 0.45, 2.2), -pierW * 0.34, 0.38, -pierL * 0.22, cx, cy, cz, yaw, 0x7c5a38);
+        pushLocal('cement', new THREE.BoxGeometry(0.65, 0.45, 2.2), pierW * 0.34, 0.38, pierL * 0.06, cx, cy, cz, yaw, 0x7c5a38);
 
-        // Moored realistic multi-part coastal boat docked right alongside the pier!
-        const bx = pierW * 0.5 + 2.3;
-        const by = -pier.deckY + WATER_LEVEL + 0.32;
-        const bz = pierL * 0.22;
-        pushLocal('iron', new THREE.BoxGeometry(2.3, 0.82, 6.4), bx, by, bz, cx, cy, cz, yaw, 0xf1f5f9);
-        const bowGeo = new THREE.ConeGeometry(1.45, 2.2, 4);
+        // Moored realistic 2027 cabin cruiser yacht docked alongside the boardwalk!
+        const bx = pierW * 0.5 + 2.4;
+        const by = -pier.deckY + WATER_LEVEL + 0.34;
+        const bz = -pierL * 0.04;
+        pushLocal('iron', new THREE.BoxGeometry(2.4, 0.88, 6.8), bx, by, bz, cx, cy, cz, yaw, 0xf8fafc);
+        pushLocal('iron', new THREE.BoxGeometry(2.48, 0.22, 6.6), bx, by + 0.34, bz, cx, cy, cz, yaw, pierTrimTints[pi % pierTrimTints.length]);
+        const bowGeo = new THREE.ConeGeometry(1.5, 2.4, 4);
         bowGeo.rotateX(Math.PI * 0.5);
         bowGeo.rotateY(Math.PI * 0.25);
         bowGeo.scale(0.85, 1.0, 0.48);
-        pushLocal('iron', bowGeo, bx, by + 0.05, bz + 4.1, cx, cy, cz, yaw, 0xf1f5f9);
-        pushLocal('iron', new THREE.BoxGeometry(1.75, 1.25, 2.1), bx, by + 0.92, bz - 0.5, cx, cy, cz, yaw, 0x0369a1);
-        pushLocal('iron', new THREE.BoxGeometry(1.95, 0.14, 2.4), bx, by + 1.62, bz - 0.5, cx, cy, cz, yaw, 0xf1f5f9);
+        pushLocal('iron', bowGeo, bx, by + 0.05, bz + 4.3, cx, cy, cz, yaw, 0xf8fafc);
+        pushLocal('iron', new THREE.BoxGeometry(1.85, 1.32, 2.3), bx, by + 0.96, bz - 0.5, cx, cy, cz, yaw, pierTrimTints[pi % pierTrimTints.length]);
+        pushLocal('glass', new THREE.BoxGeometry(1.75, 0.65, 1.9), bx, by + 1.15, bz - 0.1, cx, cy, cz, yaw, 0x7dd3fc);
+        pushLocal('iron', new THREE.BoxGeometry(2.05, 0.14, 2.6), bx, by + 1.68, bz - 0.5, cx, cy, cz, yaw, 0xf8fafc);
 
-        // Register 100% walkable oriented roof deck + shore approach ramp so players can run to the end of EVERY pier!
-        const obPier = makeOriented(cx, cz, yaw, pierW * 0.5 + 0.4, pierL * 0.5 + 0.5);
+        // Register 100% walkable oriented boardwalk deck
+        const obPier = makeOriented(cx, cz, yaw, pierW * 0.5 + 0.45, pierL * 0.5 + 0.8);
         const [px1, pz1, px2, pz2] = orientedBounds(obPier);
         roofs.push({ x1: px1, z1: pz1, x2: px2, z2: pz2, topY: pier.deckY + 0.2, minY: -0.5, oriented: obPier });
-        const tcx = pier.wx + ca * (pierL - 3.1);
-        const tcz = pier.wz + sa * (pierL - 3.1);
-        const obHead = makeOriented(tcx, tcz, yaw, pierW * 0.98, 3.4);
-        const [hx1, hz1, hx2, hz2] = orientedBounds(obHead);
-        roofs.push({ x1: hx1, z1: hz1, x2: hx2, z2: hz2, topY: pier.deckY + 0.22, minY: -0.5, oriented: obHead });
 
-        // Tactical supply loot right on the pier head!
-        lajeLootSpots.push([tcx, pier.deckY + 0.26, tcz]);
+        // =====================================================================
+        // 2027 GORGEOUS ENTERABLE 2-STORY WATERFRONT STILT VILLA ("Casa do Pier")
+        // Built right on a grand stilt timber deck at the ocean end of EVERY pier!
+        // Axis-aligned walls & wide wraparound ocean veranda = 100% snag-free entry from ANY pier angle!
+        // =====================================================================
+        const tcx = pier.wx + ca * (pierL + 2.2);
+        const tcz = pier.wz + sa * (pierL + 2.2);
+        const platW = 16.4;
+        const platD = 14.4;
+        const deckY = pier.deckY + 0.16;
+        const vW = 10.2;
+        const vD = 8.6;
+        const vH1 = 3.7;
+        const vH2 = 3.35;
+        const vx1 = tcx - vW * 0.5;
+        const vx2 = tcx + vW * 0.5;
+        const vz1 = tcz - vD * 0.5;
+        const vz2 = tcz + vD * 0.5;
+        const wt = 0.4;
+        const wallHex = pierHouseWallTints[pi % pierHouseWallTints.length];
+        const accentHex = pierTrimTints[pi % pierTrimTints.length];
+        const woodBeam = 0x5c3a21;
+        const woodDeck = 0x8d6741;
+
+        // Grand Stilt Timber Platform + 16 Deep Marine Pilings into the Turquoise Ocean
+        addBox('cement', platW, 0.38, platD, tcx, pier.deckY, tcz, woodDeck, 2.5);
+        addBox('cement', platW + 0.32, 0.22, platD + 0.32, tcx, pier.deckY - 0.18, tcz, woodBeam);
+        for (const sx of [-0.46, -0.16, 0.16, 0.46]) {
+          for (const sz of [-0.46, -0.16, 0.16, 0.46]) {
+            if (Math.abs(sx) < 0.3 && Math.abs(sz) < 0.3) continue;
+            pushGeom('cement', new THREE.CylinderGeometry(0.28, 0.34, 8.2, 7), tcx + sx * platW, pier.deckY - 4.0, tcz + sz * platD, 0x3f2817);
+          }
+        }
+        // Walkable wraparound ocean-view terrace floor
+        roofs.push({
+          x1: tcx - platW * 0.5 - 0.4,
+          z1: tcz - platD * 0.5 - 0.4,
+          x2: tcx + platW * 0.5 + 0.4,
+          z2: tcz + platD * 0.5 + 0.4,
+          topY: deckY,
+          minY: -0.6,
+        });
+        // Crisp white coastal corner deck posts & warm glowing veranda lanterns
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            const cpx = tcx + sx * (platW * 0.5 - 0.25);
+            const cpz = tcz + sz * (platD * 0.5 - 0.25);
+            addBox('cement', 0.24, 1.25, 0.24, cpx, deckY + 0.62, cpz, 0xf8fafc);
+            const gBulb = new THREE.SphereGeometry(0.20, 6, 6);
+            gBulb.translate(cpx, deckY + 1.38, cpz);
+            pierGlowGeos.push(gBulb);
+          }
+        }
+
+        // 1ST FLOOR: 100% ENTERABLE HOLLOW COASTAL VILLA (Wide 2.6m Open Pass-Through Entrances on BOTH North & South + Ocean Breeze Windows!)
+        addBox('cement', vW, 0.14, vD, tcx, deckY + 0.07, tcz, 0xb8966e); // Warm interior hardwood floor
+        // Structural corner timber pillars
+        for (const cxp of [vx1, vx2]) {
+          for (const czp of [vz1, vz2]) {
+            addBox('cement', 0.48, vH1 + vH2 + 0.2, 0.48, cxp, deckY + (vH1 + vH2) * 0.5, czp, woodBeam);
+          }
+        }
+        // North & South walls split around wide 2.6m OPEN walk-through coastal doorways!
+        const pDoorHalf = 1.3;
+        for (const [wzA, wzB] of [[vz1, vz1 + wt], [vz2 - wt, vz2]] as [number, number][]) {
+          wlSeg('cement', vx1, wzA, tcx - pDoorHalf, wzB, vH1, wallHex, deckY);
+          wlSeg('cement', tcx + pDoorHalf, wzA, vx2, wzB, vH1, wallHex, deckY);
+          addBox('cement', pDoorHalf * 2 + 0.2, vH1 - 2.65, wt, tcx, deckY + 2.65 + (vH1 - 2.65) * 0.5, (wzA + wzB) * 0.5, wallHex);
+          addBox('iron', pDoorHalf * 2 + 0.24, 0.14, wt + 0.1, tcx, deckY + 2.66, (wzA + wzB) * 0.5, accentHex);
+        }
+        // East & West walls with wide panoramic ocean-view window openings (real sill + upper lintel + coastal blue shutters!)
+        for (const [wxA, wxB] of [[vx1, vx1 + wt], [vx2 - wt, vx2]] as [number, number][]) {
+          wlSeg('cement', wxA, vz1, wxB, tcz - 1.5, vH1, wallHex, deckY);
+          wlSeg('cement', wxA, tcz + 1.5, wxB, vz2, vH1, wallHex, deckY);
+          wlSeg('cement', wxA, tcz - 1.5, wxB, tcz + 1.5, 1.05, wallHex, deckY); // Window sill
+          addBox('cement', wt, vH1 - 2.55, 3.0, (wxA + wxB) * 0.5, deckY + 2.55 + (vH1 - 2.55) * 0.5, tcz, wallHex);
+          addBox('iron', wt + 0.12, 1.55, 0.32, (wxA + wxB) * 0.5, deckY + 1.8, tcz - 1.62, accentHex); // Shutter L
+          addBox('iron', wt + 0.12, 1.55, 0.32, (wxA + wxB) * 0.5, deckY + 1.8, tcz + 1.62, accentHex); // Shutter R
+        }
+        // Interior Coastal Lounge Furniture (leaves center corridor 100% open & snag-free!)
+        addBox('cement', 2.2, 0.78, 1.05, vx1 + 1.75, deckY + 0.45, tcz, woodDeck); // Wooden dining table
+        addBox('cement', 1.8, 0.52, 0.85, vx2 - 1.5, deckY + 0.32, tcz - 1.6, accentHex); // Coastal sofa
+        addBox('cement', 1.8, 0.92, 0.22, vx2 - 1.5, deckY + 0.56, tcz - 2.0, accentHex); // Sofa back
+
+        // Exterior Timber Staircase climbing to 2nd Floor Ocean Suite & Panoramic Terrace!
+        const y2Floor = deckY + vH1 + 0.24;
+        addStaircase(vx2 + 1.05, deckY, tcz - 2.4, 'z', 1, 1.45, vH1 + 0.24, 5.2, 11, 'cement', 0x9b6b43, 0xf8fafc);
+
+        // 2ND FLOOR: Walkable Panoramic Ocean Terrace + Enterable Upper Beach Loft + Pergola!
+        addBox('cement', vW + 3.2, 0.28, vD + 3.0, tcx, deckY + vH1 + 0.12, tcz, 0x9b6b43);
+        roofs.push({
+          x1: vx1 - 1.65,
+          z1: vz1 - 1.55,
+          x2: vx2 + 1.65,
+          z2: vz2 + 1.55,
+          topY: y2Floor,
+          minY: deckY + vH1 - 0.6,
+        });
+        // White coastal upper terrace railings
+        addBox('cement', vW + 3.2, 0.08, 0.08, tcx, y2Floor + 0.92, vz2 + 1.44, 0xf8fafc);
+        addBox('cement', vW + 3.2, 0.08, 0.08, tcx, y2Floor + 0.92, vz1 - 1.44, 0xf8fafc);
+        addBox('cement', 0.08, 0.08, vD + 3.0, vx1 - 1.54, y2Floor + 0.92, tcz, 0xf8fafc);
+        // 2nd Floor Enterable Upper Suite Walls (wide open 2.4m veranda doors + ocean windows!)
+        const uW = vW * 0.82;
+        const uD = vD * 0.80;
+        const ux1 = tcx - uW * 0.5;
+        const ux2 = tcx + uW * 0.5;
+        const uz1 = tcz - uD * 0.5;
+        const uz2 = tcz + uD * 0.5;
+        wlSeg('cement', ux1, uz1, ux2, uz1 + wt, vH2, wallHex, y2Floor);
+        wlSeg('cement', ux1, uz1, ux1 + wt, uz2, vH2, wallHex, y2Floor);
+        wlSeg('cement', ux2 - wt, uz1, ux2, uz2, vH2, wallHex, y2Floor);
+        wlSeg('cement', ux1, uz2 - wt, tcx - 1.2, uz2, vH2, wallHex, y2Floor);
+        wlSeg('cement', tcx + 1.2, uz2 - wt, ux2, uz2, vH2, wallHex, y2Floor);
+        addBox('glass', 2.4, 1.35, 0.1, tcx, y2Floor + 1.75, uz1 - 0.04, 0x7dd3fc);
+        addBox('iron', 2.6, 0.12, 0.16, tcx, y2Floor + 2.45, uz1 - 0.04, accentHex);
+
+        // Stunning 2027 Pitched Mediterranean Terracotta Gabled Roof + Timber Pergola Rafters!
+        const villaRoofY = y2Floor + vH2 + 0.12;
+        addBox('cement', uW + 1.4, 0.28, uD + 1.4, tcx, villaRoofY, tcz, 0xf8fafc);
+        const pSteps = 5;
+        for (let rs = 0; rs < pSteps; rs++) {
+          const t0 = rs / pSteps;
+          const rDepth = Math.max(1.2, (1 - t0) * (uD + 2.1));
+          addBox('roof', uW + 2.0, 0.28, rDepth, tcx, villaRoofY + 0.22 + t0 * 2.25, tcz, 0xffffff, 2.2);
+        }
+        addBox('iron', uW + 2.2, 0.22, 0.34, tcx, villaRoofY + 2.42, tcz, accentHex); // Ridge cap
+        // Pergola shade beams over the front 2nd-floor terrace
+        for (let px = -uW * 0.42; px <= uW * 0.42; px += 1.4) {
+          addBox('cement', 0.12, 0.14, 2.2, tcx + px, villaRoofY - 0.15, uz2 + 1.0, woodBeam);
+        }
+
+        shelters.push({ x1: vx1, z1: vz1, x2: vx2, z2: vz2, roofY: villaRoofY, baseY: deckY });
+        houses.push([vx1, vz1, vx2, vz2]);
+
+        // Guaranteed High-Tier Waterfront Loot inside the Pier House, 2nd-Floor Suite & Ocean Veranda!
+        indoorLootSpots.push(
+          [tcx, deckY + 0.22, tcz],
+          [tcx, y2Floor + 0.18, tcz],
+        );
+        lajeLootSpots.push(
+          [tcx - 2.6, y2Floor + 0.18, vz2 + 0.75],
+          [tcx + 3.2, deckY + 0.22, tcz + platD * 0.36],
+        );
       }
       if (pierGlowGeos.length) {
         const mergedLanterns = mergeSimpleGeoms(pierGlowGeos);
@@ -5847,12 +6166,12 @@ export function buildWorld(
       }
     }
 
-    // 4. THREE AUTHENTIC BRAZILIAN FAVELAS (Bairro Alto, Serra & Porto — full Morro terraces, escadarias & houses!)
+    // 4. THREE AUTHENTIC BRAZILIAN FAVELAS (Bairro Alto, Serra & Porto — Real Tight Becos, Escadarias & Enterable 2-Story/3-Story Houses!)
     for (const fav of aIlhaData.favelas) {
       buildFavela(fav.x, fav.z, fav.spread, fav.y, true);
     }
 
-    // 4B. COMPLETE MILITARY AIR BASE ("Base Aérea Militar" — Runway, 2 Hangars, Control Tower, 2 Fighter Jets & Helipads!)
+    // 4B. COMPLETE MILITARY AIR BASE ("Base Aérea Militar" — Runway, 2 Curved-Arch Hangars, Control Tower, 2 Fighter Jets & Helipads!)
     if (aIlhaData.militaryBase) {
       buildAirBase(aIlhaData.militaryBase.y);
     }
@@ -5880,7 +6199,9 @@ export function buildWorld(
 
       for (const lot of aIlhaData.lots) {
         if (lot.kind === 'house') {
-          buildHouse(lot.x, lot.z, lot.colorHex, lot.y, false, Boolean(lot.twoStory));
+          buildHouse(lot.x, lot.z, lot.colorHex, lot.y, false, Boolean(lot.twoStory), true);
+        } else if (lot.kind === 'hangar') {
+          buildHangar2027(lot.x, lot.z, lot.w, lot.d, lot.h, lot.y, true);
         } else if (lot.kind === 'tower') {
           buildTower(lot.x, lot.z, lot.w, lot.d, lot.h, lot.y, true);
         } else if (lot.kind === 'warehouse') {

@@ -6,16 +6,8 @@ import { syncAutoLandscapeStage } from './game/fullscreen';
 import { FirebaseProvider } from './contexts/FirebaseContext';
 import './index.css';
 
-// Enforce instant horizontal landscape orientation on mobile devices before the very first frame mounts
-try {
-  const bootUrl = new URL(window.location.href);
-  const wantsWebsiteOnly =
-    bootUrl.searchParams.get('site') === '1' ||
-    bootUrl.pathname.startsWith('/site');
-  syncAutoLandscapeStage(!wantsWebsiteOnly);
-} catch (_e) {
-  syncAutoLandscapeStage(true);
-}
+// Keep native screen orientation stable (never force-spin/rotate viewport on entry)
+syncAutoLandscapeStage(false);
 
 class AppErrorBoundary extends Component<
   { children: ReactNode },

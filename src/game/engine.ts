@@ -70,7 +70,7 @@ import {
   resolveLook,
   resolveLookSummary,
 } from './constants';
-import { drawFreeFireVShield, getCachedHeroGlb, preloadHeroGlb } from './glbCharacters';
+import { drawFreeFireVShield, preloadHeroGlb } from './glbCharacters';
 import {
   CharacterGroup,
   DropMeshGroup,
@@ -3844,23 +3844,24 @@ export class GameEngine {
     }
 
     const allowBotGlb = !this.isSoftwareGl;
-    const sharedBotGlbPool = [
-      '/models/heroes/lobo_alfa.glb?v=human2026',
-      '/models/heroes/swat_bope.glb?v=human2026',
-      '/models/heroes/jenny_comandante.glb?v=human2026',
-      '/models/heroes/sombra_urbana.glb?v=human2026',
-      '/models/heroes/coelha_cyber.glb?v=human2026',
-    ];
+    // Deal a shuffled full deck of ALL 29 HEROES so every bot wears its own authentic 3D hero skin & tint!
+    const shuffledHeroes = HEROES.slice();
+    for (let hi = shuffledHeroes.length - 1; hi > 0; hi--) {
+      const hj = (Math.random() * (hi + 1)) | 0;
+      const tmpH = shuffledHeroes[hi];
+      shuffledHeroes[hi] = shuffledHeroes[hj];
+      shuffledHeroes[hj] = tmpH;
+    }
+    const fallbackGlb = '/models/heroes/lobo_alfa.glb?v=human2026';
     for (let i = 0; i < enemyCount; i++) {
-      const botHero = HEROES[(Math.random() * HEROES.length) | 0];
-      const poolUrl = sharedBotGlbPool[i % (this.isEntryMobile ? 3 : sharedBotGlbPool.length)];
-      const useBotGlb = allowBotGlb
-        ? (botHero?.glbModel && getCachedHeroGlb(botHero.glbModel) ? botHero.glbModel : poolUrl)
-        : undefined;
+      const botHero = shuffledHeroes[i % shuffledHeroes.length];
+      const botName = shuffledNames[i % shuffledNames.length] + (i >= shuffledNames.length ? ' II' : '');
+      const useBotGlb = allowBotGlb ? (botHero?.glbModel || fallbackGlb) : undefined;
       const botLook: CharacterLook = {
-        ...BASE_CHARACTERS[(Math.random() * 4) | 0],
+        ...BASE_CHARACTERS[i % BASE_CHARACTERS.length],
         ...botHero,
         glbModel: useBotGlb,
+        playerNick: botName,
       };
       const bg = buildCharacter(botLook);
       bg.position.set(this.plane.x, this.plane.y - 2, this.plane.z);
@@ -3899,7 +3900,7 @@ export class GameEngine {
         heroLabel: botHero?.n || '',
         remoteHasElitePass: Math.random() < 0.28,
         canopy: botCanopy,
-        n: shuffledNames[i % shuffledNames.length] + (i >= shuffledNames.length ? ' II' : ''),
+        n: botName,
         x: this.plane.x,
         y: this.plane.y - 2,
         z: this.plane.z,
@@ -4224,18 +4225,26 @@ export class GameEngine {
         a.z = off[1];
         a.yaw = 0;
       } else {
-        // Arrange across 3 natural concentric arcs facing the North Stage & EDON Scoreboard
-        const ring = Math.floor(crowdSlot / 17);
-        const idxInRing = crowdSlot % 17;
-        crowdSlot++;
-        const frac = (idxInRing + 0.5) / 17;
-        const arcAngle = -Math.PI * 0.44 + frac * Math.PI * 0.88;
-        const rad = 11.5 + ring * 5.8 + ((crowdSlot * 37) % 10) * 0.22;
-        const sx = Math.sin(arcAngle) * rad;
-        const sz = -8.5 + Math.cos(arcAngle) * rad * 0.85;
-        a.x = Math.max(-28, Math.min(28, sx));
-        a.z = Math.max(-11.5, Math.min(25, sz));
-        a.yaw = Math.atan2(a.x, a.z + 24);
+        // Arrange across 3 natural concentric arcs facing the North Stage & EDON Scoreboard + a few on the scenic South Pier
+        if (crowdSlot >= 42 && crowdSlot < 48) {
+          const pierIdx = crowdSlot - 42;
+          crowdSlot++;
+          a.x = (pierIdx % 2 === 0 ? -1.8 : 1.8) + rnd(-0.4, 0.4);
+          a.z = 38.0 + Math.floor(pierIdx / 2) * 4.2 + rnd(-0.6, 0.6);
+          a.yaw = Math.atan2(a.x, a.z + 24);
+        } else {
+          const ring = Math.floor(crowdSlot / 16);
+          const idxInRing = crowdSlot % 16;
+          crowdSlot++;
+          const frac = (idxInRing + 0.5) / 16;
+          const arcAngle = -Math.PI * 0.44 + frac * Math.PI * 0.88;
+          const rad = 11.2 + ring * 5.6 + ((crowdSlot * 37) % 10) * 0.22;
+          const sx = Math.sin(arcAngle) * rad;
+          const sz = -8.5 + Math.cos(arcAngle) * rad * 0.85;
+          a.x = Math.max(-28, Math.min(28, sx));
+          a.z = Math.max(-11.5, Math.min(27, sz));
+          a.yaw = Math.atan2(a.x, a.z + 24);
+        }
       }
       this.spawnIsland.clampInside(a);
       a.y = this.spawnIsland.surfaceHeight(a.x, a.z);
@@ -4245,13 +4254,20 @@ export class GameEngine {
       a.dt = rnd(0.8, 3.2);
     }
 
+    // Crisp sunlit coastal daylight during Pre-Match so PBR ground, reflective ocean & all 50 hero skins shine vividly!
+    this.weatherFrom = 0;
+    this.weatherTo = 0;
+    this.weatherBlend = 1;
+    this.weatherTransitioning = false;
+    this.updateSky(10.4, true);
+
     const fog = this.scene.fog as THREE.Fog;
     if (fog) {
-      fog.near = 150;
-      fog.far = 560;
+      fog.near = 175;
+      fog.far = 620;
     }
     this.camera.near = 0.15;
-    this.camera.far = 760;
+    this.camera.far = 780;
     this.camera.updateProjectionMatrix();
   }
 

@@ -765,10 +765,10 @@ export function buildWorld(
         }
       : isAIlha && aIlhaData
         ? {
-            x: aIlhaData.helipads[0]?.[0] ?? 0,
-            z: aIlhaData.helipads[0]?.[1] ?? 0,
-            w: 0,
-            d: 0,
+            x: aIlhaData.militaryBase?.x ?? aIlhaData.helipads[0]?.[0] ?? 0,
+            z: aIlhaData.militaryBase?.z ?? aIlhaData.helipads[0]?.[1] ?? 0,
+            w: aIlhaData.militaryBase?.w ?? 0,
+            d: aIlhaData.militaryBase?.d ?? 0,
             helipads: aIlhaData.helipads,
           }
         : {
@@ -3450,7 +3450,7 @@ export function buildWorld(
   };
 
   // Authentic Brazilian Morro & Favelas (Terraced Hillside Plateaus, Climbable Escadarias, Enterable Brick/Plaster Houses, Concrete Lajes & Guaranteed Loot)
-  const buildFavela = (cx: number, cz: number, spread = 4, groundOffset = 0) => {
+  const buildFavela = (cx: number, cz: number, spread = 4, groundOffset = 0, forceBuildMorro = false) => {
     const plasterTints = [0xe89b72, 0xf2c97d, 0x9dc79c, 0x8fb8de, 0xf4a261, 0xe76f51, 0xd4a373, 0xe2e8f0];
     const cementColor = 0xb9bec4;
     const ironColor = 0x22272d;
@@ -3460,7 +3460,7 @@ export function buildWorld(
     const t2Half = Math.max(13, spread * 4.2);
     const t1H = 2.4;
     const t2H = 4.8;
-    const canBuildMorro = !boxOverlapsRoad(cx - t1Half, cz - t1Half, cx + t1Half, cz + t1Half, 2.0) && !nearLake(cx, cz, 8);
+    const canBuildMorro = forceBuildMorro || (!boxOverlapsRoad(cx - t1Half, cz - t1Half, cx + t1Half, cz + t1Half, 2.0) && !nearLake(cx, cz, 8));
     if (canBuildMorro) {
       // Deep foundation plinth skirt when placed on elevated hillside plateaus (zero floating corners!)
       if (groundOffset > 0.1) {
@@ -3491,7 +3491,7 @@ export function buildWorld(
         const w = rnd(6.2, 7.6);
         const d = rnd(6.0, 7.2);
         if (
-          boxOverlapsRoad(x - w * 0.5 - 2.0, z - d * 0.5 - 1.5, x + w * 0.5 + 2.0, z + d * 0.5 + 2.2, 3.6) ||
+          (!forceBuildMorro && boxOverlapsRoad(x - w * 0.5 - 2.0, z - d * 0.5 - 1.5, x + w * 0.5 + 2.0, z + d * 0.5 + 2.2, 3.6)) ||
           nearLake(x, z, 6) ||
           (isTropical && inTropicalRiver(x, z, 8))
         ) {
@@ -3600,9 +3600,10 @@ export function buildWorld(
     }
   };
 
-  // Build Military Air Base ("Base Aérea do Exército" / Bermuda Hangar) where all helicopters are stationed
-  const buildAirBase = () => {
+  // Build Military Air Base ("Base Aérea do Exército" / Bermuda & A Ilha Hangar Base) where helicopters & fighter jets are stationed
+  const buildAirBase = (yBase = 0) => {
     const { x: bx, z: bz, w: bw, d: bd, helipads } = airBase;
+    if (bw <= 0 || bd <= 0) return;
     const x1 = bx - bw / 2;
     const x2 = bx + bw / 2;
     const z1 = bz - bd / 2;
@@ -3610,30 +3611,38 @@ export function buildWorld(
     const cementColor = 0x9aa0a6;
     const ironColor = 0x262c33;
 
-    addBox('cement', bw, 0.24, bd, bx, 0.12, bz, cementColor, 5.0);
+    // Grounded foundation skirt when placed on elevated terrain plateaus (A Ilha)
+    if (yBase > 0.1) {
+      addBox('cement', bw + 2.4, 2.8, bd + 2.4, bx, yBase - 1.32, bz, 0x6b7280, 5.0);
+    }
+    addBox('cement', bw, 0.24, bd, bx, yBase + 0.12, bz, cementColor, 5.0);
+    if (yBase > 0.1) {
+      roofs.push({ x1, z1, x2, z2, topY: yBase + 0.24, minY: yBase - 1.6 });
+    }
     // Military Airfield Runway & Threshold Markings along the apron
-    addBox('roads', bw - 14, 0.08, 12.5, bx - 6, 0.27, bz + bd * 0.28, 0x323840);
+    addBox('roads', bw - 14, 0.08, 12.5, bx - 6, yBase + 0.27, bz + bd * 0.28, 0x323840);
     for (let rx = -bw / 2 + 16; rx <= bw / 2 - 22; rx += 11) {
-      addBox('roads', 5.2, 0.09, 0.55, bx + rx, 0.30, bz + bd * 0.28, 0xf8fafc);
+      addBox('roads', 5.2, 0.09, 0.55, bx + rx, yBase + 0.30, bz + bd * 0.28, 0xf8fafc);
     }
     for (const tzOff of [-4.2, -2.1, 0, 2.1, 4.2]) {
-      addBox('roads', 6.5, 0.09, 0.9, x1 + 12, 0.30, bz + bd * 0.28 + tzOff, 0xf8fafc);
+      addBox('roads', 6.5, 0.09, 0.9, x1 + 12, yBase + 0.30, bz + bd * 0.28 + tzOff, 0xf8fafc);
     }
-    addBox('roads', bw - 14, 0.08, 0.55, bx, 0.28, bz, 0xfacc15);
+    addBox('roads', bw - 14, 0.08, 0.55, bx, yBase + 0.28, bz, 0xfacc15);
 
     helipads.forEach(([hx, hz]) => {
+      if (Math.abs(hx - bx) > bw * 0.55 || Math.abs(hz - bz) > bd * 0.55) return;
       const padBase = new THREE.CylinderGeometry(8.2, 8.6, 0.16, 20);
-      pushGeom('cement', padBase, hx, 0.26, hz, 0x6b727a);
+      pushGeom('cement', padBase, hx, yBase + 0.26, hz, 0x6b727a);
       const padRing = new THREE.CylinderGeometry(7.2, 7.2, 0.12, 20);
-      pushGeom('roads', padRing, hx, 0.34, hz, 0xfacc15);
+      pushGeom('roads', padRing, hx, yBase + 0.34, hz, 0xfacc15);
       const padInner = new THREE.CylinderGeometry(6.5, 6.5, 0.10, 20);
-      pushGeom('roads', padInner, hx, 0.40, hz, 0x4b525a);
-      addBox('roads', 0.7, 0.08, 5.8, hx - 1.8, 0.48, hz, 0xfacc15);
-      addBox('roads', 0.7, 0.08, 5.8, hx + 1.8, 0.48, hz, 0xfacc15);
-      addBox('roads', 3.6, 0.08, 0.75, hx, 0.48, hz, 0xfacc15);
+      pushGeom('roads', padInner, hx, yBase + 0.40, hz, 0x4b525a);
+      addBox('roads', 0.7, 0.08, 5.8, hx - 1.8, yBase + 0.48, hz, 0xfacc15);
+      addBox('roads', 0.7, 0.08, 5.8, hx + 1.8, yBase + 0.48, hz, 0xfacc15);
+      addBox('roads', 3.6, 0.08, 0.75, hx, yBase + 0.48, hz, 0xfacc15);
       for (const sx of [-7.6, 7.6]) {
         for (const sz of [-7.6, 7.6]) {
-          addBox('iron', 0.35, 0.3, 0.35, hx + sx, 0.42, hz + sz, 0xf59e0b);
+          addBox('iron', 0.35, 0.3, 0.35, hx + sx, yBase + 0.42, hz + sz, 0xf59e0b);
         }
       }
     });
@@ -3643,84 +3652,87 @@ export function buildWorld(
     const hgz = bz - 10;
     const hgw = 24;
     const hgd = 34;
-    wlBucket('brick', hgx + hgw / 2 - 0.7, hgz - hgd / 2, hgx + hgw / 2, hgz + hgd / 2, 9.5, 0xffffff);
-    wlBucket('cement', hgx - hgw / 2, hgz - hgd / 2, hgx + hgw / 2, hgz - hgd / 2 + 0.7, 9.5, cementColor);
-    wlBucket('cement', hgx - hgw / 2, hgz + hgd / 2 - 0.7, hgx + hgw / 2, hgz + hgd / 2, 9.5, cementColor);
-    addBox('iron', hgw + 1.2, 0.45, hgd + 1.2, hgx, 9.75, hgz, 0x3b444d);
-    addBox('glass', 0.2, 1.8, hgd - 4, hgx + hgw / 2 - 0.4, 7.8, hgz, 0x7cb9de);
+    wlSeg('brick', hgx + hgw / 2 - 0.7, hgz - hgd / 2, hgx + hgw / 2, hgz + hgd / 2, 9.5, 0xffffff, yBase);
+    wlSeg('cement', hgx - hgw / 2, hgz - hgd / 2, hgx + hgw / 2, hgz - hgd / 2 + 0.7, 9.5, cementColor, yBase);
+    wlSeg('cement', hgx - hgw / 2, hgz + hgd / 2 - 0.7, hgx + hgw / 2, hgz + hgd / 2, 9.5, cementColor, yBase);
+    addBox('iron', hgw + 1.2, 0.45, hgd + 1.2, hgx, yBase + 9.75, hgz, 0x3b444d);
+    addBox('glass', 0.2, 1.8, hgd - 4, hgx + hgw / 2 - 0.4, yBase + 7.8, hgz, 0x7cb9de);
     for (let pz = -15; pz <= 15; pz += 7.5) {
-      addBox('iron', 0.5, 9.6, 0.5, hgx - hgw / 2 + 0.3, 4.8, hgz + pz, ironColor);
+      addBox('iron', 0.5, 9.6, 0.5, hgx - hgw / 2 + 0.3, yBase + 4.8, hgz + pz, ironColor);
     }
     houses.push([hgx - hgw / 2, hgz - hgd / 2, hgx + hgw / 2, hgz + hgd / 2, 2]);
-    roofs.push({ x1: hgx - hgw / 2 - 0.5, z1: hgz - hgd / 2 - 0.5, x2: hgx + hgw / 2 + 0.5, z2: hgz + hgd / 2 + 0.5, topY: 9.98, minY: 8.5 });
-    shelters.push({ x1: hgx - hgw / 2, z1: hgz - hgd / 2, x2: hgx + hgw / 2, z2: hgz + hgd / 2, roofY: 9.98, baseY: 0 });
+    roofs.push({ x1: hgx - hgw / 2 - 0.5, z1: hgz - hgd / 2 - 0.5, x2: hgx + hgw / 2 + 0.5, z2: hgz + hgd / 2 + 0.5, topY: yBase + 9.98, minY: yBase + 8.5 });
+    shelters.push({ x1: hgx - hgw / 2, z1: hgz - hgd / 2, x2: hgx + hgw / 2, z2: hgz + hgd / 2, roofY: yBase + 9.98, baseY: yBase });
+    indoorLootSpots.push([hgx, yBase + 0.3, hgz - 6], [hgx, yBase + 0.3, hgz + 6]);
 
     // Secondary Air Base Steel Hangar ("Galpão Aeronáutico 02")
     const hg2x = bx - 8;
     const hg2z = z1 + 14;
     const hg2w = 28;
     const hg2d = 20;
-    wlBucket('cement', hg2x - hg2w / 2, hg2z - hg2d / 2, hg2x + hg2w / 2, hg2z - hg2d / 2 + 0.7, 8.2, 0x8d959e);
-    wlBucket('cement', hg2x - hg2w / 2, hg2z - hg2d / 2, hg2x - hg2w / 2 + 0.7, hg2z + hg2d / 2, 8.2, 0x8d959e);
-    wlBucket('cement', hg2x + hg2w / 2 - 0.7, hg2z - hg2d / 2, hg2x + hg2w / 2, hg2z + hg2d / 2, 8.2, 0x8d959e);
-    addBox('iron', hg2w + 1.0, 0.45, hg2d + 1.0, hg2x, 8.45, hg2z, 0x334155);
-    addBox('iron', hg2w + 0.6, 0.55, 0.5, hg2x, 8.1, hg2z + hg2d / 2, 0xf59e0b);
+    wlSeg('cement', hg2x - hg2w / 2, hg2z - hg2d / 2, hg2x + hg2w / 2, hg2z - hg2d / 2 + 0.7, 8.2, 0x8d959e, yBase);
+    wlSeg('cement', hg2x - hg2w / 2, hg2z - hg2d / 2, hg2x - hg2w / 2 + 0.7, hg2z + hg2d / 2, 8.2, 0x8d959e, yBase);
+    wlSeg('cement', hg2x + hg2w / 2 - 0.7, hg2z - hg2d / 2, hg2x + hg2w / 2, hg2z + hg2d / 2, 8.2, 0x8d959e, yBase);
+    addBox('iron', hg2w + 1.0, 0.45, hg2d + 1.0, hg2x, yBase + 8.45, hg2z, 0x334155);
+    addBox('iron', hg2w + 0.6, 0.55, 0.5, hg2x, yBase + 8.1, hg2z + hg2d / 2, 0xf59e0b);
     houses.push([hg2x - hg2w / 2, hg2z - hg2d / 2, hg2x + hg2w / 2, hg2z + hg2d / 2, 2]);
-    roofs.push({ x1: hg2x - hg2w / 2 - 0.4, z1: hg2z - hg2d / 2 - 0.4, x2: hg2x + hg2w / 2 + 0.4, z2: hg2z + hg2d / 2 + 0.4, topY: 8.68, minY: 7.4 });
-    shelters.push({ x1: hg2x - hg2w / 2, z1: hg2z - hg2d / 2, x2: hg2x + hg2w / 2, z2: hg2z + hg2d / 2, roofY: 8.68, baseY: 0 });
+    roofs.push({ x1: hg2x - hg2w / 2 - 0.4, z1: hg2z - hg2d / 2 - 0.4, x2: hg2x + hg2w / 2 + 0.4, z2: hg2z + hg2d / 2 + 0.4, topY: yBase + 8.68, minY: yBase + 7.4 });
+    shelters.push({ x1: hg2x - hg2w / 2, z1: hg2z - hg2d / 2, x2: hg2x + hg2w / 2, z2: hg2z + hg2d / 2, roofY: yBase + 8.68, baseY: yBase });
+    indoorLootSpots.push([hg2x - 5, yBase + 0.3, hg2z], [hg2x + 5, yBase + 0.3, hg2z]);
 
     // Parked Tactical Fighter Jet on the Military Air Base Apron
     const buildParkedJet = (jx: number, jz: number, bodyHex: number) => {
-      addBox('iron', 14.5, 1.35, 2.2, jx, 1.85, jz, bodyHex); // Fuselage
-      addBox('iron', 3.4, 0.9, 1.4, jx + 8.6, 1.75, jz, 0x334155); // Nose cone
-      addBox('glass', 3.8, 0.85, 1.25, jx + 3.2, 2.65, jz, 0x38bdf8); // Canopy cockpit
-      addBox('iron', 5.2, 0.24, 11.8, jx - 0.8, 1.65, jz, bodyHex); // Swept delta wings
-      addBox('iron', 2.4, 2.8, 0.28, jx - 6.0, 3.3, jz - 0.75, bodyHex); // Twin vertical stabilizers
-      addBox('iron', 2.4, 2.8, 0.28, jx - 6.0, 3.3, jz + 0.75, bodyHex);
-      addBox('iron', 2.2, 0.2, 5.2, jx - 6.2, 1.7, jz, 0x475569); // Tailplanes
+      addBox('iron', 14.5, 1.35, 2.2, jx, yBase + 1.85, jz, bodyHex); // Fuselage
+      addBox('iron', 3.4, 0.9, 1.4, jx + 8.6, yBase + 1.75, jz, 0x334155); // Nose cone
+      addBox('glass', 3.8, 0.85, 1.25, jx + 3.2, yBase + 2.65, jz, 0x38bdf8); // Canopy cockpit
+      addBox('iron', 5.2, 0.24, 11.8, jx - 0.8, yBase + 1.65, jz, bodyHex); // Swept delta wings
+      addBox('iron', 2.4, 2.8, 0.28, jx - 6.0, yBase + 3.3, jz - 0.75, bodyHex); // Twin vertical stabilizers
+      addBox('iron', 2.4, 2.8, 0.28, jx - 6.0, yBase + 3.3, jz + 0.75, bodyHex);
+      addBox('iron', 2.2, 0.2, 5.2, jx - 6.2, yBase + 1.7, jz, 0x475569); // Tailplanes
       // Landing gear struts
-      addBox('iron', 0.35, 1.15, 0.35, jx + 5.2, 0.65, jz, 0x1e293b);
-      addBox('iron', 0.35, 1.15, 0.35, jx - 1.5, 0.65, jz - 2.4, 0x1e293b);
-      addBox('iron', 0.35, 1.15, 0.35, jx - 1.5, 0.65, jz + 2.4, 0x1e293b);
-      colliders.push([jx - 7.5, jz - 5.5, jx + 9.5, jz + 5.5, 3.8]);
+      addBox('iron', 0.35, 1.15, 0.35, jx + 5.2, yBase + 0.65, jz, 0x1e293b);
+      addBox('iron', 0.35, 1.15, 0.35, jx - 1.5, yBase + 0.65, jz - 2.4, 0x1e293b);
+      addBox('iron', 0.35, 1.15, 0.35, jx - 1.5, yBase + 0.65, jz + 2.4, 0x1e293b);
+      colliders.push([jx - 7.5, jz - 5.5, jx + 9.5, jz + 5.5, yBase + 3.8]);
     };
     buildParkedJet(bx + 18, bz + bd * 0.28, 0x4b5563);
     buildParkedJet(bx - 22, bz + bd * 0.28, 0x3f4f3c);
 
     // Air Traffic Control Tower + Radar Dome
-    const tx = bx - 52;
-    const tz = bz - 32;
-    wlBucket('cement', tx - 3.6, tz - 3.6, tx + 3.6, tz + 3.6, 12, 0xc3c8cd);
-    addBox('brick', 7.3, 4.2, 7.3, tx, 2.1, tz, 0xffffff);
-    addStaircase(tx + 4.35, 0, tz - 3.0, 'z', 1, 1.3, 6.0, 6.2, 12, 'iron', 0x3a414a, ironColor);
-    addStaircase(tx + 4.35, 6.0, tz + 3.0, 'z', -1, 1.3, 6.0, 6.2, 12, 'iron', 0x3a414a, ironColor);
-    addBox('iron', 1.6, 0.22, 1.8, tx + 4.35, 5.95, tz + 3.5, 0x2f363f);
-    addBox('cement', 10.2, 0.45, 10.2, tx, 12.2, tz, 0xd4d8dc);
-    addBox('glass', 9.2, 3.4, 9.2, tx, 14.1, tz, 0x7ec2eb);
+    const tx = bx - Math.min(52, bw * 0.41);
+    const tz = bz - Math.min(32, bd * 0.34);
+    wlSeg('cement', tx - 3.6, tz - 3.6, tx + 3.6, tz + 3.6, 12, 0xc3c8cd, yBase);
+    addBox('brick', 7.3, 4.2, 7.3, tx, yBase + 2.1, tz, 0xffffff);
+    addStaircase(tx + 4.35, yBase, tz - 3.0, 'z', 1, 1.3, 6.0, 6.2, 12, 'iron', 0x3a414a, ironColor);
+    addStaircase(tx + 4.35, yBase + 6.0, tz + 3.0, 'z', -1, 1.3, 6.0, 6.2, 12, 'iron', 0x3a414a, ironColor);
+    addBox('iron', 1.6, 0.22, 1.8, tx + 4.35, yBase + 5.95, tz + 3.5, 0x2f363f);
+    addBox('cement', 10.2, 0.45, 10.2, tx, yBase + 12.2, tz, 0xd4d8dc);
+    addBox('glass', 9.2, 3.4, 9.2, tx, yBase + 14.1, tz, 0x7ec2eb);
     for (const sx of [-4.6, 0, 4.6]) {
       for (const sz of [-4.6, 4.6]) {
-        addBox('iron', 0.2, 3.6, 0.2, tx + sx, 14.1, tz + sz, ironColor);
+        addBox('iron', 0.2, 3.6, 0.2, tx + sx, yBase + 14.1, tz + sz, ironColor);
       }
     }
-    addBox('cement', 10.6, 0.45, 10.6, tx, 16.0, tz, 0xc3c8cd);
-    addBox('iron', 0.35, 5.2, 0.35, tx, 18.8, tz, ironColor);
-    addBox('iron', 4.6, 1.2, 0.24, tx, 21.0, tz, 0xf59e0b); // Wide radar bar
+    addBox('cement', 10.6, 0.45, 10.6, tx, yBase + 16.0, tz, 0xc3c8cd);
+    addBox('iron', 0.35, 5.2, 0.35, tx, yBase + 18.8, tz, ironColor);
+    addBox('iron', 4.6, 1.2, 0.24, tx, yBase + 21.0, tz, 0xf59e0b); // Wide radar bar
     const radarDome = new THREE.SphereGeometry(2.1, 12, 10);
-    pushGeom('cement', radarDome, tx + 3.1, 17.6, tz - 2.6, 0xe2e8f0);
-    roofs.push({ x1: tx - 5.2, z1: tz - 5.2, x2: tx + 5.2, z2: tz + 5.2, topY: 16.22, minY: 15.0 });
-    shelters.push({ x1: tx - 4.6, z1: tz - 4.6, x2: tx + 4.6, z2: tz + 4.6, roofY: 16.22, baseY: 0 });
+    pushGeom('cement', radarDome, tx + 3.1, yBase + 17.6, tz - 2.6, 0xe2e8f0);
+    roofs.push({ x1: tx - 5.2, z1: tz - 5.2, x2: tx + 5.2, z2: tz + 5.2, topY: yBase + 16.22, minY: yBase + 15.0 });
+    shelters.push({ x1: tx - 4.6, z1: tz - 4.6, x2: tx + 4.6, z2: tz + 4.6, roofY: yBase + 16.22, baseY: yBase });
     houses.push([tx - 4, tz - 4, tx + 4, tz + 4, 2]);
+    lajeLootSpots.push([tx, yBase + 16.3, tz]);
 
-    wlBucket('cement', x1, z1, x2, z1 + 0.6, 2.6, 0x8e959c);
-    wlBucket('cement', x1, z2 - 0.6, x2, z2, 2.6, 0x8e959c);
-    wlBucket('cement', x2 - 0.6, z1, x2, z2, 2.6, 0x8e959c);
-    wlBucket('cement', x1, z1, x1 + 0.6, bz - 9, 2.6, 0x8e959c);
-    wlBucket('cement', x1, bz + 9, x1 + 0.6, z2, 2.6, 0x8e959c);
-    addBox('iron', bw, 0.9, 0.08, bx, 3.05, z1 + 0.3, ironColor);
-    addBox('iron', bw, 0.9, 0.08, bx, 3.05, z2 - 0.3, ironColor);
-    wlBucket('brick', x1 + 2, bz + 10, x1 + 6, bz + 14, 3.0, 0xffffff);
-    addBox('glass', 2.4, 1.1, 0.12, x1 + 4, 1.9, bz + 10.02, 0x82bde0);
-    addBox('iron', 4.6, 0.16, 4.6, x1 + 4, 3.1, bz + 12, ironColor);
+    wlSeg('cement', x1, z1, x2, z1 + 0.6, 2.6, 0x8e959c, yBase);
+    wlSeg('cement', x1, z2 - 0.6, x2, z2, 2.6, 0x8e959c, yBase);
+    wlSeg('cement', x2 - 0.6, z1, x2, z2, 2.6, 0x8e959c, yBase);
+    wlSeg('cement', x1, z1, x1 + 0.6, bz - 9, 2.6, 0x8e959c, yBase);
+    wlSeg('cement', x1, bz + 9, x1 + 0.6, z2, 2.6, 0x8e959c, yBase);
+    addBox('iron', bw, 0.9, 0.08, bx, yBase + 3.05, z1 + 0.3, ironColor);
+    addBox('iron', bw, 0.9, 0.08, bx, yBase + 3.05, z2 - 0.3, ironColor);
+    wlSeg('brick', x1 + 2, bz + 10, x1 + 6, bz + 14, 3.0, 0xffffff, yBase);
+    addBox('glass', 2.4, 1.1, 0.12, x1 + 4, yBase + 1.9, bz + 10.02, 0x82bde0);
+    addBox('iron', 4.6, 0.16, 4.6, x1 + 4, yBase + 3.1, bz + 12, ironColor);
   };
 
   // Reusable Steel Industrial Warehouse ("Galpão") — strictly road-safe & elevation-aware
@@ -5806,9 +5818,14 @@ export function buildWorld(
       }
     }
 
-    // 4. THREE AUTHENTIC BRAZILIAN FAVELAS (Bairro Alto, Serra & Porto)
+    // 4. THREE AUTHENTIC BRAZILIAN FAVELAS (Bairro Alto, Serra & Porto — full Morro terraces, escadarias & houses!)
     for (const fav of aIlhaData.favelas) {
-      buildFavela(fav.x, fav.z, fav.spread, fav.y);
+      buildFavela(fav.x, fav.z, fav.spread, fav.y, true);
+    }
+
+    // 4B. COMPLETE MILITARY AIR BASE ("Base Aérea Militar" — Runway, 2 Hangars, Control Tower, 2 Fighter Jets & Helipads!)
+    if (aIlhaData.militaryBase) {
+      buildAirBase(aIlhaData.militaryBase.y);
     }
 
     // 5. ALL ARCHITECTURAL LANDMARKS & STRUCTURES ACROSS ALL 4 SECTORS (100% chunk-batched!)

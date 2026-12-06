@@ -17128,6 +17128,18 @@ export class GameEngine {
           this.camera.position.z,
         );
         this.world.skyUniforms.tm.value += dt;
+        if (this.introDropActive) {
+          const dropFog = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog : null;
+          this.world.ue5Grass.update(
+            this.camera.position.x,
+            this.camera.position.z,
+            this.loadout.grassDensity ?? 2,
+            this.sunLight.color,
+            this.currentNight,
+            dropFog ? dropFog.color : this.world.skyUniforms.bot.value,
+            dropFog ? dropFog.density : 0.00145,
+          );
+        }
       }
 
       if (this.landingGraceTimer > 0) {
@@ -17161,6 +17173,22 @@ export class GameEngine {
                 _vAudioUp.z,
                 dt,
               );
+              if (this.world.worldGroup.visible) {
+                this.world.foliageUniforms.uFoliageTime.value += dt;
+                if (this.player) {
+                  this.world.foliageUniforms.uPlayerPos.value.set(this.player.x, this.player.y, this.player.z);
+                }
+                const preFog = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog : null;
+                this.world.ue5Grass.update(
+                  this.player ? this.player.x : this.camera.position.x,
+                  this.player ? this.player.z : this.camera.position.z,
+                  this.loadout.grassDensity ?? 2,
+                  this.sunLight.color,
+                  this.currentNight,
+                  preFog ? preFog.color : this.world.skyUniforms.bot.value,
+                  preFog ? preFog.density : 0.00145,
+                );
+              }
             }
           } else {
             this.stepMatch(dt);
@@ -17197,6 +17225,17 @@ export class GameEngine {
                 this.forceWorldLod,
                 this.camera,
                 this.getMobileCullTier(),
+              );
+              const matchFog = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog : null;
+              this.world.ue5Grass.update(
+                lodOriginX,
+                lodOriginZ,
+                this.loadout.grassDensity ?? 2,
+                this.sunLight.color,
+                this.currentNight,
+                matchFog ? matchFog.color : this.world.skyUniforms.bot.value,
+                matchFog ? matchFog.density : 0.00145,
+                this.forceWorldLod,
               );
               this.forceWorldLod = false;
               this.cullActiveMatchFrame();

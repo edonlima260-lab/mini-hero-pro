@@ -25,6 +25,7 @@ import {
   ChristmasPlazaSpot,
   buildChristmasMapDecor,
 } from './christmasMapDecor';
+import { Ue5GrassFieldHandle, createUe5GrassField } from './ue5GrassField';
 
 export interface OrientedRect {
   cx: number;
@@ -225,6 +226,7 @@ export interface WorldData {
     uVehiclePos: { value: THREE.Vector4 };
   };
   grassInstanced: THREE.InstancedMesh | null;
+  ue5Grass: Ue5GrassFieldHandle;
   shrubInstanced: THREE.InstancedMesh | null;
   maxGrassCount: number;
   maxShrubCount: number;
@@ -6451,7 +6453,6 @@ export function buildWorld(
   // Exact cached Fortnite Foliage Textures + Ultra-Lightweight Solid 3D Volumetric Geometries (ZERO alphaTest overdraw!)
   const barkTex = getFortniteTexture('bark', maxAniso, 1, 2);
   const leavesTex = getFortniteTexture('leaves', maxAniso, 2, 2);
-  const grassTex = getFortniteTexture('grass', maxAniso, 1, 1);
 
   const barkPbr = getArchitecturalPbrMaps('bark', maxAniso, 1, 2);
   const barkMat = new THREE.MeshStandardMaterial({
@@ -6670,47 +6671,7 @@ export function buildWorld(
     return mat;
   };
 
-  const grassTuftMat = buildWindGroundFoliageMat(grassTex, 'grass-tuft-fn', 1.0, true);
   const wildWeedMat = buildWindGroundFoliageMat(leavesTex, 'wild-bush-fn', 0.72, false);
-
-  // Solid 3D Tapered Grass Clump (6 curved pointed grass blades — crisp silhouette, zero alpha-discard lag!)
-  const buildGrassTuftGeo = () => {
-    const pos: number[] = [];
-    const uv: number[] = [];
-    const idx: number[] = [];
-    const bladeCount = 6;
-    for (let k = 0; k < bladeCount; k++) {
-      const a = (k / bladeCount) * Math.PI * 2 + (k % 2) * 0.28;
-      const ca = Math.cos(a);
-      const sa = Math.sin(a);
-      const px = -sa;
-      const pz = ca;
-      const r0 = 0.08 + (k % 3) * 0.05;
-      const bw = 0.13 + (k % 2) * 0.03;
-      const bh = 0.56 + (k % 3) * 0.16;
-      const lean = 0.24 + (k % 2) * 0.12;
-      const ox = ca * r0;
-      const oz = sa * r0;
-      const b = k * 5;
-      // Base L, Base R, Mid L, Mid R, Pointed Tip
-      pos.push(
-        ox - px * bw, 0, oz - pz * bw,
-        ox + px * bw, 0, oz + pz * bw,
-        ox + ca * lean * 0.4 - px * bw * 0.55, bh * 0.52, oz + sa * lean * 0.4 - pz * bw * 0.55,
-        ox + ca * lean * 0.4 + px * bw * 0.55, bh * 0.52, oz + sa * lean * 0.4 + pz * bw * 0.55,
-        ox + ca * lean, bh, oz + sa * lean,
-      );
-      const u0 = (k * 0.17) % 0.7;
-      uv.push(u0, 0, u0 + 0.2, 0, u0 + 0.04, 0.5, u0 + 0.16, 0.5, u0 + 0.1, 1.0);
-      idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2, b + 2, b + 3, b + 4);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    return g;
-  };
 
   // Solid 3D Volumetric Stylized Bush ("matos reais") using exact TEX.leaves() (zero alphaTest overdraw!)
   const buildWildMatosGeo = () => {
@@ -6767,33 +6728,6 @@ export function buildWorld(
       parts.push(g);
     }
     return mergeSimpleGeoms(parts);
-  };
-
-  const buildGrassTuftLod1Geo = () => {
-    const pos: number[] = [];
-    const uv: number[] = [];
-    const idx: number[] = [];
-    for (let k = 0; k < 3; k++) {
-      const a = (k / 3) * Math.PI * 2 + 0.2;
-      const ca = Math.cos(a);
-      const sa = Math.sin(a);
-      const px = -sa;
-      const pz = ca;
-      const b = k * 3;
-      pos.push(
-        -px * 0.18, 0, -pz * 0.18,
-        px * 0.18, 0, pz * 0.18,
-        ca * 0.2, 0.62, sa * 0.2,
-      );
-      uv.push(0.2, 0, 0.5, 0, 0.35, 1);
-      idx.push(b, b + 1, b + 2);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    return g;
   };
 
   const buildWildMatosLod1Geo = () => {
@@ -6859,7 +6793,6 @@ export function buildWorld(
     inst(buildBananaCrownGeo(), bananaCrownTransforms, false, palmFrondMat, buildBananaCrownLod1Geo(), 44, 240, 'veg', false, true);
   }
 
-  const grassInstanced = inst(buildGrassTuftGeo(), GR2, false, grassTuftMat, buildGrassTuftLod1Geo(), 24, 52, 'grass', false, true);
   const shrubInstanced = inst(buildWildMatosGeo(), SHRUB, false, wildWeedMat, buildWildMatosLod1Geo(), 32, 84, 'shrub', false, true);
   // Micro-scatter flowers & ground ferns are automatically skipped on mid-range/entry Android & iOS (-2 draw calls in Vila!)
   inst(new THREE.SphereGeometry(0.13, 5, 4), FW, false, sharedFlatNatureMat, null, 34, 34, 'shrub', true);
@@ -8449,6 +8382,21 @@ void main(){
     { isCoarse: isCoarseClient, isClash },
   );
 
+  // UE5 High-Density Dynamic-Chunk 3D Grass Field (15,000–25,000 curved 3-segment blades in 1 draw call!)
+  const ue5Grass = createUe5GrassField({
+    halfSize: H,
+    waterLevel: WATER_LEVEL,
+    isClash,
+    isAIlha,
+    groundHeight,
+    roadSegments,
+    houses,
+    isOnRoadMask: aIlhaData?.isOnRoadMask,
+    foliageUniforms,
+    sunDirUniform: skyUniforms.sd,
+  });
+  worldGroup.add(ue5Grass.mesh);
+
   // Run initial LOD pass around map center so Lobby/World compile has valid non-zero buffers
   updateLod(0, 0, 1.0, 260, 2, 2, true);
 
@@ -8480,13 +8428,17 @@ void main(){
     campfires,
     terrainMesh: unifiedTerrain.mesh,
     setTerrainAnisotropy: unifiedTerrain.setAnisotropy,
-    disposeTerrainResources: unifiedTerrain.dispose,
+    disposeTerrainResources: () => {
+      unifiedTerrain.dispose();
+      ue5Grass.dispose();
+    },
     waterTexture,
     waterUniforms,
     foliageUniforms,
-    grassInstanced,
+    grassInstanced: ue5Grass.mesh,
+    ue5Grass,
     shrubInstanced,
-    maxGrassCount: GR2.length,
+    maxGrassCount: ue5Grass.maxBladeCount,
     maxShrubCount: SHRUB.length,
     updateLod,
     getQuadtreeStats,

@@ -88,15 +88,15 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 const _terrainLayerCache = new Map<string, Uint8Array[]>();
 
 function generateTerrainLayerPixels(size: number, _isBermuda: boolean): Uint8Array[] {
-  const cacheKey = `fortnite_v1_${size}`;
+  const cacheKey = `ue5_dark_moss_soil_v1_${size}`;
   const cached = _terrainLayerCache.get(cacheKey);
   if (cached) return cached;
 
-  // Layer 0 & Layer 2: EXACT verbatim TEX.grass() and TEX.sand() with zero alterations
-  const grassBytes = packFortniteCanvasRgba('grass', size);
+  // Layer 2: Warm coastal sand dunes with ripples & grain
   const sandBytes = packFortniteCanvasRgba('sand', size);
 
-  // Ultra-fast lightweight dirt & rock companions (pure typed-array periodic value noise, <3ms total!)
+  // Layer 0 (Dark Earth & Deep Matte Moss), Layer 1 (Damp Trail Soil), Layer 3 (Cliff Granite)
+  const grassBytes = new Uint8Array(size * size * 4);
   const dirtBytes = new Uint8Array(size * size * 4);
   const rockBytes = new Uint8Array(size * size * 4);
   const inv = 1 / size;
@@ -129,17 +129,39 @@ function generateTerrainLayerPixels(size: number, _isBermuda: boolean): Uint8Arr
       const u = i * inv;
       const o = (j * size + i) * 4;
       const n1 = pVn(u * 6, v * 6, 6, 17) * 0.65 + pVn(u * 14, v * 14, 14, 29) * 0.35;
-      const gFine = (pHash(i, j, 53) - 0.5) * 18;
+      const gFine = (pHash(i, j, 53) - 0.5) * 16;
 
-      // Layer 1: Warm sunlit earth path matching the vivid stylized palette
-      dirtBytes[o] = Math.min(255, Math.max(0, Math.round(134 + n1 * 48 + gFine)));
-      dirtBytes[o + 1] = Math.min(255, Math.max(0, Math.round(104 + n1 * 38 + gFine * 0.85)));
-      dirtBytes[o + 2] = Math.min(255, Math.max(0, Math.round(68 + n1 * 28 + gFine * 0.7)));
-      dirtBytes[o + 3] = Math.min(255, Math.max(0, Math.round(90 + n1 * 135)));
+      // Layer 0: UE5 Dark Loamy Soil & Deep Matte Forest Moss (grounds the 3D grass roots cleanly)
+      const mossMacro = pVn(u * 5, v * 5, 5, 101) * 0.60 + pVn(u * 12, v * 12, 12, 131) * 0.40;
+      const soilClump = pVn(u * 18, v * 18, 18, 157) * 0.65 + pVn(u * 36, v * 36, 36, 191) * 0.35;
+      const mossMask = smoothstep(0.36, 0.72, mossMacro + (soilClump - 0.5) * 0.24);
+      const microGrit = (pHash(i, j, 211) - 0.5) * 14;
+      const pebble = pHash(i >> 1, j >> 1, 241) > 0.965 ? 12 : 0;
+
+      // Rich dark damp loam soil: #221c15 -> #382e21
+      const soilR = 34 + soilClump * 22 + microGrit * 0.7 + pebble;
+      const soilG = 28 + soilClump * 18 + microGrit * 0.6 + pebble * 0.9;
+      const soilB = 20 + soilClump * 12 + microGrit * 0.5 + pebble * 0.8;
+
+      // Deep matte forest moss: #1a2a14 -> #2e451e
+      const mossR = 25 + soilClump * 20 + microGrit * 0.5;
+      const mossG = 42 + soilClump * 28 + microGrit * 0.7;
+      const mossB = 18 + soilClump * 12 + microGrit * 0.4;
+
+      grassBytes[o] = Math.min(255, Math.max(0, Math.round(soilR + (mossR - soilR) * mossMask)));
+      grassBytes[o + 1] = Math.min(255, Math.max(0, Math.round(soilG + (mossG - soilG) * mossMask)));
+      grassBytes[o + 2] = Math.min(255, Math.max(0, Math.round(soilB + (mossB - soilB) * mossMask)));
+      grassBytes[o + 3] = Math.min(255, Math.max(0, Math.round(68 + soilClump * 96 + mossMask * 68)));
+
+      // Layer 1: Natural matte damp earth trail blending smoothly into dark soil & moss
+      dirtBytes[o] = Math.min(255, Math.max(0, Math.round(88 + n1 * 42 + gFine)));
+      dirtBytes[o + 1] = Math.min(255, Math.max(0, Math.round(70 + n1 * 34 + gFine * 0.85)));
+      dirtBytes[o + 2] = Math.min(255, Math.max(0, Math.round(48 + n1 * 24 + gFine * 0.7)));
+      dirtBytes[o + 3] = Math.min(255, Math.max(0, Math.round(86 + n1 * 138)));
 
       // Layer 3: Crisp coastal cliff stone / granite strata
       const strata = pVn(u * 5, v * 12, 12, 71) * 0.6 + pVn(u * 16, v * 16, 16, 89) * 0.4;
-      const rTone = 104 + strata * 58 + gFine;
+      const rTone = 96 + strata * 54 + gFine;
       rockBytes[o] = Math.min(255, Math.max(0, Math.round(rTone + 4)));
       rockBytes[o + 1] = Math.min(255, Math.max(0, Math.round(rTone + 2)));
       rockBytes[o + 2] = Math.min(255, Math.max(0, Math.round(rTone)));
@@ -545,13 +567,13 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
 
   const material = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.90,
+    roughness: 1.0,
     metalness: 0.0,
-    envMapIntensity: 0.35,
+    envMapIntensity: 0.0,
   });
 
   const useArray = Boolean(textureArray);
-  material.customProgramCacheKey = () => (useArray ? 'terrain-texarray-fortnite-v2' : 'terrain-2dsplat-fortnite-v2');
+  material.customProgramCacheKey = () => (useArray ? 'terrain-texarray-ue5-matte-v1' : 'terrain-2dsplat-ue5-matte-v1');
 
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSplatMap = { value: splatMap };
@@ -628,7 +650,7 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
       `
       #include <map_fragment>
       float tSplatHeight = 0.5;
-      float tSplatRough = 0.92;
+      float tSplatRough = 1.0;
       {
         vec2 wp = vTerrainWPos.xz;
         vec2 splatUv = clamp(wp / (uTerrainHalf * 2.0) + 0.5, 0.001, 0.999);
@@ -638,17 +660,17 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
         vec2 tileUv = wp * uTileScale;
 
         // Branch-skipped layer sampling: pure meadow or pure beach pixels do only 1 array fetch!
-        vec4 t0 = vec4(0.32, 0.36, 0.21, 0.5);
-        vec4 t1 = vec4(0.51, 0.41, 0.29, 0.5);
+        vec4 t0 = vec4(0.14, 0.17, 0.09, 0.5);
+        vec4 t1 = vec4(0.38, 0.31, 0.21, 0.5);
         vec4 t2 = vec4(0.77, 0.70, 0.55, 0.5);
-        vec4 t3 = vec4(0.45, 0.43, 0.40, 0.5);
+        vec4 t3 = vec4(0.42, 0.40, 0.37, 0.5);
 
         if (w.r > 0.006) t0 = ${sampleLayer(0, 'tileUv')};
         if (w.g > 0.006) t1 = ${sampleLayer(1, 'tileUv * 0.92')};
         if (w.b > 0.006) t2 = ${sampleLayer(2, 'tileUv * 0.78')};
         if (w.a > 0.006) t3 = ${sampleLayer(3, 'tileUv * 0.62')};
 
-        // Height-based texture splatting (grass blades, dirt pebbles & rock ridges interleave sharply!)
+        // Height-based texture splatting (dark soil, moss tufts, pebbles & rock ridges interleave sharply!)
         const float H_DEPTH = 0.22;
         vec4 hW = vec4(
           w.r > 0.006 ? w.r + t0.a * H_DEPTH : -1.0,
@@ -665,32 +687,32 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
         vec3 c2 = terrainSrgbToLinear(t2.rgb);
         vec3 c3 = terrainSrgbToLinear(t3.rgb);
 
-        // Preserve exact verbatim TEX.grass() & TEX.sand() colors cleanly with ultra-light macro variance
-        float macroShade = 0.96 + 0.06 * sin(wp.x * 0.019 + cos(wp.y * 0.015));
+        // Rich matte organic ground variation under the 3D grass (zero white glare!)
+        float macroShade = 0.94 + 0.09 * sin(wp.x * 0.019 + cos(wp.y * 0.015));
         vec3 blendedCol = (c0 * b.r + c1 * b.g + c2 * b.b + c3 * b.a) * macroShade;
         tSplatHeight = clamp(t0.a * b.r + t1.a * b.g + t2.a * b.b + t3.a * b.a, 0.0, 1.0);
-        tSplatRough = b.r * 0.92 + b.g * 0.88 + b.b * 0.84 + b.a * 0.80;
+        // Dead-matte dark soil & moss (roughness = 1.0) so zero white specular glare appears beneath grass
+        tSplatRough = clamp(b.r * 1.0 + b.g * 1.0 + b.b * 0.98 + b.a * 0.95, 0.95, 1.0);
 
-        // Wet shoreline sand + submerged water tint
+        // Wet shoreline sand + submerged water tint (strictly matte on land moss/soil)
         float shoreWet = smoothstep(-0.02, -0.38, vTerrainWPos.y) * (b.b + b.g * 0.65 + b.a * 0.55);
         float submergeDepth = smoothstep(-0.18, -2.15, vTerrainWPos.y);
         float rainWet = clamp(uRainWetness, 0.0, 1.0);
-        float totalWet = clamp(max(shoreWet, rainWet * 0.45), 0.0, 0.88);
 
         blendedCol *= mix(1.0, 0.72, shoreWet * 0.75 + rainWet * 0.18);
         blendedCol = mix(blendedCol, blendedCol * vec3(0.45, 0.76, 0.82), submergeDepth * 0.78);
-        tSplatRough = mix(tSplatRough, 0.22, totalWet * 0.82);
+        // Keep dry & mossy soil strictly roughness 1.0; only submerged shoreline sand reflects slightly
+        tSplatRough = mix(tSplatRough, 0.72, shoreWet * b.b * 0.55);
 
-        // Subtle patchy frost dusting during Neve & Geada (proper linear color so grass/sand NEVER white out!)
+        // Subtle patchy frost dusting during Neve & Geada (matte linear frost so terrain NEVER glares white!)
         float snowAmt = clamp(uSnowCover, 0.0, 1.0);
         if (snowAmt > 0.01) {
           float frostNoise = 0.5 + 0.5 * sin(wp.x * 0.055 + sin(wp.y * 0.048) * 1.4) * cos(wp.y * 0.051 - cos(wp.x * 0.042) * 1.2);
           float elevMask = smoothstep(0.6, 8.5, vTerrainWPos.y);
           float patchMask = smoothstep(0.32, 0.88, frostNoise * 0.72 + elevMask * 0.45);
-          float snowMask = clamp(snowAmt * patchMask * 0.34, 0.0, 0.34);
-          vec3 frostLinear = terrainSrgbToLinear(vec3(0.76, 0.84, 0.92));
+          float snowMask = clamp(snowAmt * patchMask * 0.30, 0.0, 0.30);
+          vec3 frostLinear = terrainSrgbToLinear(vec3(0.66, 0.74, 0.82));
           blendedCol = mix(blendedCol, frostLinear, snowMask);
-          tSplatRough = mix(tSplatRough, 0.55, snowMask * 0.5);
         }
 
         diffuseColor.rgb = blendedCol;

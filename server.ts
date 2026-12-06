@@ -642,10 +642,10 @@ function broadcastMatchRoom(
     if (pid === excludePlayerId) continue;
     const online = onlinePlayers.get(pid);
     if (online && online.ws.readyState === online.ws.OPEN) {
-      // Drop non-critical movement frames when a recipient socket is congested so latency never snowballs
-      if (droppable && online.ws.bufferedAmount > 4096) continue;
+      // Drop non-critical movement frames when a recipient socket has >2KB queued so ping/hit packets stay instant
+      if (droppable && online.ws.bufferedAmount > 2048) continue;
       try {
-        online.ws.send(serialized);
+        online.ws.send(serialized, { compress: false });
       } catch {
         // ignore closed/broken socket write
       }
@@ -820,6 +820,7 @@ async function startServer(): Promise<void> {
 
   app.get('/api/ping', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Connection', 'keep-alive');
     res.status(204).end();
   });
 

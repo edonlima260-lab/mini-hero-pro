@@ -18,7 +18,7 @@ import {
   isSphereInFrustum,
 } from './vegetationQuadtree';
 import { buildUnifiedSplatTerrain } from './terrainSplatting';
-import { getFortniteTexture } from './fortniteTextures';
+import { getArchitecturalPbrMaps, getBrushedSteelPbrMaps, getFortniteTexture } from './fortniteTextures';
 import {
   ChristmasDecorSystem,
   ChristmasLampSpot,
@@ -316,6 +316,18 @@ export function disposeWorld(scene: THREE.Scene, world: WorldData): void {
     if (std.bumpMap && !std.bumpMap.userData?.sharedFortniteTex && !disposedTexs.has(std.bumpMap)) {
       disposedTexs.add(std.bumpMap);
       std.bumpMap.dispose();
+    }
+    if (std.normalMap && !std.normalMap.userData?.sharedFortniteTex && !disposedTexs.has(std.normalMap)) {
+      disposedTexs.add(std.normalMap);
+      std.normalMap.dispose();
+    }
+    if (std.roughnessMap && !std.roughnessMap.userData?.sharedFortniteTex && !disposedTexs.has(std.roughnessMap)) {
+      disposedTexs.add(std.roughnessMap);
+      std.roughnessMap.dispose();
+    }
+    if (std.metalnessMap && !std.metalnessMap.userData?.sharedFortniteTex && !disposedTexs.has(std.metalnessMap)) {
+      disposedTexs.add(std.metalnessMap);
+      std.metalnessMap.dispose();
     }
     if (std.emissiveMap && !std.emissiveMap.userData?.sharedFortniteTex && !disposedTexs.has(std.emissiveMap)) {
       disposedTexs.add(std.emissiveMap);
@@ -4481,13 +4493,28 @@ export function buildWorld(
     }
   };
 
-  // Ultra-lightweight Standard PBR Architectural Materials using exact cached Fortnite textures
-  const glassBucketMat = new THREE.MeshStandardMaterial({
+  // UE5 Photorealistic Architectural PBR Suite (procedural normalMap + roughnessMap + metalnessMap + MeshPhysicalMaterial glass)
+  const windowPbr = getArchitecturalPbrMaps('window', maxAniso);
+  const streetPbr = getArchitecturalPbrMaps('street', maxAniso);
+  const brickPbr = getArchitecturalPbrMaps('brick', maxAniso);
+  const cementPbr = getArchitecturalPbrMaps('siding', maxAniso);
+  const roofPbr = getArchitecturalPbrMaps('roof', maxAniso);
+  const steelPbr = getBrushedSteelPbrMaps(maxAniso);
+
+  const glassBucketMat = new THREE.MeshPhysicalMaterial({
     map: windowTex,
+    normalMap: windowPbr.normalMap,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: windowPbr.roughnessMap,
+    metalnessMap: windowPbr.metalnessMap,
     vertexColors: true,
-    roughness: 0.16,
-    metalness: 0.22,
-    envMapIntensity: 0.9,
+    roughness: 1.0,
+    metalness: 1.0,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.05,
+    ior: 1.52,
+    reflectivity: 1.0,
+    envMapIntensity: 1.55,
     emissive: 0x9c8149,
     emissiveIntensity: 0,
   });
@@ -4495,10 +4522,13 @@ export function buildWorld(
 
   const roadBucketMat = new THREE.MeshStandardMaterial({
     map: asphaltTex,
+    normalMap: streetPbr.normalMap,
+    normalScale: new THREE.Vector2(1.15, 1.15),
+    roughnessMap: streetPbr.roughnessMap,
     vertexColors: true,
-    roughness: 0.88,
-    metalness: 0.04,
-    envMapIntensity: 0.45,
+    roughness: 1.0,
+    metalness: 0.06,
+    envMapIntensity: 0.85,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
@@ -4506,26 +4536,35 @@ export function buildWorld(
 
   const brickBucketMat = new THREE.MeshStandardMaterial({
     map: brickTex,
+    normalMap: brickPbr.normalMap,
+    normalScale: new THREE.Vector2(1.35, 1.35),
+    roughnessMap: brickPbr.roughnessMap,
     vertexColors: true,
-    roughness: 0.86,
-    metalness: 0.02,
-    envMapIntensity: 0.42,
+    roughness: 1.0,
+    metalness: 0.03,
+    envMapIntensity: 0.68,
   });
 
   const favelaBucketMat = new THREE.MeshStandardMaterial({
     map: favelaBrickTex,
+    normalMap: brickPbr.normalMap,
+    normalScale: new THREE.Vector2(1.45, 1.45),
+    roughnessMap: brickPbr.roughnessMap,
     vertexColors: true,
-    roughness: 0.88,
-    metalness: 0.02,
-    envMapIntensity: 0.38,
+    roughness: 1.0,
+    metalness: 0.03,
+    envMapIntensity: 0.64,
   });
 
   const cementBucketMat = new THREE.MeshStandardMaterial({
     map: cementTex,
+    normalMap: cementPbr.normalMap,
+    normalScale: new THREE.Vector2(1.12, 1.12),
+    roughnessMap: cementPbr.roughnessMap,
     vertexColors: true,
-    roughness: 0.82,
-    metalness: 0.04,
-    envMapIntensity: 0.48,
+    roughness: 1.0,
+    metalness: 0.05,
+    envMapIntensity: 0.72,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
@@ -4533,17 +4572,24 @@ export function buildWorld(
 
   const roofBucketMat = new THREE.MeshStandardMaterial({
     map: roofTex,
+    normalMap: roofPbr.normalMap,
+    normalScale: new THREE.Vector2(1.32, 1.32),
+    roughnessMap: roofPbr.roughnessMap,
     vertexColors: true,
-    roughness: 0.84,
-    metalness: 0.04,
-    envMapIntensity: 0.45,
+    roughness: 1.0,
+    metalness: 0.05,
+    envMapIntensity: 0.76,
   });
 
   const ironBucketMat = new THREE.MeshStandardMaterial({
+    normalMap: steelPbr.normalMap,
+    normalScale: new THREE.Vector2(1.08, 1.08),
+    roughnessMap: steelPbr.roughnessMap,
+    metalnessMap: steelPbr.metalnessMap,
     vertexColors: true,
-    roughness: 0.34,
-    metalness: 0.72,
-    envMapIntensity: 0.95,
+    roughness: 1.0,
+    metalness: 0.94,
+    envMapIntensity: 1.45,
   });
 
   flushBucket('roads', roadBucketMat, false);
@@ -6407,12 +6453,16 @@ export function buildWorld(
   const leavesTex = getFortniteTexture('leaves', maxAniso, 2, 2);
   const grassTex = getFortniteTexture('grass', maxAniso, 1, 1);
 
+  const barkPbr = getArchitecturalPbrMaps('bark', maxAniso, 1, 2);
   const barkMat = new THREE.MeshStandardMaterial({
     map: barkTex,
+    normalMap: barkPbr.normalMap,
+    normalScale: new THREE.Vector2(1.25, 1.25),
+    roughnessMap: barkPbr.roughnessMap,
     color: 0xffffff,
-    roughness: 0.92,
+    roughness: 1.0,
     metalness: 0.0,
-    envMapIntensity: 0.25,
+    envMapIntensity: 0.36,
   });
 
   // Lightweight vertex-only wind sway (zero heavy fragment discard or SSS lighting cost!)
@@ -8215,8 +8265,12 @@ void main(){
   // =========================================================================
   // 2027 REALISTIC CHRISTMAS STREETLAMPS, TWINKLING PISCA-PISCA & PLAZA DECOR
   // =========================================================================
-  const maxMapLamps = isClash ? 14 : 128;
-  const maxMapTrees = isClash ? 2 : 10;
+  const isCoarseWorldClient =
+    typeof window !== 'undefined' &&
+    (Boolean(window.matchMedia?.('(pointer:coarse)').matches) ||
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
+  const maxMapLamps = isClash ? (isCoarseWorldClient ? 10 : 14) : isCoarseWorldClient ? 84 : 124;
+  const maxMapTrees = isClash ? 2 : isCoarseWorldClient ? 7 : 10;
   const canPlaceLamp = (lx: number, lz: number, minGap = 21): boolean => {
     if (christmasLampSpots.length >= maxMapLamps) return false;
     if (Math.abs(lx) > H - 16 || Math.abs(lz) > H - 16) return false;

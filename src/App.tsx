@@ -316,6 +316,35 @@ export default function App() {
   const phaseRef = useRef<GamePhase>(phase);
   phaseRef.current = phase;
   const lobbyEnteredAtRef = useRef<number>(0);
+  const pendingMpLatencyRef = useRef<number | null>(null);
+  const pendingMpStatsRef = useRef<{ jitterMs: number; stabilityPct: number; fallbackHttp: boolean } | null>(null);
+  const pendingOnlinePlayersRef = useRef<OnlinePlayerSummary[] | null>(null);
+  const activeDamageRef = useRef<Array<{ item: DamageNumberItem; expiresAt: number }>>([]);
+  const damageFlushTimerRef = useRef<number | null>(null);
+  const damagePruneTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (phase === 'playing') return;
+    if (pendingMpLatencyRef.current !== null) {
+      setMpLatencyMs(pendingMpLatencyRef.current);
+      pendingMpLatencyRef.current = null;
+    }
+    if (pendingMpStatsRef.current) {
+      const s = pendingMpStatsRef.current;
+      pendingMpStatsRef.current = null;
+      setMpJitterMs(s.jitterMs);
+      setMpStabilityPct(s.stabilityPct);
+      setMpFallbackHttp(s.fallbackHttp);
+    }
+    if (pendingOnlinePlayersRef.current) {
+      setOnlinePlayers(pendingOnlinePlayersRef.current);
+      pendingOnlinePlayersRef.current = null;
+    }
+    if (activeDamageRef.current.length > 0) {
+      activeDamageRef.current = [];
+      setDamageNumbers([]);
+    }
+  }, [phase]);
 
   const handleManualCloudSync = useCallback(async () => {
     if (!fbUser) return;
@@ -868,6 +897,10 @@ export default function App() {
         }
       },
       onLatencyChange: (ms) => {
+        if (phaseRef.current === 'playing') {
+          pendingMpLatencyRef.current = ms;
+          return;
+        }
         setMpLatencyMs((prev) => {
           if (prev === ms) return prev;
           if (prev === null || ms === null) return ms;
@@ -878,12 +911,24 @@ export default function App() {
         });
       },
       onNetworkStats: (stats) => {
+        if (phaseRef.current === 'playing') {
+          pendingMpStatsRef.current = {
+            jitterMs: stats.jitterMs,
+            stabilityPct: stats.stabilityPct,
+            fallbackHttp: stats.fallbackHttp,
+          };
+          return;
+        }
         setMpJitterMs((prev) => (Math.abs(prev - stats.jitterMs) >= 1 ? stats.jitterMs : prev));
         setMpStabilityPct((prev) => (Math.abs(prev - stats.stabilityPct) >= 2 ? stats.stabilityPct : prev));
         setMpFallbackHttp((prev) => (prev === stats.fallbackHttp ? prev : stats.fallbackHttp));
       },
       onOnlinePlayers: (list) => {
-        setOnlinePlayers(list);
+        if (phaseRef.current === 'playing') {
+          pendingOnlinePlayersRef.current = list;
+        } else {
+          setOnlinePlayers(list);
+        }
         const byId = new globalThis.Map<string, OnlinePlayerSummary>();
         const byNickLower = new globalThis.Map<string, OnlinePlayerSummary>();
         list.forEach((p) => {
@@ -1358,11 +1403,41 @@ export default function App() {
           }, 5000);
         },
         onDamageNumber: (dmg) => {
-          setDamageNumbers((prev) => [...prev.slice(-23), dmg]);
+          const nowMs = performance.now();
           const lifeMs = dmg.isHeadshot || dmg.kind === 'crit' || dmg.isLethal ? 960 : 840;
-          window.setTimeout(() => {
-            setDamageNumbers((prev) => prev.filter((d) => d.id !== dmg.id));
-          }, lifeMs);
+          const list = activeDamageRef.current;
+          list.push({ item: dmg, expiresAt: nowMs + lifeMs });
+          if (list.length > 24) list.splice(0, list.length - 24);
+          if (damageFlushTimerRef.current === null) {
+            damageFlushTimerRef.current = window.setTimeout(() => {
+              damageFlushTimerRef.current = null;
+              const t = performance.now();
+              activeDamageRef.current = activeDamageRef.current.filter((entry) => entry.expiresAt > t);
+              setDamageNumbers(activeDamageRef.current.map((entry) => entry.item));
+            }, 48);
+          }
+          if (damagePruneTimerRef.current === null) {
+            damagePruneTimerRef.current = window.setInterval(() => {
+              const t = performance.now();
+              const prevLen = activeDamageRef.current.length;
+              if (prevLen === 0) {
+                if (damagePruneTimerRef.current !== null) {
+                  window.clearInterval(damagePruneTimerRef.current);
+                  damagePruneTimerRef.current = null;
+                }
+                return;
+              }
+              const next = activeDamageRef.current.filter((entry) => entry.expiresAt > t);
+              if (next.length !== prevLen) {
+                activeDamageRef.current = next;
+                setDamageNumbers(next.map((entry) => entry.item));
+              }
+              if (next.length === 0 && damagePruneTimerRef.current !== null) {
+                window.clearInterval(damagePruneTimerRef.current);
+                damagePruneTimerRef.current = null;
+              }
+            }, 220);
+          }
         },
         onNotification: (item) => {
           setNotifications((prev) => [...prev.slice(-1), item]);
@@ -1413,6 +1488,14 @@ export default function App() {
       setEngineReady(false);
     }
     return () => {
+      if (damageFlushTimerRef.current !== null) {
+        window.clearTimeout(damageFlushTimerRef.current);
+        damageFlushTimerRef.current = null;
+      }
+      if (damagePruneTimerRef.current !== null) {
+        window.clearInterval(damagePruneTimerRef.current);
+        damagePruneTimerRef.current = null;
+      }
       engine?.dispose();
       engineRef.current = null;
     };

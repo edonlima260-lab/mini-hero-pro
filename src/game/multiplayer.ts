@@ -567,9 +567,10 @@ export class MultiplayerClient {
       this.pingWarmupTimer3 = null;
       this.sendPingFrame();
     }, 900);
+    const pingIntervalMs = this.isMobileNet ? 1600 : 1250;
     this.pingTimer = window.setInterval(() => {
       this.sendPingFrame();
-    }, 1200);
+    }, pingIntervalMs);
   }
 
   private stopPingLoop(): void {
@@ -736,8 +737,9 @@ export class MultiplayerClient {
 
   public sendState(state: SendStatePayload): void {
     if (!this.activeRoomId || !this.isConnected()) return;
-    // Strict anti-bufferbloat guard: drop stale movement snapshots immediately if socket queue > 512B
-    if (this.ws && this.ws.bufferedAmount > 512) return;
+    // Strict anti-bufferbloat guard: drop stale movement snapshots immediately if socket queue grows
+    const maxQueueBytes = this.isMobileNet ? 384 : 512;
+    if (this.ws && this.ws.bufferedAmount > maxQueueBytes) return;
     const now = performance.now();
     // Adaptive congestion-aware send pacing: prevents bufferbloat & ping snowballs during intense gunfights
     const highLat = (this.latencyMs ?? 40) > 145 || this.jitterMs > 28;

@@ -46,55 +46,6 @@ function getContactShadowTex(): THREE.CanvasTexture {
   return tex;
 }
 
-// Procedural alpha-cutout multi-leaf cluster texture for realistic 3D ghillie foliage cards
-let _ghillieLeafTex: THREE.CanvasTexture | null = null;
-function getGhillieLeafTex(): THREE.CanvasTexture {
-  if (_ghillieLeafTex) return _ghillieLeafTex;
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const g = c.getContext('2d')!;
-  g.clearRect(0, 0, 128, 128);
-  // Central stem
-  g.strokeStyle = '#3c4922';
-  g.lineWidth = 3;
-  g.beginPath();
-  g.moveTo(64, 120);
-  g.lineTo(64, 18);
-  g.stroke();
-
-  const leaves: [number, number, number, number, number, string][] = [
-    [64, 30, 18, 34, 0, '#9fb86a'],
-    [40, 48, 16, 30, -0.65, '#86a255'],
-    [88, 50, 16, 30, 0.65, '#9ab566'],
-    [34, 78, 17, 32, -0.82, '#769148'],
-    [94, 80, 17, 32, 0.82, '#8da85d'],
-    [50, 100, 15, 28, -0.48, '#a6bf72'],
-    [78, 100, 15, 28, 0.48, '#7e9950'],
-    [64, 62, 16, 30, 0.12, '#b0c97c'],
-  ];
-  for (const [lx, ly, rx, ry, rot, col] of leaves) {
-    g.save();
-    g.translate(lx, ly);
-    g.rotate(rot);
-    g.fillStyle = col;
-    g.beginPath();
-    g.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-    g.fill();
-    g.strokeStyle = 'rgba(220, 240, 175, 0.38)';
-    g.lineWidth = 1.2;
-    g.beginPath();
-    g.moveTo(0, -ry * 0.72);
-    g.lineTo(0, ry * 0.72);
-    g.stroke();
-    g.restore();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  _ghillieLeafTex = tex;
-  return tex;
-}
-
-
 
 let _realisticCanopyGeoCache: THREE.BufferGeometry | null = null;
 export function buildRealisticCanopyGeometry(): THREE.BufferGeometry {
@@ -602,39 +553,51 @@ function getGunAssets(): SharedGunAssets {
   }
   const mag = mergeSimpleGeos(magRibs);
 
-  // Skeletonized tactical carbine stock with cheek riser pad
-  const stock = makeExtrudedProfile(
+  // M4/AR-15 Buffer Tube + Telescoping SOPMOD Tactical Buttstock with cheek weld & sling loop
+  const bufferTube = new THREE.CylinderGeometry(0.022, 0.022, 0.24, 12);
+  bufferTube.rotateX(Math.PI / 2);
+  bufferTube.translate(0, 0.036, -0.06);
+  const stockBody = makeExtrudedProfile(
     [
-      [-0.14, 0.052],
-      [0.14, 0.058],
-      [0.145, -0.072],
-      [0.08, -0.072],
-      [-0.04, -0.015],
-      [-0.14, 0.01],
+      [-0.12, 0.056],
+      [0.145, 0.062],
+      [0.148, -0.078],
+      [0.088, -0.078],
+      [-0.03, -0.018],
+      [-0.12, 0.008],
     ],
-    0.054,
+    0.056,
     0.006,
   );
+  const stockLatch = new THREE.BoxGeometry(0.036, 0.024, 0.085);
+  stockLatch.translate(0, -0.024, 0.02);
+  const stock = mergeSimpleGeos([bufferTube, stockBody, stockLatch]);
 
-  // Fluted vented tactical M-LOK handguard with cooling ribs
+  // Fluted vented tactical M-LOK / Quad-Rail handguard with top/side/bottom Picatinny ribs
   const handMain = makeExtrudedProfile(
     [
-      [-0.135, -0.04],
-      [0.135, -0.04],
-      [0.135, 0.042],
-      [-0.125, 0.042],
+      [-0.155, -0.04],
+      [0.155, -0.04],
+      [0.155, 0.042],
+      [-0.145, 0.042],
     ],
-    0.068,
+    0.066,
     0.009,
   );
   const handParts: THREE.BufferGeometry[] = [handMain];
-  for (let hz = -0.1; hz <= 0.1; hz += 0.04) {
-    const rib = new THREE.BoxGeometry(0.09, 0.012, 0.018);
+  for (let hz = -0.12; hz <= 0.12; hz += 0.038) {
+    const rib = new THREE.BoxGeometry(0.082, 0.012, 0.016);
     rib.translate(0, 0.048, hz);
     handParts.push(rib);
-    const botRib = new THREE.BoxGeometry(0.064, 0.014, 0.018);
+    const botRib = new THREE.BoxGeometry(0.058, 0.014, 0.016);
     botRib.translate(0, -0.048, hz);
     handParts.push(botRib);
+    const sideRibL = new THREE.BoxGeometry(0.012, 0.024, 0.018);
+    sideRibL.translate(-0.042, 0.002, hz);
+    handParts.push(sideRibL);
+    const sideRibR = new THREE.BoxGeometry(0.012, 0.024, 0.018);
+    sideRibR.translate(0.042, 0.002, hz);
+    handParts.push(sideRibR);
   }
   const hand = mergeSimpleGeos(handParts);
 
@@ -651,29 +614,30 @@ function getGunAssets(): SharedGunAssets {
   );
 
   // Notched Picatinny 1913 top rail (machined cross-slots catching crisp specular light)
-  const railParts: THREE.BufferGeometry[] = [new THREE.BoxGeometry(0.026, 0.01, 0.46)];
-  for (let rz = -0.215; rz <= 0.215; rz += 0.028) {
-    const tooth = new THREE.BoxGeometry(0.034, 0.01, 0.015);
+  const railParts: THREE.BufferGeometry[] = [new THREE.BoxGeometry(0.028, 0.011, 0.50)];
+  for (let rz = -0.235; rz <= 0.235; rz += 0.028) {
+    const tooth = new THREE.BoxGeometry(0.036, 0.011, 0.015);
     tooth.translate(0, 0.008, rz);
     railParts.push(tooth);
   }
   const rail = mergeSimpleGeos(railParts);
 
-  const barrel = new THREE.CylinderGeometry(0.015, 0.02, 0.46, 14);
+  // Long M4/AR-15 precision barrel
+  const barrel = new THREE.CylinderGeometry(0.015, 0.021, 0.54, 14);
   barrel.rotateX(Math.PI / 2);
 
-  const gasTube = new THREE.CylinderGeometry(0.007, 0.007, 0.24, 8);
+  const gasTube = new THREE.CylinderGeometry(0.007, 0.007, 0.28, 8);
   gasTube.rotateX(Math.PI / 2);
 
-  // Slotted 3-chamber tactical compensator muzzle brake
-  const brakeCore = new THREE.CylinderGeometry(0.023, 0.019, 0.078, 12);
+  // Slotted 3-chamber tactical birdcage compensator muzzle brake
+  const brakeCore = new THREE.CylinderGeometry(0.023, 0.019, 0.084, 12);
   brakeCore.rotateX(Math.PI / 2);
   const brakeRing1 = new THREE.CylinderGeometry(0.027, 0.027, 0.013, 12);
   brakeRing1.rotateX(Math.PI / 2);
-  brakeRing1.translate(0, 0, -0.018);
+  brakeRing1.translate(0, 0, -0.02);
   const brakeRing2 = new THREE.CylinderGeometry(0.027, 0.027, 0.013, 12);
   brakeRing2.rotateX(Math.PI / 2);
-  brakeRing2.translate(0, 0, 0.012);
+  brakeRing2.translate(0, 0, 0.014);
   const muzzleBrake = mergeSimpleGeos([brakeCore, brakeRing1, brakeRing2]) as THREE.CylinderGeometry;
 
   const scopeTube = new THREE.CylinderGeometry(0.032, 0.028, 0.31, 16);
@@ -760,6 +724,19 @@ function getGunAssets(): SharedGunAssets {
     0.004,
   );
 
+  // Sculpted EOTech-style open U-hood Holographic Reflex Sight (rail mount + side arches + top hood + front battery pod)
+  const holoBase = new THREE.BoxGeometry(0.046, 0.016, 0.095);
+  holoBase.translate(0, -0.018, 0.004);
+  const holoBattery = new THREE.BoxGeometry(0.042, 0.024, 0.042);
+  holoBattery.translate(0, -0.004, -0.028);
+  const holoSideL = new THREE.BoxGeometry(0.008, 0.048, 0.052);
+  holoSideL.translate(-0.022, 0.008, 0.016);
+  const holoSideR = new THREE.BoxGeometry(0.008, 0.048, 0.052);
+  holoSideR.translate(0.022, 0.008, 0.016);
+  const holoTop = new THREE.BoxGeometry(0.052, 0.008, 0.052);
+  holoTop.translate(0, 0.032, 0.016);
+  const holoHood = mergeSimpleGeos([holoBase, holoBattery, holoSideL, holoSideR, holoTop]) as THREE.BoxGeometry;
+
   _gunAssets = {
     body,
     upper,
@@ -777,8 +754,8 @@ function getGunAssets(): SharedGunAssets {
     scopeTube,
     scopeMount: new THREE.BoxGeometry(0.046, 0.036, 0.032),
     scopeLens,
-    holoHood: new THREE.BoxGeometry(0.044, 0.044, 0.072),
-    holoDot: new THREE.SphereGeometry(0.0045, 8, 6),
+    holoHood,
+    holoDot: new THREE.SphereGeometry(0.0052, 8, 6),
     hand,
     rail,
     grip,
@@ -799,15 +776,12 @@ function getGunAssets(): SharedGunAssets {
     energyCore: new THREE.BoxGeometry(0.09, 0.04, 0.12),
     energyRail: new THREE.BoxGeometry(0.036, 0.009, 0.32),
     darkMetal: new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: pbr.darkMetal.map,
+      color: 0x1a1e24,
       normalMap: pbr.darkMetal.normalMap,
-      normalScale: new THREE.Vector2(0.95, 0.95),
-      roughnessMap: pbr.darkMetal.roughnessMap,
-      metalnessMap: pbr.darkMetal.metalnessMap,
-      roughness: 0.86,
-      metalness: 0.85,
-      envMapIntensity: 0.96,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughness: 0.3,
+      metalness: 0.8,
+      envMapIntensity: 1.32,
     }),
     steelMetal: new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -1028,7 +1002,7 @@ export function setVehicleLod(v: VehicleObject, level: 0 | 1): void {
   v.lod1Group.visible = level === 1;
 }
 
-type PbrBucket = 'cloth' | 'skin' | 'armor' | 'leather';
+type PbrBucket = 'cloth' | 'skin' | 'armor' | 'leather' | 'goggle';
 type PartEntry = [THREE.BufferGeometry, number, PbrBucket?];
 
 let _charBucketMats: Record<PbrBucket, THREE.MeshStandardMaterial> | null = null;
@@ -1036,49 +1010,47 @@ function getCharBucketMats(): Record<PbrBucket, THREE.MeshStandardMaterial> {
   if (_charBucketMats) return _charBucketMats;
   const pbr = getCharacterPBRBundle();
   _charBucketMats = {
+    // Matte Tactical Ripstop / Cordura Uniform & Balaclava (roughness 0.82)
     cloth: new THREE.MeshStandardMaterial({
       vertexColors: true,
-      map: pbr.cloth.map,
       normalMap: pbr.cloth.normalMap,
-      normalScale: new THREE.Vector2(0.88, 0.88),
-      roughnessMap: pbr.cloth.roughnessMap,
-      metalnessMap: pbr.cloth.metalnessMap,
-      roughness: 1.0,
-      metalness: 0.04,
-      envMapIntensity: 0.35,
+      normalScale: new THREE.Vector2(0.82, 0.82),
+      roughness: 0.82,
+      metalness: 0.05,
+      envMapIntensity: 0.55,
     }),
     skin: new THREE.MeshStandardMaterial({
       vertexColors: true,
-      map: pbr.skin.map,
       normalMap: pbr.skin.normalMap,
-      normalScale: new THREE.Vector2(0.42, 0.42),
-      roughnessMap: pbr.skin.roughnessMap,
-      metalnessMap: pbr.skin.metalnessMap,
-      roughness: 1.0,
+      normalScale: new THREE.Vector2(0.38, 0.38),
+      roughness: 0.72,
       metalness: 0.0,
-      envMapIntensity: 0.28,
+      envMapIntensity: 0.35,
     }),
+    // Matte Ballistic Composite Polymer / Helmet Shell / Hard Pads (roughness 0.62)
     armor: new THREE.MeshStandardMaterial({
       vertexColors: true,
-      map: pbr.armor.map,
       normalMap: pbr.armor.normalMap,
-      normalScale: new THREE.Vector2(0.94, 0.94),
-      roughnessMap: pbr.armor.roughnessMap,
-      metalnessMap: pbr.armor.metalnessMap,
-      roughness: 0.85,
-      metalness: 0.96,
-      envMapIntensity: 0.98,
+      normalScale: new THREE.Vector2(0.74, 0.74),
+      roughness: 0.62,
+      metalness: 0.18,
+      envMapIntensity: 0.85,
     }),
+    // Matte Tactical Gloves, Battle Belt & Lugged Combat Boots (roughness 0.74)
     leather: new THREE.MeshStandardMaterial({
       vertexColors: true,
-      map: pbr.leather.map,
       normalMap: pbr.leather.normalMap,
       normalScale: new THREE.Vector2(0.76, 0.76),
-      roughnessMap: pbr.leather.roughnessMap,
-      metalnessMap: pbr.leather.metalnessMap,
-      roughness: 0.95,
+      roughness: 0.74,
       metalness: 0.08,
-      envMapIntensity: 0.46,
+      envMapIntensity: 0.62,
+    }),
+    // Dark Reflective Ballistic Goggle Visor Lens (metalness: 0.9, roughness: 0.1)
+    goggle: new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.1,
+      metalness: 0.9,
+      envMapIntensity: 1.9,
     }),
   };
   return _charBucketMats;
@@ -1147,6 +1119,7 @@ function mergeBucketedParts(list: PartEntry[], metallicDefault = false): THREE.G
     skin: [],
     armor: [],
     leather: [],
+    goggle: [],
   };
   const fallback: PbrBucket = metallicDefault ? 'armor' : 'cloth';
   for (const entry of list) {
@@ -1154,7 +1127,7 @@ function mergeBucketedParts(list: PartEntry[], metallicDefault = false): THREE.G
     buckets[b].push(entry);
   }
   const grp = new THREE.Group();
-  (['cloth', 'skin', 'armor', 'leather'] as PbrBucket[]).forEach((b) => {
+  (['cloth', 'skin', 'armor', 'leather', 'goggle'] as PbrBucket[]).forEach((b) => {
     if (buckets[b].length > 0) {
       grp.add(buildBucketMesh(buckets[b], mats[b]));
     }
@@ -1214,29 +1187,24 @@ function addLimb(
 export function buildWeapon(): GunGroup {
   const G = new THREE.Group() as GunGroup;
   const A = getGunAssets();
-  const basePbr = getWeaponPBRMaps('matte', 0x22262c);
-  const furnPbr = getWeaponPBRMaps('matte', 0x2f3641);
+  const basePbr = getWeaponPBRMaps('matte', 0x1a1e24);
+  const furnPbr = getWeaponPBRMaps('matte', 0x22272f);
+  // Metallic Black M4/AR-15 Finish (metalness: 0.8, roughness: 0.3)
   const mat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    map: basePbr.map,
+    color: 0x1a1f26,
     normalMap: basePbr.normalMap,
-    normalScale: new THREE.Vector2(0.85, 0.85),
-    roughnessMap: basePbr.roughnessMap,
-    metalnessMap: basePbr.metalnessMap,
-    roughness: 0.94,
-    metalness: 0.78,
-    envMapIntensity: 0.74,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughness: 0.3,
+    metalness: 0.8,
+    envMapIntensity: 1.35,
   });
   const furnitureMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    map: furnPbr.map,
+    color: 0x22272f,
     normalMap: furnPbr.normalMap,
-    normalScale: new THREE.Vector2(0.95, 0.95),
-    roughnessMap: furnPbr.roughnessMap,
-    metalnessMap: furnPbr.metalnessMap,
-    roughness: 0.88,
-    metalness: 0.14,
-    envMapIntensity: 0.65,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughness: 0.38,
+    metalness: 0.65,
+    envMapIntensity: 1.12,
   });
   const glowMat = new THREE.MeshStandardMaterial({
     color: 0x38bdf8,
@@ -1248,44 +1216,52 @@ export function buildWeapon(): GunGroup {
   const parts: Record<string, THREE.Mesh> = {};
   const glowParts: THREE.Mesh[] = [];
 
-  const ad = (k: string, geom: THREE.BufferGeometry, x: number, y: number, z: number, mt?: THREE.Material, cast = false) => {
+  const ad = (k: string, geom: THREE.BufferGeometry, x: number, y: number, z: number, mt?: THREE.Material) => {
     const b = new THREE.Mesh(geom, mt || mat);
     b.position.set(x, y, z);
-    b.castShadow = cast;
+    b.castShadow = true;
+    b.receiveShadow = true;
     G.add(b);
     parts[k] = b;
     return b;
   };
 
-  ad('body', A.body, 0, 0, 0, mat, true);
-  ad('upper', A.upper, 0, 0.056, -0.01, mat, false);
-  ad('boltPlate', A.boltPlate, 0.034, 0.052, -0.03, A.steelMetal, false);
-  ad('chargingHandle', A.chargingHandle, 0, 0.068, 0.22, A.darkMetal, false);
-  ad('triggerGuard', A.triggerGuard, 0, -0.068, 0.09, A.darkMetal, false);
-  ad('barrel', A.barrel, 0, 0.025, -0.47, A.darkMetal, false);
-  ad('doubleBarrels', A.doubleBarrels, 0, 0.025, -0.47, A.darkMetal, false).visible = false;
-  ad('revolverCylinder', A.revolverCylinder, 0, 0.022, -0.06, A.steelMetal, false).visible = false;
-  ad('gasBlock', A.gasBlock, 0, 0.04, -0.45, A.darkMetal, false);
-  ad('gasTube', A.gasTube, 0, 0.052, -0.32, A.steelMetal, false);
-  ad('muzzleBrake', A.muzzleBrake, 0, 0.025, -0.695, A.darkMetal, false);
+  ad('body', A.body, 0, 0, 0, mat);
+  ad('upper', A.upper, 0, 0.056, -0.01, mat);
+  ad('boltPlate', A.boltPlate, 0.034, 0.052, -0.03, A.steelMetal);
+  ad('chargingHandle', A.chargingHandle, 0, 0.068, 0.22, A.darkMetal);
+  ad('triggerGuard', A.triggerGuard, 0, -0.068, 0.09, A.darkMetal);
+  ad('barrel', A.barrel, 0, 0.025, -0.51, A.darkMetal);
+  ad('doubleBarrels', A.doubleBarrels, 0, 0.025, -0.47, A.darkMetal).visible = false;
+  ad('revolverCylinder', A.revolverCylinder, 0, 0.022, -0.06, A.steelMetal).visible = false;
+  ad('gasBlock', A.gasBlock, 0, 0.04, -0.49, A.darkMetal);
+  ad('gasTube', A.gasTube, 0, 0.052, -0.34, A.steelMetal);
+  ad('muzzleBrake', A.muzzleBrake, 0, 0.025, -0.77, A.darkMetal);
 
-  const mag = ad('mag', A.mag, 0, -0.155, -0.05, A.darkMetal, false);
+  const mag = ad('mag', A.mag, 0, -0.155, -0.05, A.darkMetal);
   const magPlate = new THREE.Mesh(A.magPlate, A.polymerMat);
   magPlate.position.set(0, -0.115, 0.015);
+  magPlate.castShadow = true;
+  magPlate.receiveShadow = true;
   mag.add(magPlate);
 
-  ad('umpMag', A.umpMag, 0, -0.155, -0.05, A.polymerMat, false).visible = false;
+  ad('umpMag', A.umpMag, 0, -0.155, -0.05, A.polymerMat).visible = false;
 
-  ad('stock', A.stock, 0, -0.015, 0.39, furnitureMat, false);
-  ad('buttpad', A.buttpad, 0, -0.015, 0.545, A.polymerMat, false);
-  ad('wireStock', A.wireStock, 0, -0.005, 0.36, A.darkMetal, false).visible = false;
+  ad('stock', A.stock, 0, -0.015, 0.39, furnitureMat);
+  ad('buttpad', A.buttpad, 0, -0.015, 0.545, A.polymerMat);
+  ad('wireStock', A.wireStock, 0, -0.005, 0.36, A.darkMetal).visible = false;
 
-  const scope = ad('scope', A.scopeTube, 0, 0.132, -0.04, A.darkMetal, false);
+  const scope = ad('scope', A.scopeTube, 0, 0.132, -0.04, A.darkMetal);
+  scope.visible = false;
   const mountA = new THREE.Mesh(A.scopeMount, A.darkMetal);
   mountA.position.set(0, -0.032, -0.08);
+  mountA.castShadow = true;
+  mountA.receiveShadow = true;
   scope.add(mountA);
   const mountB = new THREE.Mesh(A.scopeMount, A.darkMetal);
   mountB.position.set(0, -0.032, 0.07);
+  mountB.castShadow = true;
+  mountB.receiveShadow = true;
   scope.add(mountB);
   const lensFront = new THREE.Mesh(A.scopeLens, A.lensMat);
   lensFront.position.set(0, 0, -0.152);
@@ -1294,35 +1270,39 @@ export function buildWeapon(): GunGroup {
   lensRear.position.set(0, 0, 0.152);
   scope.add(lensRear);
 
-  // Holographic reflex optic (shown when magnifying scope is inactive)
-  const holo = ad('holo', A.holoHood, 0, 0.112, -0.02, A.darkMetal, false);
+  // Holographic EOTech reflex optic mounted on top Picatinny rail (visible by default on M4/AR-15!)
+  const holo = ad('holo', A.holoHood, 0, 0.116, -0.02, A.darkMetal);
   const holoGlass = new THREE.Mesh(A.scopeLens, A.lensMat);
-  holoGlass.scale.set(0.55, 0.55, 0.35);
-  holoGlass.position.set(0, 0.004, -0.01);
+  holoGlass.scale.set(0.68, 0.62, 0.25);
+  holoGlass.position.set(0, 0.010, 0.014);
   holo.add(holoGlass);
   const holoDotMat = A.reticleMat.clone();
   const holoDot = new THREE.Mesh(A.holoDot, holoDotMat);
-  holoDot.position.set(0, 0.004, 0);
+  holoDot.position.set(0, 0.010, 0.016);
   holo.add(holoDot);
   G.holoDotMat = holoDotMat;
 
-  ad('hand', A.hand, 0, -0.005, -0.3, furnitureMat, false);
-  ad('rail', A.rail, 0, 0.084, -0.04, A.darkMetal, false);
-  const grip = ad('grip', A.grip, 0, -0.12, 0.14, A.polymerMat, false);
+  ad('hand', A.hand, 0, -0.005, -0.32, furnitureMat);
+  ad('rail', A.rail, 0, 0.084, -0.05, A.darkMetal);
+  const grip = ad('grip', A.grip, 0, -0.12, 0.14, A.polymerMat);
   grip.rotation.x = 0.2;
-  ad('foregrip', A.foregrip, 0, -0.105, -0.32, A.polymerMat, false).visible = false;
-  ad('fs', A.fs, 0, 0.068, -0.64, A.darkMetal, false);
-  ad('triangleFs', A.triangleFs, 0, 0.072, -0.48, A.darkMetal, false).visible = false;
-  ad('lever', A.lever, 0, -0.115, 0.02, A.darkMetal, false);
-  ad('bipod', A.bipod, 0, -0.062, -0.42, A.darkMetal, false);
-  ad('bipodLegs', A.bipodLegs, 0, -0.068, -0.44, A.darkMetal, false).visible = false;
-  const sil = ad('sil', A.sil, 0, 0.025, -0.785, A.darkMetal, false);
+  // Vertical tactical foregrip visible by default on M4/AR-15 for clean two-handed control
+  ad('foregrip', A.foregrip, 0, -0.105, -0.32, A.polymerMat);
+  ad('fs', A.fs, 0, 0.068, -0.68, A.darkMetal);
+  ad('triangleFs', A.triangleFs, 0, 0.072, -0.52, A.darkMetal).visible = false;
+  ad('lever', A.lever, 0, -0.115, 0.02, A.darkMetal).visible = false;
+  ad('bipod', A.bipod, 0, -0.062, -0.44, A.darkMetal).visible = false;
+  ad('bipodLegs', A.bipodLegs, 0, -0.068, -0.44, A.darkMetal).visible = false;
+  const sil = ad('sil', A.sil, 0, 0.025, -0.84, A.darkMetal);
   sil.visible = false;
 
   // Glowing energy accents for special glowing weapon skins
-  const strip = ad('energyStrip', A.energyStrip, 0, 0.032, -0.08, glowMat, false);
-  const core = ad('energyCore', A.energyCore, 0, -0.01, -0.02, glowMat, false);
-  const eRail = ad('energyRail', A.energyRail, 0, 0.092, -0.04, glowMat, false);
+  const strip = ad('energyStrip', A.energyStrip, 0, 0.032, -0.08, glowMat);
+  const core = ad('energyCore', A.energyCore, 0, -0.01, -0.02, glowMat);
+  const eRail = ad('energyRail', A.energyRail, 0, 0.092, -0.04, glowMat);
+  strip.castShadow = false;
+  core.castShadow = false;
+  eRail.castShadow = false;
   strip.visible = false;
   core.visible = false;
   eRail.visible = false;
@@ -1733,7 +1713,8 @@ export function setGunAttachments(
     }
   } else {
     q.scope.visible = Boolean(d[3]);
-    if (q.holo) q.holo.visible = false;
+    if (q.holo) q.holo.visible = !isSidearm && !isShotgun && !d[3];
+    if (q.foregrip && !isSidearm && !isShotgun && !d[3]) q.foregrip.visible = true;
   }
 }
 
@@ -1746,27 +1727,45 @@ export function applyWeaponSkin(gun: GunGroup, weaponIndex: number, skinIndex: n
   const q = WEAPON_SKINS[skinIndex] || WEAPON_SKINS[0];
   const isDefaultSkin = !skinIndex || skinIndex === 0;
 
-  // Receiver material: per-weapon authentic metal/finish on Padrão, or WEAPON_SKINS[skinIndex] PBR finish
-  const rFinish = isDefaultSkin ? prof.receiverFinish : q.finish;
-  const rHex = isDefaultSkin ? prof.receiverHex : q.c;
-  const pbr = getWeaponPBRMaps(rFinish, rHex);
-  if (gun.mat.map !== pbr.map) {
+  if (isDefaultSkin) {
+    // Sleek Metallic Black M4/AR-15 Tactical Finish (metalness: 0.8, roughness: 0.3)
+    const pbr = getWeaponPBRMaps('matte', 0x1a1e24);
     const hadMap = Boolean(gun.mat.map);
-    gun.mat.map = pbr.map;
+    gun.mat.map = null;
     gun.mat.normalMap = pbr.normalMap;
-    gun.mat.roughnessMap = pbr.roughnessMap;
-    gun.mat.metalnessMap = pbr.metalnessMap;
-    if (!hadMap) gun.mat.needsUpdate = true;
+    gun.mat.roughnessMap = null;
+    gun.mat.metalnessMap = null;
+    if (hadMap) gun.mat.needsUpdate = true;
+    gun.mat.color.setHex(0x1a1f26);
+    gun.mat.roughness = 0.3;
+    gun.mat.metalness = 0.8;
+    gun.mat.normalScale.set(0.75, 0.75);
+    gun.mat.envMapIntensity = 1.35;
+    gun.mat.emissive.setHex(0);
+    gun.mat.emissiveIntensity = 0;
+  } else {
+    // Receiver material: WEAPON_SKINS[skinIndex] PBR finish
+    const rFinish = q.finish;
+    const rHex = q.c;
+    const pbr = getWeaponPBRMaps(rFinish, rHex);
+    if (gun.mat.map !== pbr.map) {
+      const hadMap = Boolean(gun.mat.map);
+      gun.mat.map = pbr.map;
+      gun.mat.normalMap = pbr.normalMap;
+      gun.mat.roughnessMap = pbr.roughnessMap;
+      gun.mat.metalnessMap = pbr.metalnessMap;
+      if (!hadMap) gun.mat.needsUpdate = true;
+    }
+    gun.mat.color.setHex(0xffffff);
+    const effMt = q.mt;
+    gun.mat.roughness = effMt > 0.72 || q.isGlowing ? 0.88 : 1.0;
+    gun.mat.metalness = 1.0;
+    const normalPower = rFinish === 'carbon' || rFinish === 'damascus' || rFinish === 'uru' ? 1.12 : 0.96;
+    gun.mat.normalScale.set(normalPower, normalPower);
+    gun.mat.envMapIntensity = effMt > 0.72 || q.isGlowing ? 1.18 : 0.92;
+    gun.mat.emissive.setHex(q.em || 0);
+    gun.mat.emissiveIntensity = q.isGlowing ? 0.18 : q.em ? 0.1 : 0;
   }
-  gun.mat.color.setHex(0xffffff);
-  const effMt = isDefaultSkin ? prof.receiverMetal : q.mt;
-  gun.mat.roughness = effMt > 0.72 || q.isGlowing ? 0.88 : 1.0;
-  gun.mat.metalness = 1.0;
-  const normalPower = rFinish === 'carbon' || rFinish === 'damascus' || rFinish === 'uru' ? 1.12 : 0.96;
-  gun.mat.normalScale.set(normalPower, normalPower);
-  gun.mat.envMapIntensity = effMt > 0.72 || q.isGlowing ? 1.18 : 0.92;
-  gun.mat.emissive.setHex(isDefaultSkin ? 0 : q.em || 0);
-  gun.mat.emissiveIntensity = !isDefaultSkin && q.isGlowing ? 0.18 : !isDefaultSkin && q.em ? 0.1 : 0;
 
   // Two-tone furniture material (stock, handguard, wood/sage/FDE grip)
   let fFinish = prof.furnitureFinish;
@@ -1799,20 +1798,35 @@ export function applyWeaponSkin(gun: GunGroup, weaponIndex: number, skinIndex: n
       fMt = 0.38;
     }
   }
-  const fPbr = getWeaponPBRMaps(fFinish, fHex);
-  if (gun.furnitureMat.map !== fPbr.map) {
+  if (isDefaultSkin) {
+    const fPbr = getWeaponPBRMaps('matte', 0x22272f);
     const hadFurnMap = Boolean(gun.furnitureMat.map);
-    gun.furnitureMat.map = fPbr.map;
+    gun.furnitureMat.map = null;
     gun.furnitureMat.normalMap = fPbr.normalMap;
-    gun.furnitureMat.roughnessMap = fPbr.roughnessMap;
-    gun.furnitureMat.metalnessMap = fPbr.metalnessMap;
-    if (!hadFurnMap) gun.furnitureMat.needsUpdate = true;
+    gun.furnitureMat.roughnessMap = null;
+    gun.furnitureMat.metalnessMap = null;
+    if (hadFurnMap) gun.furnitureMat.needsUpdate = true;
+    gun.furnitureMat.color.setHex(0x22272f);
+    gun.furnitureMat.roughness = 0.34;
+    gun.furnitureMat.metalness = 0.72;
+    gun.furnitureMat.emissive.setHex(0);
+    gun.furnitureMat.emissiveIntensity = 0;
+  } else {
+    const fPbr = getWeaponPBRMaps(fFinish, fHex);
+    if (gun.furnitureMat.map !== fPbr.map) {
+      const hadFurnMap = Boolean(gun.furnitureMat.map);
+      gun.furnitureMat.map = fPbr.map;
+      gun.furnitureMat.normalMap = fPbr.normalMap;
+      gun.furnitureMat.roughnessMap = fPbr.roughnessMap;
+      gun.furnitureMat.metalnessMap = fPbr.metalnessMap;
+      if (!hadFurnMap) gun.furnitureMat.needsUpdate = true;
+    }
+    gun.furnitureMat.color.setHex(0xffffff);
+    gun.furnitureMat.roughness = fFinish === 'wood' ? 0.92 : 0.98;
+    gun.furnitureMat.metalness = Math.max(0.05, fMt);
+    gun.furnitureMat.emissive.setHex(q.isGlowing ? q.em || 0 : 0);
+    gun.furnitureMat.emissiveIntensity = q.isGlowing ? 0.08 : 0;
   }
-  gun.furnitureMat.color.setHex(0xffffff);
-  gun.furnitureMat.roughness = fFinish === 'wood' ? 0.92 : 0.98;
-  gun.furnitureMat.metalness = Math.max(0.05, fMt);
-  gun.furnitureMat.emissive.setHex(!isDefaultSkin && q.isGlowing ? q.em || 0 : 0);
-  gun.furnitureMat.emissiveIntensity = !isDefaultSkin && q.isGlowing ? 0.08 : 0;
 
   const glowHex = q.glowColor ?? q.em ?? q.c;
   const showGlow = !isDefaultSkin && Boolean(q.isGlowing);
@@ -2151,61 +2165,6 @@ export function updateWeaponGlow(
   }
 }
 
-function buildLeafCardsMesh(cards: [THREE.BufferGeometry, number][]): THREE.Mesh | null {
-  if (!cards.length) return null;
-  let vertCount = 0;
-  let idxCount = 0;
-  for (const [g] of cards) {
-    vertCount += g.attributes.position.count;
-    idxCount += g.index ? g.index.count : g.attributes.position.count;
-  }
-  const pos = new Float32Array(vertCount * 3);
-  const norm = new Float32Array(vertCount * 3);
-  const uv = new Float32Array(vertCount * 2);
-  const col = new Float32Array(vertCount * 3);
-  const idx = new Uint32Array(idxCount);
-  let vOffset = 0;
-  let iOffset = 0;
-  for (const [g, hex] of cards) {
-    const pc = g.attributes.position.count;
-    pos.set(g.attributes.position.array as Float32Array, vOffset * 3);
-    norm.set(g.attributes.normal.array as Float32Array, vOffset * 3);
-    if (g.attributes.uv) uv.set(g.attributes.uv.array as Float32Array, vOffset * 2);
-    _color.setHex(hex);
-    for (let i = 0; i < pc; i++) _color.toArray(col, (vOffset + i) * 3);
-    if (g.index) {
-      const arr = g.index.array;
-      for (let i = 0; i < arr.length; i++) idx[iOffset + i] = arr[i] + vOffset;
-      iOffset += arr.length;
-    } else {
-      for (let i = 0; i < pc; i++) idx[iOffset + i] = vOffset + i;
-      iOffset += pc;
-    }
-    vOffset += pc;
-    g.dispose();
-  }
-  const geom = new THREE.BufferGeometry();
-  geom.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geom.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
-  geom.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  geom.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  geom.setIndex(new THREE.BufferAttribute(idx, 1));
-  const mesh = new THREE.Mesh(
-    geom,
-    new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      map: getGhillieLeafTex(),
-      alphaTest: 0.35,
-      side: THREE.DoubleSide,
-      roughness: 0.78,
-      metalness: 0.04,
-    }),
-  );
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
 export function buildCharacter(s: CharacterLook): CharacterGroup {
   const g = new THREE.Group() as CharacterGroup;
   const lod0Group = new THREE.Group();
@@ -2219,8 +2178,17 @@ export function buildCharacter(s: CharacterLook): CharacterGroup {
   g.lod2Group = lod2Group;
   g.lodLevel = 0;
 
-  const dk = (c: number, f = 0.45) => new THREE.Color(c).multiplyScalar(f).getHex();
-  const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+  // BOPE / SWAT Matte Black & Graphite Tactical Palette (roughness 0.62 - 0.82 across buckets)
+  const matteBlack = 0x14171d;
+  const carbonBlack = 0x1b1f27;
+  const graphiteDark = 0x252b34;
+  const graphiteMid = 0x333b47;
+  const graphiteLight = 0x454e5e;
+  const gunmetalTrim = 0x525c6d;
+  const balaclavaBlack = 0x111419;
+  const visorLensTint = 0x162230;
+  // Subtle unit/hero accent stripe on chest morale patch & comms LED only (keeps authentic BOPE/SWAT look)
+  const unitAccent = s.emb || s.glow || 0xc8a43e;
 
   const mkSp = (
     list: PartEntry[],
@@ -2233,7 +2201,7 @@ export function buildCharacter(s: CharacterLook): CharacterGroup {
     sy?: number,
     sz?: number,
     bucket?: PbrBucket,
-  ) => addPart(list, new THREE.SphereGeometry(r, 12, 9), x, y, z, c, sx, sy, sz, bucket);
+  ) => addPart(list, new THREE.SphereGeometry(r, 14, 10), x, y, z, c, sx, sy, sz, bucket);
   const mkBo = (
     list: PartEntry[],
     w: number,
@@ -2258,39 +2226,12 @@ export function buildCharacter(s: CharacterLook): CharacterGroup {
     sy?: number,
     sz?: number,
     bucket?: PbrBucket,
-  ) => addPart(list, new THREE.CylinderGeometry(r1, r2, h, 12), x, y, z, c, sx, sy, sz, bucket);
-
-  const addLeafTuft = (
-    cards: [THREE.BufferGeometry, number][],
-    x: number,
-    y: number,
-    z: number,
-    size: number,
-    rx: number,
-    ry: number,
-    rz: number,
-    hex: number,
-  ) => {
-    const p1 = new THREE.PlaneGeometry(size, size * 1.18);
-    p1.rotateX(rx);
-    p1.rotateY(ry);
-    p1.rotateZ(rz);
-    p1.translate(x, y, z);
-    cards.push([p1, hex]);
-
-    const p2 = new THREE.PlaneGeometry(size * 0.9, size * 1.1);
-    p2.rotateX(rx + 0.25);
-    p2.rotateY(ry + Math.PI * 0.48);
-    p2.rotateZ(rz - 0.18);
-    p2.translate(x, y, z);
-    cards.push([p2, dk(hex, 0.86)]);
-  };
+  ) => addPart(list, new THREE.CylinderGeometry(r1, r2, h, 14), x, y, z, c, sx, sy, sz, bucket);
 
   // Articulated Upper Body pivoted at hip/waist y = 0.90
   const upperBody = new THREE.Group();
   upperBody.position.set(0, 0.9, 0);
   const UB: PartEntry[] = [];
-  const UB_LEAVES: [THREE.BufferGeometry, number][] = [];
   const ubSp = (r: number, x: number, y: number, z: number, c: number, sx?: number, sy?: number, sz?: number, b?: PbrBucket) =>
     mkSp(UB, r, x, y - 0.9, z, c, sx, sy, sz, b);
   const ubBo = (w: number, h: number, d: number, x: number, y: number, z: number, c: number, b?: PbrBucket) =>
@@ -2302,7 +2243,6 @@ export function buildCharacter(s: CharacterLook): CharacterGroup {
   const headGroup = new THREE.Group();
   headGroup.position.set(0, 0.72, 0);
   const HD: PartEntry[] = [];
-  const HD_LEAVES: [THREE.BufferGeometry, number][] = [];
   const hdSp = (r: number, x: number, y: number, z: number, c: number, sx?: number, sy?: number, sz?: number, b?: PbrBucket) =>
     mkSp(HD, r, x, y - 1.62, z, c, sx, sy, sz, b);
   const hdBo = (w: number, h: number, d: number, x: number, y: number, z: number, c: number, b?: PbrBucket) =>
@@ -2310,692 +2250,275 @@ export function buildCharacter(s: CharacterLook): CharacterGroup {
   const hdCy = (r1: number, r2: number, h: number, x: number, y: number, z: number, c: number, sx?: number, sy?: number, sz?: number, b?: PbrBucket) =>
     mkCy(HD, r1, r2, h, x, y - 1.62, z, c, sx, sy, sz, b);
 
-  const isSpecialOutfit = Boolean(s.ghillieCloak || s.ghillieLeaves || s.nanoSpy || s.utilityUniform || s.usArmy);
-  const suitBucket: PbrBucket = s.metallic ? 'armor' : 'cloth';
-  const skinOrSuitBucket: PbrBucket = s.faceplate || s.webPattern || s.nanoSpy ? suitBucket : 'skin';
-  const leafPalette = s.ghillieDesert
-    ? [0xc9b384, 0xa89266, 0xd8c499, 0x8d774f, 0xb8a073]
-    : s.ghillieFull
-      ? [0x4d632c, 0x35471c, 0x677e3c, 0x524526, 0x7a924a]
-      : s.ghillieLeaves
-        ? [0x5d7236, 0x455825, 0x738a45, 0x5c4f2d, 0x829752]
-        : [0x3d4d25, 0x2c3a1a, 0x4e6030, 0x524529, 0x62733c];
-
-  // Ground contact shadow disc planted at feet (y = 0.008) for Unity grounding
+  // Ground contact shadow disc planted cleanly at boot soles (y = 0.008)
   const shadowDisc = new THREE.Mesh(
-    new THREE.CircleGeometry(0.46, 20),
+    new THREE.CircleGeometry(0.48, 22),
     new THREE.MeshBasicMaterial({
       map: getContactShadowTex(),
       transparent: true,
       depthWrite: false,
-      opacity: 0.78,
+      opacity: 0.72,
     }),
   );
+  shadowDisc.name = 'contactShadowDisc';
   shadowDisc.rotation.x = -Math.PI / 2;
-  shadowDisc.position.y = 0.009;
+  shadowDisc.position.y = 0.008;
+  shadowDisc.castShadow = false;
+  shadowDisc.receiveShadow = false;
   lod0Group.add(shadowDisc);
 
-  // Sculpted Anatomical Torso (LatheGeometry: hips -> tapered waist -> athletic chest -> shoulders)
+  // =========================================================================
+  // 1. ATHLETIC MUSCULAR TORSO & BALLISTIC PLATE CARRIER (BOPE / SWAT)
+  // =========================================================================
+  // Sculpted V-taper athletic torso (narrow waist -> broad ribcage -> muscular chest & shoulders)
   const torsoPts = [
-    new THREE.Vector2(0.0, 0.85 - 0.9),
-    new THREE.Vector2(0.246, 0.88 - 0.9),
-    new THREE.Vector2(0.266, 0.98 - 0.9),
-    new THREE.Vector2(0.234, 1.12 - 0.9),
-    new THREE.Vector2(0.288, 1.32 - 0.9),
-    new THREE.Vector2(0.326, 1.48 - 0.9),
-    new THREE.Vector2(0.264, 1.59 - 0.9),
-    new THREE.Vector2(0.112, 1.63 - 0.9),
-    new THREE.Vector2(0.0, 1.64 - 0.9),
+    new THREE.Vector2(0.0, 0.84 - 0.9),
+    new THREE.Vector2(0.245, 0.88 - 0.9),
+    new THREE.Vector2(0.258, 0.97 - 0.9),
+    new THREE.Vector2(0.232, 1.11 - 0.9),
+    new THREE.Vector2(0.296, 1.31 - 0.9),
+    new THREE.Vector2(0.342, 1.48 - 0.9),
+    new THREE.Vector2(0.278, 1.59 - 0.9),
+    new THREE.Vector2(0.118, 1.64 - 0.9),
+    new THREE.Vector2(0.0, 1.65 - 0.9),
   ];
-  const torsoLathe = new THREE.LatheGeometry(torsoPts, 18);
+  const torsoLathe = new THREE.LatheGeometry(torsoPts, 20);
   torsoLathe.computeVertexNormals();
-  addPart(UB, torsoLathe, 0, 0, 0, s.t, 1.0, 1.0, 0.72, suitBucket);
-  // Realistic human chest (pectorals), collarbone/clavicles, sternum & trapezius anatomy
-  ubSp(0.142, -0.128, 1.38, -0.112, dk(s.t, 0.95), 1.12, 0.94, 0.82, suitBucket);
-  ubSp(0.142, 0.128, 1.38, -0.112, dk(s.t, 0.95), 1.12, 0.94, 0.82, suitBucket);
-  // Clavicle / collarbone ridges & upper shoulder trapezius slope
-  addLimb(UB, [-0.04, 1.545 - 0.9, -0.13], [-0.27, 1.535 - 0.9, -0.05], 0.026, 0.022, dk(s.t, 0.96), suitBucket);
-  addLimb(UB, [0.04, 1.545 - 0.9, -0.13], [0.27, 1.535 - 0.9, -0.05], 0.026, 0.022, dk(s.t, 0.96), suitBucket);
-  ubSp(0.175, 0, 1.55, 0.02, dk(s.t, 0.92), 1.64, 0.56, 0.95, suitBucket);
-  // Subtle athletic abdominal core & oblique taper
-  ubSp(0.088, -0.068, 1.14, -0.135, dk(s.t, 0.93), 1.0, 1.35, 0.62, suitBucket);
-  ubSp(0.088, 0.068, 1.14, -0.135, dk(s.t, 0.93), 1.0, 1.35, 0.62, suitBucket);
-  // Anatomical shoulder-blade lat contour on upper back
-  ubSp(0.135, -0.14, 1.4, 0.115, dk(s.t, 0.9), 1.05, 1.1, 0.72, suitBucket);
-  ubSp(0.135, 0.14, 1.4, 0.115, dk(s.t, 0.9), 1.05, 1.1, 0.72, suitBucket);
+  addPart(UB, torsoLathe, 0, 0, 0, graphiteDark, 1.02, 1.0, 0.72, 'cloth');
 
-  if (s.utilityUniform) {
-    // Comandante Peach: two-tone grey & bright yellow collared utility jumpsuit shirt + brown tool belt + side pouches
-    ubCy(0.328, 0.285, 0.24, 0, 1.44, 0, 0x8f97a0, 1.01, 1, 0.74, 'cloth');
-    ubCy(0.285, 0.265, 0.34, 0, 1.15, 0, s.t, 1.01, 1, 0.74, 'cloth');
-    ubBo(0.14, 0.08, 0.08, -0.09, 1.56, -0.17, 0x8f97a0, 'cloth');
-    ubBo(0.14, 0.08, 0.08, 0.09, 1.56, -0.17, 0x8f97a0, 'cloth');
-    ubBo(0.055, 0.52, 0.025, 0, 1.24, -0.21, 0xeab308, 'cloth');
-    for (const by of [1.44, 1.32, 1.2, 1.08]) {
-      ubSp(0.015, 0, by, -0.222, 0x334155, undefined, undefined, undefined, 'armor');
-    }
-    for (const px of [-0.14, 0.14]) {
-      ubBo(0.13, 0.15, 0.04, px, 1.31, -0.205, 0x8a929b, 'cloth');
-      ubBo(0.14, 0.045, 0.048, px, 1.375, -0.208, 0x767f88, 'cloth');
-      ubSp(0.013, px, 1.36, -0.232, 0x475569, undefined, undefined, undefined, 'armor');
-    }
-    ubCy(0.295, 0.295, 0.1, 0, 0.91, 0, 0x6f4a2e, 1, 1, 0.78, 'leather');
-    ubBo(0.11, 0.09, 0.04, 0, 0.91, -0.225, 0xd8dee6, 'armor');
-    ubBo(0.06, 0.05, 0.045, 0, 0.91, -0.23, 0x5c3c24, 'leather');
-    ubBo(0.14, 0.16, 0.16, -0.31, 0.89, 0, 0x634026, 'leather');
-    ubBo(0.14, 0.16, 0.16, 0.31, 0.89, 0, 0x634026, 'leather');
-    ubBo(0.15, 0.04, 0.17, -0.31, 0.95, 0, 0x7a5132, 'leather');
-    ubBo(0.15, 0.04, 0.17, 0.31, 0.95, 0, 0x7a5132, 'leather');
-  } else if (s.nanoSpy) {
-    ubBo(0.58, 0.34, 0.4, 0, 1.37, -0.01, 0x1a1f29, 'cloth');
-    ubBo(0.24, 0.22, 0.09, -0.14, 1.39, -0.205, 0x262d3a, 'armor');
-    ubBo(0.24, 0.22, 0.09, 0.14, 1.39, -0.205, 0x262d3a, 'armor');
-    ubBo(0.06, 0.46, 0.06, 0, 1.26, -0.215, 0x4b607f, 'armor');
-    ubBo(0.46, 0.032, 0.43, 0, 1.48, 0, 0x4b607f, 'armor');
-    for (const ay of [1.2, 1.1, 1.0]) {
-      ubBo(0.32, 0.072, 0.06, 0, ay, -0.2, 0x222936, 'armor');
-      ubBo(0.34, 0.018, 0.065, 0, ay - 0.038, -0.202, 0x4b607f, 'armor');
-    }
-    for (let k = 0; k < 5; k++) {
-      ubBo(0.16, 0.08, 0.11, 0, 1.02 + k * 0.11, 0.2, k % 2 === 0 ? 0x252c38 : 0x4b607f, 'armor');
-    }
-    ubBo(0.38, 0.28, 0.09, 0, 1.38, 0.18, 0x161b24, 'armor');
-    ubCy(0.285, 0.285, 0.085, 0, 0.91, 0, 0x161b24, 1, 1, 0.77, 'leather');
-    ubBo(0.11, 0.065, 0.04, 0, 0.91, -0.22, 0x5c7599, 'armor');
-  } else if (!isSpecialOutfit) {
-    // Tactical Kevlar plate carrier + MOLLE mag pouches + radio + assault pack + leather belt
-    ubBo(0.64, 0.42, 0.39, 0, 1.35, -0.01, dk(s.t, 0.48), 'cloth');
-    ubBo(0.32, 0.28, 0.055, 0, 1.4, -0.21, 0x2f3640, 'armor');
-    ubBo(0.3, 0.025, 0.06, 0, 1.46, -0.215, 0x1d232a, 'armor');
-    ubBo(0.3, 0.025, 0.06, 0, 1.36, -0.215, 0x1d232a, 'armor');
-    ubBo(0.11, 0.15, 0.075, 0.16, 1.15, -0.205, 0x2c352d, 'cloth');
-    ubBo(0.11, 0.15, 0.075, -0.16, 1.15, -0.205, 0x2c352d, 'cloth');
-    ubBo(0.09, 0.13, 0.07, 0, 1.15, -0.205, 0x252d26, 'cloth');
-    ubBo(0.06, 0.11, 0.05, -0.25, 1.5, -0.19, 0x1b1f24, 'armor');
-    ubCy(0.008, 0.008, 0.18, -0.26, 1.62, -0.19, 0x111111, undefined, undefined, undefined, 'armor');
-    ubBo(0.5, 0.58, 0.25, 0, 1.31, 0.34, 0x384236, 'cloth');
-    ubBo(0.42, 0.22, 0.11, 0, 1.11, 0.5, 0x2f372e, 'cloth');
-    ubCy(0.07, 0.07, 0.48, 0, 1.63, 0.35, 0x293028, 1, 1, 1, 'cloth');
-    ubBo(0.06, 0.5, 0.04, -0.2, 1.38, -0.21, 0x22252a, 'leather');
-    ubBo(0.06, 0.5, 0.04, 0.2, 1.38, -0.21, 0x22252a, 'leather');
-    ubCy(0.285, 0.285, 0.095, 0, 0.9, 0, 0x22252a, 1, 1, 0.76, 'leather');
-    ubBo(0.1, 0.07, 0.035, 0, 0.9, -0.215, s.emb || 0xc9a227, 'armor');
-    ubBo(0.12, 0.15, 0.14, 0.3, 0.83, 0, 0x2f3337, 'leather');
-    ubBo(0.12, 0.15, 0.14, -0.3, 0.83, 0, 0x2f3337, 'leather');
-  } else if (s.usArmy) {
-    // Authentic US Army / SOCOM / USMC Plate Carrier, 5.56mm Mag Pouches, Tactical Radio + Whip Antenna, Hydration Pack & US Flag Patch
-    const isDelta = s.usArmy === 'delta';
-    const isMarine = s.usArmy === 'marine';
-    const vestCol = isDelta ? 0x1c2120 : isMarine ? 0x9c8863 : 0x7a6b4f; // Ranger Coyote / Marine Tan / Delta Black-Olive
-    const pouchCol = isDelta ? 0x252b29 : isMarine ? 0x877452 : 0x685a41;
-    const strapCol = isDelta ? 0x151819 : 0x4c4230;
-    // Heavy JPC / IOTV Plate Carrier torso armor
-    ubBo(0.62, 0.46, 0.41, 0, 1.35, -0.01, vestCol, 'cloth');
-    ubBo(0.42, 0.34, 0.08, 0, 1.39, -0.22, dk(vestCol, 0.92), 'armor');
-    ubBo(0.42, 0.34, 0.08, 0, 1.39, 0.21, dk(vestCol, 0.92), 'armor');
-    // MOLLE webbing ribs + velcro ID patch on upper chest
-    ubBo(0.36, 0.024, 0.085, 0, 1.49, -0.224, strapCol, 'cloth');
-    ubBo(0.36, 0.024, 0.085, 0, 1.41, -0.224, strapCol, 'cloth');
-    ubBo(0.36, 0.024, 0.085, 0, 1.33, -0.224, strapCol, 'cloth');
-    ubBo(0.18, 0.065, 0.02, 0, 1.47, -0.268, isDelta ? 0x111417 : 0x3f3626, 'cloth');
-    // US Flag chest morale patch (blue canton + red/white stripes)
-    ubBo(0.055, 0.032, 0.018, -0.048, 1.476, -0.278, isDelta ? 0x334155 : 0x1e3a8a, 'cloth');
-    ubBo(0.065, 0.010, 0.018, 0.014, 1.488, -0.278, isDelta ? 0x64748b : 0xb91c1c, 'cloth');
-    ubBo(0.065, 0.010, 0.018, 0.014, 1.476, -0.278, isDelta ? 0x94a3b8 : 0xf1f5f9, 'cloth');
-    ubBo(0.065, 0.010, 0.018, 0.014, 1.464, -0.278, isDelta ? 0x64748b : 0xb91c1c, 'cloth');
-    // 3x 5.56mm NATO STANAG magazine pouches across front carrier
-    for (const mx of [-0.145, 0, 0.145]) {
-      ubBo(0.115, 0.165, 0.085, mx, 1.19, -0.235, pouchCol, 'cloth');
-      ubBo(0.095, 0.04, 0.05, mx, 1.28, -0.235, 0x1f2428, 'armor'); // magazine top lip
-      ubBo(0.118, 0.025, 0.09, mx, 1.22, -0.237, strapCol, 'leather');
-    }
-    // Tactical PRC-152 Radio + PTT + Tall Whip Antenna on left shoulder
-    ubBo(0.085, 0.17, 0.07, -0.26, 1.38, -0.17, 0x1a1e22, 'armor');
-    ubBo(0.04, 0.05, 0.03, -0.19, 1.50, -0.22, 0x111417, 'armor');
-    ubCy(0.009, 0.006, 0.44, -0.27, 1.66, -0.16, 0x14171a, undefined, undefined, undefined, 'armor');
-    // Frag grenade + IFAK pouch on right waist
-    ubSp(0.048, 0.25, 1.18, -0.19, 0x3b4d2b, 0.9, 1.15, 0.9, 'armor');
-    ubBo(0.11, 0.14, 0.11, 0.28, 1.04, -0.06, pouchCol, 'cloth');
-    // Shoulder carrier pads + back hydration/assault pack
-    ubBo(0.12, 0.07, 0.34, -0.20, 1.58, 0.0, vestCol, 'cloth');
-    ubBo(0.12, 0.07, 0.34, 0.20, 1.58, 0.0, vestCol, 'cloth');
-    ubBo(0.46, 0.56, 0.22, 0, 1.31, 0.33, pouchCol, 'cloth');
-    ubBo(0.38, 0.22, 0.10, 0, 1.12, 0.46, dk(pouchCol, 0.9), 'cloth');
-    ubBo(0.40, 0.04, 0.24, 0, 1.44, 0.34, strapCol, 'leather');
-    ubBo(0.40, 0.04, 0.24, 0, 1.20, 0.34, strapCol, 'leather');
-    // War belt + Cobra buckle + tactical dump/side holsters
-    ubCy(0.295, 0.295, 0.10, 0, 0.91, 0, strapCol, 1, 1, 0.78, 'leather');
-    ubBo(0.11, 0.075, 0.04, 0, 0.91, -0.225, isDelta ? 0x64748b : 0xc9a227, 'armor');
-    ubBo(0.12, 0.16, 0.15, 0.31, 0.85, 0.0, pouchCol, 'leather');
-    ubBo(0.12, 0.16, 0.15, -0.31, 0.85, 0.0, pouchCol, 'leather');
-    // 3D US Flag shoulder patch on right deltoid!
-    ubBo(0.022, 0.095, 0.145, 0.41, 1.49, 0.0, isDelta ? 0x1e293b : 0xf1f5f9, 'cloth');
-    ubBo(0.025, 0.050, 0.068, 0.415, 1.512, -0.036, isDelta ? 0x334155 : 0x1e3a8a, 'cloth');
-    ubBo(0.025, 0.015, 0.142, 0.414, 1.472, 0.0, isDelta ? 0x64748b : 0xb91c1c, 'cloth');
-    ubBo(0.025, 0.015, 0.142, 0.414, 1.452, 0.0, isDelta ? 0x64748b : 0xb91c1c, 'cloth');
-  } else if (s.ghillieCloak || s.ghillieLeaves) {
-    const gBaseDark = s.ghillieDesert ? 0x7d6b47 : 0x344123;
-    const gBaseMid = s.ghillieDesert ? 0x948058 : 0x394626;
-    const gBaseDeep = s.ghillieDesert ? 0x69593a : 0x2c371e;
-    const gBelt = s.ghillieDesert ? 0x6e5c3e : 0x4b5636;
-    ubBo(0.6, 0.44, 0.38, 0, 1.32, 0, dk(s.t, 0.78), 'cloth');
-    ubCy(0.3, 0.3, 0.11, 0, 0.92, 0, gBelt, 1, 1, 0.78, 'leather');
-    ubBo(0.11, 0.08, 0.04, 0, 0.92, -0.225, dk(gBelt, 0.75), 'armor');
-    for (const px of [-0.24, -0.12, 0.12, 0.24]) {
-      ubBo(0.095, 0.14, 0.08, px, 0.94, -0.21, gBaseMid, 'cloth');
-      ubBo(0.095, 0.14, 0.08, px, 0.94, 0.21, gBaseMid, 'cloth');
-    }
-    if (s.ghillieCloak) {
-      ubCy(0.39, 0.56, 0.66, 0, 1.24, 0.04, gBaseDark, 1.1, 1, 0.86, 'cloth');
-      ubBo(0.80, 0.98, 0.10, 0, 1.05, 0.24, gBaseDeep, 'cloth');
-      ubBo(0.74, 0.48, 0.09, 0, 1.34, -0.19, gBaseMid, 'cloth');
-      const cloakCount = s.ghillieFull ? 64 : 42;
-      for (let i = 0; i < cloakCount; i++) {
-        const a = (i / cloakCount) * Math.PI * 2;
-        const y = rnd(0.74, 1.60);
-        const rad = y > 1.3 ? 0.39 : 0.45;
-        addLeafTuft(
-          UB_LEAVES,
-          Math.cos(a) * rad + rnd(-0.04, 0.04),
-          y - 0.9,
-          Math.sin(a) * rad * 0.80 + rnd(-0.04, 0.04),
-          rnd(0.26, 0.42),
-          rnd(-0.5, 0.5),
-          a + rnd(-0.5, 0.5),
-          rnd(-0.4, 0.4),
-          leafPalette[i % leafPalette.length],
-        );
-      }
-      const backCount = s.ghillieFull ? 28 : 16;
-      for (let i = 0; i < backCount; i++) {
-        addLeafTuft(
-          UB_LEAVES,
-          rnd(-0.38, 0.38),
-          rnd(0.60, 1.54) - 0.9,
-          0.27 + rnd(0, 0.07),
-          rnd(0.28, 0.44),
-          rnd(-0.35, 0.35),
-          rnd(-0.6, 0.6),
-          rnd(-0.4, 0.4),
-          leafPalette[i % leafPalette.length],
-        );
-      }
-    }
-    if (s.ghillieLeaves) {
-      const leafCount = s.ghillieFull ? 62 : 46;
-      for (let i = 0; i < leafCount; i++) {
-        const a = (i / leafCount) * Math.PI * 2;
-        const y = rnd(0.82, 1.62);
-        addLeafTuft(
-          UB_LEAVES,
-          Math.cos(a) * rnd(0.28, 0.40),
-          y - 0.9,
-          Math.sin(a) * rnd(0.22, 0.32),
-          rnd(0.22, 0.38),
-          rnd(-0.6, 0.6),
-          a,
-          rnd(-0.4, 0.4),
-          leafPalette[i % leafPalette.length],
-        );
-      }
-    }
-  } else {
-    // Armored hero chest plates & belt
-    ubBo(0.26, 0.2, 0.08, -0.13, 1.38, -0.19, dk(s.t, 0.85), s.metallic ? 'armor' : 'cloth');
-    ubBo(0.26, 0.2, 0.08, 0.13, 1.38, -0.19, dk(s.t, 0.85), s.metallic ? 'armor' : 'cloth');
-    ubBo(0.48, 0.24, 0.1, 0, 1.35, 0.19, dk(s.t, 0.72), s.metallic ? 'armor' : 'cloth');
-    ubCy(0.285, 0.285, 0.095, 0, 0.9, 0, dk(s.t, 0.35), 1, 1, 0.76, 'leather');
-    ubBo(0.1, 0.07, 0.035, 0, 0.9, -0.215, s.emb || 0xc9a227, 'armor');
+  // Muscular pectoral volume, broad trapezius yoke, lats & oblique core under combat shirt
+  ubSp(0.15, -0.132, 1.39, -0.112, graphiteDark, 1.16, 0.96, 0.84, 'cloth');
+  ubSp(0.15, 0.132, 1.39, -0.112, graphiteDark, 1.16, 0.96, 0.84, 'cloth');
+  ubSp(0.19, 0, 1.565, 0.015, carbonBlack, 1.68, 0.54, 0.96, 'cloth'); // Trapezius muscle slope
+  ubSp(0.145, -0.152, 1.41, 0.118, carbonBlack, 1.08, 1.14, 0.76, 'cloth'); // Left lat/shoulder blade
+  ubSp(0.145, 0.152, 1.41, 0.118, carbonBlack, 1.08, 1.14, 0.76, 'cloth'); // Right lat/shoulder blade
+  ubSp(0.092, -0.072, 1.13, -0.135, carbonBlack, 1.02, 1.32, 0.64, 'cloth');
+  ubSp(0.092, 0.072, 1.13, -0.135, carbonBlack, 1.02, 1.32, 0.64, 'cloth');
+  // High zip-up tactical combat shirt collar
+  ubCy(0.122, 0.134, 0.085, 0, 1.625, 0, matteBlack, 1.05, 1.0, 1.05, 'cloth');
+
+  // Heavy Ballistic Plate Carrier (JPC / CIRAS Tactical Vest) — layered front & rear SAPI plates
+  ubBo(0.60, 0.45, 0.41, 0, 1.345, -0.005, carbonBlack, 'cloth'); // Core Cordura vest wrap
+  // Sculpted Front Ballistic SAPI Plate (beveled silhouette via layered panels)
+  ubBo(0.41, 0.36, 0.075, 0, 1.375, -0.222, matteBlack, 'armor');
+  ubBo(0.32, 0.11, 0.072, 0, 1.545, -0.214, matteBlack, 'armor'); // Upper chest bevel taper
+  ubBo(0.39, 0.035, 0.082, 0, 1.21, -0.225, graphiteDark, 'armor'); // Lower plate lip
+  // Sculpted Rear Ballistic SAPI Plate + Emergency Drag Handle
+  ubBo(0.41, 0.37, 0.075, 0, 1.38, 0.218, matteBlack, 'armor');
+  ubBo(0.32, 0.10, 0.072, 0, 1.548, 0.21, matteBlack, 'armor');
+  ubBo(0.16, 0.032, 0.045, 0, 1.555, 0.262, graphiteMid, 'leather'); // Rear extraction handle
+
+  // Padded Ballistic Shoulder Straps & Quick-Release Buckles
+  for (const side of [-1, 1]) {
+    ubBo(0.125, 0.068, 0.37, side * 0.195, 1.592, 0.0, matteBlack, 'cloth');
+    ubBo(0.132, 0.026, 0.38, side * 0.195, 1.622, 0.0, graphiteDark, 'armor');
+    ubBo(0.078, 0.055, 0.045, side * 0.185, 1.525, -0.225, graphiteMid, 'armor'); // QR chest buckle
   }
 
-  // Sculpted Anatomical Neck (throat + sternocleidomastoid tendons), Cranium, Cheekbones, Jawline, Chin & Detailed Human Face
-  const neckCol = s.faceplate || s.nanoSpy ? s.t : s.s;
+  // MOLLE Horizontal Webbing Ribs across Front Carrier
+  for (const my of [1.495, 1.435, 1.375, 1.315]) {
+    ubBo(0.36, 0.018, 0.084, 0, my, -0.228, graphiteMid, 'cloth');
+  }
+
+  // Upper Chest Admin Pouch + Velcro Morale Patch (BOPE/SWAT Tactical Insignia)
+  ubBo(0.24, 0.115, 0.055, 0, 1.455, -0.265, graphiteDark, 'cloth');
+  ubBo(0.244, 0.022, 0.06, 0, 1.502, -0.267, matteBlack, 'leather'); // Admin flap
+  ubBo(0.15, 0.058, 0.016, 0, 1.455, -0.294, matteBlack, 'cloth'); // Velcro backing
+  ubBo(0.12, 0.014, 0.018, 0, 1.468, -0.297, unitAccent, 'armor'); // Unit insignia stripe
+  ubBo(0.08, 0.012, 0.018, 0, 1.444, -0.297, graphiteLight, 'armor'); // Callsign bar
+
+  // 3× Front 5.56mm Rifle Magazine Pouches packed across chest (with exposed mags + elastic retention)
+  for (const mx of [-0.132, 0.0, 0.132]) {
+    ubBo(0.112, 0.175, 0.088, mx, 1.195, -0.258, graphiteDark, 'cloth'); // Main Cordura mag pouch
+    ubBo(0.116, 0.022, 0.094, mx, 1.245, -0.26, matteBlack, 'leather'); // Horizontal MOLLE strap
+    ubBo(0.116, 0.022, 0.094, mx, 1.165, -0.26, matteBlack, 'leather');
+    ubBo(0.082, 0.052, 0.048, mx, 1.298, -0.255, graphiteLight, 'armor'); // Exposed 5.56 magazine top
+    ubBo(0.032, 0.038, 0.022, mx, 1.326, -0.285, matteBlack, 'leather'); // Bungee pull tab
+  }
+
+  // Side Cummerbund Utility Pouches + Pistol Mag Pouches + Flashbang Grenade
+  for (const side of [-1, 1]) {
+    ubBo(0.085, 0.145, 0.24, side * 0.305, 1.19, -0.02, carbonBlack, 'cloth'); // Side ballistic cummerbund
+    ubBo(0.075, 0.13, 0.09, side * 0.335, 1.18, -0.10, graphiteDark, 'cloth'); // Side utility pouch
+    ubBo(0.078, 0.026, 0.096, side * 0.335, 1.235, -0.10, matteBlack, 'leather'); // Pouch lid
+  }
+  // Tactical Flashbang / Smoke Grenade clipped to right front chest
+  ubCy(0.036, 0.036, 0.125, 0.245, 1.23, -0.235, graphiteMid, undefined, undefined, undefined, 'armor');
+  ubCy(0.024, 0.024, 0.028, 0.245, 1.305, -0.235, gunmetalTrim, undefined, undefined, undefined, 'armor');
+  // Tactical PRC-152 Comms Radio + PTT Push-to-Talk + Whip Antenna on left shoulder/chest
+  ubBo(0.082, 0.165, 0.068, -0.258, 1.36, -0.195, matteBlack, 'armor');
+  ubBo(0.042, 0.052, 0.032, -0.188, 1.495, -0.252, graphiteMid, 'armor'); // PTT mic switch
+  ubCy(0.008, 0.005, 0.42, -0.268, 1.63, -0.185, matteBlack, undefined, undefined, undefined, 'armor'); // Whip antenna
+  // Glowstick / Chem-light tucked on right shoulder strap
+  ubCy(0.009, 0.009, 0.095, 0.215, 1.47, -0.245, unitAccent, undefined, undefined, undefined, 'armor');
+
+  // Compact Rear Tactical Breaching / Hydration Pack
+  ubBo(0.40, 0.48, 0.18, 0, 1.335, 0.335, carbonBlack, 'cloth');
+  ubBo(0.34, 0.20, 0.095, 0, 1.18, 0.445, graphiteDark, 'cloth'); // Lower rear zip compartment
+  ubBo(0.36, 0.032, 0.20, 0, 1.45, 0.34, matteBlack, 'leather'); // Upper compression strap
+  ubBo(0.36, 0.032, 0.20, 0, 1.24, 0.34, matteBlack, 'leather'); // Lower compression strap
+  ubBo(0.075, 0.045, 0.03, 0, 1.45, 0.445, graphiteLight, 'armor'); // Pack buckle
+
+  // Heavy Battle Belt (War Belt) with Cobra Metal Buckle, Dump Pouch & Hip Pouches
+  ubCy(0.288, 0.288, 0.105, 0, 0.915, 0, matteBlack, 1.02, 1.0, 0.78, 'leather');
+  ubBo(0.115, 0.078, 0.046, 0, 0.915, -0.236, graphiteLight, 'armor'); // Cobra buckle frame
+  ubBo(0.055, 0.045, 0.052, 0, 0.915, -0.24, gunmetalTrim, 'armor'); // Quick-release clasp
+  ubBo(0.11, 0.145, 0.135, -0.308, 0.875, -0.02, graphiteDark, 'cloth'); // Left IFAK hip pouch
+  ubBo(0.11, 0.145, 0.135, 0.308, 0.875, -0.02, graphiteDark, 'cloth'); // Right utility hip pouch
+  ubBo(0.22, 0.16, 0.09, 0, 0.855, 0.255, carbonBlack, 'cloth'); // Rear folding mag dump pouch
+  // Protective pelvic / groin ballistic flap
+  ubBo(0.24, 0.14, 0.055, 0, 0.825, -0.228, matteBlack, 'armor');
+
+  // =========================================================================
+  // 2. HEAD & FACE: FAST BALLISTIC HELMET + SIDE RAILS + REFLECTIVE GOGGLES + BLACK BALACLAVA
+  // =========================================================================
+  // Full Black Balaclava Neck Gaiter & Cranium Wrap (100% covered tactical face)
   const neckLathe = new THREE.LatheGeometry(
     [
-      new THREE.Vector2(0.116, -0.095),
-      new THREE.Vector2(0.098, -0.03),
-      new THREE.Vector2(0.088, 0.035),
-      new THREE.Vector2(0.094, 0.09),
+      new THREE.Vector2(0.118, -0.095),
+      new THREE.Vector2(0.102, -0.025),
+      new THREE.Vector2(0.094, 0.04),
+      new THREE.Vector2(0.100, 0.095),
     ],
-    14,
+    16,
   );
   neckLathe.computeVertexNormals();
-  addPart(HD, neckLathe, 0, 1.665 - 1.62, 0, neckCol, 1.0, 1.0, 1.04, skinOrSuitBucket);
-  // Throat contour (Adam's apple / larynx) & lateral neck tendons
-  hdSp(0.036, 0, 1.675, -0.072, dk(neckCol, 0.96), 0.92, 1.15, 0.85, skinOrSuitBucket);
-  addLimb(HD, [-0.074, 1.72 - 1.62, 0.02], [-0.032, 1.585 - 1.62, -0.075], 0.022, 0.018, dk(neckCol, 0.95), skinOrSuitBucket);
-  addLimb(HD, [0.074, 1.72 - 1.62, 0.02], [0.032, 1.585 - 1.62, -0.075], 0.022, 0.018, dk(neckCol, 0.95), skinOrSuitBucket);
+  addPart(HD, neckLathe, 0, 1.665 - 1.62, 0, balaclavaBlack, 1.02, 1.0, 1.04, 'cloth');
 
-  const headBaseHex = s.faceplate || s.webPattern || s.nanoSpy ? s.t : s.s;
-  // Sculpted realistic human cranium, forehead, cheekbones, jawline, chin & ears
-  addPart(HD, new THREE.SphereGeometry(0.228, 20, 16), 0, 1.90 - 1.62, 0.01, headBaseHex, 0.95, 1.12, 1.01, skinOrSuitBucket);
-  // Sculpted jawline & chin
-  hdSp(0.146, 0, 1.782, -0.056, dk(headBaseHex, 0.96), 1.08, 0.84, 0.96, skinOrSuitBucket);
-  hdSp(0.072, 0, 1.728, -0.158, dk(headBaseHex, 0.95), 1.08, 0.72, 0.88, skinOrSuitBucket);
-  // Zygomatic cheekbones
-  hdSp(0.074, -0.112, 1.848, -0.146, dk(headBaseHex, 0.97), 0.92, 0.66, 0.78, skinOrSuitBucket);
-  hdSp(0.074, 0.112, 1.848, -0.146, dk(headBaseHex, 0.97), 0.92, 0.66, 0.78, skinOrSuitBucket);
-  // Sculpted anatomical outer & inner ears (helix + lobe)
-  hdSp(0.05, 0.224, 1.878, 0.012, headBaseHex, 0.58, 1.12, 0.84, skinOrSuitBucket);
-  hdSp(0.05, -0.224, 1.878, 0.012, headBaseHex, 0.58, 1.12, 0.84, skinOrSuitBucket);
-  hdSp(0.026, 0.227, 1.878, 0.014, dk(headBaseHex, 0.80), 0.45, 0.76, 0.60, skinOrSuitBucket);
-  hdSp(0.026, -0.227, 1.878, 0.014, dk(headBaseHex, 0.80), 0.45, 0.76, 0.60, skinOrSuitBucket);
-
-  if (s.nanoSpy) {
-    hdSp(0.252, 0, 1.895, 0.008, 0x1b202b, 1.0, 1.13, 1.04, 'armor');
-    hdBo(0.056, 0.35, 0.27, 0, 1.96, 0.02, 0x3b4d6b, 'armor');
-    hdBo(0.24, 0.11, 0.08, 0, 1.78, -0.21, 0x262e3d, 'armor');
-    hdSp(0.064, -0.238, 1.88, 0.01, 0x4b607f, 0.55, 1.1, 1.0, 'armor');
-    hdSp(0.064, 0.238, 1.88, 0.01, 0x4b607f, 0.55, 1.1, 1.0, 'armor');
-    hdBo(0.3, 0.082, 0.05, 0, 1.9, -0.224, 0x0b0e14, 'armor');
-    for (const side of [-1, 1]) {
-      hdSp(0.022, side * 0.06, 1.902, -0.248, 0xfbbf24, undefined, undefined, undefined, 'armor');
-      hdSp(0.016, side * 0.105, 1.898, -0.242, 0xf59e0b, undefined, undefined, undefined, 'armor');
-    }
-  } else if (!s.faceplate && !s.webPattern) {
-    // Realistic human nose (nasal bridge, sculpted tip & left/right nostrils)
-    addLimb(HD, [0, 1.922 - 1.62, -0.214], [0, 1.832 - 1.62, -0.246], 0.018, 0.023, dk(s.s, 0.96), 'skin');
-    hdSp(0.026, 0, 1.828, -0.249, dk(s.s, 0.94), 1.08, 0.86, 0.94, 'skin');
-    hdSp(0.017, -0.021, 1.822, -0.238, dk(s.s, 0.91), 0.95, 0.78, 0.85, 'skin');
-    hdSp(0.017, 0.021, 1.822, -0.238, dk(s.s, 0.91), 0.95, 0.78, 0.85, 'skin');
-    hdSp(0.008, -0.015, 1.815, -0.243, dk(s.s, 0.52), 1.1, 0.65, 0.7, 'skin');
-    hdSp(0.008, 0.015, 1.815, -0.243, dk(s.s, 0.52), 1.1, 0.65, 0.7, 'skin');
-
-    // Brow ridge & supraorbital bone contour
-    hdSp(0.07, -0.078, 1.95, -0.196, dk(s.s, 0.92), 1.38, 0.42, 0.56, 'skin');
-    hdSp(0.07, 0.078, 1.95, -0.196, dk(s.s, 0.92), 1.38, 0.42, 0.56, 'skin');
-
-    // Detailed human eyes (recessed socket, sclera, iris, pupil, specular catchlight, upper & lower eyelids, 2-segment arched eyebrows)
-    const irisHex = s.eyes || 0x2c1b10;
-    const browHex = dk(s.h || 0x1e1610, 0.80);
-    for (const side of [-1, 1]) {
-      const x = side * 0.078;
-      // Orbital socket depth shade
-      hdSp(0.044, x, 1.906, -0.196, dk(s.s, 0.87), 1.18, 0.84, 0.45, 'skin');
-      // Sclera (white of eye)
-      hdSp(0.036, x, 1.906, -0.207, 0xfafcff, 1.08, 0.72, 0.46, 'armor');
-      // Colored iris + dark pupil + specular light catch
-      hdSp(0.021, x, 1.906, -0.224, irisHex, 1, 1, 0.65, 'armor');
-      hdSp(0.011, x, 1.906, -0.232, 0x0b0d10, undefined, undefined, undefined, 'armor');
-      hdSp(0.006, x + 0.007, 1.913, -0.236, 0xffffff, undefined, undefined, undefined, 'armor');
-      // Upper eyelid crease + dark eyelash rim + lower eyelid contour
-      hdBo(0.072, 0.013, 0.022, x, 1.933, -0.217, dk(s.s, 0.78), 'skin');
-      hdBo(0.068, 0.007, 0.022, x, 1.925, -0.221, 0x171210, 'cloth');
-      hdBo(0.062, 0.009, 0.018, x, 1.883, -0.214, dk(s.s, 0.86), 'skin');
-      // Natural 2-segment sculpted arched eyebrows (inner brow + tapered outer arch)
-      addLimb(HD, [side * 0.036, 1.958 - 1.62, -0.22], [side * 0.088, 1.970 - 1.62, -0.214], 0.013, 0.011, browHex, 'cloth');
-      addLimb(HD, [side * 0.088, 1.970 - 1.62, -0.214], [side * 0.128, 1.956 - 1.62, -0.194], 0.010, 0.006, browHex, 'cloth');
-    }
-
-    // Sculpted upper & lower human lips + subtle mouth line
-    hdSp(0.044, 0, 1.772, -0.218, 0xa85050, 1.18, 0.34, 0.52, 'skin');
-    hdSp(0.040, 0, 1.755, -0.216, 0x944141, 1.05, 0.36, 0.54, 'skin');
-    hdBo(0.076, 0.005, 0.018, 0, 1.763, -0.224, 0x562222, 'skin');
-
-    if (s.wavyBlonde) {
-      addPart(HD, new THREE.SphereGeometry(0.268, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), 0, 1.93 - 1.62, 0.02, s.h, undefined, undefined, undefined, 'cloth');
-      hdSp(0.27, 0, 1.82, 0.14, s.h, 1.08, 1.18, 0.95, 'cloth');
-      hdSp(0.25, 0, 1.66, 0.16, dk(s.h, 0.94), 1.18, 1.12, 0.86, 'cloth');
-      hdSp(0.14, -0.23, 1.86, -0.02, s.h, 0.75, 1.25, 0.95, 'cloth');
-      hdSp(0.14, 0.23, 1.86, -0.02, s.h, 0.75, 1.25, 0.95, 'cloth');
-      hdSp(0.13, -0.2, 1.99, -0.14, dk(s.h, 0.96), 1.05, 0.75, 0.85, 'cloth');
-      hdSp(0.13, 0.2, 1.99, -0.14, dk(s.h, 0.96), 1.05, 0.75, 0.85, 'cloth');
-      hdSp(0.036, -0.245, 1.82, 0.01, 0xfefefe, undefined, undefined, undefined, 'armor');
-      hdSp(0.036, 0.245, 1.82, 0.01, 0xfefefe, undefined, undefined, undefined, 'armor');
-    } else if (!s.helm && !s.webPattern && s.n !== 'Pantera Negra' && !s.ghillieCloak && !s.ghillieLeaves) {
-      addPart(HD, new THREE.SphereGeometry(0.258, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), 0, 1.925 - 1.62, 0.015, s.h, undefined, undefined, undefined, 'cloth');
-      hdSp(0.245, 0, 1.825, 0.11, s.h, 0.96, 1.06, 0.88, 'cloth');
-      hdSp(0.21, 0, 1.99, 0.02, s.h, 1.08, 0.68, 1.08, 'cloth');
-      hdBo(0.28, 0.055, 0.075, 0, 2.015, -0.195, s.h, 'cloth');
-      hdBo(0.11, 0.065, 0.06, -0.095, 1.995, -0.205, dk(s.h, 0.9), 'cloth');
-      hdBo(0.11, 0.065, 0.06, 0.095, 1.995, -0.205, dk(s.h, 0.9), 'cloth');
-      hdBo(0.045, 0.14, 0.075, -0.222, 1.92, -0.07, dk(s.h, 0.92), 'cloth');
-      hdBo(0.045, 0.14, 0.075, 0.222, 1.92, -0.07, dk(s.h, 0.92), 'cloth');
-    }
+  // Sculpted head & jawline fully encased in matte-black balaclava
+  addPart(HD, new THREE.SphereGeometry(0.224, 20, 16), 0, 1.895 - 1.62, 0.01, balaclavaBlack, 0.94, 1.11, 1.01, 'cloth');
+  hdSp(0.145, 0, 1.782, -0.055, balaclavaBlack, 1.07, 0.84, 0.98, 'cloth'); // Jaw wrap
+  hdSp(0.078, 0, 1.732, -0.155, carbonBlack, 1.08, 0.74, 0.88, 'cloth'); // Chin contour
+  // Subtle balaclava nose bridge & breathable mouth-mesh panel
+  addLimb(HD, [0, 1.908 - 1.62, -0.205], [0, 1.832 - 1.62, -0.236], 0.018, 0.024, carbonBlack, 'cloth');
+  hdBo(0.135, 0.068, 0.036, 0, 1.785, -0.214, graphiteDark, 'cloth'); // Breathable tactical mouth vent panel
+  for (const vy of [1.798, 1.782, 1.766]) {
+    hdBo(0.105, 0.008, 0.042, 0, vy, -0.217, matteBlack, 'armor'); // Mouth respirator ribs
   }
 
-  if (s.goldCrown) {
-    hdCy(0.125, 0.115, 0.06, 0, 2.17, 0.01, 0xf59e0b, undefined, undefined, undefined, 'armor');
-    addPart(HD, new THREE.ConeGeometry(0.042, 0.11, 4), 0, 2.24 - 1.62, -0.09, 0xfbbf24, undefined, undefined, undefined, 'armor');
-    addPart(HD, new THREE.ConeGeometry(0.036, 0.095, 4), -0.09, 2.23 - 1.62, 0.02, 0xfbbf24, undefined, undefined, undefined, 'armor');
-    addPart(HD, new THREE.ConeGeometry(0.036, 0.095, 4), 0.09, 2.23 - 1.62, 0.02, 0xfbbf24, undefined, undefined, undefined, 'armor');
-    addPart(HD, new THREE.ConeGeometry(0.036, 0.095, 4), 0, 2.23 - 1.62, 0.11, 0xfbbf24, undefined, undefined, undefined, 'armor');
-    hdSp(0.022, 0, 2.18, -0.12, 0x38bdf8, undefined, undefined, undefined, 'armor');
-    hdSp(0.018, -0.11, 2.18, 0.01, 0xef4444, undefined, undefined, undefined, 'armor');
-    hdSp(0.018, 0.11, 2.18, 0.01, 0xef4444, undefined, undefined, undefined, 'armor');
-  }
+  // Dark Reflective Ballistic Tactical Goggles (metalness: 0.9, roughness: 0.1 via 'goggle' bucket!)
+  // Outer matte rubber goggle housing & brow/cheek seal
+  hdBo(0.325, 0.118, 0.088, 0, 1.912, -0.214, matteBlack, 'armor');
+  hdBo(0.305, 0.022, 0.095, 0, 1.972, -0.216, graphiteDark, 'armor'); // Top dust vent brow
+  hdBo(0.305, 0.020, 0.095, 0, 1.852, -0.216, graphiteDark, 'armor'); // Bottom rim
+  // Nose bridge cutout pad
+  hdBo(0.052, 0.048, 0.045, 0, 1.862, -0.242, matteBlack, 'leather');
+  // Curved Wrap-Around Dark Reflective Ballistic Visor Lens ('goggle': metalness 0.9, roughness 0.1)
+  const visorLensGeo = new THREE.CylinderGeometry(0.195, 0.192, 0.094, 20, 1, true, Math.PI * 0.72, Math.PI * 0.56);
+  visorLensGeo.computeVertexNormals();
+  addPart(HD, visorLensGeo, 0, 1.912 - 1.62, -0.072, visorLensTint, 1.0, 1.0, 1.0, 'goggle');
+  // Inner solid backing bevel inside visor so no seam is visible from side angles
+  hdBo(0.282, 0.084, 0.032, 0, 1.912, -0.246, visorLensTint, 'goggle');
+  // Elastic goggle strap wrapping around helmet sides
+  const goggleStrap = new THREE.TorusGeometry(0.242, 0.024, 6, 18);
+  goggleStrap.rotateX(Math.PI / 2);
+  addPart(HD, goggleStrap, 0, 1.922 - 1.62, 0.015, matteBlack, 1.02, 1.0, 1.05, 'cloth');
 
-  if (!s.nanoSpy && !s.wavyBlonde && !s.ghillieCloak && !s.ghillieLeaves) {
-    const tb = new THREE.TorusGeometry(0.252, 0.026, 6, 12);
-    tb.rotateX(Math.PI / 2);
-    addPart(HD, tb, 0, 1.96 - 1.62, 0, s.t, undefined, undefined, undefined, suitBucket);
-  }
+  // Matte FAST Ops-Core High-Cut Ballistic Helmet ('armor' matte roughness 0.62)
+  const helmDome = new THREE.SphereGeometry(0.278, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.59);
+  helmDome.computeVertexNormals();
+  addPart(HD, helmDome, 0, 1.948 - 1.62, 0.012, carbonBlack, 1.02, 1.05, 1.08, 'armor');
+  // Helmet rear ballistic nape shell & front brow rim
+  const helmRear = new THREE.CylinderGeometry(0.272, 0.258, 0.12, 18, 1, false, -Math.PI * 0.42, Math.PI * 0.84);
+  helmRear.computeVertexNormals();
+  addPart(HD, helmRear, 0, 1.90 - 1.62, 0.02, carbonBlack, 1.02, 1.0, 1.06, 'armor');
+  hdBo(0.34, 0.034, 0.082, 0, 1.988, -0.242, matteBlack, 'armor'); // Helmet brow lip
+  // Top matte Velcro loop panels & IR strobe beacon
+  hdBo(0.14, 0.018, 0.18, 0, 2.238, 0.02, graphiteDark, 'cloth');
+  hdBo(0.068, 0.028, 0.095, 0, 2.252, 0.04, matteBlack, 'armor'); // IR strobe pod
 
-  if (s.ghillieCloak || s.ghillieLeaves) {
-    const hoodBase = s.helm || s.t;
-    addPart(HD, new THREE.SphereGeometry(0.292, 12, 9, 0, Math.PI * 2, 0, Math.PI * 0.66), 0, 1.92 - 1.62, 0.02, hoodBase, undefined, undefined, undefined, 'cloth');
-    hdBo(0.45, 0.38, 0.18, 0, 1.84, 0.16, dk(s.t, 0.85), 'cloth');
-    hdCy(0.248, 0.252, 0.18, 0, 1.77, -0.01, s.mask || (s.ghillieDesert ? 0x6b5a3c : 0x2f3324), 1, 1, 1.03, 'cloth');
-    // Tactical sniper goggles / brow scrim
-    hdBo(0.29, 0.09, 0.055, 0, 1.91, -0.232, s.ghillieDesert ? 0x52452f : 0x1c201b, 'armor');
-    hdBo(0.11, 0.06, 0.06, -0.072, 1.91, -0.24, 0x0d1117, 'armor');
-    hdBo(0.11, 0.06, 0.06, 0.072, 1.91, -0.24, 0x0d1117, 'armor');
-    const headLeafCount = s.ghillieFull ? 28 : 16;
-    for (let i = 0; i < headLeafCount; i++) {
-      const a = (i / headLeafCount) * Math.PI * 2;
-      addLeafTuft(
-        HD_LEAVES,
-        Math.cos(a) * 0.27,
-        rnd(1.80, 2.22) - 1.62,
-        Math.sin(a) * 0.25 + 0.03,
-        rnd(0.22, 0.36),
-        rnd(-0.5, 0.5),
-        a,
-        rnd(-0.35, 0.35),
-        leafPalette[i % leafPalette.length],
-      );
-    }
-    if (s.ghillieFull) {
-      // Draped crown & hood fringe foliage so sniper head blends completely
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        addLeafTuft(
-          HD_LEAVES,
-          Math.cos(a) * 0.15,
-          2.16 - 1.62,
-          Math.sin(a) * 0.15,
-          rnd(0.24, 0.34),
-          rnd(-0.3, 0.3),
-          a,
-          rnd(-0.25, 0.25),
-          leafPalette[(i + 2) % leafPalette.length],
-        );
-      }
-    }
-  }
+  // Front Wilcox NVG Shroud Mount + Dual Bungee Retention Cords
+  hdBo(0.112, 0.105, 0.048, 0, 2.042, -0.288, graphiteMid, 'armor');
+  hdBo(0.068, 0.058, 0.056, 0, 2.042, -0.296, matteBlack, 'armor');
+  addLimb(HD, [-0.048, 2.042 - 1.62, -0.295], [-0.255, 1.985 - 1.62, -0.05], 0.008, 0.008, matteBlack, 'leather');
+  addLimb(HD, [0.048, 2.042 - 1.62, -0.295], [0.255, 1.985 - 1.62, -0.05], 0.008, 0.008, matteBlack, 'leather');
 
-  // Existing Hero & Outfit accessories converted cleanly to upperBody / headGroup coordinates
-  if (s.armor && !s.faceplate) {
-    ubBo(0.52, 0.55, 0.085, 0, 1.38, -0.25, 0x272c30, 'armor');
-    ubBo(0.16, 0.16, 0.03, 0, 1.4, -0.3, 0x111111, 'armor');
-    ubBo(0.1, 0.1, 0.04, -0.18, 1.58, -0.29, 0x3a3f44, 'armor');
-    ubBo(0.1, 0.1, 0.04, 0.18, 1.58, -0.29, 0x3a3f44, 'armor');
-    ubBo(0.1, 0.1, 0.04, -0.18, 1.2, -0.29, 0x3a3f44, 'armor');
-    ubBo(0.1, 0.1, 0.04, 0.18, 1.2, -0.29, 0x3a3f44, 'armor');
-    ubBo(0.32, 0.3, 0.06, 0, 0.82, -0.25, 0x4a5a3a, 'cloth');
-    ubBo(0.1, 0.16, 0.1, 0.3, 1.3, -0.25, 0x3e3e3e, 'armor');
-    ubBo(0.1, 0.16, 0.1, -0.3, 1.3, -0.25, 0x3e3e3e, 'armor');
-    ubSp(0.19, 0.4, 1.54, 0, s.t, 1, 0.8, 1, 'armor');
-    ubSp(0.19, -0.4, 1.54, 0, s.t, 1, 0.8, 1, 'armor');
-    ubBo(0.14, 0.06, 0.3, 0.42, 1.65, 0, 0x2b2b2b, 'armor');
-    ubBo(0.14, 0.06, 0.3, -0.42, 1.65, 0, 0x2b2b2b, 'armor');
-    hdCy(0.2, 0.17, 0.2, 0, 1.68, 0, 0xb08968, undefined, undefined, undefined, 'skin');
-    addPart(HD, new THREE.SphereGeometry(0.29, 12, 9, 0, Math.PI * 2, 0, Math.PI * 0.62), 0, 1.93 - 1.62, 0.02, s.helm || 0x6b7a52, undefined, undefined, undefined, 'armor');
-    hdBo(0.36, 0.3, 0.07, 0, 1.82, -0.235, s.helm || 0x6b7a52, 'armor');
-    hdBo(0.09, 0.05, 0.02, -0.09, 1.88, -0.275, 0x111111, 'armor');
-    hdBo(0.09, 0.05, 0.02, 0.09, 1.88, -0.275, 0x111111, 'armor');
-    hdBo(0.1, 0.12, 0.04, 0, 1.98, -0.27, 0x3a3f44, 'armor');
-    ubBo(0.05, 0.5, 0.02, 0.2, 1.72, 0.46, 0x333333, 'armor');
-  }
-  if (s.faceplate) {
-    hdSp(0.265, 0, 1.89, 0.01, s.t, 1, 1.12, 1.02, 'armor');
-    hdBo(0.32, 0.34, 0.06, 0, 1.87, -0.215, 0xf59e0b, 'armor');
-    hdBo(0.11, 0.11, 0.05, 0, 2.04, -0.22, s.t, 'armor');
-    hdBo(0.09, 0.026, 0.025, -0.084, 1.905, -0.245, 0x7dd3fc, 'armor');
-    hdBo(0.09, 0.026, 0.025, 0.084, 1.905, -0.245, 0x7dd3fc, 'armor');
-    hdBo(0.14, 0.02, 0.02, 0, 1.76, -0.245, 0x78350f, 'armor');
-    ubBo(0.56, 0.18, 0.12, 0, 1.45, -0.21, 0xf59e0b, 'armor');
-  }
-  if (s.arcReactor) {
-    const ring = new THREE.TorusGeometry(0.095, 0.022, 6, 12);
-    addPart(UB, ring, 0, 1.38 - 0.9, -0.23, 0xf59e0b, undefined, undefined, undefined, 'armor');
-    ubCy(0.078, 0.078, 0.04, 0, 1.38, -0.225, 0x38bdf8, undefined, undefined, undefined, 'armor');
-    const rDisc = new THREE.CylinderGeometry(0.072, 0.072, 0.035, 8);
-    rDisc.rotateX(Math.PI / 2);
-    addPart(UB, rDisc, 0, 1.38 - 0.9, -0.235, 0x7dd3fc, undefined, undefined, undefined, 'armor');
-  }
-  if (s.shoulderArmor) {
-    const pCol = s.faceplate ? 0xf59e0b : s.emb || s.t;
-    ubSp(0.18, 0.4, 1.54, 0, pCol, 1.05, 0.72, 1.08, 'armor');
-    ubSp(0.18, -0.4, 1.54, 0, pCol, 1.05, 0.72, 1.08, 'armor');
-  }
-  if (s.shieldBack) {
-    const sOuter = new THREE.CylinderGeometry(0.56, 0.56, 0.05, 24);
-    sOuter.rotateX(Math.PI / 2);
-    addPart(UB, sOuter, 0, 1.28 - 0.9, 0.3, 0xdc2626, undefined, undefined, undefined, 'armor');
-    const sMid = new THREE.CylinderGeometry(0.43, 0.43, 0.058, 24);
-    sMid.rotateX(Math.PI / 2);
-    addPart(UB, sMid, 0, 1.28 - 0.9, 0.31, 0xf8fafc, undefined, undefined, undefined, 'armor');
-    const sInner = new THREE.CylinderGeometry(0.3, 0.3, 0.064, 24);
-    sInner.rotateX(Math.PI / 2);
-    addPart(UB, sInner, 0, 1.28 - 0.9, 0.32, 0xdc2626, undefined, undefined, undefined, 'armor');
-    const sCore = new THREE.CylinderGeometry(0.18, 0.18, 0.072, 20);
-    sCore.rotateX(Math.PI / 2);
-    addPart(UB, sCore, 0, 1.28 - 0.9, 0.33, 0x1e40af, undefined, undefined, undefined, 'armor');
-    ubBo(0.14, 0.14, 0.03, 0, 1.28, 0.36, 0xf8fafc, 'armor');
-    ubBo(0.15, 0.15, 0.03, 0, 1.38, -0.22, 0xf8fafc, 'cloth');
-    ubBo(0.08, 0.14, 0.03, -0.1, 1.06, -0.21, 0xdc2626, 'cloth');
-    ubBo(0.08, 0.14, 0.03, 0.1, 1.06, -0.21, 0xdc2626, 'cloth');
-    ubBo(0.08, 0.14, 0.03, 0, 1.06, -0.21, 0xf8fafc, 'cloth');
-    hdBo(0.09, 0.09, 0.03, 0, 2.02, -0.245, 0xf8fafc, 'armor');
-  }
-  if (s.hammer) {
-    for (const [dx, dy] of [[-0.14, 1.46], [0.14, 1.46], [-0.12, 1.26], [0.12, 1.26], [-0.1, 1.06], [0.1, 1.06]]) {
-      const d = new THREE.CylinderGeometry(0.055, 0.055, 0.03, 10);
-      d.rotateX(Math.PI / 2);
-      addPart(UB, d, dx, dy - 0.9, -0.22, 0xcbd5e1, undefined, undefined, undefined, 'armor');
-    }
-    ubBo(0.24, 0.15, 0.15, -0.28, 1.24, 0.28, 0x94a3b8, 'armor');
-    ubCy(0.025, 0.025, 0.42, -0.28, 0.98, 0.28, 0x78350f, undefined, undefined, undefined, 'leather');
-    ubBo(0.26, 0.16, 0.02, -0.28, 1.24, 0.36, 0x38bdf8, 'armor');
-  }
-  if (s.widowBite) {
-    ubBo(0.11, 0.11, 0.03, 0, 0.9, -0.225, 0xef4444, 'armor');
-  }
-  if (s.bow) {
-    const bowArc = new THREE.TorusGeometry(0.46, 0.026, 6, 14, Math.PI * 0.9);
-    bowArc.rotateZ(-Math.PI * 0.45);
-    addPart(UB, bowArc, -0.1, 1.28 - 0.9, 0.27, 0x3b0764, undefined, undefined, undefined, 'armor');
-    addLimb(UB, [-0.36, 1.64 - 0.9, 0.27], [0.16, 0.92 - 0.9, 0.27], 0.008, 0.008, 0xe2e8f0, 'cloth');
-    ubCy(0.07, 0.055, 0.54, 0.14, 1.32, 0.28, 0x1c1917, undefined, undefined, undefined, 'leather');
-    ubBo(0.07, 0.12, 0.07, 0.14, 1.62, 0.28, 0xa855f7, 'armor');
-  }
-  if (s.eyepiece) hdBo(0.26, 0.055, 0.04, 0, 1.91, -0.245, 0xa855f7, 'armor');
-  if (s.claws) {
-    const collar = new THREE.TorusGeometry(0.21, 0.025, 6, 14);
-    collar.rotateX(Math.PI / 2.2);
-    addPart(UB, collar, 0, 1.57 - 0.9, -0.05, 0xcbd5e1, undefined, undefined, undefined, 'armor');
-    ubBo(0.18, 0.022, 0.03, -0.12, 1.42, -0.22, 0xa855f7, 'armor');
-    ubBo(0.18, 0.022, 0.03, 0.12, 1.42, -0.22, 0xa855f7, 'armor');
-  }
-  if (s.webPattern) {
-    hdBo(0.11, 0.065, 0.03, -0.09, 1.91, -0.238, 0xf8fafc, 'armor');
-    hdBo(0.11, 0.065, 0.03, 0.09, 1.91, -0.238, 0xf8fafc, 'armor');
-    hdBo(0.13, 0.016, 0.034, -0.09, 1.945, -0.238, 0x090d16, 'cloth');
-    hdBo(0.13, 0.016, 0.034, 0.09, 1.945, -0.238, 0x090d16, 'cloth');
-    ubSp(0.065, 0, 1.36, -0.22, 0x090d16, 0.8, 1.3, 0.5, 'cloth');
-    ubBo(0.24, 0.022, 0.02, 0, 1.41, -0.22, 0x090d16, 'cloth');
-    ubBo(0.24, 0.022, 0.02, 0, 1.31, -0.22, 0x090d16, 'cloth');
-    ubBo(0.08, 0.42, 0.26, -0.27, 1.22, 0, 0x1d4ed8, 'cloth');
-    ubBo(0.08, 0.42, 0.26, 0.27, 1.22, 0, 0x1d4ed8, 'cloth');
-  }
-  if (s.eyeAmulet) {
-    ubBo(0.46, 0.24, 0.06, 0, 1.68, 0.24, 0xb91c1c, 'cloth');
-    ubBo(0.06, 0.22, 0.24, -0.24, 1.66, 0.14, 0xb91c1c, 'cloth');
-    ubBo(0.06, 0.22, 0.24, 0.24, 1.66, 0.14, 0xb91c1c, 'cloth');
-    const amu = new THREE.CylinderGeometry(0.075, 0.075, 0.035, 12);
-    amu.rotateX(Math.PI / 2);
-    addPart(UB, amu, 0, 1.38 - 0.9, -0.22, 0xfbbf24, undefined, undefined, undefined, 'armor');
-    ubSp(0.04, 0, 1.38, -0.245, 0x22c55e, undefined, undefined, undefined, 'armor');
-  }
-  if (s.tiara) {
-    hdBo(0.32, 0.055, 0.04, 0, 2.02, -0.225, 0xdc2626, 'armor');
-    addPart(HD, new THREE.ConeGeometry(0.045, 0.16, 4), -0.1, 2.1 - 1.62, -0.21, 0xdc2626, undefined, undefined, undefined, 'armor');
-    addPart(HD, new THREE.ConeGeometry(0.055, 0.2, 4), 0, 2.13 - 1.62, -0.22, 0xef4444, undefined, undefined, undefined, 'armor');
-    addPart(HD, new THREE.ConeGeometry(0.045, 0.16, 4), 0.1, 2.1 - 1.62, -0.21, 0xdc2626, undefined, undefined, undefined, 'armor');
-  }
-  if (s.camo) {
-    for (let i = 0; i < 32; i++) {
-      const a = rnd(0, 6.28);
-      const y = rnd(0.95, 1.55);
-      ubSp(rnd(0.032, 0.065), Math.cos(a) * 0.28, y, Math.sin(a) * 0.2, s.camo[i % s.camo.length], 1, 1, 0.5, 'cloth');
+  // Dual Side ARC Tactical Accessory Rails (Left & Right) with Picatinny Notches
+  for (const side of [-1, 1]) {
+    hdBo(0.042, 0.072, 0.255, side * 0.278, 1.972, 0.01, graphiteDark, 'armor'); // Main ARC rail base
+    hdBo(0.052, 0.022, 0.235, side * 0.288, 1.992, 0.01, graphiteMid, 'armor'); // Top Picatinny lip
+    hdBo(0.052, 0.022, 0.235, side * 0.288, 1.952, 0.01, graphiteMid, 'armor'); // Bottom Picatinny lip
+    for (const rz of [-0.08, -0.02, 0.04, 0.10]) {
+      hdBo(0.056, 0.055, 0.018, side * 0.292, 1.972, rz, matteBlack, 'armor'); // Rail slot teeth
     }
   }
-  if (s.spike) {
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2;
-      addPart(HD, new THREE.ConeGeometry(0.07, 0.3, 6), Math.cos(a) * 0.15, 2.1 - 1.62, Math.sin(a) * 0.13, s.h, undefined, undefined, undefined, 'cloth');
-    }
+  // Right-rail mounted mini tactical helmet flashlight
+  const helmLight = new THREE.CylinderGeometry(0.022, 0.024, 0.115, 10);
+  helmLight.rotateX(Math.PI / 2);
+  addPart(HD, helmLight, 0.312, 2.005 - 1.62, -0.055, matteBlack, undefined, undefined, undefined, 'armor');
+  hdSp(0.018, 0.312, 2.005, -0.115, 0xb8d4f4, undefined, undefined, undefined, 'goggle');
+
+  // Rear NVG Counterweight / Battery Pouch on back of helmet
+  hdBo(0.165, 0.095, 0.072, 0, 1.965, 0.292, graphiteDark, 'cloth');
+  hdBo(0.17, 0.022, 0.076, 0, 1.965, 0.294, matteBlack, 'leather');
+
+  // Peltor ComTac Tactical Comms Headset Earcups + Rail Arms + Boom Microphone + Chinstrap
+  for (const side of [-1, 1]) {
+    hdSp(0.078, side * 0.258, 1.872, 0.015, graphiteDark, 0.62, 1.12, 0.96, 'armor'); // Earcup housing
+    hdSp(0.064, side * 0.236, 1.872, 0.015, matteBlack, 0.45, 1.02, 0.88, 'leather'); // Gel ear cushion
+    addLimb(HD, [side * 0.282, 1.952 - 1.62, 0.02], [side * 0.268, 1.882 - 1.62, 0.015], 0.012, 0.012, gunmetalTrim, 'armor');
+    // Y-shaped matte tactical chinstrap
+    addLimb(HD, [side * 0.215, 1.90 - 1.62, -0.02], [side * 0.125, 1.74 - 1.62, -0.12], 0.014, 0.012, matteBlack, 'leather');
   }
-  if (s.eyes && !s.webPattern && !s.nanoSpy) {
-    for (const x of [-0.084, 0.084]) {
-      hdSp(0.05, x, 1.905, -0.205, 0xffffff, 1, 1.1, 0.5, 'armor');
-      hdSp(0.034, x, 1.905, -0.228, s.eyes, undefined, undefined, undefined, 'armor');
-      hdSp(0.014, x + 0.01, 1.92, -0.242, 0xffffff, undefined, undefined, undefined, 'armor');
-    }
-  }
-  if (s.band) hdBo(0.16, 0.1, 0.03, 0, 1.96, -0.27, s.band, 'armor');
-  if (s.scarf) {
-    ubCy(0.2, 0.18, 0.12, 0, 1.62, 0, s.scarf, undefined, undefined, undefined, 'cloth');
-    ubBo(0.12, 0.5, 0.04, 0.1, 1.3, 0.3, s.scarf, 'cloth');
-  }
-  if (s.skirt) addPart(UB, new THREE.CylinderGeometry(0.22, 0.38, 0.3, 12), 0, -0.1, 0, s.skirt, undefined, undefined, undefined, 'cloth');
-  if (s.ribbon) ubBo(0.14, 0.1, 0.04, 0, 1.5, -0.26, s.ribbon, 'cloth');
-  if (s.katana) {
-    addLimb(UB, [0.25, 0.1, 0.5], [-0.25, 0.85, 0.5], 0.025, 0.025, 0xcfd8dc, 'armor');
-    addLimb(UB, [0.25, 0.1, 0.5], [0.3, 0.0, 0.5], 0.04, 0.04, 0x111111, 'leather');
-  }
-  if (s.ears) {
-    addPart(HD, new THREE.ConeGeometry(0.06, 0.16, 4), -0.14, 2.12 - 1.62, 0, s.h, undefined, undefined, undefined, 'cloth');
-    addPart(HD, new THREE.ConeGeometry(0.06, 0.16, 4), 0.14, 2.12 - 1.62, 0, s.h, undefined, undefined, undefined, 'cloth');
-  }
-  if (s.long) ubBo(0.36, 0.62, 0.11, 0, 1.55, 0.22, s.h, 'cloth');
-  if (s.bun) hdSp(0.1, 0, 2.12, 0.05, s.h, undefined, undefined, undefined, 'cloth');
-  if (s.pads) {
-    ubSp(0.2, 0.42, 1.58, 0, s.pads, 1, 0.7, 1, 'armor');
-    ubSp(0.2, -0.42, 1.58, 0, s.pads, 1, 0.7, 1, 'armor');
-  }
-  if (s.helm && !s.armor && !s.ghillieCloak && !s.ghillieLeaves) {
-    addPart(HD, new THREE.SphereGeometry(0.282, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.59), 0, 1.93 - 1.62, 0.01, s.helm, undefined, undefined, undefined, 'armor');
-    hdBo(0.32, 0.05, 0.08, 0, 1.98, -0.22, dk(s.helm, 0.8), 'armor');
-    if (s.usArmy) {
-      // FAST / OPS-CORE side ARC rails, rear NVG battery pack & chinstrap
-      hdBo(0.035, 0.06, 0.24, -0.275, 1.95, 0.02, 0x1a1e22, 'armor');
-      hdBo(0.035, 0.06, 0.24, 0.275, 1.95, 0.02, 0x1a1e22, 'armor');
-      hdBo(0.16, 0.09, 0.07, 0, 1.94, 0.27, 0x1e2226, 'armor');
-      hdBo(0.035, 0.14, 0.035, -0.19, 1.79, -0.05, 0x26292d, 'leather');
-      hdBo(0.035, 0.14, 0.035, 0.19, 1.79, -0.05, 0x26292d, 'leather');
-      if (s.usArmy === 'marine') {
-        // USMC Desert ballistic sand goggles resting on helmet brow
-        hdBo(0.29, 0.085, 0.065, 0, 2.02, -0.245, 0x6b5c42, 'armor');
-        hdBo(0.24, 0.058, 0.03, 0, 2.02, -0.275, 0x111827, 'armor');
-      }
-      if (s.usArmy === 'delta') {
-        // SOCOM lower tactical balaclava + ballistic eye-pro
-        hdCy(0.24, 0.23, 0.17, 0, 1.76, -0.01, 0x16191d, 1, 1, 1.02, 'cloth');
-        hdBo(0.27, 0.075, 0.05, 0, 1.905, -0.23, 0x0c1015, 'armor');
-      }
-    }
-  }
+  hdBo(0.12, 0.028, 0.032, 0, 1.728, -0.165, matteBlack, 'leather'); // Chin cup strap
+  // Left boom microphone curving to mouth
+  addLimb(HD, [-0.248, 1.855 - 1.62, -0.01], [-0.145, 1.792 - 1.62, -0.228], 0.010, 0.008, matteBlack, 'armor');
+  hdSp(0.022, -0.135, 1.790, -0.236, graphiteDark, 1.25, 0.85, 0.85, 'cloth'); // Foam mic windscreen
+
+  // Optional iconic hero NVG attachment when hero config includes NVG
   if (s.nvg) {
-    hdBo(0.14, 0.065, 0.06, 0, 2.03, -0.265, 0x161a20, 'armor');
-    if (s.usArmy) {
-      // GPNVG-18 Quad-Lens Panoramic Night Vision Goggles (4 optical tubes!)
-      for (const nx of [-0.105, -0.038, 0.038, 0.105]) {
-        const tube = new THREE.CylinderGeometry(0.025, 0.025, 0.11, 10);
-        tube.rotateX(Math.PI / 2);
-        addPart(HD, tube, nx, 1.98 - 1.62, -0.295, 0x14171c, undefined, undefined, undefined, 'armor');
-        hdSp(0.019, nx, 1.98, -0.348, s.nvg, undefined, undefined, undefined, 'armor');
-      }
-    } else {
-      hdCy(0.03, 0.03, 0.1, -0.055, 1.97, -0.28, 0x111418, undefined, undefined, undefined, 'armor');
-      hdCy(0.03, 0.03, 0.1, 0.055, 1.97, -0.28, 0x111418, undefined, undefined, undefined, 'armor');
-      hdSp(0.022, -0.055, 1.97, -0.32, s.nvg, undefined, undefined, undefined, 'armor');
-      hdSp(0.022, 0.055, 1.97, -0.32, s.nvg, undefined, undefined, undefined, 'armor');
+    for (const nx of [-0.088, -0.032, 0.032, 0.088]) {
+      const tube = new THREE.CylinderGeometry(0.021, 0.021, 0.10, 10);
+      tube.rotateX(Math.PI / 2);
+      addPart(HD, tube, nx, 2.025 - 1.62, -0.325, matteBlack, undefined, undefined, undefined, 'armor');
+      hdSp(0.016, nx, 2.025, -0.374, s.nvg, undefined, undefined, undefined, 'goggle');
     }
   }
-  if (s.headset) {
-    hdSp(0.075, -0.255, 1.88, 0, s.headset, 0.65, 1.15, 1, 'armor');
-    hdSp(0.075, 0.255, 1.88, 0, s.headset, 0.65, 1.15, 1, 'armor');
-    hdBo(0.02, 0.02, 0.16, -0.22, 1.8, -0.14, 0x111111, 'armor');
-  }
-  if (s.ghillie && !s.ghillieCloak && !s.ghillieLeaves) {
-    const gCols = [0x3d4f28, 0x263418, 0x556838, 0x4b3b24];
-    for (let i = 0; i < 16; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      ubSp(rnd(0.055, 0.09), side * rnd(0.24, 0.44), rnd(1.38, 1.62), rnd(-0.14, 0.18), gCols[i % gCols.length], 1.1, 0.7, 1.1, 'cloth');
-    }
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      hdSp(0.065, Math.cos(a) * 0.22, 2.06, Math.sin(a) * 0.2, gCols[i % gCols.length], 1.2, 0.75, 1.2, 'cloth');
-    }
-  }
-  if (s.flightMask) {
-    hdBo(0.26, 0.09, 0.06, 0, 1.9, -0.245, 0x0f172a, 'armor');
-    hdCy(0.075, 0.055, 0.11, 0, 1.78, -0.23, 0x1e242c, undefined, undefined, undefined, 'armor');
-    hdCy(0.022, 0.022, 0.24, 0, 1.64, -0.24, 0x111418, undefined, undefined, undefined, 'leather');
-  }
-  if (s.cape) ubBo(0.62, 0.98, 0.05, 0, 1.08, 0.26, s.cape, 'cloth');
-  if (s.mask && !s.ghillieCloak && !s.ghillieLeaves) hdBo(0.3, 0.1, 0.05, 0, 1.88, -0.23, s.mask, 'cloth');
-  if (s.emb && !s.arcReactor && !s.shieldBack && !s.webPattern) ubBo(0.16, 0.16, 0.03, 0, 1.34, -0.22, s.emb, 'armor');
-  if (s.glow && !s.arcReactor) ubSp(0.06, 0, 1.34, -0.24, s.glow, undefined, undefined, undefined, 'armor');
 
-  // Sculpted Deltoid Caps on upperBody
-  ubSp(0.135, 0.36, 1.5, 0, s.nanoSpy ? 0x262e3d : s.utilityUniform ? 0x8f97a0 : s.t, 1.0, 0.88, 0.96, suitBucket);
-  ubSp(0.135, -0.36, 1.5, 0, s.nanoSpy ? 0x262e3d : s.utilityUniform ? 0x8f97a0 : s.t, 1.0, 0.88, 0.96, suitBucket);
-
-  // Assemble headGroup & upperBody with cached multi-bucket PBR materials
-  headGroup.add(mergeBucketedParts(HD, Boolean(s.metallic)));
-  const hdLeavesMesh = buildLeafCardsMesh(HD_LEAVES);
-  if (hdLeavesMesh) headGroup.add(hdLeavesMesh);
+  headGroup.add(mergeBucketedParts(HD, false));
   upperBody.add(headGroup);
+  upperBody.add(mergeBucketedParts(UB, false));
 
-  upperBody.add(mergeBucketedParts(UB, Boolean(s.metallic)));
-  const ubLeavesMesh = buildLeafCardsMesh(UB_LEAVES);
-  if (ubLeavesMesh) upperBody.add(ubLeavesMesh);
-
-  // Helper to sculpt realistic human hands with palm, knuckles, opposable thumb & 4 articulated fingers
-  const addAnatomicalHand = (
+  // =========================================================================
+  // 3. ARTICULATED TACTICAL GLOVES HELPER (Carbon Knuckle Guards + 5 Gloved Fingers)
+  // =========================================================================
+  const addTacticalGloveHand = (
     list: PartEntry[],
     wx: number,
     wy: number,
     wz: number,
-    side: 1 | -1, // 1 = right hand, -1 = left hand
-    palmCol: number,
-    palmBucket: PbrBucket,
-    fingerCol: number,
-    fingerBucket: PbrBucket,
-    gripPose: boolean,
+    side: 1 | -1,
   ) => {
-    // Wrist joint + dorsal metacarpal palm
-    mkSp(list, 0.052, wx, wy, wz, palmCol, 1.02, 0.82, 1.05, palmBucket);
-    mkBo(list, 0.084, 0.036, 0.092, wx, wy - 0.006, wz - 0.048, palmCol, palmBucket);
-    // Knuckle ridge across base of fingers
-    mkSp(list, 0.044, wx, wy + 0.004, wz - 0.088, dk(palmCol, 0.94), 1.05, 0.45, 0.45, palmBucket);
+    // Velcro wrist cuff + armored palm
+    mkCy(list, 0.056, 0.058, 0.068, wx, wy + 0.004, wz + 0.022, matteBlack, 1.0, 0.86, 1.0, 'leather');
+    mkBo(list, 0.088, 0.040, 0.096, wx, wy - 0.006, wz - 0.048, carbonBlack, 'leather');
+    // Molded hard carbon-fiber knuckle protector across dorsal hand
+    mkBo(list, 0.092, 0.024, 0.034, wx, wy + 0.014, wz - 0.086, graphiteMid, 'armor');
+    for (const kx of [-0.030, -0.010, 0.010, 0.030]) {
+      mkSp(list, 0.013, wx + kx, wy + 0.018, wz - 0.088, graphiteLight, 0.9, 0.75, 0.9, 'armor');
+    }
 
-    // 4 articulated fingers (index, middle, ring, pinky) with proximal + curled distal phalanges
+    // 4 articulated tactical gloved fingers curled in combat grip
     const fingerSpecs = [
-      { ox: -side * 0.031, len: 0.054, rad: 0.0115 }, // index
-      { ox: -side * 0.010, len: 0.060, rad: 0.0120 }, // middle
-      { ox: side * 0.011, len: 0.055, rad: 0.0112 },  // ring
-      { ox: side * 0.031, len: 0.044, rad: 0.0098 },  // pinky
+      { ox: -side * 0.031, len: 0.055, rad: 0.0122 },
+      { ox: -side * 0.010, len: 0.061, rad: 0.0128 },
+      { ox: side * 0.011, len: 0.056, rad: 0.0120 },
+      { ox: side * 0.031, len: 0.045, rad: 0.0106 },
     ];
     for (const f of fingerSpecs) {
       const fx = wx + f.ox;
       const fy0 = wy - 0.006;
       const fz0 = wz - 0.090;
-      const fy1 = fy0 - (gripPose ? 0.014 : 0.010);
+      const fy1 = fy0 - 0.015;
       const fz1 = fz0 - f.len * 0.56;
-      const fy2 = fy1 - (gripPose ? 0.028 : 0.018);
-      const fz2 = fz1 - f.len * (gripPose ? 0.36 : 0.44);
-      // Proximal phalanx
-      addLimb(list, [fx, fy0, fz0], [fx, fy1, fz1], f.rad, f.rad * 0.88, fingerCol, fingerBucket);
-      // Distal phalanx + fingertip
-      addLimb(list, [fx, fy1, fz1], [fx, fy2, fz2], f.rad * 0.86, f.rad * 0.72, fingerCol, fingerBucket);
-      mkSp(list, f.rad * 0.76, fx, fy2, fz2, fingerCol, undefined, undefined, undefined, fingerBucket);
+      const fy2 = fy1 - 0.028;
+      const fz2 = fz1 - f.len * 0.36;
+      addLimb(list, [fx, fy0, fz0], [fx, fy1, fz1], f.rad, f.rad * 0.9, matteBlack, 'leather');
+      addLimb(list, [fx, fy1, fz1], [fx, fy2, fz2], f.rad * 0.88, f.rad * 0.76, carbonBlack, 'leather');
+      mkSp(list, f.rad * 0.78, fx, fy2, fz2, matteBlack, undefined, undefined, undefined, 'leather');
     }
 
-    // Opposable thumb (medial side, 2 phalanges + pad)
+    // Opposable gloved thumb
     const tx0 = wx - side * 0.044;
     const ty0 = wy - 0.012;
     const tz0 = wz - 0.032;
@@ -3005,102 +2528,67 @@ export function buildCharacter(s: CharacterLook): CharacterGroup {
     const tx2 = tx1 - side * 0.006;
     const ty2 = ty1 - 0.012;
     const tz2 = tz1 - 0.030;
-    addLimb(list, [tx0, ty0, tz0], [tx1, ty1, tz1], 0.014, 0.012, fingerCol, fingerBucket);
-    addLimb(list, [tx1, ty1, tz1], [tx2, ty2, tz2], 0.012, 0.010, fingerCol, fingerBucket);
-    mkSp(list, 0.0105, tx2, ty2, tz2, fingerCol, undefined, undefined, undefined, fingerBucket);
+    addLimb(list, [tx0, ty0, tz0], [tx1, ty1, tz1], 0.0145, 0.0125, matteBlack, 'leather');
+    addLimb(list, [tx1, ty1, tz1], [tx2, ty2, tz2], 0.0125, 0.0105, carbonBlack, 'leather');
+    mkSp(list, 0.011, tx2, ty2, tz2, matteBlack, undefined, undefined, undefined, 'leather');
   };
 
-  // Articulated Sculpted Right Arm (deltoid -> biceps/triceps -> elbow -> forearm -> wrist -> 5-finger hand)
+  // =========================================================================
+  // 4. ARTICULATED RIGHT & LEFT ARMS: ARMORED SHOULDER PADS + ELBOW PADS + GLOVES
+  // =========================================================================
+  // Right Arm (pivoted at shoulder 0.365, 0.585, 0)
   const rightArm = new THREE.Group();
-  rightArm.position.set(0.37, 0.58, 0);
+  rightArm.position.set(0.365, 0.585, 0);
   const RA: PartEntry[] = [];
-  const RA_LEAVES: [THREE.BufferGeometry, number][] = [];
-  const raUpperCol = s.nanoSpy ? 0x232a36 : s.utilityUniform ? 0x8f97a0 : s.t;
-  const raForeIsSuit = Boolean(s.nanoSpy || s.utilityUniform || s.faceplate || s.webPattern || s.claws || s.ghillieCloak || s.ghillieLeaves || s.usArmy);
-  const raForeCol = s.nanoSpy ? 0x1c212b : s.utilityUniform ? s.t : raForeIsSuit ? s.t : s.s;
-  const raForeBucket: PbrBucket = raForeIsSuit ? suitBucket : 'skin';
-  const raGloveCol = s.faceplate ? 0xf59e0b : s.nanoSpy ? 0x161b24 : s.usArmy === 'marine' ? 0x7c6949 : s.usArmy === 'ranger' ? 0x5c4f38 : 0x1d2229;
-  const raGloveBucket: PbrBucket = s.faceplate || s.nanoSpy ? 'armor' : 'leather';
-  // Tactical fingerless skin fingertips on normal characters so fingers are visibly human!
-  const fingerSkinCol = s.faceplate || s.nanoSpy || s.webPattern ? raGloveCol : s.s;
-  const fingerSkinBucket: PbrBucket = s.faceplate || s.nanoSpy || s.webPattern ? raGloveBucket : 'skin';
-  addLimb(RA, [0, 0, 0], [0.02, -0.26, -0.15], 0.092, 0.074, raUpperCol, suitBucket);
-  mkSp(RA, 0.078, 0.012, -0.13, -0.08, dk(raUpperCol, 0.96), 0.96, 1.24, 1.04, suitBucket); // bicep muscle contour
-  addLimb(RA, [0.02, -0.26, -0.15], [-0.1, -0.22, -0.31], 0.070, 0.052, raForeCol, raForeBucket);
-  mkSp(RA, 0.072, 0.02, -0.26, -0.15, s.nanoSpy ? 0x4b607f : dk(s.t, 0.52), undefined, undefined, undefined, 'armor');
-  addAnatomicalHand(RA, -0.1, -0.22, -0.32, 1, raGloveCol, raGloveBucket, fingerSkinCol, fingerSkinBucket, true);
-  if (s.widowBite) {
-    mkCy(RA, 0.082, 0.082, 0.11, -0.06, -0.23, -0.24, 0x111827, undefined, undefined, undefined, 'armor');
-    mkBo(RA, 0.04, 0.05, 0.04, -0.06, -0.21, -0.29, 0x22d3ee, 'armor');
-  }
-  if (s.faceplate) mkSp(RA, 0.055, -0.1, -0.22, -0.39, 0x38bdf8, undefined, undefined, undefined, 'armor');
-  if (s.chaosAura) mkSp(RA, 0.075, -0.1, -0.22, -0.4, 0xef4444, undefined, undefined, undefined, 'armor');
-  if (s.claws) {
-    for (const cz of [-0.03, 0, 0.03]) {
-      mkBo(RA, 0.015, 0.015, 0.11, -0.1 + cz, -0.24, -0.45, 0xe2e8f0, 'armor');
-    }
-  }
-  if (s.ghillieCloak || s.ghillieLeaves) {
-    const armLeafCount = s.ghillieFull ? 16 : 8;
-    for (let i = 0; i < armLeafCount; i++) {
-      const f = i / Math.max(1, armLeafCount - 1);
-      addLeafTuft(
-        RA_LEAVES,
-        0.02 - f * 0.11 + rnd(-0.02, 0.02),
-        -0.05 - f * 0.18 + rnd(-0.02, 0.02),
-        -0.04 - f * 0.25 + rnd(-0.02, 0.02),
-        rnd(0.20, 0.30),
-        rnd(-0.45, 0.45),
-        rnd(0, 6.28),
-        0,
-        leafPalette[i % leafPalette.length],
-      );
-    }
-  }
-  rightArm.add(mergeBucketedParts(RA, Boolean(s.metallic)));
-  const raLeavesMesh = buildLeafCardsMesh(RA_LEAVES);
-  if (raLeavesMesh) rightArm.add(raLeavesMesh);
+  // Armored Shoulder Pad (Ombreira) — contoured ballistic deltoid plate + bicep strap
+  mkSp(RA, 0.146, 0.012, -0.012, 0.0, carbonBlack, 1.06, 0.96, 1.08, 'armor');
+  mkBo(RA, 0.048, 0.165, 0.175, 0.118, -0.055, -0.015, matteBlack, 'armor'); // Outer ballistic shoulder shield
+  mkBo(RA, 0.024, 0.125, 0.142, 0.138, -0.055, -0.015, graphiteDark, 'armor'); // Layered armor trim
+  mkBo(RA, 0.014, 0.055, 0.088, 0.152, -0.045, -0.015, graphiteMid, 'cloth'); // Tactical shoulder velcro patch
+  mkCy(RA, 0.098, 0.094, 0.032, 0.012, -0.145, -0.08, matteBlack, 1.0, 1.0, 1.0, 'leather'); // Bicep strap
+  // Muscular Bicep & Tricep + Combat Sleeve
+  addLimb(RA, [0, 0, 0], [0.02, -0.26, -0.15], 0.098, 0.078, graphiteDark, 'cloth');
+  mkSp(RA, 0.084, 0.012, -0.13, -0.08, carbonBlack, 0.98, 1.24, 1.06, 'cloth');
+  // Forearm + Hard-Shell Tactical Elbow Pad (Cotoveleira) + retention straps
+  addLimb(RA, [0.02, -0.26, -0.15], [-0.1, -0.22, -0.31], 0.076, 0.056, graphiteDark, 'cloth');
+  mkSp(RA, 0.082, 0.035, -0.275, -0.135, matteBlack, 0.95, 0.95, 1.08, 'armor'); // Hard elbow cap
+  mkBo(RA, 0.072, 0.095, 0.052, 0.055, -0.278, -0.112, graphiteMid, 'armor'); // Molded outer shell ridge
+  mkCy(RA, 0.079, 0.079, 0.028, 0.018, -0.23, -0.13, matteBlack, undefined, undefined, undefined, 'leather'); // Upper elbow strap
+  mkCy(RA, 0.074, 0.074, 0.028, -0.012, -0.255, -0.19, matteBlack, undefined, undefined, undefined, 'leather'); // Lower elbow strap
+  // Tactical wrist GPS/watch + Full Tactical Glove
+  mkBo(RA, 0.045, 0.024, 0.055, -0.075, -0.205, -0.28, matteBlack, 'armor');
+  addTacticalGloveHand(RA, -0.1, -0.22, -0.32, 1);
+  rightArm.add(mergeBucketedParts(RA, false));
 
-  // Mount Gun inside rightArm so pistol grip sits squarely in the right hand with the buttstock 100% clear of the chest
+  // Mount Detailed Metallic M4/AR-15 Assault Rifle cleanly in right gloved hand
   const gun = buildWeapon();
-  gun.position.set(-0.07, -0.12, -0.46);
-  gun.scale.setScalar(0.88);
+  gun.position.set(-0.075, -0.115, -0.455);
+  gun.scale.setScalar(0.92);
   rightArm.add(gun);
   upperBody.add(rightArm);
 
-  // Articulated Sculpted Left Arm (deltoid -> biceps -> elbow -> forearm -> wrist -> 5-finger hand)
+  // Left Arm (pivoted at shoulder -0.365, 0.585, 0; hand center exact at 0.02, -0.54, -0.17 for 2-hand rifle IK)
   const leftArm = new THREE.Group();
-  leftArm.position.set(-0.37, 0.58, 0);
+  leftArm.position.set(-0.365, 0.585, 0);
   const LA: PartEntry[] = [];
-  const LA_LEAVES: [THREE.BufferGeometry, number][] = [];
-  addLimb(LA, [0, 0, 0], [0, -0.28, -0.05], 0.092, 0.074, raUpperCol, suitBucket);
-  mkSp(LA, 0.078, -0.008, -0.14, -0.025, dk(raUpperCol, 0.96), 0.96, 1.24, 1.04, suitBucket);
-  addLimb(LA, [0, -0.28, -0.05], [0.02, -0.52, -0.16], 0.070, 0.052, raForeCol, raForeBucket);
-  mkSp(LA, 0.072, 0, -0.28, -0.05, s.nanoSpy ? 0x4b607f : dk(s.t, 0.52), undefined, undefined, undefined, 'armor');
-  addAnatomicalHand(LA, 0.02, -0.54, -0.17, -1, raGloveCol, raGloveBucket, fingerSkinCol, fingerSkinBucket, true);
-  if (s.widowBite) mkBo(LA, 0.06, 0.07, 0.06, 0.02, -0.45, -0.14, 0x22d3ee, 'armor');
-  if (s.chaosAura) mkSp(LA, 0.085, 0.02, -0.56, -0.24, 0xef4444, undefined, undefined, undefined, 'armor');
-  if (s.claws) mkBo(LA, 0.08, 0.02, 0.12, 0.02, -0.56, -0.32, 0xe2e8f0, 'armor');
-  if (s.ghillieCloak || s.ghillieLeaves) {
-    const armLeafCount = s.ghillieFull ? 16 : 8;
-    for (let i = 0; i < armLeafCount; i++) {
-      const f = i / Math.max(1, armLeafCount - 1);
-      addLeafTuft(
-        LA_LEAVES,
-        rnd(-0.02, 0.03),
-        -0.05 - f * 0.48,
-        -0.04 - f * 0.13,
-        rnd(0.20, 0.30),
-        rnd(-0.45, 0.45),
-        rnd(0, 6.28),
-        0,
-        leafPalette[i % leafPalette.length],
-      );
-    }
-  }
-  leftArm.add(mergeBucketedParts(LA, Boolean(s.metallic)));
-  const laLeavesMesh = buildLeafCardsMesh(LA_LEAVES);
-  if (laLeavesMesh) leftArm.add(laLeavesMesh);
+  // Armored Shoulder Pad (Ombreira)
+  mkSp(LA, 0.146, -0.012, -0.012, 0.0, carbonBlack, 1.06, 0.96, 1.08, 'armor');
+  mkBo(LA, 0.048, 0.165, 0.175, -0.118, -0.055, -0.015, matteBlack, 'armor');
+  mkBo(LA, 0.024, 0.125, 0.142, -0.138, -0.055, -0.015, graphiteDark, 'armor');
+  mkBo(LA, 0.014, 0.055, 0.088, -0.152, -0.045, -0.015, graphiteMid, 'cloth');
+  mkCy(LA, 0.098, 0.094, 0.032, -0.008, -0.145, -0.025, matteBlack, 1.0, 1.0, 1.0, 'leather');
+  // Muscular Bicep & Tricep + Combat Sleeve
+  addLimb(LA, [0, 0, 0], [0, -0.28, -0.05], 0.098, 0.078, graphiteDark, 'cloth');
+  mkSp(LA, 0.084, -0.01, -0.14, -0.025, carbonBlack, 0.98, 1.24, 1.06, 'cloth');
+  // Forearm + Hard-Shell Tactical Elbow Pad (Cotoveleira) + retention straps
+  addLimb(LA, [0, -0.28, -0.05], [0.02, -0.52, -0.16], 0.076, 0.056, graphiteDark, 'cloth');
+  mkSp(LA, 0.082, -0.015, -0.285, -0.025, matteBlack, 0.95, 0.95, 1.08, 'armor');
+  mkBo(LA, 0.072, 0.095, 0.052, -0.035, -0.285, 0.005, graphiteMid, 'armor');
+  mkCy(LA, 0.079, 0.079, 0.028, 0, -0.24, -0.04, matteBlack, undefined, undefined, undefined, 'leather');
+  mkCy(LA, 0.074, 0.074, 0.028, 0.008, -0.33, -0.075, matteBlack, undefined, undefined, undefined, 'leather');
+  // Full Tactical Glove (positioned at exact IK anchor 0.02, -0.54, -0.17)
+  addTacticalGloveHand(LA, 0.02, -0.54, -0.17, -1);
+  leftArm.add(mergeBucketedParts(LA, false));
   upperBody.add(leftArm);
 
   lod0Group.add(upperBody);
@@ -3110,127 +2598,108 @@ export function buildCharacter(s: CharacterLook): CharacterGroup {
   g.leftArm = leftArm;
   g.gun = gun;
 
-  // Articulated Hip -> Knee (shin) -> Ankle (foot) legs with anatomical quadriceps thigh & calf muscles
+  // =========================================================================
+  // 5. ATHLETIC LEGS: BDU CARGO PANTS + DROP-LEG HOLSTER + KNEE PADS + LUGGED COMBAT BOOTS
+  // =========================================================================
   const shins: THREE.Group[] = [];
   const feet: THREE.Group[] = [];
-  g.legs = [-0.155, 0.155].map((x, legIdx) => {
+  g.legs = [-0.158, 0.158].map((x, legIdx) => {
     const lg = new THREE.Group();
     const thighParts: PartEntry[] = [];
-    const thighLeaves: [THREE.BufferGeometry, number][] = [];
     const thighLathe = new THREE.LatheGeometry(
       [
-        new THREE.Vector2(0.106, -0.46),
-        new THREE.Vector2(0.126, -0.30),
-        new THREE.Vector2(0.150, -0.14),
-        new THREE.Vector2(0.156, 0.0),
+        new THREE.Vector2(0.112, -0.46),
+        new THREE.Vector2(0.134, -0.30),
+        new THREE.Vector2(0.158, -0.14),
+        new THREE.Vector2(0.162, 0.0),
       ],
-      14,
+      16,
     );
     thighLathe.computeVertexNormals();
-    addPart(thighParts, thighLathe, 0, 0, 0, s.p, undefined, undefined, undefined, suitBucket);
-    // Anatomical quadriceps front curve + glute/hip cap for muscular human thigh (coxa)
-    mkSp(thighParts, 0.118, 0, -0.21, -0.042, dk(s.p, 0.96), 0.96, 1.55, 0.82, suitBucket);
-    mkSp(thighParts, 0.132, 0, -0.02, 0.032, dk(s.p, 0.94), 1.06, 0.92, 0.98, suitBucket);
-    if (s.nanoSpy) {
-      mkBo(thighParts, 0.17, 0.26, 0.14, legIdx ? 0.04 : -0.04, -0.24, -0.06, 0x262e3d, 'armor');
-      mkBo(thighParts, 0.04, 0.34, 0.18, legIdx ? 0.12 : -0.12, -0.22, 0, 0x4b607f, 'armor');
-    }
-    if (s.utilityUniform || s.usArmy) {
-      mkBo(thighParts, 0.08, 0.16, 0.16, legIdx ? 0.11 : -0.11, -0.26, 0, dk(s.p, 0.88), 'cloth');
-      if (s.usArmy && legIdx === 1) {
-        // Drop-leg tactical sidearm holster on right thigh
-        mkBo(thighParts, 0.09, 0.18, 0.13, 0.135, -0.22, -0.02, s.usArmy === 'delta' ? 0x16191d : 0x5c4f38, 'armor');
-      }
-    }
-    if (s.camo) {
-      for (let i = 0; i < 6; i++) {
-        const a = rnd(0, 6.28);
-        const y = rnd(-0.42, -0.04);
-        mkSp(thighParts, rnd(0.03, 0.05), Math.cos(a) * 0.135, y, Math.sin(a) * 0.135, s.camo[i % s.camo.length], undefined, undefined, undefined, 'cloth');
-      }
-    }
-    if (s.ghillieCloak || s.ghillieLeaves) {
-      const thighLeafCount = s.ghillieFull ? 16 : 8;
-      for (let i = 0; i < thighLeafCount; i++) {
-        const a = (i / thighLeafCount) * Math.PI * 2 + rnd(-0.2, 0.2);
-        addLeafTuft(
-          thighLeaves,
-          Math.cos(a) * 0.15,
-          rnd(-0.44, -0.03),
-          Math.sin(a) * 0.15,
-          rnd(0.20, 0.30),
-          rnd(-0.45, 0.45),
-          a,
-          0,
-          leafPalette[i % leafPalette.length],
-        );
-      }
-    }
-    lg.position.set(x, 0.9, 0);
-    lg.add(mergeBucketedParts(thighParts, Boolean(s.metallic)));
-    const tlMesh = buildLeafCardsMesh(thighLeaves);
-    if (tlMesh) lg.add(tlMesh);
+    addPart(thighParts, thighLathe, 0, 0, 0, graphiteDark, undefined, undefined, undefined, 'cloth');
+    // Athletic quadriceps & glute volume
+    mkSp(thighParts, 0.124, 0, -0.21, -0.044, carbonBlack, 0.98, 1.54, 0.84, 'cloth');
+    mkSp(thighParts, 0.136, 0, -0.02, 0.032, carbonBlack, 1.06, 0.92, 0.98, 'cloth');
 
+    // BDU Cargo Pockets on both outer thighs
+    const outX = legIdx === 1 ? 0.128 : -0.128;
+    mkBo(thighParts, 0.068, 0.185, 0.155, outX, -0.24, -0.005, carbonBlack, 'cloth');
+    mkBo(thighParts, 0.074, 0.032, 0.162, outX, -0.155, -0.005, matteBlack, 'cloth');
+
+    if (legIdx === 1) {
+      // Right Thigh: Drop-Leg Tactical Sidearm Holster + Dual Horizontal Leg Straps
+      mkCy(thighParts, 0.145, 0.142, 0.032, 0, -0.18, 0, matteBlack, 1.02, 1.0, 1.02, 'leather');
+      mkCy(thighParts, 0.134, 0.131, 0.032, 0, -0.29, 0, matteBlack, 1.02, 1.0, 1.02, 'leather');
+      mkBo(thighParts, 0.088, 0.21, 0.132, 0.158, -0.235, -0.015, matteBlack, 'armor'); // Kydex holster shell
+      mkBo(thighParts, 0.062, 0.075, 0.095, 0.168, -0.145, 0.02, graphiteLight, 'armor'); // Holstered sidearm grip
+    } else {
+      // Left Thigh: Tactical Sub-Load Mag/Utility Panel + Dual Horizontal Leg Straps
+      mkCy(thighParts, 0.145, 0.142, 0.032, 0, -0.18, 0, matteBlack, 1.02, 1.0, 1.02, 'leather');
+      mkCy(thighParts, 0.134, 0.131, 0.032, 0, -0.29, 0, matteBlack, 1.02, 1.0, 1.02, 'leather');
+      mkBo(thighParts, 0.072, 0.155, 0.138, -0.154, -0.235, -0.01, matteBlack, 'cloth');
+      mkBo(thighParts, 0.078, 0.028, 0.144, -0.154, -0.165, -0.01, graphiteMid, 'leather');
+    }
+
+    lg.position.set(x, 0.9, 0);
+    lg.add(mergeBucketedParts(thighParts, false));
+
+    // Articulated Shin & Hard-Shell Tactical Knee Pad (Joelheira)
     const sg = new THREE.Group();
     sg.position.set(0, -0.46, 0);
     const shinParts: PartEntry[] = [];
-    const shinLeaves: [THREE.BufferGeometry, number][] = [];
     const calfLathe = new THREE.LatheGeometry(
       [
-        new THREE.Vector2(0.086, -0.34),
-        new THREE.Vector2(0.114, -0.22),
-        new THREE.Vector2(0.122, -0.12),
-        new THREE.Vector2(0.108, 0.0),
+        new THREE.Vector2(0.088, -0.34),
+        new THREE.Vector2(0.118, -0.22),
+        new THREE.Vector2(0.128, -0.12),
+        new THREE.Vector2(0.114, 0.0),
       ],
-      14,
+      16,
     );
     calfLathe.computeVertexNormals();
-    addPart(shinParts, calfLathe, 0, 0, 0, s.p, undefined, undefined, undefined, suitBucket);
-    const kneePadCol = s.nanoSpy ? 0x3b4d6b : s.usArmy === 'marine' ? 0x7c6a4a : s.usArmy === 'ranger' ? 0x5c503a : 0x21262c;
-    mkSp(shinParts, 0.114, 0, 0, -0.068, kneePadCol, 0.95, 0.92, 0.85, 'armor');
-    mkBo(shinParts, 0.2, 0.095, 0.18, 0, -0.04, -0.075, s.nanoSpy ? 0x222936 : dk(s.p), 'armor');
-    mkCy(shinParts, 0.112, 0.112, 0.06, 0, -0.25, 0, s.nanoSpy ? 0x4b607f : dk(s.p, 0.7), undefined, undefined, undefined, 'leather');
-    if (s.armor || s.usArmy) mkSp(shinParts, 0.145, 0, 0, -0.085, kneePadCol, 1, 1, 0.6, 'armor');
-    if (s.camo) {
-      for (let i = 0; i < 4; i++) {
-        const a = rnd(0, 6.28);
-        mkSp(shinParts, rnd(0.028, 0.045), Math.cos(a) * 0.1, rnd(-0.28, -0.04), Math.sin(a) * 0.1, s.camo[i % s.camo.length], undefined, undefined, undefined, 'cloth');
-      }
-    }
-    if (s.ghillieCloak || s.ghillieLeaves) {
-      const shinLeafCount = s.ghillieFull ? 14 : 7;
-      for (let i = 0; i < shinLeafCount; i++) {
-        const a = (i / shinLeafCount) * Math.PI * 2 + rnd(-0.2, 0.2);
-        addLeafTuft(
-          shinLeaves,
-          Math.cos(a) * 0.12,
-          rnd(-0.30, -0.02),
-          Math.sin(a) * 0.12,
-          rnd(0.19, 0.28),
-          rnd(-0.45, 0.45),
-          a,
-          0,
-          leafPalette[i % leafPalette.length],
-        );
-      }
-    }
-    sg.add(mergeBucketedParts(shinParts, Boolean(s.metallic)));
-    const slMesh = buildLeafCardsMesh(shinLeaves);
-    if (slMesh) sg.add(slMesh);
+    addPart(shinParts, calfLathe, 0, 0, 0, graphiteDark, undefined, undefined, undefined, 'cloth');
 
-    // Ankle-pivoted contoured tactical combat boot (world sole at y = 0)
+    // Molded Hard-Shell Tactical Knee Pad (Joelheira) + Ballistic Shield + Upper/Lower Straps
+    mkSp(shinParts, 0.118, 0, 0.0, -0.072, matteBlack, 0.96, 1.02, 0.72, 'armor'); // Outer hard cap
+    mkBo(shinParts, 0.135, 0.145, 0.048, 0, -0.005, -0.118, graphiteMid, 'armor'); // Impact shield face
+    // 4 matte brass/steel rivets on knee cap
+    for (const [rx, ry] of [[-0.048, 0.048], [0.048, 0.048], [-0.048, -0.056], [0.048, -0.056]]) {
+      mkSp(shinParts, 0.011, rx, ry, -0.144, gunmetalTrim, undefined, undefined, undefined, 'armor');
+    }
+    mkCy(shinParts, 0.118, 0.118, 0.034, 0, 0.042, 0.005, matteBlack, 1.04, 1.0, 1.05, 'leather'); // Upper knee strap
+    mkCy(shinParts, 0.122, 0.122, 0.034, 0, -0.058, 0.005, matteBlack, 1.04, 1.0, 1.05, 'leather'); // Lower knee strap
+    // Bloused trouser cuff tucked over high-ankle combat boot collar
+    mkCy(shinParts, 0.122, 0.108, 0.075, 0, -0.245, 0, carbonBlack, undefined, undefined, undefined, 'cloth');
+    mkCy(shinParts, 0.112, 0.112, 0.032, 0, -0.288, 0, matteBlack, undefined, undefined, undefined, 'leather');
+
+    sg.add(mergeBucketedParts(shinParts, false));
+
+    // Ankle-Pivoted Tactical Combat Boot with Marked Deep-Lugged Treaded Sole (bottom flush at world y = 0.000)
+    // World offset: hip 0.90 + shin -0.46 + foot -0.32 = 0.120 -> sole lugs extend cleanly down to -0.120!
     const fg = new THREE.Group();
     const ft: PartEntry[] = [];
-    const bootCol = s.boot || 0x242424;
-    const bootMatBucket: PbrBucket = s.metallic ? 'armor' : 'leather';
-    mkCy(ft, 0.092, 0.102, 0.1, 0, -0.02, 0, bootCol, undefined, undefined, undefined, bootMatBucket);
-    mkBo(ft, 0.19, 0.1, 0.33, 0, -0.045, -0.05, bootCol, bootMatBucket);
-    mkSp(ft, 0.098, 0, -0.056, -0.185, s.utilityUniform ? dk(bootCol, 0.85) : 0x17191d, 0.96, 0.72, 1.08, 'armor');
-    mkBo(ft, 0.18, 0.088, 0.1, 0, -0.05, 0.088, dk(bootCol, 0.75), bootMatBucket);
-    mkBo(ft, 0.11, 0.028, 0.14, 0, 0.015, -0.09, s.utilityUniform ? 0x3f2918 : 0x111111, 'leather');
-    mkBo(ft, 0.21, 0.038, 0.38, 0, -0.101, -0.05, s.utilityUniform ? 0x3b2618 : 0x101215, 'leather');
+    // High-ankle padded leather boot collar & tongue
+    mkCy(ft, 0.096, 0.106, 0.135, 0, 0.005, 0, matteBlack, 1.02, 1.0, 1.04, 'leather');
+    mkBo(ft, 0.105, 0.115, 0.045, 0, -0.005, -0.095, carbonBlack, 'cloth'); // Padded boot tongue
+    // 4× horizontal tactical speed-laces across vamp & ankle
+    for (let li = 0; li < 4; li++) {
+      mkBo(ft, 0.118, 0.013, 0.028, 0, 0.035 - li * 0.026, -0.106 - li * 0.014, graphiteMid, 'leather');
+    }
+    // Contoured leather vamp, reinforced heel counter & armored toe box
+    mkBo(ft, 0.194, 0.092, 0.325, 0, -0.042, -0.052, matteBlack, 'leather');
+    mkSp(ft, 0.102, 0, -0.052, -0.192, carbonBlack, 0.96, 0.70, 1.12, 'armor'); // Armored toe bumper
+    mkBo(ft, 0.188, 0.095, 0.112, 0, -0.044, 0.088, carbonBlack, 'armor'); // Reinforced heel cup
+    // Midsole welt
+    mkBo(ft, 0.214, 0.026, 0.392, 0, -0.091, -0.052, graphiteDark, 'leather');
+    // Marked Combat Treaded Outsole (Solado Marcado): distinct rear heel block + arch bridge + 5 deep forefoot lugs!
+    mkBo(ft, 0.218, 0.026, 0.112, 0, -0.107, 0.088, matteBlack, 'leather'); // Heavy heel block (bottom at -0.120)
+    mkBo(ft, 0.175, 0.014, 0.072, 0, -0.100, -0.005, matteBlack, 'leather'); // Sculpted arch recess
+    for (const lz of [-0.068, -0.108, -0.148, -0.188, -0.228]) {
+      mkBo(ft, 0.218, 0.024, 0.026, 0, -0.108, lz, matteBlack, 'leather'); // Deep rubber tread lugs (bottom at -0.120)
+    }
+
     fg.position.set(0, -0.32, 0);
-    fg.add(mergeBucketedParts(ft, Boolean(s.metallic)));
+    fg.add(mergeBucketedParts(ft, false));
     sg.add(fg);
     feet.push(fg);
 
@@ -3242,35 +2711,42 @@ export function buildCharacter(s: CharacterLook): CharacterGroup {
   g.shins = shins;
   g.feet = feet;
 
-  // Build smooth anatomical LOD1 & LOD2 silhouettes (zero BoxGeometry bricks — contoured humanoids even at 120m+)
+  // Enforce castShadow & receiveShadow across EVERY mesh part of the operator & rifle!
+  const allowCast = !s.disableShadowCast;
+  lod0Group.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (obj === shadowDisc || obj.name === 'contactShadowDisc') return;
+    const mat = obj.material as THREE.MeshBasicMaterial | undefined;
+    if (mat && mat.blending === THREE.AdditiveBlending) return;
+    obj.castShadow = allowCast;
+    obj.receiveShadow = true;
+  });
+
+  // =========================================================================
+  // 6. SMOOTH TACTICAL LOD1 & LOD2 SILHOUETTES (Distant Optimization)
+  // =========================================================================
   const proxyMat = getLodProxyMat();
   const l1Parts: [THREE.BufferGeometry, number][] = [];
-  const l1TorsoCol = s.nanoSpy ? 0x1e2430 : s.t;
-  const l1HeadCol = s.faceplate || s.webPattern || s.nanoSpy ? s.t : s.s;
-  const l1HairCol = s.h || dk(l1TorsoCol, 0.7);
-  // Contoured upper/lower torso + shoulders + neck
-  addPart(l1Parts, new THREE.CylinderGeometry(0.27, 0.20, 0.44, 10), 0, 1.38, 0, l1TorsoCol, 1.04, 1.0, 0.72);
-  addPart(l1Parts, new THREE.CylinderGeometry(0.20, 0.23, 0.30, 10), 0, 1.04, 0, l1TorsoCol, 1.0, 1.0, 0.74);
-  addPart(l1Parts, new THREE.CylinderGeometry(0.085, 0.095, 0.14, 8), 0, 1.65, 0, l1HeadCol);
-  addPart(l1Parts, new THREE.SphereGeometry(0.18, 10, 8), 0, 1.84, 0, l1HeadCol, 0.94, 1.12, 0.98);
-  if (!s.faceplate && !s.webPattern && !s.nanoSpy) {
-    addPart(l1Parts, new THREE.SphereGeometry(0.19, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.58), 0, 1.87, 0.01, l1HairCol, 1.0, 1.08, 1.04);
-  }
-  // Rounded capsule shoulders & arms
-  addPart(l1Parts, new THREE.CapsuleGeometry(0.068, 0.42, 4, 8), -0.32, 1.30, -0.06, s.t);
-  addPart(l1Parts, new THREE.CapsuleGeometry(0.068, 0.42, 4, 8), 0.32, 1.30, -0.10, s.t);
+  addPart(l1Parts, new THREE.CylinderGeometry(0.29, 0.21, 0.45, 10), 0, 1.38, 0, carbonBlack, 1.05, 1.0, 0.74);
+  addPart(l1Parts, new THREE.CylinderGeometry(0.21, 0.24, 0.30, 10), 0, 1.04, 0, graphiteDark, 1.0, 1.0, 0.74);
+  addPart(l1Parts, new THREE.CylinderGeometry(0.088, 0.098, 0.14, 8), 0, 1.65, 0, balaclavaBlack);
+  addPart(l1Parts, new THREE.SphereGeometry(0.185, 10, 8), 0, 1.85, 0, balaclavaBlack, 0.94, 1.12, 0.98);
+  addPart(l1Parts, new THREE.SphereGeometry(0.225, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.58), 0, 1.91, 0.01, carbonBlack, 1.02, 1.06, 1.06);
+  addPart(l1Parts, new THREE.BoxGeometry(0.24, 0.075, 0.06), 0, 1.89, -0.18, visorLensTint);
+  addPart(l1Parts, new THREE.CapsuleGeometry(0.072, 0.42, 4, 8), -0.33, 1.30, -0.06, graphiteDark);
+  addPart(l1Parts, new THREE.CapsuleGeometry(0.072, 0.42, 4, 8), 0.33, 1.30, -0.10, graphiteDark);
   const lod1Body = new THREE.Mesh(mergeColorPartsRaw(l1Parts), proxyMat);
-  lod1Body.castShadow = false;
+  lod1Body.castShadow = allowCast;
   lod1Body.receiveShadow = true;
   lod1Group.add(lod1Body);
 
   const legGeo = getLodSimpleLegGeo();
-  const legColor = s.p;
-  const lod1LegMat = new THREE.MeshStandardMaterial({ color: legColor, roughness: 0.82, metalness: 0.08 });
-  const lod1Legs: THREE.Mesh[] = [-0.145, 0.145].map((lx) => {
+  const lod1LegMat = new THREE.MeshStandardMaterial({ color: graphiteDark, roughness: 0.82, metalness: 0.06 });
+  const lod1Legs: THREE.Mesh[] = [-0.148, 0.148].map((lx) => {
     const lm = new THREE.Mesh(legGeo, lod1LegMat);
     lm.position.set(lx, 0.88, 0);
-    lm.castShadow = false;
+    lm.castShadow = allowCast;
+    lm.receiveShadow = true;
     lod1Group.add(lm);
     return lm;
   });
@@ -3278,49 +2754,49 @@ export function buildCharacter(s: CharacterLook): CharacterGroup {
 
   const lod1Gun = new THREE.Mesh(getLodSimpleGunGeo(), proxyMat);
   lod1Gun.position.set(0.24, 1.2, -0.22);
-  lod1Gun.castShadow = false;
+  lod1Gun.castShadow = allowCast;
+  lod1Gun.receiveShadow = true;
   lod1Group.add(lod1Gun);
   g.lod1Gun = lod1Gun;
 
-  // LOD2 lightweight sculpted humanoid silhouette (zero boxes — smooth capsules & sphere for distant 150m+ targets)
   const l2Parts: [THREE.BufferGeometry, number][] = [
-    [new THREE.CapsuleGeometry(0.11, 0.62, 4, 6).translate(-0.13, 0.44, 0), s.p],
-    [new THREE.CapsuleGeometry(0.11, 0.62, 4, 6).translate(0.13, 0.44, 0), s.p],
-    [new THREE.CylinderGeometry(0.26, 0.20, 0.72, 8).scale(1.0, 1.0, 0.72).translate(0, 1.24, 0), l1TorsoCol],
-    [new THREE.CapsuleGeometry(0.06, 0.42, 3, 6).translate(-0.30, 1.28, 0), l1TorsoCol],
-    [new THREE.CapsuleGeometry(0.06, 0.42, 3, 6).translate(0.30, 1.28, 0), l1TorsoCol],
-    [new THREE.SphereGeometry(0.175, 8, 6).scale(0.95, 1.12, 1.0).translate(0, 1.82, 0), l1HeadCol],
+    [new THREE.CapsuleGeometry(0.11, 0.62, 4, 6).translate(-0.13, 0.44, 0), graphiteDark],
+    [new THREE.CapsuleGeometry(0.11, 0.62, 4, 6).translate(0.13, 0.44, 0), graphiteDark],
+    [new THREE.CylinderGeometry(0.27, 0.20, 0.72, 8).scale(1.0, 1.0, 0.74).translate(0, 1.24, 0), carbonBlack],
+    [new THREE.CapsuleGeometry(0.065, 0.42, 3, 6).translate(-0.31, 1.28, 0), graphiteDark],
+    [new THREE.CapsuleGeometry(0.065, 0.42, 3, 6).translate(0.31, 1.28, 0), graphiteDark],
+    [new THREE.SphereGeometry(0.19, 8, 6).scale(0.98, 1.12, 1.02).translate(0, 1.85, 0), carbonBlack],
   ];
   const lod2Mesh = new THREE.Mesh(mergeColorPartsRaw(l2Parts), proxyMat);
   lod2Mesh.castShadow = false;
-  lod2Mesh.receiveShadow = false;
+  lod2Mesh.receiveShadow = true;
   lod2Group.add(lod2Mesh);
 
   if (s.hulkScale) {
     g.scale.set(s.hulkScale, 1 + (s.hulkScale - 1) * 0.65, s.hulkScale);
   }
 
-  const effectiveGlbUrl = s.glbModel || '/models/heroes/piloto_combate.glb?v=human2026';
-  {
+  // Only replace the procedural BOPE/SWAT operator if the player explicitly imported a custom GLB model
+  if (s.glbModel?.startsWith('custom-glb://')) {
     const hideProcedural = [upperBody, ...g.legs];
     for (const part of hideProcedural) {
       if (part !== gun) part.visible = false;
     }
     const attachOptions = {
       labelText: s.playerNick || s.n,
-      labelSub: s.playerNick ? `${s.n} · ${s.subtitle || 'Operador Humano 3D'}` : s.subtitle || 'Operador Humano 3D',
+      labelSub: s.playerNick ? `${s.n} · ${s.subtitle || 'Operador Tático 3D'}` : s.subtitle || 'Operador Tático 3D',
       accentHex: s.accentHex || '#38bdf8',
       verified: Boolean(s.verified),
       customHeroStyle: s.customHeroStyle,
       tint: s.glbTint,
       modularOutfit: s.modularOutfit,
-      castShadow: !s.disableShadowCast,
+      castShadow: allowCast,
     };
-    const cachedGlb = getCachedHeroGlb(effectiveGlbUrl);
+    const cachedGlb = getCachedHeroGlb(s.glbModel);
     if (cachedGlb) {
       g.glbController = attachGlbHeroController(cachedGlb, lod0Group, gun, hideProcedural, attachOptions);
     } else {
-      void preloadHeroGlb(effectiveGlbUrl)
+      void preloadHeroGlb(s.glbModel)
         .then((gltf) => {
           if (g.glbDisposed) return;
           g.glbController = attachGlbHeroController(gltf, lod0Group, gun, hideProcedural, attachOptions);

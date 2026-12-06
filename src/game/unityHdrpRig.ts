@@ -138,47 +138,55 @@ function buildFloatHdrEquirectTexture(width: number, height: number): THREE.Data
       let b: number;
 
       if (dy >= 0) {
-        const t1 = smoothstep(0.0, 0.24, dy);
-        const t2 = smoothstep(0.18, 0.86, dy);
-        const hr = 1.32 + (0.62 - 1.32) * t1;
-        const hg = 1.28 + (0.80 - 1.28) * t1;
-        const hb = 1.18 + (1.12 - 1.18) * t1;
-        const haze = Math.exp(-dy * 8.5);
-        r = hr + (0.24 - hr) * t2 + 0.18 * haze;
-        g = hg + (0.48 - hg) * t2 + 0.17 * haze;
-        b = hb + (0.96 - hb) * t2 + 0.15 * haze;
+        const t1 = smoothstep(0.0, 0.22, dy);
+        const t2 = smoothstep(0.16, 0.84, dy);
+        const hr = 1.48 + (0.64 - 1.48) * t1;
+        const hg = 1.38 + (0.84 - 1.38) * t1;
+        const hb = 1.24 + (1.22 - 1.24) * t1;
+        const haze = Math.exp(-dy * 7.2);
+        // Subtle procedural cumulus cloud-band radiance so glass, water & chrome reflect organic sky structure
+        const cloudWave =
+          Math.sin(theta * 3.0 + dy * 5.2) * 0.5 +
+          Math.sin(theta * 7.0 - dy * 9.0 + 1.3) * 0.3 +
+          Math.cos(theta * 11.0 + dy * 4.0) * 0.2;
+        const cloudBand = smoothstep(0.08, 0.28, dy) * (1.0 - smoothstep(0.55, 0.88, dy)) * smoothstep(0.18, 0.78, cloudWave * 0.5 + 0.5);
+        r = hr + (0.18 - hr) * t2 + 0.24 * haze + cloudBand * 0.48;
+        g = hg + (0.44 - hg) * t2 + 0.21 * haze + cloudBand * 0.46;
+        b = hb + (1.04 - hb) * t2 + 0.18 * haze + cloudBand * 0.44;
       } else {
-        const tg = smoothstep(0.0, -0.58, dy);
-        r = 0.46 + (0.20 - 0.46) * tg;
-        g = 0.43 + (0.22 - 0.43) * tg;
-        b = 0.35 + (0.16 - 0.35) * tg;
+        const tg = smoothstep(0.0, -0.55, dy);
+        // Warm sunlit terrain bounce near horizon transitioning to deeper grounded earth shade
+        r = 0.54 + (0.22 - 0.54) * tg;
+        g = 0.49 + (0.24 - 0.49) * tg;
+        b = 0.39 + (0.18 - 0.39) * tg;
       }
 
-      // True linear HDR Solar Disc & Mie Corona (radiance > 11.0 preserved in Float32 without 8-bit clipping)
+      // True linear HDR Solar Disc & Mie Corona (radiance > 15.0 preserved in Float32 for crisp UE5 specular glints)
       const sunDot = Math.max(0, dx * sx + dy * sy + dz * sz);
       if (sunDot > 0.01) {
-        const corona = Math.pow(sunDot, 18) * 1.65;
-        const disc = Math.pow(sunDot, 220) * 12.0;
-        r += 1.0 * corona + 1.0 * disc;
-        g += 0.91 * corona + 0.97 * disc;
-        b += 0.74 * corona + 0.88 * disc;
+        const mieScatter = Math.pow(sunDot, 5) * 0.42;
+        const corona = Math.pow(sunDot, 22) * 2.15;
+        const disc = Math.pow(sunDot, 260) * 16.5;
+        r += 1.0 * mieScatter + 1.0 * corona + 1.0 * disc;
+        g += 0.84 * mieScatter + 0.90 * corona + 0.96 * disc;
+        b += 0.62 * mieScatter + 0.70 * corona + 0.84 * disc;
       }
 
-      // Cool sky-rim atmospheric bounce & subtle studio key highlights for metallic weapon bevels
+      // Cool sky-rim atmospheric bounce & studio key highlights for metallic weapon bevels & vehicle bodywork
       const rimDot = Math.max(0, dx * rx + dy * ry + dz * rz);
       if (rimDot > 0.01) {
-        const rimPow = Math.pow(rimDot, 7) * 0.82;
-        r += 0.50 * rimPow;
-        g += 0.82 * rimPow;
-        b += 1.32 * rimPow;
+        const rimPow = Math.pow(rimDot, 7) * 0.94;
+        r += 0.52 * rimPow;
+        g += 0.86 * rimPow;
+        b += 1.42 * rimPow;
       }
 
       // Overhead soft key band for clearcoat & metallic edge separation
-      if (dy > 0.72) {
-        const topKey = smoothstep(0.72, 0.96, dy) * 0.52;
-        r += 1.35 * topKey;
-        g += 1.48 * topKey;
-        b += 1.72 * topKey;
+      if (dy > 0.70) {
+        const topKey = smoothstep(0.70, 0.96, dy) * 0.58;
+        r += 1.38 * topKey;
+        g += 1.52 * topKey;
+        b += 1.80 * topKey;
       }
 
       const idx = (y * width + x) * 4;
@@ -200,7 +208,7 @@ function buildFloatHdrEquirectTexture(width: number, height: number): THREE.Data
 }
 
 /**
- * Unity 6 (HDRP 17 / URP 17) Adaptive Probe Volume (APV) + Physically-Based Sky Reflection Probe (PMREM)
+ * UE5 Lumen / HDRP Physically-Based Sky Reflection Probe (PMREM)
  * Uses OES_texture_float (32-bit HDR DataTexture) when supported by the GPU for banding-free PBR reflections,
  * falling back seamlessly to procedural HDR scene baking on legacy GPUs — zero per-frame mobile cost.
  */
@@ -214,7 +222,7 @@ export function buildUnityHdrpReflectionEnv(
   // Fast path: True Float32 HDR Equirectangular LUT powered by OES_texture_float + OES_texture_float_linear
   if (floatSupport?.oesTextureFloat && floatSupport?.oesTextureFloatLinear) {
     try {
-      const floatEquirect = buildFloatHdrEquirectTexture(128, 64);
+      const floatEquirect = buildFloatHdrEquirectTexture(256, 128);
       const envRT = pmrem.fromEquirectangular(floatEquirect);
       floatEquirect.dispose();
       pmrem.dispose();

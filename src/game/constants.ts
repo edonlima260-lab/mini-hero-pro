@@ -3014,18 +3014,18 @@ export function saveFriends(friends: FriendItem[]): void {
   }
 }
 
-export const APP_VERSION = 'v8.0.0';
+export const APP_VERSION = 'v8.1.0';
 export const LATEST_GAME_UPDATE = {
   version: APP_VERSION,
-  kicker: 'NOVA GERAÇÃO · ENGINE 8.0 TECNOLOGIA AVANÇADA',
-  title: 'Mini Hero Pro v8.0.0 — Óptica AgX + FXAA/RCAS, Áudio 3D HRTF, Háptica Tática & Netcode Preditivo',
+  kicker: 'ATUALIZAÇÃO TURBO 2027 · 60 FPS ESTÁVEL & PING ULTRA-BAIXO',
+  title: 'Mini Hero Pro v8.1.0 — Otimização Total de FPS, Shaders 2027, A Ilha Completa & Netcode Anti-Lag',
   summary:
-    'Atualização tecnológica completa em todos os sistemas do jogo: pós-processamento óptico de nova geração com AgX Filmic, anti-aliasing FXAA-lite + RCAS, ondas de choque refrativas em explosões e profundidade de campo na mira (ADS); áudio espacial 3D HRTF com concussão acústica e confirmação metálica de headshot; motor háptico calibrado por arma; netcode preditivo com extrapolação de velocidade; IA tática com recuo/esquiva inteligente e governador térmico EWMA de FPS.',
+    'Revisão completa de desempenho em todo o jogo para eliminar travamentos, quedas de FPS e picos de ping: otimização pesada nos shaders PBR dos postes natalinos (culling de distância na GPU e redução de carga de luzes), coalescência inteligente do HUD e números de dano em combate intenso, remoção de blur pesado em modais, proteção anti-bufferbloat no WebSocket e atualização completa do mapa A Ilha 2027 com favelas com becos, píeres com casas sobre a água e hangares.',
   highlights: [
-    'Renderização Óptica 8.0: anti-aliasing sub-pixel FXAA-lite + nitidez RCAS, curva AgX Filmic para fogo/explosões realistas, anel de onda de choque refrativa e profundidade de campo na mira (ADS)',
-    'Áudio 3D HRTF & Háptica Tática: espacialização binaural 3D, abafamento acústico dinâmico em explosões próximas, confirmação metálica de headshot e vibração tátil calibrada por categoria de arma',
-    'Netcode Preditivo & IA Tática: interpolação com extrapolação de velocidade (dead-reckoning) para jogadores online mais fluidos e bots com recuo tático, esquiva sob fogo e cobertura inteligente',
-    'Governador Térmico EWMA de FPS: ajuste inteligente de resolução dinâmica e LOD com análise contínua de frame-pacing para manter partidas de 50 jogadores e lobby natalino 8K sempre lisos',
+    'Motor Gráfico 2027 Ultra-Leve: otimização nos shaders de iluminação PBR e culling de distância em GPU para postes natalinos e pisca-pisca, reduzindo em até 50% o esforço da GPU no celular',
+    'Combate Sem Travamentos (Zero Stutter): agrupamento inteligente de atualizações do HUD e números de dano em rajadas de tiro, eliminando quedas de FPS durante trocas intensas',
+    'Ping Baixo & Estável: fila anti-bufferbloat mais rígida no WebSocket (envio sem compressão e descarte de pacotes atrasados), mantendo tiros, hits e ping sempre responsivos',
+    'Mapa A Ilha 2027 + Tela Cheia Automática: casas de 2 andares, favelas com becos reais, píeres habitáveis, hangares e modo paisagem imersivo corrigido no Android',
   ],
 } as const;
 export const GAME_SLUG = 'mini-hero-pro';

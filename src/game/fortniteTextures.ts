@@ -447,3 +447,266 @@ export function packFortniteCanvasRgba(id: FortniteTextureId, size: number): Uin
   }
   return out;
 }
+
+export interface ProceduralPbrMapSet {
+  normalMap: THREE.DataTexture;
+  roughnessMap: THREE.DataTexture;
+  metalnessMap?: THREE.DataTexture;
+}
+
+const _archPbrCache = new Map<string, ProceduralPbrMapSet>();
+let _steelPbrCache: ProceduralPbrMapSet | null = null;
+
+function finalizeLinearPbrTex(
+  data: Uint8Array,
+  size: number,
+  maxAniso: number,
+  repeatX: number,
+  repeatY: number,
+  clampEdge = false,
+): THREE.DataTexture {
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.flipY = true;
+  if (clampEdge) {
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+  } else {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeatX, repeatY);
+  }
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = Math.min(isTouchDevice() ? 4 : 8, Math.max(1, maxAniso));
+  tex.userData.sharedFortniteTex = true;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function buildNormalBytesFromHeight(heightField: Float32Array, size: number, strength: number, tileWrap: boolean): Uint8Array {
+  const out = new Uint8Array(size * size * 4);
+  const sampleH = (x: number, y: number): number => {
+    const cx = tileWrap ? ((x % size) + size) % size : Math.max(0, Math.min(size - 1, x));
+    const cy = tileWrap ? ((y % size) + size) % size : Math.max(0, Math.min(size - 1, y));
+    return heightField[cy * size + cx];
+  };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const tl = sampleH(x - 1, y - 1);
+      const t = sampleH(x, y - 1);
+      const tr = sampleH(x + 1, y - 1);
+      const l = sampleH(x - 1, y);
+      const r = sampleH(x + 1, y);
+      const bl = sampleH(x - 1, y + 1);
+      const b = sampleH(x, y + 1);
+      const br = sampleH(x + 1, y + 1);
+
+      const dX = (tr + 2 * r + br - (tl + 2 * l + bl)) * strength;
+      const dY = (bl + 2 * b + br - (tl + 2 * t + tr)) * strength;
+      let nx = -dX;
+      let ny = dY;
+      let nz = 1.0;
+      const invLen = 1 / Math.hypot(nx, ny, nz);
+      nx *= invLen;
+      ny *= invLen;
+      nz *= invLen;
+
+      const o = (y * size + x) * 4;
+      out[o] = Math.min(255, Math.max(0, Math.round((nx * 0.5 + 0.5) * 255)));
+      out[o + 1] = Math.min(255, Math.max(0, Math.round((ny * 0.5 + 0.5) * 255)));
+      out[o + 2] = Math.min(255, Math.max(0, Math.round((nz * 0.5 + 0.5) * 255)));
+      out[o + 3] = 255;
+    }
+  }
+  return out;
+}
+
+/**
+ * Generates and caches GPU-ready procedural PBR normalMap, roughnessMap (and metalnessMap for glass/frames)
+ * aligned pixel-for-pixel with the architectural albedo CanvasTexture — zero extra runtime cost per frame.
+ */
+export function getArchitecturalPbrMaps(
+  id: FortniteTextureId,
+  maxAniso = 4,
+  repeatX = 1,
+  repeatY = 1,
+): ProceduralPbrMapSet {
+  const key = `${id}:${repeatX}:${repeatY}`;
+  const cached = _archPbrCache.get(key);
+  if (cached) return cached;
+
+  const srcCanvas = getFortniteCanvas(id);
+  const srcCtx = srcCanvas.getContext('2d')!;
+  const srcData = srcCtx.getImageData(0, 0, N, N).data;
+
+  const S = 256;
+  const heightField = new Float32Array(S * S);
+  const roughBytes = new Uint8Array(S * S * 4);
+  const needsMetal = id === 'window';
+  const metalBytes = needsMetal ? new Uint8Array(S * S * 4) : null;
+
+  for (let j = 0; j < S; j++) {
+    const sy = j * 2;
+    const v = j / S;
+    for (let i = 0; i < S; i++) {
+      const sx = i * 2;
+      const u = i / S;
+      const so = (sy * N + sx) * 4;
+      const r = srcData[so] / 255;
+      const g = srcData[so + 1] / 255;
+      const b = srcData[so + 2] / 255;
+      const lum = r * 0.299 + g * 0.587 + b * 0.114;
+      const micro = (hash(i, j, 91) - 0.5) * 0.08;
+
+      let hVal = lum;
+      let roughVal = 0.78;
+      let metalVal = 0.02;
+
+      if (id === 'brick') {
+        // Distinguish recessed light mortar joints from raised baked clay bricks
+        const isMortar = b > r * 0.72 && lum > 0.62;
+        if (isMortar) {
+          hVal = 0.14 + micro * 0.4;
+          roughVal = 0.94;
+        } else {
+          hVal = 0.68 + lum * 0.30 + micro;
+          roughVal = 0.66 + (1.0 - lum) * 0.22 + micro * 0.5;
+        }
+      } else if (id === 'street') {
+        // Tire-polished asphalt wheel tracks + rough cracked aggregate + semi-gloss lane markings
+        const isCrack = lum < 0.19;
+        const isPaint = lum > 0.68 || (r > 0.72 && g > 0.58 && b < 0.35);
+        const trackL = Math.exp(-Math.pow((u - 0.27) * 7.5, 2));
+        const trackR = Math.exp(-Math.pow((u - 0.73) * 7.5, 2));
+        const tireWear = Math.min(1, trackL + trackR);
+        const dampPatch = fbm(u, v, 4, 4, 3, 211);
+        if (isCrack) {
+          hVal = 0.08;
+          roughVal = 0.94;
+        } else if (isPaint) {
+          hVal = 0.84 + micro * 0.3;
+          roughVal = 0.54 + micro * 0.4;
+        } else {
+          hVal = 0.42 + lum * 0.45 + micro * 1.4;
+          roughVal = 0.82 - tireWear * 0.28 - smoothstep(0.56, 0.82, dampPatch) * 0.18 + micro * 0.6;
+        }
+      } else if (id === 'siding') {
+        hVal = 0.25 + lum * 0.72 + micro * 0.6;
+        roughVal = 0.62 + (1.0 - lum) * 0.26 + micro * 0.4;
+      } else if (id === 'roof') {
+        hVal = 0.18 + lum * 0.80 + micro * 0.7;
+        roughVal = 0.56 + (1.0 - lum) * 0.28 + micro * 0.4;
+      } else if (id === 'window') {
+        const isGlass = b > r * 1.12 && b > 0.42;
+        if (isGlass) {
+          hVal = 0.24;
+          roughVal = 0.05;
+          metalVal = 0.12;
+        } else {
+          hVal = 0.86 + lum * 0.10;
+          roughVal = 0.66 + (1.0 - lum) * 0.16;
+          metalVal = 0.24;
+        }
+      } else if (id === 'bark') {
+        hVal = 0.15 + lum * 0.85 + micro * 0.9;
+        roughVal = 0.82 + (1.0 - lum) * 0.14;
+      }
+
+      heightField[j * S + i] = Math.max(0, Math.min(1, hVal));
+      const rb = Math.min(255, Math.max(0, Math.round(roughVal * 255)));
+      const o = (j * S + i) * 4;
+      roughBytes[o] = rb;
+      roughBytes[o + 1] = rb;
+      roughBytes[o + 2] = rb;
+      roughBytes[o + 3] = 255;
+
+      if (metalBytes) {
+        const mb = Math.min(255, Math.max(0, Math.round(metalVal * 255)));
+        metalBytes[o] = mb;
+        metalBytes[o + 1] = mb;
+        metalBytes[o + 2] = mb;
+        metalBytes[o + 3] = 255;
+      }
+    }
+  }
+
+  const strengthMap: Partial<Record<FortniteTextureId, number>> = {
+    brick: 3.4,
+    street: 2.5,
+    siding: 2.6,
+    roof: 3.2,
+    window: 2.2,
+    bark: 3.4,
+  };
+  const clampEdge = id === 'window' && repeatX === 1 && repeatY === 1;
+  const normalBytes = buildNormalBytesFromHeight(heightField, S, strengthMap[id] ?? 2.4, !clampEdge);
+
+  const result: ProceduralPbrMapSet = {
+    normalMap: finalizeLinearPbrTex(normalBytes, S, maxAniso, repeatX, repeatY, clampEdge),
+    roughnessMap: finalizeLinearPbrTex(roughBytes, S, maxAniso, repeatX, repeatY, clampEdge),
+    ...(metalBytes
+      ? { metalnessMap: finalizeLinearPbrTex(metalBytes, S, maxAniso, repeatX, repeatY, clampEdge) }
+      : {}),
+  };
+  _archPbrCache.set(key, result);
+  return result;
+}
+
+/**
+ * Generates and caches procedural brushed/corrugated industrial steel PBR maps
+ * (normalMap + roughnessMap + metalnessMap) for hangars, bridges, pier cranes & metal architecture.
+ */
+export function getBrushedSteelPbrMaps(maxAniso = 4): ProceduralPbrMapSet {
+  if (_steelPbrCache) return _steelPbrCache;
+
+  const S = 256;
+  const heightField = new Float32Array(S * S);
+  const roughBytes = new Uint8Array(S * S * 4);
+  const metalBytes = new Uint8Array(S * S * 4);
+
+  for (let j = 0; j < S; j++) {
+    const v = j / S;
+    const ribWave = Math.sin(v * Math.PI * 16) * 0.5 + 0.5;
+    const panelSeamY = j % 64 < 2 ? 1.0 : 0.0;
+    for (let i = 0; i < S; i++) {
+      const u = i / S;
+      const panelSeamX = i % 128 < 2 ? 1.0 : 0.0;
+      const seam = Math.max(panelSeamX, panelSeamY);
+      const brush = fbm(u, v, 3, 28, 3, 173);
+      const patina = fbm(u, v, 6, 6, 3, 199);
+
+      const hVal = seam > 0.5 ? 0.12 : 0.44 + ribWave * 0.34 + brush * 0.22;
+      const roughVal = seam > 0.5 ? 0.72 : 0.20 + (1.0 - brush) * 0.18 + smoothstep(0.62, 0.88, patina) * 0.24;
+      const metalVal = seam > 0.5 ? 0.45 : 0.96 - smoothstep(0.64, 0.90, patina) * 0.26;
+
+      heightField[j * S + i] = Math.max(0, Math.min(1, hVal));
+      const rb = Math.min(255, Math.max(0, Math.round(roughVal * 255)));
+      const mb = Math.min(255, Math.max(0, Math.round(metalVal * 255)));
+      const o = (j * S + i) * 4;
+      roughBytes[o] = rb;
+      roughBytes[o + 1] = rb;
+      roughBytes[o + 2] = rb;
+      roughBytes[o + 3] = 255;
+      metalBytes[o] = mb;
+      metalBytes[o + 1] = mb;
+      metalBytes[o + 2] = mb;
+      metalBytes[o + 3] = 255;
+    }
+  }
+
+  const normalBytes = buildNormalBytesFromHeight(heightField, S, 2.2, true);
+  _steelPbrCache = {
+    normalMap: finalizeLinearPbrTex(normalBytes, S, maxAniso, 1, 1, false),
+    roughnessMap: finalizeLinearPbrTex(roughBytes, S, maxAniso, 1, 1, false),
+    metalnessMap: finalizeLinearPbrTex(metalBytes, S, maxAniso, 1, 1, false),
+  };
+  return _steelPbrCache;
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+

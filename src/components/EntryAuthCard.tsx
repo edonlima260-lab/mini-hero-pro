@@ -77,7 +77,7 @@ export const EntryAuthCard: React.FC<EntryAuthCardProps> = ({
   if (authReady && user) {
     return (
       <div className="mt-1.5 w-full max-w-[265px] sm:max-w-[295px] mx-auto flex flex-col items-center gap-1.5">
-        <div className="w-full rounded-xl bg-slate-950/85 backdrop-blur-md border border-emerald-400/35 px-2.5 py-1.5 flex items-center justify-between gap-2 text-left shadow-xl">
+        <div className="w-full rounded-xl bg-slate-950/92 border border-emerald-400/35 px-2.5 py-1.5 flex items-center justify-between gap-2 text-left shadow-xl">
           <div className="flex items-center gap-2 min-w-0">
             {user.photoURL ? (
               <img
@@ -137,7 +137,7 @@ export const EntryAuthCard: React.FC<EntryAuthCardProps> = ({
 
   // Not signed in -> compact Gmail login + Create Account / Register + Play Beta as Guest
   return (
-    <div className="mt-1.5 w-full max-w-[265px] sm:max-w-[295px] mx-auto rounded-xl bg-slate-950/86 backdrop-blur-md border border-white/15 p-2.5 shadow-[0_14px_40px_rgba(0,0,0,0.72)] text-left space-y-1.5">
+    <div className="mt-1.5 w-full max-w-[265px] sm:max-w-[295px] mx-auto rounded-xl bg-slate-950/92 border border-white/15 p-2.5 shadow-[0_14px_40px_rgba(0,0,0,0.72)] text-left space-y-1.5">
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="font-display text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-amber-300 leading-tight truncate">

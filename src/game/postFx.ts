@@ -144,30 +144,51 @@ export const TacticalPostShader = {
         col += vec3(0.78, 0.88, 1.0) * rainSpec;
       }
 
-      // 2. Hybrid Sub-Pixel Edge Anti-Aliasing (FXAA-lite) + RCAS Sharpening + Cavity Micro-AO + HDR Halation
+      // 2. UE5 8-Tap Directional FXAA Anti-Aliasing + RCAS Sharpening + Cavity Micro-AO + Subtle HDR Halation
       if (uSharpness > 0.001 || uAdsDof > 0.02) {
         vec3 n = texture2D(tDiffuse, sampleCoord + vec2(0.0, texel.y)).rgb;
         vec3 s = texture2D(tDiffuse, sampleCoord - vec2(0.0, texel.y)).rgb;
         vec3 e = texture2D(tDiffuse, sampleCoord + vec2(texel.x, 0.0)).rgb;
         vec3 w = texture2D(tDiffuse, sampleCoord - vec2(texel.x, 0.0)).rgb;
+        vec3 nw = texture2D(tDiffuse, sampleCoord + vec2(-texel.x, texel.y)).rgb;
+        vec3 ne = texture2D(tDiffuse, sampleCoord + vec2(texel.x, texel.y)).rgb;
+        vec3 sw = texture2D(tDiffuse, sampleCoord + vec2(-texel.x, -texel.y)).rgb;
+        vec3 se = texture2D(tDiffuse, sampleCoord + vec2(texel.x, -texel.y)).rgb;
         vec3 blur = (n + s + e + w) * 0.25;
 
-        // Edge-aware sub-pixel AA: detects high-contrast silhouette staircases and blends smoothly along the edge tangent
+        // Directional FXAA sub-pixel anti-aliasing: smooths both orthogonal and diagonal silhouette staircasing
         const vec3 lumaW = vec3(0.2126, 0.7152, 0.0722);
         float lC = dot(col, lumaW);
         float lN = dot(n, lumaW);
         float lS = dot(s, lumaW);
         float lE = dot(e, lumaW);
         float lW = dot(w, lumaW);
+        float lNW = dot(nw, lumaW);
+        float lNE = dot(ne, lumaW);
+        float lSW = dot(sw, lumaW);
+        float lSE = dot(se, lumaW);
         float lMax = max(lC, max(max(lN, lS), max(lE, lW)));
         float lMin = min(lC, min(min(lN, lS), min(lE, lW)));
         float lRange = lMax - lMin;
-        if (lRange > max(0.062, lMax * 0.145)) {
-          float horzEdge = abs((lN + lS) - 2.0 * lC);
-          float vertEdge = abs((lE + lW) - 2.0 * lC);
-          vec3 edgeBlend = horzEdge >= vertEdge ? (e + w) * 0.5 : (n + s) * 0.5;
-          float aaFactor = smoothstep(0.06, 0.26, lRange) * 0.28;
-          col = mix(col, edgeBlend, aaFactor);
+        if (lRange > max(0.048, lMax * 0.125)) {
+          vec2 dirEdge;
+          dirEdge.x = -((lNW + lNE) - (lSW + lSE));
+          dirEdge.y = ((lNW + lSW) - (lNE + lSE));
+          float dirReduce = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
+          float rcpDirMin = 1.0 / (min(abs(dirEdge.x), abs(dirEdge.y)) + dirReduce);
+          dirEdge = clamp(dirEdge * rcpDirMin, vec2(-2.5), vec2(2.5)) * texel;
+          vec3 rgbA = 0.5 * (
+            texture2D(tDiffuse, clamp(sampleCoord + dirEdge * (1.0 / 3.0 - 0.5), vec2(0.001), vec2(0.999))).rgb +
+            texture2D(tDiffuse, clamp(sampleCoord + dirEdge * (2.0 / 3.0 - 0.5), vec2(0.001), vec2(0.999))).rgb
+          );
+          vec3 rgbB = rgbA * 0.5 + 0.25 * (
+            texture2D(tDiffuse, clamp(sampleCoord + dirEdge * -0.5, vec2(0.001), vec2(0.999))).rgb +
+            texture2D(tDiffuse, clamp(sampleCoord + dirEdge * 0.5, vec2(0.001), vec2(0.999))).rgb
+          );
+          float lB = dot(rgbB, lumaW);
+          vec3 aaCol = (lB < lMin || lB > lMax) ? rgbA : rgbB;
+          float aaStrength = smoothstep(0.048, 0.22, lRange) * 0.65;
+          col = mix(col, aaCol, aaStrength);
         }
 
         // ADS Optical Peripheral Depth-of-Field (subtle cinema bokeh outside the central sight line)
@@ -188,17 +209,17 @@ export const TacticalPostShader = {
           float lumaEdge = dot(abs(highPass), vec3(0.299, 0.587, 0.114));
           float dofSharpAtten = 1.0 - smoothstep(0.24, 0.64, dist) * clamp(uAdsDof, 0.0, 1.0) * 0.85;
           float adapt = uSharpness * dofSharpAtten * (1.0 - smoothstep(0.08, 0.34, lumaEdge));
-          col = max(vec3(0.0), col + highPass * adapt * 1.62);
+          col = max(vec3(0.0), col + highPass * adapt * 1.48);
 
-          // Local luminance-guided cavity micro-AO depth pop on crevices & mechanical armor seams
+          // Local luminance-guided cavity micro-AO depth pop on crevices & architectural masonry joints
           float centerLuma = dot(col, lumaW);
           float blurLuma = dot(blur, lumaW);
           float cavityDark = clamp(blurLuma - centerLuma, 0.0, 0.25);
-          col *= (1.0 - cavityDark * 0.42 * uSharpness);
+          col *= (1.0 - cavityDark * 0.44 * uSharpness);
 
-          // HDR optical halation on bright emissive/specular peaks (Evo weapons, visors, muzzle flashes, sun)
-          float bright = max(0.0, blurLuma - 0.74);
-          col += blur * vec3(1.06, 0.99, 0.90) * min(0.72, bright * 0.26 * uHdrBoost);
+          // Subtle optical highlight halation harmonizing with UnrealBloomPass & ACESFilmicToneMapping
+          float bright = max(0.0, blurLuma - 0.82);
+          col += blur * vec3(1.05, 0.99, 0.92) * min(0.55, bright * 0.18 * uHdrBoost);
         }
       }
 

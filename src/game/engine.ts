@@ -768,7 +768,7 @@ export class GameEngine {
   private vmRecoilRoll = 0;
   private lobbyPreview: CharacterGroup | null = null;
   private lobbyHangar!: LobbyHangarStage;
-  private savedMatchFog: THREE.Fog | null = null;
+  private savedMatchFog: THREE.FogExp2 | null = null;
   private lobbySquadGroup = new THREE.Group();
   private lobbySquad: FriendItem[] = [];
   private lobbySquadActors: CharacterGroup[] = [];
@@ -807,6 +807,7 @@ export class GameEngine {
     this.playerBodyQuat.setFromAxisAngle(this._heroAxisY, yaw);
   }
   private lobbyDragging = false;
+  private pointerLockUnsupported = false;
   private nearbyThreatsScratch: NearbyThreatCue[] = [];
   private lobbyDragX = 0;
   private lobbyState: 'entering' | 'idle' | 'hero_pose' | 'inspect' | 'squad_ready' = 'entering';
@@ -1064,6 +1065,8 @@ export class GameEngine {
   private drsHighCount = 0;
   private drsCooldown = 0;
   private hudEmitTimer = 0;
+  private hudDirty = false;
+  private lastHudEmitAtMs = 0;
   private minimapTimer = 0;
   private minimapCtx: CanvasRenderingContext2D | null = null;
   private minimapCtxCanvas: HTMLCanvasElement | null = null;
@@ -1136,10 +1139,9 @@ export class GameEngine {
       }
     })();
 
-    const initDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
     const isMobileInit = this.isCoarse || this.isAndroid || this.isIos;
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl && !isMobileInit && initDpr < 1.5,
+      antialias: !this.isSoftwareGl && !isMobileInit,
       powerPreference: 'high-performance',
       precision: 'highp',
       alpha: false,
@@ -1152,10 +1154,10 @@ export class GameEngine {
     this.renderer.debug.checkShaderErrors = false;
     this.floatCaps = initWebGLFloatTextureSupport(this.renderer, isMobileInit);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = this.loadout.q >= 2 ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.98;
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && !isMobileInit && this.loadout.sh && this.loadout.q >= 2;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && !isMobileInit && this.loadout.sh && this.loadout.q >= 1;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -1165,7 +1167,7 @@ export class GameEngine {
     try {
       this.unityPbrEnv = buildUnityHdrpReflectionEnv(this.renderer, this.floatCaps);
       this.scene.environment = this.unityPbrEnv;
-      this.scene.environmentIntensity = 0.78;
+      this.scene.environmentIntensity = 1.05;
     } catch (envErr) {
       console.warn('[MiniHeroPro] PMREM env fallback:', envErr);
       this.unityPbrEnv = null;
@@ -1174,21 +1176,24 @@ export class GameEngine {
     this.camera = new THREE.PerspectiveCamera(70, Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight), 0.36, 2400);
     this.scene.add(this.camera);
 
-    this.hemiLight = new THREE.HemisphereLight(0xd8eeff, 0x566448, 0.70);
+    // UE5 Photorealistic Hemisphere Sky + Warm Earth Bounce Light
+    this.hemiLight = new THREE.HemisphereLight(0xd4ebff, 0x625742, 0.78);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff0d4, 0.86);
-    this.sunLight.castShadow = !this.isSoftwareGl && !this.isCoarse && !this.isAndroid;
-    const initShadowSize = this.isCoarse || this.isAndroid ? 512 : 1024;
+    // UE5 Warm Golden Directional Sunlight with High-Res PCFSoftShadowMap
+    this.sunLight = new THREE.DirectionalLight(0xffe9c7, 1.38);
+    this.sunLight.castShadow = !this.isSoftwareGl && !isMobileInit && this.loadout.sh && this.loadout.q >= 1;
+    const initShadowSize = isMobileInit ? 512 : this.loadout.q >= 2 ? 2048 : 1024;
     this.sunLight.shadow.mapSize.set(initShadowSize, initShadowSize);
-    Object.assign(this.sunLight.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, near: 10, far: 260 });
-    this.sunLight.shadow.bias = -0.00038;
-    this.sunLight.shadow.normalBias = 0.018;
+    Object.assign(this.sunLight.shadow.camera, { left: -62, right: 62, top: 62, bottom: -62, near: 8, far: 280 });
+    this.sunLight.shadow.bias = -0.00032;
+    this.sunLight.shadow.normalBias = 0.022;
+    this.sunLight.shadow.radius = 2.8;
     this.scene.add(this.sunLight, this.sunLight.target);
 
-    // Unity HDRP / GTA V cool sky-rim backlight for crisp hero silhouette separation
-    this.rimLight = new THREE.DirectionalLight(0x9cd2ff, 0.28);
-    this.rimLight.position.set(-48, 26, -54);
+    // UE5 Cool Sky-Rim Backlight for crisp hero & architectural silhouette separation
+    this.rimLight = new THREE.DirectionalLight(0x9ed4ff, 0.38);
+    this.rimLight.position.set(-48, 28, -54);
     this.rimLight.castShadow = false;
     this.scene.add(this.rimLight);
 
@@ -1275,7 +1280,8 @@ export class GameEngine {
     );
     this.buildStaticMinimapCanvas();
     this.scene.background = this.world.skyTexture;
-    const matchFog = new THREE.Fog(0xcfe6f5, 60, 240);
+    // Volumetric exponential atmospheric haze (UE5 FogExp2 depth)
+    const matchFog = new THREE.FogExp2(0xcfe6f5, 0.0036);
     this.savedMatchFog = matchFog;
     this.scene.fog = matchFog;
     this.lobbyHangar = new LobbyHangarStage(this.scene, {
@@ -1318,12 +1324,12 @@ export class GameEngine {
           this.ssaoPass = new DepthSSAOPass(this.camera, initW, initH);
           this.composer.addPass(this.ssaoPass);
         }
-        const bloomScale = 0.22;
+        const bloomScale = 0.25;
         this.bloomPass = new UnrealBloomPass(
           new THREE.Vector2(Math.max(1, Math.floor(initW * bloomScale)), Math.max(1, Math.floor(initH * bloomScale))),
-          0.16,
-          0.24,
-          1.36,
+          0.26,
+          0.42,
+          0.94,
         );
         this.composer.addPass(this.bloomPass);
         this.tacticalPostPass = new ShaderPass(TacticalPostShader);
@@ -1700,7 +1706,7 @@ export class GameEngine {
         this.composer.setPixelRatio(pr);
         this.composer.setSize(w, h);
         if (this.bloomPass) {
-          const bloomScale = 0.22;
+          const bloomScale = 0.25;
           this.bloomPass.resolution.set(Math.max(1, Math.floor(w * bloomScale)), Math.max(1, Math.floor(h * bloomScale)));
         }
       }
@@ -1717,30 +1723,35 @@ export class GameEngine {
     if (this.loadout.dynamicRes === false) {
       this.drs = 1;
     }
-    this.camera.far = [950, 1450, 2000][this.loadout.vd];
+    const isMobileGpu = isCoarse || this.isAndroid || this.isIos;
+    this.camera.far = isMobileGpu
+      ? [640, 860, 1140][this.loadout.vd]
+      : [950, 1450, 2000][this.loadout.vd];
     this.renderer.setPixelRatio(this.getPixelRatioBase() * this.drs);
     this.handleResize();
-    const isMobileGpu = isCoarse || this.isAndroid || this.isIos;
-    // Keep shadow map on desktop High/Ultra (mobile relies on fast 8K AO + directional PBR lighting for locked FPS)
-    this.sunLight.castShadow = !this.isSoftwareGl && !isMobileGpu && this.loadout.sh && this.perfAutoTier < 2 && q >= 2;
+    // High-resolution PCFSoftShadowMap on desktop Medium/High/Ultra (mobile stays lightweight for locked FPS)
+    this.sunLight.castShadow = !this.isSoftwareGl && !isMobileGpu && this.loadout.sh && this.perfAutoTier < 2 && q >= 1;
     this.renderer.shadowMap.enabled = this.sunLight.castShadow;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = !this.sunLight.castShadow;
+    this.sunLight.shadow.radius = q >= 3 ? 3.0 : 2.6;
     const wantReflections = this.loadout.unityReflections ?? true;
-    // Keep pre-baked PMREM HDR reflections active on both mobile & desktop (heroes, eyes, armor & weapons stay lifelike)
+    // Keep pre-baked PMREM HDRI reflections active on both mobile & desktop for photorealistic metals, glass & armor
     const useSceneEnv = wantReflections && this.perfAutoTier < 2;
     this.scene.environment = useSceneEnv ? this.unityPbrEnv : null;
     this.baseEnvIntensity = useSceneEnv
       ? q === 3
-        ? 1.08
+        ? 1.24
         : q === 2
-          ? 0.96
-          : 0.84
+          ? 1.10
+          : q === 1
+            ? 0.96
+            : 0.86
       : 0;
-    this.baseRimIntensity = wantReflections ? (q >= 3 ? 0.56 : q >= 2 ? 0.48 : 0.38) : 0.26;
-    // Filmic AgX tone mapping across Low-Ultra for realistic skin highlights & deep natural shadows
-    this.renderer.toneMapping = q >= 1 ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = q === 3 ? 1.1 : q === 2 ? 1.06 : 1.02;
+    this.baseRimIntensity = wantReflections ? (q >= 3 ? 0.62 : q >= 2 ? 0.52 : 0.42) : 0.28;
+    // UE5 Cinematic ACESFilmic Tone Mapping across all tiers
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = q === 3 ? 1.12 : q === 2 ? 1.07 : 1.03;
     const allowPost = !this.isSoftwareGl && !isCoarse && !this.isAndroid && !this.isIos && this.perfAutoTier === 0;
     if (this.ssaoPass) {
       this.ssaoPass.enabled =
@@ -1750,38 +1761,37 @@ export class GameEngine {
         q >= 3 &&
         Boolean(this.loadout.unityPostProcess ?? true);
       this.ssaoPass.sampleCount = 6;
-      this.ssaoPass.intensity = 0.68;
-      this.ssaoPass.radius = 1.48;
-      this.ssaoPass.maxDistance = 128;
+      this.ssaoPass.intensity = 0.72;
+      this.ssaoPass.radius = 1.52;
+      this.ssaoPass.maxDistance = 132;
     }
     if (this.bloomPass) {
       this.bloomPass.enabled =
         allowPost &&
         !this.lobbyHangar?.isActive &&
-        !is120 &&
-        q >= 3 &&
+        q >= 1 &&
         Boolean(this.loadout.unityBloom ?? true);
-      this.bloomPass.threshold = 1.32;
-      this.bloomPass.strength = q === 3 ? 0.18 : 0.11;
-      this.bloomPass.radius = q === 3 ? 0.26 : 0.18;
+      this.bloomPass.threshold = 0.94;
+      this.bloomPass.strength = q === 3 ? 0.30 : q === 2 ? 0.24 : 0.18;
+      this.bloomPass.radius = q === 3 ? 0.44 : 0.36;
     }
     if (this.tacticalPostPass) {
       this.tacticalPostPass.enabled =
-        allowPost && q >= 2 && !this.lobbyHangar?.isActive && Boolean(this.loadout.unityPostProcess ?? true);
-      this.tacticalPostPass.uniforms.uSharpness.value = q === 3 ? 0.48 : q === 2 ? 0.38 : 0.26;
-      this.tacticalPostPass.uniforms.uSaturation.value = q === 3 ? 1.09 : q === 2 ? 1.05 : 1.01;
-      this.tacticalPostPass.uniforms.uHdrBoost.value = q === 3 ? 1.11 : q === 2 ? 1.04 : 0.96;
+        allowPost && q >= 1 && !this.lobbyHangar?.isActive && Boolean(this.loadout.unityPostProcess ?? true);
+      this.tacticalPostPass.uniforms.uSharpness.value = q === 3 ? 0.42 : q === 2 ? 0.34 : 0.24;
+      this.tacticalPostPass.uniforms.uSaturation.value = q === 3 ? 1.08 : q === 2 ? 1.05 : 1.02;
+      this.tacticalPostPass.uniforms.uHdrBoost.value = q === 3 ? 1.10 : q === 2 ? 1.04 : 0.98;
     }
     if (this.sunLight.castShadow) {
       this.renderer.shadowMap.needsUpdate = true;
     }
-    const sBound = isCoarse ? [24, 32, 40][this.loadout.vd] : [40, 54, 68][this.loadout.vd];
+    const sBound = isCoarse ? [24, 32, 40][this.loadout.vd] : [48, 62, 76][this.loadout.vd];
     this.sunLight.shadow.camera.left = -sBound;
     this.sunLight.shadow.camera.right = sBound;
     this.sunLight.shadow.camera.top = sBound;
     this.sunLight.shadow.camera.bottom = -sBound;
     this.sunLight.shadow.camera.updateProjectionMatrix();
-    const ms = isCoarse ? 512 : q === 3 && !is120 ? 1536 : q >= 2 ? 1024 : 512;
+    const ms = isCoarse ? 512 : q >= 2 ? 2048 : 1024;
     if (this.sunLight.shadow.mapSize.x !== ms) {
       this.sunLight.shadow.mapSize.set(ms, ms);
       if (this.sunLight.shadow.map) {
@@ -1790,7 +1800,7 @@ export class GameEngine {
       }
     }
     const maxAniso = this.floatCaps.maxAnisotropy;
-    const targetAniso = isMobileGpu ? (q >= 3 ? 8 : q >= 2 ? 4 : 2) : q >= 3 ? 16 : q === 2 ? 8 : 4;
+    const targetAniso = isMobileGpu ? (q >= 3 ? 4 : 2) : q >= 3 ? 16 : q === 2 ? 8 : 4;
     this.world.setTerrainAnisotropy(Math.min(targetAniso, maxAniso));
     this.updateSky(this.currentHour, true);
     this.forceWorldLod = true;
@@ -1938,11 +1948,11 @@ export class GameEngine {
     const computedFogFar = Math.max(24, fogFarBase * vdScale * gustMod);
 
     const fog = this.scene.fog;
-    const applyMatchFog = fog instanceof THREE.Fog && !this.lobbyHangar?.isActive;
+    const applyMatchFog = fog instanceof THREE.FogExp2 && !this.lobbyHangar?.isActive;
     if (applyMatchFog) {
       fog.color.copy(mixW(lerpedCol(6, _wxFog)));
       if (sunsetWarmth > 0.02) {
-        fog.color.lerp(_c3.setHex(0xe89b6e), sunsetWarmth * 0.65);
+        fog.color.lerp(_c3.setHex(0xee9c68), sunsetWarmth * 0.68);
       }
     }
 
@@ -1953,18 +1963,19 @@ export class GameEngine {
     if (this.inMatch && this.player?.air) {
       const airFarCap = isMobileCam ? 1520 : 2200;
       if (applyMatchFog) {
-        fog.near = isMobileCam ? 560 : 780;
-        fog.far = airFarCap;
+        fog.density = isMobileCam ? 0.00085 : 0.00062;
       }
       targetCamFar = airFarCap;
       targetCamNear = this.camera.position.y > 22 ? 2.4 : 0.75;
     } else {
       if (applyMatchFog) {
-        fog.near = fogNearBase;
-        fog.far = computedFogFar;
+        // Volumetric exponential depth density calibrated to weather visibility & view distance
+        const denseBoost = fogNearBase < 25 ? 1.65 : 1.0;
+        const targetDensity = (1.38 * denseBoost) / Math.max(85, computedFogFar);
+        fog.density = Math.max(0.0011, Math.min(0.0185, targetDensity));
       }
       if (this.inMatch) {
-        targetCamFar = Math.min(isMobileCam ? 1200 : 2200, Math.max(computedFogFar + 60, baseCamFar * camFarScale));
+        targetCamFar = Math.min(isMobileCam ? 1200 : 2200, Math.max(computedFogFar + 80, baseCamFar * camFarScale));
       }
     }
     if (Math.abs(this.camera.far - targetCamFar) > 4 || Math.abs(this.camera.near - targetCamNear) > 0.04) {
@@ -1982,25 +1993,25 @@ export class GameEngine {
     const day = lerpedNum(4);
     const effectiveH = sunsetWarmth > 0.02 ? THREE.MathUtils.lerp(h, 18.2, sunsetWarmth * 0.85) : h;
     const an = ((effectiveH - 6) / 12) * Math.PI;
-    // 8K Photorealistic sunlit contrast: warm directional key sun + cool sky bounce + golden rim highlight
-    this.hemiLight.color.copy(k2).lerp(_c3.setHex(0xf2f7ff), maxGfxOn ? 0.36 : 0.28);
-    this.hemiLight.groundColor.setHex(snowCover > 0.2 ? 0x6b7c8e : 0x514d3d).lerp(_c3.setHex(0x182132), Math.max(0, 1 - dayLum * 1.4));
-    this.hemiLight.intensity = (0.20 + 0.58 * dayLum) * hemiMult * (maxGfxOn ? 1.08 : 1.0);
-    this.sunLight.intensity = Math.max(0.18, Math.max(day, sunsetWarmth * 0.82) * (maxGfxOn ? 1.38 : 1.20) * sunMult);
-    const envScale = (0.24 + 0.78 * dayLum) * (0.50 + 0.50 * hemiMult) * (maxGfxOn ? 1.12 : 1.0);
+    // UE5 Photorealistic Lighting: Warm golden directional sun + atmospheric sky/ground hemisphere bounce + cool rim
+    this.hemiLight.color.copy(k2).lerp(_c3.setHex(0xe8f3ff), maxGfxOn ? 0.42 : 0.30);
+    this.hemiLight.groundColor.setHex(snowCover > 0.2 ? 0x738699 : 0x5f5541).lerp(_c3.setHex(0x1a2436), Math.max(0, 1 - dayLum * 1.4));
+    this.hemiLight.intensity = (0.24 + 0.62 * dayLum) * hemiMult * (maxGfxOn ? 1.10 : 1.0);
+    this.sunLight.intensity = Math.max(0.22, Math.max(day, sunsetWarmth * 0.88) * (maxGfxOn ? 1.62 : 1.38) * sunMult);
+    const envScale = (0.28 + 0.82 * dayLum) * (0.52 + 0.48 * hemiMult) * (maxGfxOn ? 1.14 : 1.0);
     this.scene.environmentIntensity = this.baseEnvIntensity * envScale;
-    this.rimLight.intensity = this.baseRimIntensity * (0.36 + 0.70 * dayLum) * (maxGfxOn ? 1.28 : 1.06) * (1 + lateCircleTension * 0.22);
-    const baseExp = (this.loadout.q === 3 ? 1.08 : this.loadout.q === 2 ? 1.04 : 1.0) * (maxGfxOn ? 1.04 : 1.0);
+    this.rimLight.intensity = this.baseRimIntensity * (0.38 + 0.72 * dayLum) * (maxGfxOn ? 1.30 : 1.08) * (1 + lateCircleTension * 0.22);
+    const baseExp = (this.loadout.q === 3 ? 1.10 : this.loadout.q === 2 ? 1.06 : 1.02) * (maxGfxOn ? 1.03 : 1.0);
     const weatherExposureBoost = 1.0 + (1.0 - sunMult) * 0.12 + Math.max(0, 1 - dayLum) * 0.08;
     this.renderer.toneMappingExposure = baseExp * weatherExposureBoost;
-    _c1.setHex(0x93a8de).lerp(_c2.setHex(0xfff3da), Math.min(1, day * 1.6));
+    _c1.setHex(0x96aee4).lerp(_c2.setHex(0xffe9c2), Math.min(1, day * 1.6));
     if (sunsetWarmth > 0.02) {
-      _c1.lerp(_c2.setHex(0xff9a56), sunsetWarmth * 0.80);
+      _c1.lerp(_c2.setHex(0xff8e47), sunsetWarmth * 0.84);
     } else if (snowCover > 0.1) {
       _c1.lerp(_c2.setHex(0xdceeff), snowCover * 0.45);
     }
     if (lateCircleTension > 0.15) {
-      _c1.lerp(_c2.setHex(0xffb878), lateCircleTension * 0.32);
+      _c1.lerp(_c2.setHex(0xffb470), lateCircleTension * 0.34);
     }
     this.sunLight.color.copy(_c1);
     this.world.waterUniforms.uWaterSunColor.value.copy(_c1);
@@ -2429,14 +2440,18 @@ export class GameEngine {
         ? { ...this.loadout, hr: previewHr, customGlbId: null, customGlbName: undefined }
         : this.loadout;
     this.lobbyPreview = buildCharacter(resolveLook(previewLoadout));
+    setGunAttachments(this.lobbyPreview.gun, lobbyGunIdx, {});
     applyWeaponSkin(this.lobbyPreview.gun, lobbyGunIdx, previewWs);
     if (this.lobbyPreview.leftArm) {
-      this.lobbyPreview.leftArm.rotation.x = -0.75;
-      this.lobbyPreview.leftArm.rotation.z = -0.22;
+      this.lobbyPreview.leftArm.rotation.x = -0.78;
+      this.lobbyPreview.leftArm.rotation.z = -0.24;
     }
     this.lobbyPreview.position.set(0.8, 0, 0);
     this.lobbyPreview.rotation.y = this.lobbyYaw;
     this.scene.add(this.lobbyPreview);
+    if (this.sunLight.castShadow) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
 
     const activeSkin = WEAPON_SKINS[previewWs];
     const heroDef = HEROES[Math.max(0, previewHr - 1)];
@@ -2644,11 +2659,9 @@ export class GameEngine {
 
     if (this.savedMatchFog) {
       this.scene.fog = this.savedMatchFog;
+      this.savedMatchFog.color.setHex(0xb8dcf5);
+      this.savedMatchFog.density = 0.00125;
     }
-    const fog = this.scene.fog as THREE.Fog;
-    fog.color.setHex(0xb8dcf5);
-    fog.near = 140;
-    fog.far = 960;
 
     this.buildIntroDropGroup();
     this.sound.playDropTransition(this.introDropDuration);
@@ -4345,10 +4358,8 @@ export class GameEngine {
     this.weatherTransitioning = false;
     this.updateSky(10.4, true);
 
-    const fog = this.scene.fog as THREE.Fog;
-    if (fog) {
-      fog.near = 175;
-      fog.far = 620;
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.density = 0.00195;
     }
     this.camera.near = 0.15;
     this.camera.far = 780;
@@ -10091,9 +10102,9 @@ export class GameEngine {
         p.fgo = 1;
         const isMobAir = this.isCoarse || this.isAndroid || this.isIos;
         const airFarCap = isMobAir ? 1520 : 2200;
-        const fog = this.scene.fog as THREE.Fog;
-        fog.near = isMobAir ? 560 : 780;
-        fog.far = airFarCap;
+        if (this.scene.fog instanceof THREE.FogExp2) {
+          this.scene.fog.density = isMobAir ? 0.00085 : 0.00062;
+        }
         this.camera.near = 2.4;
         this.camera.far = airFarCap;
         this.camera.updateProjectionMatrix();
@@ -15461,63 +15472,49 @@ export class GameEngine {
           gunRy = 0.38;
         }
       } else if (hasWeapon) {
-        // US Army 9.2s War Drill Sequence (positive gunRy keeps buttstock cleanly outside the right torso)
-        const cycle = lobbyTime % 9.2;
-        const aimSweepEnv =
-          cycle > 3.2 && cycle < 6.2
-            ? Math.sin(((cycle - 3.2) / 3.0) * Math.PI)
-            : 0;
-        const sweepDir = Math.sin((cycle - 3.2) * 2.3);
-        const inspectEnv =
-          cycle > 6.2 && cycle < 8.1
-            ? Math.sin(((cycle - 6.2) / 1.9) * Math.PI)
-            : 0;
+        // BOPE / SWAT Diagonal Tactical Guard Stance in Lobby with Smooth Subtle Breathing Animation
+        const breathCycle = Math.sin(lobbyTime * 1.85);
+        const breathSubtle = breathCycle * 0.5 + Math.sin(lobbyTime * 0.925) * 0.15;
         const heroSnapEnv =
           st === 'hero_pose' || st === 'squad_ready'
             ? Math.sin(Math.min(1, stTime / Math.max(0.8, this.lobbyPoseDuration * 0.85)) * Math.PI)
             : 0;
-        const highReady = Math.max(aimSweepEnv, heroSnapEnv);
 
-        // Athletic US Army combat stance (feet shoulder-width, front knee slightly flexed)
-        ubY = 0.895 + breath * 0.012 - highReady * 0.018;
-        ubRx = -0.05 + breath * 0.015 - highReady * 0.05;
-        ubRy = -0.22 - highReady * 0.08 + sweepDir * aimSweepEnv * 0.24 + sway * 0.03;
-        ubRz = sway * 0.014;
-        hdRx = 0.03 + highReady * 0.04 + inspectEnv * 0.14 - breath * 0.01;
-        hdRy = 0.22 + highReady * 0.06 - inspectEnv * 0.18 + Math.sin(lobbyTime * 0.72) * 0.09;
-        lLegRx = 0.12 + highReady * 0.08;
-        rLegRx = -0.10 - highReady * 0.05;
-        lShinRx = -0.16 - highReady * 0.10;
-        rShinRx = -0.08;
+        // Athletic shoulder-width tactical stance with gentle chest rise/fall and natural weight transfer
+        ubY = 0.896 + breathCycle * 0.009 - heroSnapEnv * 0.014;
+        ubRx = -0.04 + breathCycle * 0.015 - heroSnapEnv * 0.04;
+        ubRy = -0.18 - heroSnapEnv * 0.08 + sway * 0.025;
+        ubRz = sway * 0.012;
+        hdRx = 0.025 - breathCycle * 0.011 + heroSnapEnv * 0.035;
+        hdRy = 0.18 + heroSnapEnv * 0.06 + Math.sin(lobbyTime * 0.58) * 0.075;
+        lLegRx = 0.11 + heroSnapEnv * 0.06;
+        rLegRx = -0.09 - heroSnapEnv * 0.04;
+        lShinRx = -0.14 - heroSnapEnv * 0.08;
+        rShinRx = -0.07;
 
-        // Blend Low-Ready forward of chest -> High-Ready Cheek-Weld Aim Sweep -> Tactical Chamber/Skin Check
-        const lowRArmRx = -0.04 + breath * 0.02;
-        const lowRArmRy = 0.40;
-        const lowGunRx = -0.14;
-        const lowGunRy = 0.38;
+        // Diagonal Low-Ready Guard Pose across ballistic plate carrier (barrel angled cleanly down-left,
+        // buttstock clear of right torso, left gloved hand locked solidly onto vertical foregrip via 2-hand IK)
+        const guardRArmRx = -0.11 + breathSubtle * 0.022;
+        const guardRArmRy = 0.50;
+        const guardRArmRz = -0.08;
+        const guardGunRx = -0.25 + breathSubtle * 0.016;
+        const guardGunRy = 0.46;
+        const guardGunRz = -0.16;
 
-        const highRArmRx = 0.16;
-        const highRArmRy = 0.16 + sweepDir * aimSweepEnv * 0.06;
-        const highGunRx = 0.02;
-        const highGunRy = 0.08;
+        const readyRArmRx = 0.14;
+        const readyRArmRy = 0.18;
+        const readyGunRx = 0.02;
+        const readyGunRy = 0.10;
 
-        rArmRx = THREE.MathUtils.lerp(lowRArmRx, highRArmRx, highReady);
-        rArmRy = THREE.MathUtils.lerp(lowRArmRy, highRArmRy, highReady);
-        rArmRz = THREE.MathUtils.lerp(-0.04, -0.06, highReady);
-        gunRx = THREE.MathUtils.lerp(lowGunRx, highGunRx, highReady);
-        gunRy = THREE.MathUtils.lerp(lowGunRy, highGunRy, highReady);
-        gunRz = 0;
+        rArmRx = THREE.MathUtils.lerp(guardRArmRx, readyRArmRx, heroSnapEnv);
+        rArmRy = THREE.MathUtils.lerp(guardRArmRy, readyRArmRy, heroSnapEnv);
+        rArmRz = THREE.MathUtils.lerp(guardRArmRz, -0.05, heroSnapEnv);
+        gunRx = THREE.MathUtils.lerp(guardGunRx, readyGunRx, heroSnapEnv);
+        gunRy = THREE.MathUtils.lerp(guardGunRy, readyGunRy, heroSnapEnv);
+        gunRz = THREE.MathUtils.lerp(guardGunRz, -0.02, heroSnapEnv);
 
-        if (inspectEnv > 0.01 && highReady < 0.35) {
-          rArmRx = THREE.MathUtils.lerp(rArmRx, 0.12, inspectEnv);
-          rArmRy = THREE.MathUtils.lerp(rArmRy, 0.34, inspectEnv);
-          gunRx = THREE.MathUtils.lerp(gunRx, 0.06, inspectEnv);
-          gunRy = THREE.MathUtils.lerp(gunRy, 0.34, inspectEnv);
-          gunRz = THREE.MathUtils.lerp(0, -0.24, inspectEnv);
-        }
-        // Keep poseStyle referenced so lint stays clean
         if (poseStyle === 'heavy') {
-          ubY += 0.01;
+          ubY += 0.008;
         }
       } else {
         ubY = 0.9 + breath * 0.015;
@@ -15744,8 +15741,17 @@ export class GameEngine {
     return 'grass';
   }
 
-  private emitHud(): void {
+  private emitHud(force = false): void {
     if (!this.inMatch || !this.player) return;
+    const nowMs = performance.now();
+    const minBurstMs = this.isCoarse || this.isAndroid || this.isIos || this.perfAutoTier >= 1 ? 72 : 46;
+    if (!force && nowMs - this.lastHudEmitAtMs < minBurstMs) {
+      this.hudDirty = true;
+      return;
+    }
+    this.hudDirty = false;
+    this.lastHudEmitAtMs = nowMs;
+    this.hudEmitTimer = 0;
     const p = this.player;
     let alive = 0;
     for (let i = 0; i < this.actors.length; i++) {
@@ -16190,10 +16196,10 @@ export class GameEngine {
         ? this.mpClient.isConnected()
           ? this.mpClient.netQuality
           : this.mpClient.latencyMs !== null
-            ? 'reconnecting'
+            ? this.mpClient.netQuality
             : 'reconnecting'
         : undefined,
-      netConnected: this.mpClient?.isConnected() ?? false,
+      netConnected: Boolean(this.mpClient && (this.mpClient.isConnected() || this.mpClient.latencyMs !== null)),
       netStabilityPct: this.mpClient?.packetStabilityPct ?? 100,
       renderResLabel: `${Math.round((this.viewportW || getLogicalViewportSize().width) * this.getPixelRatioBase() * this.drs)}px`,
       hasSilencer: this.playerHasSilencer,
@@ -16641,7 +16647,7 @@ export class GameEngine {
       this.composer.setSize(w, h);
     }
     if (this.bloomPass) {
-      const bloomScale = 0.22;
+      const bloomScale = 0.25;
       this.bloomPass.resolution.set(Math.max(1, Math.floor(w * bloomScale)), Math.max(1, Math.floor(h * bloomScale)));
     }
     if (this.tacticalPostPass) {
@@ -16747,11 +16753,25 @@ export class GameEngine {
       if (e.button === 0) {
         if (this.spectating) return;
         if (!this.droneState) this.fireHeld = true;
-        if (!document.pointerLockElement && canvas.requestPointerLock) {
+        if (
+          !this.pointerLockUnsupported &&
+          !document.pointerLockElement &&
+          canvas.isConnected &&
+          document.visibilityState === 'visible' &&
+          typeof canvas.requestPointerLock === 'function'
+        ) {
           try {
-            canvas.requestPointerLock();
+            const maybePromise = canvas.requestPointerLock() as unknown as Promise<void> | undefined;
+            if (maybePromise && typeof maybePromise.catch === 'function') {
+              void maybePromise.catch((err: unknown) => {
+                const msg = err instanceof Error ? err.message : String(err ?? '');
+                if (/root document|sandbox|not valid|not allowed|SecurityError/i.test(msg)) {
+                  this.pointerLockUnsupported = true;
+                }
+              });
+            }
           } catch {
-            // ignore
+            this.pointerLockUnsupported = true;
           }
         }
       } else if (e.button === 2 && !this.droneState && !this.spectating) {
@@ -17195,10 +17215,12 @@ export class GameEngine {
         }
         this.runAssetMemorySweep(dt);
         this.hudEmitTimer += dt;
-        const hudCadence = this.isCoarse || this.isAndroid || this.isIos || this.perfAutoTier >= 1 ? 0.20 : 0.16;
-        if (this.hudEmitTimer >= hudCadence) {
+        const isMobHud = this.isCoarse || this.isAndroid || this.isIos || this.perfAutoTier >= 1;
+        const hudCadence = isMobHud ? 0.20 : 0.16;
+        const burstCadenceMs = isMobHud ? 72 : 46;
+        if (this.hudEmitTimer >= hudCadence || (this.hudDirty && now - this.lastHudEmitAtMs >= burstCadenceMs)) {
           this.hudEmitTimer = 0;
-          this.emitHud();
+          this.emitHud(true);
         }
       } else {
         this.lobbyStateTime += dt;
@@ -17310,11 +17332,12 @@ export class GameEngine {
         }
         this.particleSystem.update(dt);
         this.lobbyHangar?.update(now * 0.001, this.camera, this.lobbySquad.length, dt);
-        // Align main key/rim lights with the Hangar sunset framing
-        this.sunLight.position.set(-14, 24, 18);
-        this.sunLight.target.position.set(0.8, 1.2, 0);
-        this.rimLight.position.set(18, 12, -16);
-        if (this.sunLight.castShadow && !this.isCoarse && !this.isAndroid && !this.isIos && ++this.shadowTick % 48 === 0) {
+        // Align main key/rim lights with the tactical Hangar framing & refresh live soft operator shadows
+        this.sunLight.position.set(14, 22, 16);
+        this.sunLight.target.position.set(0.8, 1.15, 0);
+        this.rimLight.position.set(-16, 12, -16);
+        const shadowStride = this.isCoarse || this.isAndroid || this.isIos ? 12 : 4;
+        if (this.sunLight.castShadow && ++this.shadowTick % shadowStride === 0) {
           this.renderer.shadowMap.needsUpdate = true;
         }
         this.runAssetMemorySweep(dt);
@@ -17427,12 +17450,11 @@ export class GameEngine {
       if (this.bloomPass) {
         const wantBloom =
           !inLobbyNow &&
-          !is120Now &&
           !this.isSoftwareGl &&
           !this.isAndroid &&
           !this.isIos &&
           this.perfAutoTier === 0 &&
-          this.loadout.q >= 3 &&
+          this.loadout.q >= 1 &&
           Boolean(this.loadout.unityBloom ?? true);
         if (this.bloomPass.enabled !== wantBloom) {
           this.bloomPass.enabled = wantBloom;
@@ -17445,7 +17467,7 @@ export class GameEngine {
           !this.isAndroid &&
           !this.isIos &&
           this.perfAutoTier === 0 &&
-          this.loadout.q >= 2 &&
+          this.loadout.q >= 1 &&
           Boolean(this.loadout.unityPostProcess ?? true);
         if (this.tacticalPostPass.enabled !== wantPost) {
           this.tacticalPostPass.enabled = wantPost;

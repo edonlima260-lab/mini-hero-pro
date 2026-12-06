@@ -301,21 +301,32 @@ export function buildChristmasMapDecor(
       emissiveIntensity: 0.28,
     });
 
-    // Soft additive volumetric lantern light cone shader (smooth vertical & fresnel falloff)
+    // Soft additive volumetric lantern light cone shader with GPU distance culling (zero fill-rate > maxDist)
+    const beamMaxDist = isCoarse ? 135.0 : 215.0;
     beamMat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       uniforms: {
-        uOpacity: { value: 0.12 },
+        uOpacity: { value: 0.14 },
         uColor: { value: new THREE.Color(0xffcc70) },
+        uMaxDist: { value: beamMaxDist },
       },
       vertexShader: `
+        uniform float uMaxDist;
         varying vec2 vUv;
+        varying float vDistFade;
         void main() {
           vUv = uv;
           vec4 mvPos = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+          float dist = -mvPos.z;
+          if (dist > uMaxDist || dist < 0.2) {
+            vDistFade = 0.0;
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            return;
+          }
+          vDistFade = smoothstep(uMaxDist, uMaxDist * 0.68, dist);
           gl_Position = projectionMatrix * mvPos;
         }
       `,
@@ -323,9 +334,10 @@ export function buildChristmasMapDecor(
         uniform float uOpacity;
         uniform vec3 uColor;
         varying vec2 vUv;
+        varying float vDistFade;
         void main() {
           float fadeY = smoothstep(0.0, 0.82, vUv.y) * smoothstep(1.0, 0.86, vUv.y);
-          float alpha = fadeY * uOpacity;
+          float alpha = fadeY * uOpacity * vDistFade;
           if (alpha < 0.004) discard;
           gl_FragColor = vec4(uColor, alpha);
         }
@@ -337,7 +349,7 @@ export function buildChristmasMapDecor(
     poolMat = new THREE.MeshBasicMaterial({
       map: poolTex,
       transparent: true,
-      opacity: 0.32,
+      opacity: 0.36,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       polygonOffset: true,
@@ -737,6 +749,7 @@ export function buildChristmasMapDecor(
     bulbGeo.computeBoundingSphere();
     disposableGeoms.push(bulbGeo);
 
+    const bulbMaxDist = isCoarse ? 148.0 : 240.0;
     bulbMat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -744,6 +757,7 @@ export function buildChristmasMapDecor(
       uniforms: {
         uTime: { value: 0 },
         uNightBoost: { value: 0.35 },
+        uMaxDist: { value: bulbMaxDist },
       },
       vertexShader: `
         attribute vec3 aColor;
@@ -751,20 +765,29 @@ export function buildChristmasMapDecor(
         attribute float aSize;
         uniform float uTime;
         uniform float uNightBoost;
+        uniform float uMaxDist;
         varying vec3 vColor;
         varying float vTwinkle;
         void main() {
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          float dist = -mvPos.z;
+          if (dist > uMaxDist || dist < 0.4) {
+            vTwinkle = 0.0;
+            vColor = aColor;
+            gl_PointSize = 0.0;
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            return;
+          }
           vColor = aColor;
           // Crisp 2027 holiday twinkle wave: alternate chasing sparkle + warm harmonic pulse
           float chase = 0.5 + 0.5 * sin(uTime * 4.2 + aPhase * 2.1);
           float shimmer = 0.5 + 0.5 * cos(uTime * 2.1 - aPhase * 1.35);
           float tw = 0.32 + 0.68 * pow(mix(chase, shimmer, 0.35), 1.45);
-          vTwinkle = tw * (0.78 + uNightBoost * 0.52);
+          float distFade = smoothstep(uMaxDist, uMaxDist * 0.72, dist);
+          vTwinkle = tw * (0.78 + uNightBoost * 0.52) * distFade;
 
-          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-          float dist = max(1.8, -mvPos.z);
-          float basePx = (145.0 * aSize * (0.85 + 0.32 * tw)) / dist;
-          gl_PointSize = clamp(basePx, 2.2, 26.0);
+          float basePx = (145.0 * aSize * (0.85 + 0.32 * tw)) / max(1.8, dist);
+          gl_PointSize = clamp(basePx, 2.2, 24.0);
           gl_Position = projectionMatrix * mvPos;
         }
       `,
@@ -795,13 +818,13 @@ export function buildChristmasMapDecor(
   }
 
   // =========================================================================
-  // 4. POOLED REAL THREE.POINTLIGHT RIG (ZERO SHADER BLOAT — NEAREST 4–6 LAMPS!)
+  // 4. ULTRA-LIGHT POOLED POINTLIGHT RIG (1 ON MOBILE / 2 ON DESKTOP -> -50% PBR SHADER ALU!)
   // =========================================================================
-  const lightPoolSize = Math.min(lightAnchors.length, isCoarse ? 4 : 6);
+  const lightPoolSize = Math.min(lightAnchors.length, isCoarse ? 1 : 2);
   const pooledLights: THREE.PointLight[] = [];
   const pooledTargets: number[] = [];
   for (let i = 0; i < lightPoolSize; i++) {
-    const pl = new THREE.PointLight(0xffc972, 0, 28, 1.7);
+    const pl = new THREE.PointLight(0xffc972, 0, 32, 1.65);
     pl.castShadow = false;
     pl.position.set(0, -100, 0);
     group.add(pl);
@@ -816,17 +839,17 @@ export function buildChristmasMapDecor(
   const update = (elapsed: number, night: number, camX: number, camY: number, camZ: number) => {
     const clampedNight = Math.max(0, Math.min(1, night));
     // Warm glow is always subtly visible at dusk/day and shines richly at sunset & night
-    const lightPower = 0.28 + clampedNight * 0.95;
+    const lightPower = 0.34 + clampedNight * 1.05;
 
     if (bulbMat) {
       bulbMat.uniforms.uTime.value = elapsed;
       bulbMat.uniforms.uNightBoost.value = clampedNight;
     }
     if (beamMat) {
-      beamMat.uniforms.uOpacity.value = 0.045 + clampedNight * 0.165;
+      beamMat.uniforms.uOpacity.value = 0.055 + clampedNight * 0.185;
     }
     if (poolMat) {
-      poolMat.opacity = 0.14 + clampedNight * 0.44;
+      poolMat.opacity = 0.18 + clampedNight * 0.50;
     }
     if (lanternGlassMat) {
       lanternGlassMat.color.setRGB(

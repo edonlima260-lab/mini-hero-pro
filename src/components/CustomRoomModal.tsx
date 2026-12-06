@@ -234,7 +234,7 @@ export const CustomRoomModal: React.FC<CustomRoomModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-3"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/88 p-3"
       data-hud-interactive="true"
     >
       <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl border border-amber-400/35 bg-slate-900/95 shadow-2xl">

@@ -17100,6 +17100,13 @@ export class GameEngine {
         if (this.player) {
           this.world.foliageUniforms.uPlayerPos.value.set(this.player.x, this.player.y, this.player.z);
         }
+        this.world.christmasDecor.update(
+          this.world.foliageUniforms.uFoliageTime.value,
+          this.currentNight,
+          this.camera.position.x,
+          this.camera.position.y,
+          this.camera.position.z,
+        );
         this.world.skyUniforms.tm.value += dt;
       }
 

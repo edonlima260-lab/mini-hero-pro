@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { getFortniteTexture } from './fortniteTextures';
+import {
+  ChristmasLampSpot,
+  ChristmasPlazaSpot,
+  buildChristmasMapDecor,
+} from './christmasMapDecor';
 
 export interface SpawnIslandJumpPad {
   x: number;
@@ -1340,6 +1345,33 @@ export function buildSpawnIsland(opts: SpawnIslandOptions): SpawnIslandHandle {
     }
   };
 
+  // Festive 2027 Christmas streetlamps ring, overhead twinkling pisca-pisca & 2 plaza Christmas Trees on Spawn Island
+  const spawnLampSpots: ChristmasLampSpot[] = [];
+  const spawnLampAngles = [-2.55, -2.05, -1.55, -1.05, -0.55, 0.35, 0.85, 1.35, 1.85, 2.35];
+  for (let i = 0; i < spawnLampAngles.length; i++) {
+    const a = spawnLampAngles[i];
+    const r = ISLAND_RADIUS - 3.6;
+    const lx = Math.cos(a) * r;
+    const lz = Math.sin(a) * r;
+    spawnLampSpots.push({
+      x: lx,
+      y: surfaceHeight(lx, lz),
+      z: lz,
+      yaw: Math.atan2(-(-lz), -lx),
+      chainId: 1,
+    });
+  }
+  const spawnPlazaSpots: ChristmasPlazaSpot[] = [
+    { x: -17.5, y: surfaceHeight(-17.5, -10.5), z: -10.5, scale: 0.95, withSnowman: true },
+    { x: 17.5, y: surfaceHeight(17.5, -10.5), z: -10.5, scale: 0.95, withSnowman: true },
+  ];
+  const isCoarseSpawn =
+    typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer:coarse)').matches);
+  const spawnChristmasDecor = buildChristmasMapDecor(root, spawnLampSpots, spawnPlazaSpots, {
+    isCoarse: isCoarseSpawn,
+    isClash: true,
+  });
+
   let lastDrawnSec = -1;
   let lastDrawnPlayers = -1;
 
@@ -1352,6 +1384,7 @@ export function buildSpawnIsland(opts: SpawnIslandOptions): SpawnIslandHandle {
     boatGroup.position.y = -0.05 + Math.sin(elapsed * 1.65) * 0.14;
     boatGroup.rotation.z = Math.sin(elapsed * 1.35) * 0.045;
     boatGroup.rotation.x = Math.cos(elapsed * 1.1) * 0.028;
+    spawnChristmasDecor.update(elapsed, 0.55, 0, 2.5, 8);
 
     // Only redraw scoreboard canvas when integer second or player count changes (max 1x/sec — zero frame cost!)
     const secInt = Math.max(0, Math.ceil(secondsLeft));
@@ -1367,6 +1400,7 @@ export function buildSpawnIsland(opts: SpawnIslandOptions): SpawnIslandHandle {
 
   const dispose = (): void => {
     disposed = true;
+    spawnChristmasDecor.dispose();
     for (const g of geometries) g.dispose();
     for (const m of materials) m.dispose();
     for (const t of textures) t.dispose();

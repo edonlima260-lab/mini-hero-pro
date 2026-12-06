@@ -12,10 +12,10 @@ interface ChristmasLoadingVideoProps {
 const INTRO_DURATION_SEC = 2.0;
 
 const STAGE_MESSAGES = [
-  'Preparando iluminação PBR e cenário 3D da arena…',
-  'Otimizando texturas, heróis 3D e renderização…',
-  'Sincronizando esquadrões, armas e servidor online…',
-  'Abrindo portal de entrada do Mini Hero Pro…',
+  'Acendendo postes natalinos e iluminação realista 2027…',
+  'Decorando os mapas com pisca-pisca colorido e árvores de Natal…',
+  'Sincronizando heróis 3D, arsenal PBR e servidor online…',
+  'Prepare-se para a diversão no Mini Hero Pro Natal 2027…',
 ] as const;
 
 export const ChristmasLoadingVideo: React.FC<ChristmasLoadingVideoProps> = ({

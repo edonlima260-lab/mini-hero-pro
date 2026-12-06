@@ -24,11 +24,11 @@ interface LoadScreenProps {
 }
 
 const LOADING_TIPS: string[] = [
+  'Natal 2027: Explore a ilha iluminada com postes realistas, pisca-pisca coloridos e praças decoradas.',
   'Dica: Pressione [TAB] ou [I] na partida para gerenciar sua mochila, equipar miras e descartar itens.',
   'Dica: Use Deslize Tático [Shift + C], Flashbang [Y] e Molotov [U] para dominar confrontos.',
-  'Dica: Experimente a Ilha de Treinamento Livre e as Salas Personalizadas diretamente pelo lobby.',
   'Dica: Paredes de gelo bloqueiam disparos inimigos imediatamente durante trocas em campo aberto.',
-  'Dica: Entre com sua conta Google ou e-mail para salvar skins, clã e ranking na nuvem.',
+  'Prepare-se para a diversão! Entre com sua conta para salvar skins, clã e ranking na nuvem.',
 ];
 
 export const LoadScreen: React.FC<LoadScreenProps> = ({
@@ -79,12 +79,12 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
 
   const statusText =
     progress < 40
-      ? 'Carregando terreno 3D de A Ilha e arenas 4v4…'
+      ? 'Iluminando ruas, postes natalinos e decoração 2027…'
       : progress < 78
-        ? 'Preparando heróis 3D, arsenal PBR e renderização…'
+        ? 'Preparando heróis 3D, arsenal PBR e arenas festivas…'
         : progress < 100
-          ? 'Sincronizando conta, clãs e salas personalizadas…'
-          : 'Tudo pronto para entrar na batalha';
+          ? 'Sincronizando esquadrão, clãs e salas personalizadas…'
+          : 'Prepare-se para a diversão!';
 
   return (
     <div className="fixed inset-0 z-40 bg-[#050a14] text-white flex flex-col justify-between overflow-hidden select-none">

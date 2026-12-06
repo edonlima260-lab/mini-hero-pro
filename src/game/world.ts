@@ -19,6 +19,12 @@ import {
 } from './vegetationQuadtree';
 import { buildUnifiedSplatTerrain } from './terrainSplatting';
 import { getFortniteTexture } from './fortniteTextures';
+import {
+  ChristmasDecorSystem,
+  ChristmasLampSpot,
+  ChristmasPlazaSpot,
+  buildChristmasMapDecor,
+} from './christmasMapDecor';
 
 export interface OrientedRect {
   cx: number;
@@ -292,6 +298,7 @@ export interface WorldData {
   getWaterDepth: (x: number, z: number) => number;
   isFreeGround: (x: number, z: number, margin: number) => boolean;
   inHill: (x: number, z: number, r: number) => boolean;
+  christmasDecor: ChristmasDecorSystem;
 }
 
 export function disposeWorld(scene: THREE.Scene, world: WorldData): void {
@@ -333,6 +340,7 @@ export function disposeWorld(scene: THREE.Scene, world: WorldData): void {
       else disposeMat(anyObj.material);
     }
   });
+  world.christmasDecor.dispose();
   world.disposeTerrainResources();
   world.waterTexture.dispose();
   world.skyTexture.dispose();
@@ -402,6 +410,9 @@ export function buildWorld(
   const glassWindowsGroup = new THREE.Group();
   worldGroup.add(glassWindowsGroup);
   const campfires: CampfireGroup[] = [];
+  const christmasLampSpots: ChristmasLampSpot[] = [];
+  const christmasPlazaSpots: ChristmasPlazaSpot[] = [];
+  let christmasLampChainSeq = 1;
 
   // Single vertex-colored material + merged geometry per door leaf (cuts 8 draw calls/door -> 2, and eliminates 400+ shadow calls)
   const doorMergedMat = new THREE.MeshStandardMaterial({
@@ -2514,14 +2525,24 @@ export function buildWorld(
           pushGeom('roads', bar, x1 + fx * endD + ux * b, slabTop + 0.035, z1 + fz * endD + uz * b, 0xf8fafc);
         }
       }
-      // City streetlamps every 52m along avenues (checked so never inside another crossing road!)
-      for (let d = 22; d < len - 22; d += 52) {
-        const side = ((Math.round(d) % 104) < 52) ? 1 : -1;
-        const lx = x1 + fx * d + ux * side * (w * 0.5 + 1.65);
-        const lz = z1 + fz * d + uz * side * (w * 0.5 + 1.65);
-        addBox('iron', 0.22, 4.9, 0.22, lx, 2.45, lz, 0x1e293b);
-        addBox('iron', 0.95, 0.12, 0.12, lx - ux * side * 0.42, 4.86, lz - uz * side * 0.42, 0x334155);
-        addBox('glass', 0.56, 0.18, 0.46, lx - ux * side * 0.65, 4.76, lz - uz * side * 0.65, 0xfef3c7);
+      // Realistic 2027 Christmas streetlamps every 46m along avenues (collected for instanced composite poles + pisca-pisca!)
+      const segChainId = christmasLampChainSeq++;
+      for (let d = 20; d < len - 20; d += 46) {
+        const side = (Math.round(d) % 92) < 46 ? 1 : -1;
+        const lx = x1 + fx * d + ux * side * (w * 0.5 + 1.85);
+        const lz = z1 + fz * d + uz * side * (w * 0.5 + 1.85);
+        const ly = groundHeight(lx, lz);
+        if (ly > WATER_LEVEL + 0.45) {
+          const dirX = -ux * side;
+          const dirZ = -uz * side;
+          christmasLampSpots.push({
+            x: lx,
+            y: ly,
+            z: lz,
+            yaw: Math.atan2(-dirZ, dirX),
+            chainId: segChainId,
+          });
+        }
       }
     }
   };
@@ -2539,6 +2560,14 @@ export function buildWorld(
     pushGeom('cement', planter, rx, 0.50, rz, 0x4b7735);
     // Small low curb collider only on central planter island so cars smoothly drive around the roundabout!
     colliders.push([rx - islandR * 0.72, rz - islandR * 0.72, rx + islandR * 0.72, rz + islandR * 0.72, 1.1]);
+    // Festive 2027 Grand Christmas Tree centerpiece crowning the roundabout island
+    christmasPlazaSpots.push({
+      x: rx,
+      y: 0.55,
+      z: rz,
+      scale: 1.04,
+      withSnowman: false,
+    });
   };
 
   if (isBermuda) {
@@ -7862,6 +7891,189 @@ void main(){
     return false;
   };
 
+  // =========================================================================
+  // 2027 REALISTIC CHRISTMAS STREETLAMPS, TWINKLING PISCA-PISCA & PLAZA DECOR
+  // =========================================================================
+  const maxMapLamps = isClash ? 14 : 128;
+  const maxMapTrees = isClash ? 2 : 10;
+  const canPlaceLamp = (lx: number, lz: number, minGap = 21): boolean => {
+    if (christmasLampSpots.length >= maxMapLamps) return false;
+    if (Math.abs(lx) > H - 16 || Math.abs(lz) > H - 16) return false;
+    const ly = groundHeight(lx, lz);
+    if (ly <= WATER_LEVEL + 0.55) return false;
+    const minGapSq = minGap * minGap;
+    for (let i = 0; i < christmasLampSpots.length; i++) {
+      const dx = christmasLampSpots[i].x - lx;
+      const dz = christmasLampSpots[i].z - lz;
+      if (dx * dx + dz * dz < minGapSq) return false;
+    }
+    return true;
+  };
+  const canPlacePlazaTree = (px: number, pz: number, minGap = 48): boolean => {
+    if (christmasPlazaSpots.length >= maxMapTrees) return false;
+    if (Math.abs(px) > H - 22 || Math.abs(pz) > H - 22) return false;
+    const py = groundHeight(px, pz);
+    if (py <= WATER_LEVEL + 0.75) return false;
+    if (!isFreeGround(px, pz, 4.2)) return false;
+    const minGapSq = minGap * minGap;
+    for (let i = 0; i < christmasPlazaSpots.length; i++) {
+      const dx = christmasPlazaSpots[i].x - px;
+      const dz = christmasPlazaSpots[i].z - pz;
+      if (dx * dx + dz * dz < minGapSq) return false;
+    }
+    return true;
+  };
+
+  if (aIlhaData) {
+    // Place realistic illuminated Christmas streetlamps along A Ilha's A* road network
+    for (let r = 0; r < aIlhaData.roads.length && christmasLampSpots.length < maxMapLamps; r++) {
+      const rd = aIlhaData.roads[r];
+      if (!rd.nodes || rd.nodes.length < 3) continue;
+      const chainId = christmasLampChainSeq++;
+      let accDist = 14;
+      let sideToggle = r % 2 === 0 ? 1 : -1;
+      for (let ni = 1; ni < rd.nodes.length && christmasLampSpots.length < maxMapLamps; ni++) {
+        const prev = rd.nodes[ni - 1];
+        const curr = rd.nodes[ni];
+        const segLen = Math.hypot(curr.x - prev.x, curr.z - prev.z);
+        if (segLen < 0.2) continue;
+        accDist += segLen;
+        if (accDist < 42) continue;
+        accDist = 0;
+        sideToggle = -sideToggle;
+        const fx = (curr.x - prev.x) / segLen;
+        const fz = (curr.z - prev.z) / segLen;
+        const ux = -fz;
+        const uz = fx;
+        const lx = curr.x + ux * sideToggle * 6.2;
+        const lz = curr.z + uz * sideToggle * 6.2;
+        if (!canPlaceLamp(lx, lz, 24)) continue;
+        if (aIlhaData.isOnRoadMask(lx, lz)) continue;
+        const ly = groundHeight(lx, lz);
+        const dirX = -ux * sideToggle;
+        const dirZ = -uz * sideToggle;
+        christmasLampSpots.push({
+          x: lx,
+          y: ly,
+          z: lz,
+          yaw: Math.atan2(-dirZ, dirX),
+          chainId,
+        });
+      }
+    }
+  } else if (isTropical) {
+    // Place festive streetlamps along Ilha Tropical village roads & bridges approaches
+    for (let r = 0; r < roadSegments.length && christmasLampSpots.length < maxMapLamps; r++) {
+      const seg = roadSegments[r];
+      if (seg.bridge) continue;
+      const dx = seg.x2 - seg.x1;
+      const dz = seg.z2 - seg.z1;
+      const len = Math.hypot(dx, dz);
+      if (len < 30) continue;
+      const fx = dx / len;
+      const fz = dz / len;
+      const ux = -fz;
+      const uz = fx;
+      const chainId = christmasLampChainSeq++;
+      for (let d = 18; d < len - 18 && christmasLampSpots.length < maxMapLamps; d += 44) {
+        const side = (Math.round(d) % 88) < 44 ? 1 : -1;
+        const lx = seg.x1 + fx * d + ux * side * (seg.w * 0.5 + 2.0);
+        const lz = seg.z1 + fz * d + uz * side * (seg.w * 0.5 + 2.0);
+        if (!canPlaceLamp(lx, lz, 24)) continue;
+        const dirX = -ux * side;
+        const dirZ = -uz * side;
+        christmasLampSpots.push({
+          x: lx,
+          y: groundHeight(lx, lz),
+          z: lz,
+          yaw: Math.atan2(-dirZ, dirX),
+          chainId,
+        });
+      }
+    }
+  } else if (isClash) {
+    // 4v4 Clash Arenas: realistic festive streetlamps framing the main courtyard lanes + overhead pisca-pisca
+    const clashChain = christmasLampChainSeq++;
+    const ringOffsets: [number, number][] = [
+      [-28, -32], [28, -32], [-34, -12], [34, -12],
+      [-34, 12], [34, 12], [-28, 32], [28, 32],
+      [-14, -44], [14, -44], [-14, 44], [14, 44],
+    ];
+    for (let i = 0; i < ringOffsets.length; i++) {
+      const [rx, rz] = ringOffsets[i];
+      if (!isFreeGround(rx, rz, 2.2) || !canPlaceLamp(rx, rz, 14)) continue;
+      const dirX = -rx;
+      const dirZ = -rz;
+      christmasLampSpots.push({
+        x: rx,
+        y: groundHeight(rx, rz),
+        z: rz,
+        yaw: Math.atan2(-dirZ, dirX),
+        chainId: clashChain,
+      });
+    }
+    // Two festive Christmas Trees + Snowmen near the north & south Clash plazas
+    const clashTreeCandidates: [number, number][] = [
+      [0, -48], [0, 48], [-22, -46], [22, 46], [-24, 0], [24, 0],
+    ];
+    for (let i = 0; i < clashTreeCandidates.length && christmasPlazaSpots.length < maxMapTrees; i++) {
+      const [tx, tz] = clashTreeCandidates[i];
+      if (canPlacePlazaTree(tx, tz, 28)) {
+        christmasPlazaSpots.push({ x: tx, y: groundHeight(tx, tz), z: tz, scale: 0.92, withSnowman: true });
+      }
+    }
+  }
+
+  // Add Grand 2027 Christmas Trees, Gifts & Snowmen + Perimeter Lamps at major POI plazas across BR maps
+  if (!isClash) {
+    for (let pi = 0; pi < pois.length; pi++) {
+      const poi = pois[pi];
+      // Add a festive plaza Christmas Tree + Snowman near open POI centers
+      if (christmasPlazaSpots.length < maxMapTrees) {
+        for (let attempt = 0; attempt < 8; attempt++) {
+          const ang = pi * 1.45 + attempt * 0.785;
+          const dist = attempt === 0 ? 0 : 12 + (attempt % 3) * 7.5;
+          const px = poi.x + Math.cos(ang) * dist;
+          const pz = poi.z + Math.sin(ang) * dist;
+          if (aIlhaData && aIlhaData.isOnRoadMask(px, pz)) continue;
+          if (canPlacePlazaTree(px, pz, 72)) {
+            const py = groundHeight(px, pz);
+            christmasPlazaSpots.push({ x: px, y: py, z: pz, scale: 1.08, withSnowman: true });
+            // Add slender trunk collider for the plaza Christmas tree
+            colliders.push([px - 0.95, pz - 0.95, px + 0.95, pz + 0.95, py + 5.2]);
+            // Place 3 welcoming streetlamps circling the plaza tree for rich overhead pisca-pisca!
+            const plazaChain = christmasLampChainSeq++;
+            for (let li = 0; li < 3; li++) {
+              const lang = ang + (li / 3) * Math.PI * 2;
+              const lx = px + Math.cos(lang) * 10.5;
+              const lz = pz + Math.sin(lang) * 10.5;
+              if (aIlhaData && aIlhaData.isOnRoadMask(lx, lz)) continue;
+              if (!isFreeGround(lx, lz, 1.8) || !canPlaceLamp(lx, lz, 14)) continue;
+              christmasLampSpots.push({
+                x: lx,
+                y: groundHeight(lx, lz),
+                z: lz,
+                yaw: Math.atan2(-(pz - lz), px - lx),
+                chainId: plazaChain,
+              });
+            }
+            break;
+          }
+        }
+      }
+    }
+    buildSpatialIndex();
+  }
+
+  const isCoarseClient =
+    typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer:coarse)').matches);
+  const christmasDecor = buildChristmasMapDecor(
+    worldGroup,
+    christmasLampSpots,
+    christmasPlazaSpots,
+    { isCoarse: isCoarseClient, isClash },
+  );
+
   // Run initial LOD pass around map center so Lobby/World compile has valid non-zero buffers
   updateLod(0, 0, 1.0, 260, 2, 2, true);
 
@@ -7939,5 +8151,6 @@ void main(){
     getWaterDepth,
     isFreeGround,
     inHill,
+    christmasDecor,
   };
 }

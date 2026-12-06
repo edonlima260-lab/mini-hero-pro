@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, Globe, RefreshCw, Shield, Smartphone, Volume2, VolumeX, Wifi } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Download, Globe, RefreshCw, Shield, Smartphone, Wifi } from 'lucide-react';
 import { APP_VERSION, TOTAL_MATCH_PLAYERS } from '../game/constants';
 import {
   type AppUpdateState,
@@ -8,7 +8,6 @@ import {
 } from '../game/pwaUpdater';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { EntryAuthCard } from './EntryAuthCard';
-import { unlockMobileAudioContext } from '../utils/mobileMedia';
 import { ChristmasProgressBar, ChristmasSunsetBackdrop } from './ChristmasSunsetBackdrop';
 
 interface LoadScreenProps {
@@ -32,14 +31,6 @@ const LOADING_TIPS: string[] = [
   'Dica: Entre com sua conta Google ou e-mail para salvar skins, clã e ranking na nuvem.',
 ];
 
-// Warm festive major/heroic progression (Hz)
-const FESTIVE_CHORDS: { bass: number; notes: number[] }[] = [
-  { bass: 65.41, notes: [261.63, 329.63, 392.0, 523.25] }, // C major
-  { bass: 55.0, notes: [220.0, 261.63, 329.63, 440.0] }, // Am
-  { bass: 87.31, notes: [174.61, 220.0, 261.63, 349.23] }, // F major
-  { bass: 98.0, notes: [196.0, 246.94, 293.66, 392.0] }, // G major
-];
-
 export const LoadScreen: React.FC<LoadScreenProps> = ({
   engineReady,
   playerName,
@@ -53,145 +44,10 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
   onApplyNickname,
 }) => {
   const { isInstallable, isInstalled, install } = usePWAInstall();
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const masterGainRef = useRef<GainNode | null>(null);
 
   const [imageReady, setImageReady] = useState(false);
   const [progress, setProgress] = useState(18);
   const [tipIndex, setTipIndex] = useState(0);
-  const [audioMuted, setAudioMuted] = useState(false);
-  const [audioUnlocked, setAudioUnlocked] = useState(false);
-
-  const audioMutedRef = useRef(audioMuted);
-  audioMutedRef.current = audioMuted;
-
-  const stopAudioEngine = useCallback(() => {
-    const ctx = audioCtxRef.current;
-    audioCtxRef.current = null;
-    masterGainRef.current = null;
-    if (ctx) {
-      try {
-        void ctx.close();
-      } catch {
-        // ignore
-      }
-    }
-  }, []);
-
-  const ensureAudioReady = useCallback((): AudioContext | null => {
-    if (typeof window === 'undefined') return null;
-    try {
-      const Ctx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!Ctx) return null;
-      if (!audioCtxRef.current) {
-        const ctx = new Ctx();
-        const master = ctx.createGain();
-        master.gain.value = audioMutedRef.current ? 0 : 0.22;
-        master.connect(ctx.destination);
-        audioCtxRef.current = ctx;
-        masterGainRef.current = master;
-      }
-      const ctx = audioCtxRef.current;
-      if (ctx.state === 'suspended') {
-        void unlockMobileAudioContext(ctx).then((ok) => {
-          if (ok) setAudioUnlocked(true);
-        });
-      } else if (ctx.state === 'running') {
-        setAudioUnlocked(true);
-      }
-      if (masterGainRef.current) {
-        masterGainRef.current.gain.setTargetAtTime(
-          audioMutedRef.current ? 0 : 0.22,
-          ctx.currentTime,
-          0.05,
-        );
-      }
-      return ctx;
-    } catch {
-      return null;
-    }
-  }, []);
-
-  const playFestivePad = useCallback((chordIdx: number) => {
-    if (audioMutedRef.current) return;
-    const ctx = audioCtxRef.current;
-    const master = masterGainRef.current;
-    if (!ctx || !master || ctx.state !== 'running') return;
-
-    const chord = FESTIVE_CHORDS[chordIdx % FESTIVE_CHORDS.length];
-    const now = ctx.currentTime;
-    try {
-      const sub = ctx.createOscillator();
-      const subGain = ctx.createGain();
-      sub.type = 'sine';
-      sub.frequency.setValueAtTime(chord.bass, now);
-      subGain.gain.setValueAtTime(0.001, now);
-      subGain.gain.linearRampToValueAtTime(0.14, now + 0.4);
-      subGain.gain.exponentialRampToValueAtTime(0.001, now + 3.4);
-      sub.connect(subGain);
-      subGain.connect(master);
-      sub.start(now);
-      sub.stop(now + 3.45);
-
-      chord.notes.forEach((freq, idx) => {
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = idx === chord.notes.length - 1 ? 'triangle' : 'sine';
-        osc.frequency.setValueAtTime(freq, now + idx * 0.08);
-        g.gain.setValueAtTime(0.0001, now + idx * 0.08);
-        g.gain.linearRampToValueAtTime(0.05, now + idx * 0.08 + 0.12);
-        g.gain.exponentialRampToValueAtTime(0.0006, now + 2.8);
-        osc.connect(g);
-        g.connect(master);
-        osc.start(now + idx * 0.08);
-        osc.stop(now + 2.9);
-      });
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  // Gentle ambient holiday soundtrack loop once audio unlocks
-  useEffect(() => {
-    let chordStep = 0;
-    const tryUnlock = () => {
-      const ctx = ensureAudioReady();
-      if (ctx && ctx.state === 'running') {
-        setAudioUnlocked(true);
-      }
-    };
-    window.addEventListener('pointerdown', tryUnlock, { passive: true });
-    window.addEventListener('keydown', tryUnlock, { passive: true });
-    tryUnlock();
-
-    const interval = window.setInterval(() => {
-      if (audioCtxRef.current?.state === 'running' && !audioMutedRef.current) {
-        playFestivePad(chordStep++);
-      }
-    }, 3600);
-
-    return () => {
-      window.clearInterval(interval);
-      window.removeEventListener('pointerdown', tryUnlock);
-      window.removeEventListener('keydown', tryUnlock);
-      stopAudioEngine();
-    };
-  }, [ensureAudioReady, playFestivePad, stopAudioEngine]);
-
-  const toggleAudioMute = () => {
-    const next = !audioMuted;
-    setAudioMuted(next);
-    audioMutedRef.current = next;
-    const ctx = ensureAudioReady();
-    if (ctx && masterGainRef.current) {
-      masterGainRef.current.gain.setTargetAtTime(next ? 0 : 0.22, ctx.currentTime, 0.04);
-      if (!next && ctx.state === 'running') {
-        playFestivePad(0);
-      }
-    }
-  };
 
   // Fallback timer if image decode event is delayed
   useEffect(() => {
@@ -225,7 +81,7 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
     progress < 40
       ? 'Carregando terreno 3D de A Ilha e arenas 4v4…'
       : progress < 78
-        ? 'Preparando heróis 3D, arsenal PBR e clima de Natal…'
+        ? 'Preparando heróis 3D, arsenal PBR e renderização…'
         : progress < 100
           ? 'Sincronizando conta, clãs e salas personalizadas…'
           : 'Tudo pronto para entrar na batalha';
@@ -240,7 +96,7 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
         onImageReady={() => setImageReady(true)}
       />
 
-      {/* Compact Top Navigation / Quick Actions Bar */}
+      {/* Compact Top Navigation / Quick Actions Bar (100% silent loading screen) */}
       <header className="relative z-10 flex items-center justify-between gap-2 mhp-safe-top mhp-safe-x pt-2.5 pb-1 sm:px-6 sm:pt-3">
         <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-amber-200 font-semibold min-w-0">
           <span className="font-display font-bold tracking-wide text-white whitespace-nowrap">
@@ -285,29 +141,10 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={toggleAudioMute}
-            className="h-7 px-2 rounded-lg bg-[#08101f]/88 border border-white/15 hover:border-amber-400/70 text-[11px] font-bold text-white flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
-            title={audioMuted ? 'Ativar áudio natalino' : 'Silenciar áudio'}
-          >
-            {audioMuted ? (
-              <VolumeX className="w-3.5 h-3.5 text-rose-400" />
-            ) : (
-              <Volume2 className="w-3.5 h-3.5 text-amber-300" />
-            )}
-            <span className="hidden md:inline">
-              {audioMuted ? 'Off' : audioUnlocked ? 'Som' : 'Ativar'}
-            </span>
-          </button>
-
           {onOpenWebsite && (
             <button
               type="button"
-              onClick={() => {
-                stopAudioEngine();
-                onOpenWebsite();
-              }}
+              onClick={onOpenWebsite}
               className="h-7 px-2 rounded-lg bg-[#08101f]/88 border border-white/15 hover:border-amber-400/70 text-[11px] font-bold text-slate-200 hover:text-white flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
               title="Abrir site oficial e download Beta Android/iOS"
             >
@@ -340,10 +177,7 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
             playerName={playerName}
             playerId={playerId}
             onApplyNickname={onApplyNickname}
-            onEnterLobby={() => {
-              stopAudioEngine();
-              onEnterLobby();
-            }}
+            onEnterLobby={onEnterLobby}
           />
 
           <div className="mt-1 text-[9px] text-slate-200/85 font-medium drop-shadow">

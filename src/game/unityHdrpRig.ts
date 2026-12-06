@@ -374,27 +374,27 @@ export function upgradeToGtaCharacterMaterial(
     return hdrMat;
   }
 
-  // Wet realistic eye cornea with crisp HDR catchlights
+  // Wet realistic eye cornea with crisp HDR catchlights on both mobile & desktop
   if (slot === 'eye') {
     const eyeProps = {
       name: src.name || 'Mat_Eye',
       color: src.color ? src.color.clone() : new THREE.Color(0xffffff),
       map: src.map ?? null,
-      roughness: 0.04,
-      metalness: 0.06,
-      envMapIntensity: 1.75,
+      roughness: 0.03,
+      metalness: 0.08,
+      envMapIntensity: 2.15,
     };
     const eyeMat: THREE.MeshStandardMaterial = isMobileGpu
       ? new THREE.MeshStandardMaterial(eyeProps)
       : new THREE.MeshPhysicalMaterial({
           ...eyeProps,
           clearcoat: 1.0,
-          clearcoatRoughness: 0.03,
+          clearcoatRoughness: 0.02,
           ior: 1.48,
         });
     if (eyeMat.map) {
       eyeMat.map.colorSpace = THREE.SRGBColorSpace;
-      eyeMat.map.anisotropy = isMobileGpu ? 4 : 8;
+      eyeMat.map.anisotropy = isMobileGpu ? 8 : 12;
     }
     eyeMat.needsUpdate = true;
     return eyeMat;
@@ -453,41 +453,41 @@ export function upgradeToGtaCharacterMaterial(
     // Semantic PBR roughness & metalness per real material category
     roughness: hasBaked
       ? isSkin
-        ? 0.94
+        ? 0.90
         : isLeather
-          ? 0.78
+          ? 0.74
           : 1.0
       : isArmorSlot
-        ? Math.min(0.34, src.roughness ?? 0.30)
+        ? Math.min(0.28, src.roughness ?? 0.25)
         : isLeather
-          ? Math.max(0.34, Math.min(0.52, src.roughness ?? 0.42))
+          ? Math.max(0.30, Math.min(0.46, src.roughness ?? 0.38))
           : isSkin
-            ? 0.52
-            : Math.max(0.52, Math.min(0.84, src.roughness ?? 0.68)),
+            ? 0.46
+            : Math.max(0.48, Math.min(0.78, src.roughness ?? 0.62)),
     metalness: isSkin
       ? 0.0
       : isLeather
-        ? 0.06
+        ? 0.08
         : isHair
-          ? 0.05
+          ? 0.06
           : hasBaked
             ? isArmorSlot
               ? 1.0
-              : 0.70
+              : 0.72
             : isArmorSlot
-              ? Math.max(0.58, src.metalness ?? 0.68)
+              ? Math.max(0.64, src.metalness ?? 0.72)
               : Math.min(0.14, src.metalness ?? 0.05),
     envMapIntensity: isArmorSlot
-      ? 1.48
+      ? 1.62
       : isLeather
-        ? 1.20
+        ? 1.32
         : isHair
-          ? 1.14
+          ? 1.24
           : isSkin
-            ? 0.96
+            ? 1.12
             : isSuit
-              ? 1.06
-              : 1.10,
+              ? 1.14
+              : 1.18,
   };
 
   // On mobile tile GPUs, MeshStandardMaterial skips expensive clearcoat/sheen/anisotropy BRDF passes (>55% faster fragment shader) while preserving PBR + dermal SSS + studio rim!
@@ -519,7 +519,7 @@ export function upgradeToGtaCharacterMaterial(
 
   if (phys.map && !baked) {
     phys.map.colorSpace = THREE.SRGBColorSpace;
-    phys.map.anisotropy = isMobileGpu ? 4 : 8;
+    phys.map.anisotropy = isMobileGpu ? 8 : 12;
     phys.map.needsUpdate = true;
   }
 
@@ -580,24 +580,26 @@ export function upgradeToGtaCharacterMaterial(
         float ndotv = clamp(dot(nView, vDir), 0.0, 1.0);
         float fresnelRim = pow(1.0 - ndotv, 2.85);
 
-        // Pre-Integrated Dermal Subsurface Scattering (warm blood-scatter wrap on faces, ears & hands)
+        // Pre-Integrated Dermal Subsurface Scattering + Soft Studio Facial Wrap (lifelike warm skin, zero plastic grayness)
         if (gtaSkinMask > 0.02) {
-          float sssWrap = smoothstep(0.0, 0.74, 1.0 - ndotv) * (0.44 + 0.56 * clamp(nView.y * 0.5 + 0.5, 0.0, 1.0));
-          vec3 sssTint = vec3(0.46, 0.145, 0.07) * gtaAlb * (0.60 + gtaLuma * 0.65);
-          gl_FragColor.rgb += sssTint * gtaSkinMask * (0.34 + sssWrap * 0.54);
+          float sssWrap = smoothstep(0.0, 0.78, 1.0 - ndotv) * (0.48 + 0.52 * clamp(nView.y * 0.5 + 0.5, 0.0, 1.0));
+          float faceWrap = 0.25 + 0.75 * ndotv;
+          vec3 sssTint = vec3(0.50, 0.175, 0.085) * gtaAlb * (0.64 + gtaLuma * 0.62);
+          gl_FragColor.rgb += sssTint * gtaSkinMask * (0.38 + sssWrap * 0.58);
+          gl_FragColor.rgb += gtaAlb * vec3(0.065, 0.052, 0.044) * gtaSkinMask * faceWrap;
         }
 
         // Subtle warm grazing edge luster on worn tactical leather boots, holsters & gloves
         if (uGtaLeather > 0.5) {
-          gl_FragColor.rgb += vec3(0.16, 0.13, 0.11) * pow(1.0 - ndotv, 3.6) * (0.35 + 0.65 * gtaLuma);
+          gl_FragColor.rgb += vec3(0.20, 0.16, 0.13) * pow(1.0 - ndotv, 3.2) * (0.40 + 0.60 * gtaLuma);
         }
 
-        // Key Rim + Cool Sky Grazing Fill + Wet Rain Specular Rim + Free Fire MAX Clarity Boost
+        // Studio Key Rim + Cool Sky Grazing Fill + Wet Rain Specular Rim + High-Clarity Micro Contrast
         float upMask = smoothstep(-0.25, 0.85, nView.y);
-        float maxBoost = clamp(uMaxVibrancy, 0.85, 1.35);
-        vec3 rimColor = mix(vec3(0.48, 0.74, 1.0), vec3(1.0, 0.91, 0.76), upMask * 0.62);
-        float rimStrength = (mix(0.28, 0.50, uGtaArmored) + uGtaLeather * 0.12 + clamp(uRainWetness, 0.0, 1.0) * 0.30) * (0.35 + 0.65 * gtaLuma) * maxBoost;
-        gl_FragColor.rgb += rimColor * fresnelRim * rimStrength * (0.4 + 0.6 * upMask);
+        float maxBoost = clamp(uMaxVibrancy, 0.90, 1.35);
+        vec3 rimColor = mix(vec3(0.52, 0.78, 1.0), vec3(1.0, 0.92, 0.78), upMask * 0.64);
+        float rimStrength = (mix(0.32, 0.56, uGtaArmored) + uGtaLeather * 0.14 + clamp(uRainWetness, 0.0, 1.0) * 0.32) * (0.38 + 0.62 * gtaLuma) * maxBoost;
+        gl_FragColor.rgb += rimColor * fresnelRim * rimStrength * (0.42 + 0.58 * upMask);
 
         // Frost dusting on upward-facing helmet/shoulders/gear during Neve & Geada climate
         float charSnow = clamp(uSnowCover, 0.0, 1.0) * smoothstep(0.48, 0.92, nView.y) * (1.0 - gtaSkinMask * 0.85);
@@ -605,12 +607,12 @@ export function upgradeToGtaCharacterMaterial(
           gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.86, 0.92, 0.98), charSnow * 0.44);
         }
 
-        // Subtle lower-hemisphere grounded ambient occlusion + MAX micro-saturation clarity
-        float groundCavity = mix(0.89, 1.04, smoothstep(-0.65, 0.45, nView.y));
+        // Subtle lower-hemisphere grounded ambient occlusion + filmic clarity saturation
+        float groundCavity = mix(0.91, 1.05, smoothstep(-0.65, 0.45, nView.y));
         gl_FragColor.rgb *= groundCavity;
-        if (maxBoost > 1.02) {
+        if (maxBoost > 1.0) {
           float cLum = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-          gl_FragColor.rgb = mix(vec3(cLum), gl_FragColor.rgb, 1.08);
+          gl_FragColor.rgb = mix(vec3(cLum), gl_FragColor.rgb, 1.09);
         }
       }
       #include <dithering_fragment>

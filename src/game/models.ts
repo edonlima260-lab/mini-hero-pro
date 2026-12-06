@@ -3314,6 +3314,7 @@ export function buildCharacter(s: CharacterLook): CharacterGroup {
       customHeroStyle: s.customHeroStyle,
       tint: s.glbTint,
       modularOutfit: s.modularOutfit,
+      castShadow: !s.disableShadowCast,
     };
     const cachedGlb = getCachedHeroGlb(effectiveGlbUrl);
     if (cachedGlb) {

@@ -190,6 +190,7 @@ export interface CharacterLook {
   glbModel?: string;
   glbTint?: { armorHex?: number; clothHex?: number; accentHex?: number };
   customHeroStyle?: 'nova_striker' | 'marcus_cyber' | 'wrench_shadow';
+  disableShadowCast?: boolean;
   playerNick?: string;
   verified?: boolean;
   accentHex?: string;

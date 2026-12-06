@@ -40,8 +40,9 @@ export class LobbyHangarStage {
   private readonly snowSeeds: { x: number; y: number; z: number; fallSpeed: number; sway: number; phase: number }[] = [];
 
   private readonly christmasTreeRigs: { group: THREE.Group; phase: number; starHalo: THREE.Sprite }[] = [];
-  private readonly spotKey: THREE.SpotLight;
-  private readonly spotRim: THREE.SpotLight;
+  private readonly spotKey: THREE.DirectionalLight;
+  private readonly spotRim: THREE.DirectionalLight;
+  private readonly portraitFill: THREE.DirectionalLight;
   private readonly accentRingMat: THREE.MeshBasicMaterial;
   private readonly accentOuterRingMat: THREE.MeshBasicMaterial;
   private readonly accentGlowMat: THREE.MeshBasicMaterial;
@@ -581,21 +582,23 @@ void main(){
     this.snowPoints.frustumCulled = false;
     this.group.add(this.snowPoints);
 
-    // 4. Clean Studio Rim & Key Spotlights (desktop only; mobile stays super fast with directional/hemi lights)
-    this.spotRim = new THREE.SpotLight(0x93c5fd, 1.55, 24, Math.PI / 4, 0.78);
-    this.spotRim.position.set(-4.0, 5.6, 2.8);
-    this.spotRim.target.position.set(0.8, 1.2, 0);
+    // 4. Lightweight 3-Point Studio Portrait Lighting (enabled on BOTH mobile & desktop — DirectionalLights have zero spot cone/shadow cost!)
+    this.spotKey = new THREE.DirectionalLight(0xffe8c6, 1.15);
+    this.spotKey.position.set(3.8, 4.6, 4.4);
+    this.spotKey.target.position.set(0.8, 1.25, 0);
+    this.spotKey.castShadow = false;
 
-    this.spotKey = new THREE.SpotLight(0xffe0a8, 1.9, 24, Math.PI / 4, 0.72);
-    this.spotKey.position.set(4.5, 5.4, 3.8);
-    this.spotKey.target.position.set(0.8, 1.15, 0);
+    this.spotRim = new THREE.DirectionalLight(0x8ec5ff, 0.85);
+    this.spotRim.position.set(-4.2, 4.2, -3.4);
+    this.spotRim.target.position.set(0.8, 1.3, 0);
+    this.spotRim.castShadow = false;
 
-    if (!isMobileLobby) {
-      this.group.add(this.spotRim);
-      this.group.add(this.spotRim.target);
-      this.group.add(this.spotKey);
-      this.group.add(this.spotKey.target);
-    }
+    this.portraitFill = new THREE.DirectionalLight(0xdcebff, 0.42);
+    this.portraitFill.position.set(-3.4, 2.2, 4.6);
+    this.portraitFill.target.position.set(0.8, 1.2, 0);
+    this.portraitFill.castShadow = false;
+
+    this.group.add(this.spotKey, this.spotKey.target, this.spotRim, this.spotRim.target, this.portraitFill, this.portraitFill.target);
 
     // 5. Realistic Packed Alpine Snow Ground (lightweight 24x24 mesh with organic perimeter snowbanks)
     const snowGroundTex = this.createWinterSnowGroundTextures();
@@ -1019,9 +1022,10 @@ void main(){
       this.lobbyClimateTintUniform.value.setRGB(1.12, 0.94, 0.82);
       this.lobbyClimateGlowUniform.value.setRGB(0.88, 0.52, 0.24);
       this.spotRim.color.setHex(0xfdba74);
-      this.spotRim.intensity = 1.5 * boost;
-      this.spotKey.color.setHex(0xffd796);
-      this.spotKey.intensity = 2.0 * boost;
+      this.spotRim.intensity = 0.88 * boost;
+      this.spotKey.color.setHex(0xffdfa6);
+      this.spotKey.intensity = 1.22 * boost;
+      this.portraitFill.intensity = 0.42 * boost;
     } else if (this.climateWxIndex === 2) {
       this.backgroundColor.setHex(0x07101f);
       this.fog.color.setHex(0x0c1930);
@@ -1029,9 +1033,10 @@ void main(){
       this.lobbyClimateTintUniform.value.setRGB(0.84, 0.92, 1.12);
       this.lobbyClimateGlowUniform.value.setRGB(0.24, 0.58, 0.92);
       this.spotRim.color.setHex(0x60a5fa);
-      this.spotRim.intensity = 1.8 * boost;
-      this.spotKey.color.setHex(0xcbd5e1);
-      this.spotKey.intensity = 1.6 * boost;
+      this.spotRim.intensity = 0.95 * boost;
+      this.spotKey.color.setHex(0xe2e8f0);
+      this.spotKey.intensity = 1.05 * boost;
+      this.portraitFill.intensity = 0.44 * boost;
     } else if (this.climateWxIndex === 3) {
       this.backgroundColor.setHex(0x0e1a22);
       this.fog.color.setHex(0x152530);
@@ -1039,20 +1044,22 @@ void main(){
       this.lobbyClimateTintUniform.value.setRGB(0.90, 0.98, 0.98);
       this.lobbyClimateGlowUniform.value.setRGB(0.20, 0.72, 0.64);
       this.spotRim.color.setHex(0x5eead4);
-      this.spotRim.intensity = 1.5 * boost;
-      this.spotKey.color.setHex(0xdbeafe);
-      this.spotKey.intensity = 1.6 * boost;
+      this.spotRim.intensity = 0.86 * boost;
+      this.spotKey.color.setHex(0xe6f0ff);
+      this.spotKey.intensity = 1.08 * boost;
+      this.portraitFill.intensity = 0.44 * boost;
     } else {
-      // Crisp realistic moonlit winter night
+      // Crisp realistic studio-lit moonlit winter stage
       this.backgroundColor.setHex(0x091324);
       this.fog.color.setHex(0x0d1b30);
       this.fog.density = 0.0155;
       this.lobbyClimateTintUniform.value.setRGB(1.0, 1.02, 1.06);
       this.lobbyClimateGlowUniform.value.setRGB(0.26, 0.62, 0.92);
-      this.spotRim.color.setHex(0x93c5fd);
-      this.spotRim.intensity = 1.55 * boost;
-      this.spotKey.color.setHex(0xffe0a8);
-      this.spotKey.intensity = 1.9 * boost;
+      this.spotRim.color.setHex(0x8ec5ff);
+      this.spotRim.intensity = 0.92 * boost;
+      this.spotKey.color.setHex(0xffe8c6);
+      this.spotKey.intensity = 1.18 * boost;
+      this.portraitFill.intensity = 0.44 * boost;
     }
 
     const showSnow = this.christmasEnabled || this.climateWxIndex === 4;

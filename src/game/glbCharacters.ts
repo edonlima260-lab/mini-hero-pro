@@ -104,10 +104,12 @@ const gltfToUrl = new WeakMap<GLTF, string>();
 const activeRefCounts = new Map<string, number>();
 const lastUsedAt = new Map<string, number>();
 
-// Concurrency queue (max 2 simultaneous GLB loads) to avoid main-thread stalls & VRAM spikes
-const MAX_CONCURRENT_GLB_LOADS = 2;
+// Concurrency queue (max 4 simultaneous GLB loads) for brisk skin streaming in Lobby & Pre-Match without main-thread stalls
+const MAX_CONCURRENT_GLB_LOADS = 4;
 let activeGlbLoads = 0;
 const glbLoadQueue: Array<() => void> = [];
+// Shared cache of tinted material clones keyed by base material -> (slot+hex) so 50 bots share GPU programs & uniforms!
+const sharedTintedMaterialCache = new WeakMap<THREE.Material, Map<string, THREE.Material>>();
 
 function runNextQueuedGlb(): void {
   while (activeGlbLoads < MAX_CONCURRENT_GLB_LOADS && glbLoadQueue.length > 0) {
@@ -425,6 +427,14 @@ function disposeCachedGltfResources(gltf: GLTF): void {
             t.dispose();
           }
         }
+        const tintedMap = sharedTintedMaterialCache.get(m);
+        if (tintedMap) {
+          for (const tm of tintedMap.values()) {
+            tm.dispose();
+          }
+          tintedMap.clear();
+          sharedTintedMaterialCache.delete(m);
+        }
         m.dispose();
       }
     }
@@ -532,6 +542,7 @@ export interface GlbAttachOptions {
   customHeroStyle?: CustomHeroStyleId;
   tint?: { armorHex?: number; clothHex?: number; accentHex?: number };
   modularOutfit?: ModularOutfitConfig;
+  castShadow?: boolean;
 }
 
 export interface GlbHeroController {
@@ -1541,6 +1552,7 @@ export function attachGlbHeroController(
   const customGearObjects: THREE.Object3D[] = [];
   const tint = options?.tint;
   const customStyle = options?.customHeroStyle;
+  const allowCastShadow = options?.castShadow !== false;
   const applyTintToMat = (mat: THREE.Material): THREE.Material => {
     if (!tint || !(mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) return mat;
     const std = mat as THREE.MeshStandardMaterial;
@@ -1557,6 +1569,16 @@ export function attachGlbHeroController(
     else if ((slot === 'cloth' || !slot) && tint.clothHex !== undefined) targetHex = tint.clothHex;
     if (targetHex === undefined) return mat;
 
+    // Reuse cached tinted GPU material across all bots sharing the same hero skin (cuts state changes & VRAM!)
+    let bucket = sharedTintedMaterialCache.get(std);
+    if (!bucket) {
+      bucket = new Map<string, THREE.Material>();
+      sharedTintedMaterialCache.set(std, bucket);
+    }
+    const cacheKey = `${slot ?? 'cloth'}_${targetHex}`;
+    const existing = bucket.get(cacheKey);
+    if (existing) return existing;
+
     const copy = std.clone();
     if (slot === 'emissive') {
       copy.color.setHex(targetHex);
@@ -1565,15 +1587,15 @@ export function attachGlbHeroController(
       // Preserve fabric weave & stitching textures while subtly shifting garment hue
       copy.color.lerp(new THREE.Color(targetHex), 0.45);
     }
-    clonedTintMaterials.push(copy);
+    bucket.set(cacheKey, copy);
     return copy;
   };
 
-  // Configure per-instance shadow & frustum flags
+  // Configure per-instance shadow & frustum flags (only local/lobby heroes pay SkinnedMesh shadow-map pass!)
   cloned.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (mesh.isMesh || (mesh as THREE.SkinnedMesh).isSkinnedMesh) {
-      mesh.castShadow = true;
+      mesh.castShadow = allowCastShadow;
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
       if ((tint || customStyle) && mesh.material) {

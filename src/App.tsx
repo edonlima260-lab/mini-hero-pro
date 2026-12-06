@@ -1400,9 +1400,10 @@ export default function App() {
       engine.setRankedPoints(inventory.rankedPoints ?? 300);
       engine.setHasElitePass(Boolean(inventory.prem));
       engine.setMultiplayerClient(mpRef.current);
-      if (phase === 'website') {
-        engine.sound.setLobbyMusic(false);
-      }
+      // Keep all boot & entry loading screens 100% silent and pause hidden 3D draws until visible
+      engine.sound.setLobbyMusic(false);
+      engine.sound.setAmbience(false);
+      engine.setRenderPaused(phase === 'website' || phase === 'loading');
       engineRef.current = engine;
       setEngineInitError(null);
       setEngineReady(true);
@@ -1419,14 +1420,26 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const isLoadingOverlayActive =
+    phase === 'loading' ||
+    phase === 'matchmaking' ||
+    phase === 'returning' ||
+    (phase === 'playing' && (!hud || Boolean(hud.prematch?.boarding)));
+
   useEffect(() => {
     const eng = engineRef.current;
     if (eng) {
-      if (phase === 'website' || (phase === 'loading' && !christmasVideoDone)) {
+      // Pause hidden 3D scene rendering behind fullscreen loading screens & website so progress bars stay 60fps & zero-stutter
+      eng.setRenderPaused(phase === 'website' || isLoadingOverlayActive);
+      if (phase === 'website' || isLoadingOverlayActive) {
+        // Strictly silent loading screens (zero music, zero ambient wind/chimes)
         eng.sound.setLobbyMusic(false);
-      } else if ((phase === 'loading' && christmasVideoDone) || phase === 'lobby') {
+        eng.sound.setAmbience(false);
+      } else if (phase === 'lobby') {
         if (loadoutRef.current.mu && loadoutRef.current.sd) {
           eng.sound.setLobbyMusic(true);
+        } else {
+          eng.sound.setLobbyMusic(false);
         }
       }
     }
@@ -1451,7 +1464,7 @@ export default function App() {
         // ignore URL edge cases
       }
     }
-  }, [phase, christmasVideoDone]);
+  }, [phase, christmasVideoDone, isLoadingOverlayActive]);
 
   const handleUpdateLoadout = useCallback(
     (next: LoadoutConfig) => {

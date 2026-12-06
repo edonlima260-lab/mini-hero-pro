@@ -618,6 +618,8 @@ const _walkCtxPlayer: WalkAnimCtx = {};
 const _walkCtxBot: WalkAnimCtx = {};
 const _walkCtxRemote: WalkAnimCtx = {};
 const _walkCtxIdle: WalkAnimCtx = {};
+const _walkCtxLobbyHero: WalkAnimCtx = {};
+const _walkCtxLobbySquad: WalkAnimCtx = {};
 
 const emptyAmmoReserve = (): Record<AmmoCaliber, number> => ({
   '5.56mm': 0,
@@ -744,6 +746,7 @@ export class GameEngine {
   private assetActiveSkinScratch: number[] = [];
   private cullListsScratch: MatchCullLists | null = null;
   private spawnIsland: SpawnIslandHandle | null = null;
+  private renderPaused = false;
   private prematchActive = false;
   private prematchBoarding = false;
   private prematchTimer = 0;
@@ -1302,8 +1305,18 @@ export class GameEngine {
         console.warn('[MiniHeroPro] Shader pre-compile skipped:', compileErr);
       }
     }
-    this.sound.setLobbyMusic(true);
     this.startLoop();
+  }
+
+  public setRenderPaused(paused: boolean): void {
+    if (this.renderPaused === paused) return;
+    this.renderPaused = paused;
+    if (!paused) {
+      this.lastTime = performance.now();
+      this.fpsCount = 0;
+      this.fpsAccum = 0;
+      this.workMsAccum = 0;
+    }
   }
 
   private rebuildWorld(mapId: MapId): void {
@@ -1576,9 +1589,9 @@ export class GameEngine {
     if (this.isSoftwareGl) return 1;
     const isMobileGpu = this.isCoarse || this.isAndroid || this.isIos;
     const dpr = window.devicePixelRatio || 1;
-    // Lightweight winter lobby renders at crisp native/HD resolution (zero pixelation on phones & desktop)
+    // Lightweight winter lobby renders at crisp HD resolution while avoiding excess mobile GPU fill-rate
     if (!this.inMatch && this.lobbyHangar?.isActive) {
-      return Math.min(dpr, isMobileGpu ? 1.85 : 2.0);
+      return Math.min(dpr, isMobileGpu ? 1.5 : 1.75);
     }
     const is120 = (this.loadout.targetFps ?? 120) >= 120;
     // Balanced crisp 8K resolution scaling (keeps mobile tile GPUs smooth while walking, DRS protects FPS smoothly)
@@ -1643,21 +1656,20 @@ export class GameEngine {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = !this.sunLight.castShadow;
     const wantReflections = this.loadout.unityReflections ?? true;
-    // Desktop & Lobby use full PMREM HDR environment; mobile in-match relies on zero-cost analytical 8K Fresnel sky/sun reflections for locked FPS
-    const useSceneEnv = wantReflections && (!isMobileGpu || !this.inMatch);
+    // Keep pre-baked PMREM HDR reflections active on both mobile & desktop (heroes, eyes, armor & weapons stay lifelike)
+    const useSceneEnv = wantReflections && this.perfAutoTier < 2;
     this.scene.environment = useSceneEnv ? this.unityPbrEnv : null;
     this.baseEnvIntensity = useSceneEnv
       ? q === 3
         ? 1.08
         : q === 2
-          ? 0.94
-          : 0.78
+          ? 0.96
+          : 0.84
       : 0;
-    this.baseRimIntensity = wantReflections ? (q >= 3 ? 0.56 : q >= 2 ? 0.46 : 0.34) : 0.24;
-    // Filmic AgX tone mapping on High/Ultra desktop and Ultra mobile for realistic highlights & deep shadows
-    this.renderer.toneMapping =
-      q >= 3 || (!isMobileGpu && q >= 2) ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = q === 3 ? 1.12 : q === 2 ? 1.07 : 1.03;
+    this.baseRimIntensity = wantReflections ? (q >= 3 ? 0.56 : q >= 2 ? 0.48 : 0.38) : 0.26;
+    // Filmic AgX tone mapping across Low-Ultra for realistic skin highlights & deep natural shadows
+    this.renderer.toneMapping = q >= 1 ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = q === 3 ? 1.1 : q === 2 ? 1.06 : 1.02;
     const allowPost = !this.isSoftwareGl && !isCoarse && !this.isAndroid && !this.isIos && this.perfAutoTier === 0;
     if (this.ssaoPass) {
       this.ssaoPass.enabled =
@@ -1711,19 +1723,21 @@ export class GameEngine {
     this.world.setTerrainAnisotropy(Math.min(targetAniso, maxAniso));
     this.updateSky(this.currentHour, true);
     this.forceWorldLod = true;
-    const ox = this.inMatch ? this.camera.position.x : 0;
-    const oz = this.inMatch ? this.camera.position.z : 0;
-    this.world.updateLod(
-      ox,
-      oz,
-      this.getEffectiveWorldLodScale(),
-      this.getEffectiveWorldVisDist(),
-      this.loadout.grassDensity ?? 2,
-      q,
-      true,
-      this.inMatch ? this.camera : null,
-      this.getMobileCullTier(),
-    );
+    if (this.inMatch && !this.prematchActive) {
+      const ox = this.camera.position.x;
+      const oz = this.camera.position.z;
+      this.world.updateLod(
+        ox,
+        oz,
+        this.getEffectiveWorldLodScale(),
+        this.getEffectiveWorldVisDist(),
+        this.loadout.grassDensity ?? 2,
+        q,
+        true,
+        this.camera,
+        this.getMobileCullTier(),
+      );
+    }
   }
 
   private getMobileCullTier(): 0 | 1 | 2 {
@@ -2305,13 +2319,10 @@ export class GameEngine {
     const playerLook = resolveLook(this.loadout);
     if (playerLook.glbModel) glbs.push(playerLook.glbModel);
     if (this.inMatch) {
-      glbs.push(
-        '/models/heroes/lobo_alfa.glb?v=human2026',
-        '/models/heroes/swat_bope.glb?v=human2026',
-        '/models/heroes/jenny_comandante.glb?v=human2026',
-        '/models/heroes/sombra_urbana.glb?v=human2026',
-        '/models/heroes/coelha_cyber.glb?v=human2026',
-      );
+      for (let i = 0; i < HEROES.length; i++) {
+        const url = HEROES[i]?.glbModel;
+        if (url && !glbs.includes(url)) glbs.push(url);
+      }
     }
 
     // Protect active lobby squad GLBs & skins when not in match
@@ -2503,14 +2514,15 @@ export class GameEngine {
       this.scene.background = this.lobbyHangar.backgroundColor;
       this.scene.fog = this.lobbyHangar.fog;
       this.renderer.setClearColor(0x091324, 1);
-      // Balanced realistic moonlit winter lighting (crisp character & snow contrast without overexposure)
+      // Balanced realistic moonlit winter + 3-point studio portrait lighting (crisp facial depth without overexposure)
+      this.scene.environmentIntensity = 1.05;
       this.hemiLight.color.setHex(0xbcd8f6);
       this.hemiLight.groundColor.setHex(0x2d3a4f);
-      this.hemiLight.intensity = 0.76;
+      this.hemiLight.intensity = 0.82;
       this.sunLight.color.setHex(0xffe7c2);
-      this.sunLight.intensity = 1.18;
+      this.sunLight.intensity = 1.08;
       this.rimLight.color.setHex(0x7dd3fc);
-      this.rimLight.intensity = 0.46;
+      this.rimLight.intensity = 0.52;
       this.drs = 1;
       this.applyDynamicScale();
     } else {
@@ -3862,6 +3874,7 @@ export class GameEngine {
         ...botHero,
         glbModel: useBotGlb,
         playerNick: botName,
+        disableShadowCast: true,
       };
       const bg = buildCharacter(botLook);
       bg.position.set(this.plane.x, this.plane.y - 2, this.plane.z);
@@ -4284,7 +4297,6 @@ export class GameEngine {
     this.joyX = 0;
     this.joyZ = 0;
     this.joyRun = false;
-    this.sound.tone(740, 0.18, 'triangle', 0.16);
     this.emitHud();
     // Wait 2 paint frames so the 2nd loading screen ("EMBARCANDO NA AERONAVE") is cleanly visible before swapping worlds
     window.requestAnimationFrame(() => {
@@ -4595,7 +4607,6 @@ export class GameEngine {
     this.sound.setAmbience(false);
     this.sound.updateVehicleEngine(null);
     this.sound.clearNearbyVehicles();
-    this.sound.setLobbyMusic(true);
     if (document.pointerLockElement) document.exitPointerLock();
     this.clearDynamic();
     this.perfAutoTier = 0;
@@ -16530,6 +16541,15 @@ export class GameEngine {
     const tick = () => {
       if (this.disposed) return;
       const now = performance.now();
+      if (this.renderPaused && !this.introDropActive) {
+        this.lastTime = now;
+        if (this.isSoftwareGl) {
+          this.afterDraw(tick);
+        } else {
+          this.rafId = window.requestAnimationFrame(tick);
+        }
+        return;
+      }
       const rawDt = Math.max(0.0001, (now - this.lastTime) / 1000);
       const dt = Math.min(0.05, rawDt);
       this.lastTime = now;
@@ -16671,7 +16691,7 @@ export class GameEngine {
       const dynamicDayEnabled =
         this.loadout.tm === 5 ||
         (!this.trainingMode && (this.activeCustomRules?.dynamicDayNight ?? this.loadout.dynamicTimeOfDay !== false));
-      if (this.inMatch && dynamicDayEnabled && !this.paused) {
+      if (this.inMatch && !this.prematchActive && dynamicDayEnabled && !this.paused) {
         const rate = this.loadout.tm === 5 ? 24 / 480 : 0.016;
         this.currentHour = (this.currentHour + dt * rate) % 24;
         if ((this.skyTick += dt) > 1.2) {
@@ -16722,7 +16742,7 @@ export class GameEngine {
         this.sound.setEnvironmentAcoustics(0);
       }
 
-      if (this.inMatch || this.introDropActive) {
+      if ((this.inMatch && !this.prematchActive) || this.introDropActive) {
         this.world.waterTexture.offset.x += dt * 0.02;
         this.world.waterTexture.offset.y += dt * 0.01;
         this.world.waterUniforms.uWaterTime.value += dt;
@@ -16892,18 +16912,22 @@ export class GameEngine {
           this.lobbyPrevYaw = this.lobbyYaw;
           this.lobbyTurnRate = THREE.MathUtils.damp(this.lobbyTurnRate, rawLobbyTurn, 10, dt);
 
-          this.animateCharacterWalk(this.lobbyPreview, false, 0, 0.7, true, false, {
-            dt,
-            turnRate: this.lobbyTurnRate,
-            lobbyTime: now * 0.001,
-            lobbyState: this.lobbyState,
-            lobbyStateTime: this.lobbyStateTime,
-            lobbyPoseStyle: poseStyle,
-            emoteId: this.lobbyEmoteId,
-            emoteTime: this.lobbyEmoteTime,
-          });
+          _walkCtxLobbyHero.dt = dt;
+          _walkCtxLobbyHero.turnRate = this.lobbyTurnRate;
+          _walkCtxLobbyHero.lobbyTime = now * 0.001;
+          _walkCtxLobbyHero.lobbyState = this.lobbyState;
+          _walkCtxLobbyHero.lobbyStateTime = this.lobbyStateTime;
+          _walkCtxLobbyHero.lobbyPoseStyle = poseStyle;
+          _walkCtxLobbyHero.emoteId = this.lobbyEmoteId;
+          _walkCtxLobbyHero.emoteTime = this.lobbyEmoteTime;
+          this.animateCharacterWalk(this.lobbyPreview, false, 0, 0.7, true, false, _walkCtxLobbyHero);
         }
         for (let i = 0; i < this.lobbySquadActors.length; i++) {
+          _walkCtxLobbySquad.dt = dt;
+          _walkCtxLobbySquad.lobbyTime = now * 0.001 + (i + 1) * 1.4;
+          _walkCtxLobbySquad.lobbyState = this.lobbyState === 'entering' ? 'entering' : 'idle';
+          _walkCtxLobbySquad.lobbyStateTime = Math.max(0, this.lobbyStateTime - (i + 1) * 0.12);
+          _walkCtxLobbySquad.lobbyPoseStyle = 'tactical';
           this.animateCharacterWalk(
             this.lobbySquadActors[i],
             false,
@@ -16911,13 +16935,7 @@ export class GameEngine {
             0.7,
             this.lobbySquadHasWeapons[i],
             false,
-            {
-              dt,
-              lobbyTime: now * 0.001 + (i + 1) * 1.4,
-              lobbyState: this.lobbyState === 'entering' ? 'entering' : 'idle',
-              lobbyStateTime: Math.max(0, this.lobbyStateTime - (i + 1) * 0.12),
-              lobbyPoseStyle: 'tactical',
-            },
+            _walkCtxLobbySquad,
           );
         }
         const activeLobbyWs = this.lobbyPreviewSkinOverride ?? this.loadout.ws;

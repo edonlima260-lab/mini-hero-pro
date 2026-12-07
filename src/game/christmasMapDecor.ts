@@ -18,6 +18,36 @@ export interface ChristmasPlazaSpot {
   withSnowman?: boolean;
 }
 
+export interface ChristmasStringSpan {
+  ax: number;
+  ay: number;
+  az: number;
+  bx: number;
+  by: number;
+  bz: number;
+  sag?: number;
+  step?: number;
+  bulbSize?: number;
+}
+
+export interface ChristmasWreathSpot {
+  x: number;
+  y: number;
+  z: number;
+  /** Facing angle around Y axis (radians) */
+  yaw: number;
+  scale?: number;
+}
+
+export interface ChristmasLightAnchor {
+  x: number;
+  y: number;
+  z: number;
+  colorHex: number;
+  baseIntensity: number;
+  distance: number;
+}
+
 export interface ChristmasDecorSystem {
   group: THREE.Group;
   lampCount: number;
@@ -192,7 +222,13 @@ export function buildChristmasMapDecor(
   parentGroup: THREE.Group,
   lamps: ChristmasLampSpot[],
   plazas: ChristmasPlazaSpot[],
-  options?: { isCoarse?: boolean; isClash?: boolean },
+  options?: {
+    isCoarse?: boolean;
+    isClash?: boolean;
+    extraStrings?: ChristmasStringSpan[];
+    extraWreaths?: ChristmasWreathSpot[];
+    extraLightAnchors?: ChristmasLightAnchor[];
+  },
 ): ChristmasDecorSystem {
   const isCoarse = Boolean(options?.isCoarse);
   const group = new THREE.Group();
@@ -719,6 +755,134 @@ export function buildChristmasMapDecor(
         im.updateMatrix();
         group.add(im);
       }
+    }
+  }
+
+  // =========================================================================
+  // 2B. EXTRA ARCHITECTURAL PISCA-PISCA STRINGS, FESTIVE WREATHS & LIGHT ANCHORS
+  //     (Pier 3-Story Christmas Villas, Boardwalk Rails, Favela Becos & Villages)
+  // =========================================================================
+  const extraStrings = options?.extraStrings;
+  if (extraStrings && extraStrings.length > 0) {
+    for (let si = 0; si < extraStrings.length; si++) {
+      const sp = extraStrings[si];
+      const dx = sp.bx - sp.ax;
+      const dy = sp.by - sp.ay;
+      const dz = sp.bz - sp.az;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist < 0.4) continue;
+      const step = sp.step ?? (isCoarse ? 1.35 : 0.95);
+      const segs = Math.max(3, Math.min(28, Math.round(dist / step)));
+      const sag = sp.sag ?? Math.min(0.65, dist * 0.045);
+      const bSize = sp.bulbSize ?? 1.24;
+
+      let prevX = sp.ax;
+      let prevY = sp.ay;
+      let prevZ = sp.az;
+      for (let s = 1; s <= segs; s++) {
+        const t = s / segs;
+        const px = sp.ax + dx * t;
+        const pz = sp.az + dz * t;
+        const py = sp.ay + dy * t - Math.sin(t * Math.PI) * sag;
+        wireVerts.push(prevX, prevY, prevZ, px, py, pz);
+        if (s < segs) {
+          pushBulb(px, py - 0.08, pz, si * 3 + s, si * 0.65 + s * 0.48, bSize);
+        }
+        prevX = px;
+        prevY = py;
+        prevZ = pz;
+      }
+    }
+  }
+
+  const extraWreaths = options?.extraWreaths;
+  if (extraWreaths && extraWreaths.length > 0) {
+    const wGeo = new THREE.TorusGeometry(0.46, 0.14, 7, 14);
+    const bParts: THREE.BufferGeometry[] = [];
+    const bL = new THREE.BoxGeometry(0.28, 0.18, 0.12);
+    bL.rotateZ(0.32);
+    bL.translate(-0.14, 0.44, 0.12);
+    bParts.push(bL);
+    const bR = new THREE.BoxGeometry(0.28, 0.18, 0.12);
+    bR.rotateZ(-0.32);
+    bR.translate(0.14, 0.44, 0.12);
+    bParts.push(bR);
+    const bTailL = new THREE.BoxGeometry(0.10, 0.34, 0.08);
+    bTailL.rotateZ(-0.18);
+    bTailL.translate(-0.08, 0.22, 0.12);
+    bParts.push(bTailL);
+    const bTailR = new THREE.BoxGeometry(0.10, 0.34, 0.08);
+    bTailR.rotateZ(0.18);
+    bTailR.translate(0.08, 0.22, 0.12);
+    bParts.push(bTailR);
+    const wBowGeo = mergePartGeoms(bParts);
+    const wBellGeo = new THREE.ConeGeometry(0.12, 0.18, 7);
+    wBellGeo.translate(0, -0.10, 0.12);
+
+    const wMat = new THREE.MeshStandardMaterial({ color: 0x156534, roughness: 0.84, metalness: 0.04 });
+    const wBowMat = new THREE.MeshStandardMaterial({
+      color: 0xdc2626,
+      roughness: 0.38,
+      metalness: 0.16,
+      emissive: 0x5c0b0b,
+      emissiveIntensity: 0.42,
+    });
+    const wBellMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      roughness: 0.22,
+      metalness: 0.88,
+      emissive: 0x78350f,
+      emissiveIntensity: 0.34,
+    });
+    disposableGeoms.push(wGeo, wBowGeo, wBellGeo);
+    disposableMats.push(wMat, wBowMat, wBellMat);
+
+    const wInst = new THREE.InstancedMesh(wGeo, wMat, extraWreaths.length);
+    const wBowInst = new THREE.InstancedMesh(wBowGeo, wBowMat, extraWreaths.length);
+    const wBellInst = new THREE.InstancedMesh(wBellGeo, wBellMat, extraWreaths.length);
+
+    for (let i = 0; i < extraWreaths.length; i++) {
+      const wr = extraWreaths[i];
+      const sc = wr.scale ?? 1.0;
+      _dummy.position.set(wr.x, wr.y, wr.z);
+      _dummy.rotation.set(0, wr.yaw, 0);
+      _dummy.scale.setScalar(sc);
+      _dummy.updateMatrix();
+      wInst.setMatrixAt(i, _dummy.matrix);
+      wBowInst.setMatrixAt(i, _dummy.matrix);
+      wBellInst.setMatrixAt(i, _dummy.matrix);
+
+      // Ring of 6 twinkling micro-bulbs nestled around each festive architectural wreath
+      const cY = Math.cos(wr.yaw);
+      const sY = Math.sin(wr.yaw);
+      for (let b = 0; b < 6; b++) {
+        const ang = (b / 6) * Math.PI * 2 + i * 0.4;
+        const lx = Math.cos(ang) * 0.46 * sc;
+        const ly = Math.sin(ang) * 0.46 * sc;
+        const lz = 0.16 * sc;
+        pushBulb(
+          wr.x + lx * cY + lz * sY,
+          wr.y + ly,
+          wr.z - lx * sY + lz * cY,
+          i + b,
+          i * 0.8 + b * 0.9,
+          0.88 * sc,
+        );
+      }
+    }
+    for (const im of [wInst, wBowInst, wBellInst]) {
+      im.instanceMatrix.needsUpdate = true;
+      im.computeBoundingSphere();
+      im.matrixAutoUpdate = false;
+      im.updateMatrix();
+      group.add(im);
+    }
+  }
+
+  const extraLightAnchors = options?.extraLightAnchors;
+  if (extraLightAnchors && extraLightAnchors.length > 0) {
+    for (let i = 0; i < extraLightAnchors.length; i++) {
+      lightAnchors.push(extraLightAnchors[i]);
     }
   }
 

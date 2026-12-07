@@ -22,10 +22,25 @@ import { getArchitecturalPbrMaps, getBrushedSteelPbrMaps, getFortniteTexture } f
 import {
   ChristmasDecorSystem,
   ChristmasLampSpot,
+  ChristmasLightAnchor,
   ChristmasPlazaSpot,
+  ChristmasStringSpan,
+  ChristmasWreathSpot,
   buildChristmasMapDecor,
 } from './christmasMapDecor';
 import { Ue5GrassFieldHandle, createUe5GrassField } from './ue5GrassField';
+import {
+  buildUe5BroadleafCrownGeo,
+  buildUe5FoliageMaterial,
+  buildUe5PalmCrownGeo,
+  buildUe5PalmTrunkGeo,
+  buildUe5PineWhorlGeo,
+  buildUe5SculptedTrunkGeo,
+  getUe5BarkPbrMaps,
+  getUe5BroadleafClusterMaps,
+  getUe5PalmFrondMaps,
+  getUe5PineBoughMaps,
+} from './ue5Trees';
 
 export interface OrientedRect {
   cx: number;
@@ -427,6 +442,9 @@ export function buildWorld(
   const campfires: CampfireGroup[] = [];
   const christmasLampSpots: ChristmasLampSpot[] = [];
   const christmasPlazaSpots: ChristmasPlazaSpot[] = [];
+  const christmasExtraStrings: ChristmasStringSpan[] = [];
+  const christmasExtraWreaths: ChristmasWreathSpot[] = [];
+  const christmasExtraLightAnchors: ChristmasLightAnchor[] = [];
   let christmasLampChainSeq = 1;
 
   // Single vertex-colored material + merged geometry per door leaf (cuts 8 draw calls/door -> 2, and eliminates 400+ shadow calls)
@@ -3638,6 +3656,23 @@ export function buildWorld(
       // Painted colorful Beco Escadaria riser stripes (iconic Rio Selarón / Brazilian community steps!)
       addBox('roads', 3.4, 0.08, t1Half * 2 - 4, cx, groundOffset + t1H + 0.04, cz, 0x6b7280);
       addBox('roads', t1Half * 2 - 4, 0.08, 3.4, cx, groundOffset + t1H + 0.04, cz, 0x6b7280);
+      // Overhead festive UE5 pisca-pisca string lights crisscrossing the central Favela Escadarias & Becos!
+      const favY1 = groundOffset + t1H + 4.25;
+      const favY2 = groundOffset + t2H + 4.45;
+      christmasExtraStrings.push(
+        { ax: cx - t1Half + 3, ay: favY1, az: cz - 1.9, bx: cx + t1Half - 3, by: favY1, bz: cz + 1.9, sag: 0.75, step: 2.2, bulbSize: 1.16 },
+        { ax: cx - 1.9, ay: favY1, az: cz - t1Half + 3, bx: cx + 1.9, by: favY1, bz: cz + t1Half - 3, sag: 0.75, step: 2.2, bulbSize: 1.16 },
+        { ax: cx - t2Half + 2, ay: favY2, az: cz - t2Half + 2, bx: cx + t2Half - 2, by: favY2, bz: cz + t2Half - 2, sag: 0.65, step: 2.0, bulbSize: 1.2 },
+        { ax: cx + t2Half - 2, ay: favY2, az: cz - t2Half + 2, bx: cx - t2Half + 2, by: favY2, bz: cz + t2Half - 2, sag: 0.65, step: 2.0, bulbSize: 1.2 },
+      );
+      christmasExtraLightAnchors.push({
+        x: cx,
+        y: groundOffset + t2H + 3.6,
+        z: cz,
+        colorHex: 0xffd07a,
+        baseIntensity: 20,
+        distance: 32,
+      });
     }
 
     for (let i = -spread; i <= spread; i++) {
@@ -3830,9 +3865,13 @@ export function buildWorld(
     }
   };
 
-  // Build Military Air Base ("Base Aérea do Exército" / Bermuda & A Ilha Hangar Base) where helicopters & fighter jets are stationed
-  const buildAirBase = (yBase = 0) => {
-    const { x: bx, z: bz, w: bw, d: bd, helipads } = airBase;
+  // Build Military Air Base ("Base Aérea do Exército" / Bermuda & A Ilha Hangar Bases) where helicopters & fighter jets are stationed
+  const buildAirBase = (
+    yBase = 0,
+    customBase?: { x: number; z: number; w: number; d: number; helipads: [number, number][] },
+  ) => {
+    const baseSpec = customBase ?? airBase;
+    const { x: bx, z: bz, w: bw, d: bd, helipads } = baseSpec;
     if (bw <= 0 || bd <= 0) return;
     const x1 = bx - bw / 2;
     const x2 = bx + bw / 2;
@@ -4785,13 +4824,14 @@ export function buildWorld(
     kind: InstancedLayerKind = 'veg',
     microScatter = false,
     neutralTint = false,
+    lod1Mat?: THREE.Material,
   ): THREE.InstancedMesh | null => {
     if (!l.length) return null;
     const count = l.length;
     const baseMat = mat || sharedFlatNatureMat;
     const m0 = new THREE.InstancedMesh(g, baseMat, count);
     m0.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    const m1 = lod1Geo ? new THREE.InstancedMesh(lod1Geo, baseMat, count) : null;
+    const m1 = lod1Geo ? new THREE.InstancedMesh(lod1Geo, lod1Mat || baseMat, count) : null;
     if (m1) m1.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     const posXYZ = new Float32Array(count * 3);
     const matrices = new Float32Array(count * 16);
@@ -6101,19 +6141,54 @@ export function buildWorld(
             pushLocal('cement', new THREE.BoxGeometry(0.16, 1.15, 0.16), sx * (pierW * 0.45), 0.72, zOff, cx, cy, cz, yaw, 0xf8fafc);
           }
         }
-        // Crisp white coastal boardwalk handrails + warm glowing pier lantern posts along both sides!
+        // Crisp white coastal boardwalk handrails + warm glowing pier lantern posts + UE5 Christmas pisca-pisca along BOTH sides!
         for (const sx of [-1, 1]) {
           pushLocal('cement', new THREE.BoxGeometry(0.14, 0.10, pierL - 3.6), sx * (pierW * 0.45), 1.24, 0, cx, cy, cz, yaw, 0xf8fafc);
           pushLocal('cement', new THREE.BoxGeometry(0.08, 0.08, pierL - 3.6), sx * (pierW * 0.45), 0.74, 0, cx, cy, cz, yaw, 0xd4c3a3);
         }
-        for (const zOff of [-pierL * 0.42, -pierL * 0.12, pierL * 0.18]) {
+        const postZs = [-pierL * 0.42, -pierL * 0.12, pierL * 0.18, pierL * 0.44];
+        for (let pzi = 0; pzi < postZs.length; pzi++) {
+          const zOff = postZs[pzi];
           for (const sx of [-1, 1]) {
             const lx = sx * (pierW * 0.43);
             pushLocal('iron', new THREE.CylinderGeometry(0.08, 0.10, 3.2, 6), lx, 1.65, zOff, cx, cy, cz, yaw, 0x1e293b);
+            const wx = cx + lx * cYaw + zOff * sYaw;
+            const wz = cz - lx * sYaw + zOff * cYaw;
             const bulbGeo = new THREE.SphereGeometry(0.20, 6, 6);
-            bulbGeo.translate(cx + lx * cYaw + zOff * sYaw, cy + 3.32, cz - lx * sYaw + zOff * cYaw);
+            bulbGeo.translate(wx, cy + 3.32, wz);
             pierGlowGeos.push(bulbGeo);
+            // Animated twinkling pisca-pisca festoons draped between boardwalk lantern posts!
+            if (pzi > 0) {
+              const prevZ = postZs[pzi - 1];
+              const pwx = cx + lx * cYaw + prevZ * sYaw;
+              const pwz = cz - lx * sYaw + prevZ * cYaw;
+              christmasExtraStrings.push({
+                ax: pwx,
+                ay: cy + 3.12,
+                az: pwz,
+                bx: wx,
+                by: cy + 3.12,
+                bz: wz,
+                sag: 0.55,
+                step: 1.25,
+                bulbSize: 1.22,
+              });
+            }
           }
+          // Overhead archway pisca-pisca crossing the pier boardwalk at every lantern pair!
+          const lxA = -(pierW * 0.43);
+          const lxB = pierW * 0.43;
+          christmasExtraStrings.push({
+            ax: cx + lxA * cYaw + zOff * sYaw,
+            ay: cy + 3.22,
+            az: cz - lxA * sYaw + zOff * cYaw,
+            bx: cx + lxB * cYaw + zOff * sYaw,
+            by: cy + 3.22,
+            bz: cz - lxB * sYaw + zOff * cYaw,
+            sag: 0.42,
+            step: 0.95,
+            bulbSize: 1.28,
+          });
         }
         // Cozy wooden pier benches + nautical red/white life-buoy accents
         pushLocal('cement', new THREE.BoxGeometry(0.65, 0.45, 2.2), -pierW * 0.34, 0.38, -pierL * 0.22, cx, cy, cz, yaw, 0x7c5a38);
@@ -6140,19 +6215,19 @@ export function buildWorld(
         roofs.push({ x1: px1, z1: pz1, x2: px2, z2: pz2, topY: pier.deckY + 0.2, minY: -0.5, oriented: obPier });
 
         // =====================================================================
-        // 2027 GORGEOUS ENTERABLE 2-STORY WATERFRONT STILT VILLA ("Casa do Pier")
-        // Built right on a grand stilt timber deck at the ocean end of EVERY pier!
-        // Axis-aligned walls & wide wraparound ocean veranda = 100% snag-free entry from ANY pier angle!
+        // UE5 COMPLETE ENTERABLE 3-STORY CHRISTMAS PIER MANSION ("Casa de 3 Andares do Pier")
+        // Full 1st Floor + 2nd Floor Ocean Suite + 3rd Floor Panoramic Penthouse + Animated Pisca-Pisca & Christmas Tree!
         // =====================================================================
-        const tcx = pier.wx + ca * (pierL + 2.2);
-        const tcz = pier.wz + sa * (pierL + 2.2);
-        const platW = 16.4;
-        const platD = 14.4;
+        const tcx = pier.wx + ca * (pierL + 2.6);
+        const tcz = pier.wz + sa * (pierL + 2.6);
+        const platW = 19.2;
+        const platD = 16.8;
         const deckY = pier.deckY + 0.16;
-        const vW = 10.2;
-        const vD = 8.6;
-        const vH1 = 3.7;
-        const vH2 = 3.35;
+        const vW = 11.4;
+        const vD = 9.4;
+        const vH1 = 3.75;
+        const vH2 = 3.45;
+        const vH3 = 3.25;
         const vx1 = tcx - vW * 0.5;
         const vx2 = tcx + vW * 0.5;
         const vz1 = tcz - vD * 0.5;
@@ -6162,88 +6237,131 @@ export function buildWorld(
         const accentHex = pierTrimTints[pi % pierTrimTints.length];
         const woodBeam = 0x5c3a21;
         const woodDeck = 0x8d6741;
+        const xmasRed = 0xdc2626;
+        const xmasGreen = 0x15803d;
+        const xmasGold = 0xfbbf24;
 
         // Grand Stilt Timber Platform + 16 Deep Marine Pilings into the Turquoise Ocean
         addBox('cement', platW, 0.38, platD, tcx, pier.deckY, tcz, woodDeck, 2.5);
-        addBox('cement', platW + 0.32, 0.22, platD + 0.32, tcx, pier.deckY - 0.18, tcz, woodBeam);
+        addBox('cement', platW + 0.36, 0.24, platD + 0.36, tcx, pier.deckY - 0.18, tcz, woodBeam);
         for (const sx of [-0.46, -0.16, 0.16, 0.46]) {
           for (const sz of [-0.46, -0.16, 0.16, 0.46]) {
             if (Math.abs(sx) < 0.3 && Math.abs(sz) < 0.3) continue;
-            pushGeom('cement', new THREE.CylinderGeometry(0.28, 0.34, 8.2, 7), tcx + sx * platW, pier.deckY - 4.0, tcz + sz * platD, 0x3f2817);
+            pushGeom('cement', new THREE.CylinderGeometry(0.28, 0.34, 8.4, 7), tcx + sx * platW, pier.deckY - 4.1, tcz + sz * platD, 0x3f2817);
           }
         }
         // Walkable wraparound ocean-view terrace floor
         roofs.push({
-          x1: tcx - platW * 0.5 - 0.4,
-          z1: tcz - platD * 0.5 - 0.4,
-          x2: tcx + platW * 0.5 + 0.4,
-          z2: tcz + platD * 0.5 + 0.4,
+          x1: tcx - platW * 0.5 - 0.45,
+          z1: tcz - platD * 0.5 - 0.45,
+          x2: tcx + platW * 0.5 + 0.45,
+          z2: tcz + platD * 0.5 + 0.45,
           topY: deckY,
           minY: -0.6,
         });
-        // Crisp white coastal corner deck posts & warm glowing veranda lanterns
-        for (const sx of [-1, 1]) {
-          for (const sz of [-1, 1]) {
-            const cpx = tcx + sx * (platW * 0.5 - 0.25);
-            const cpz = tcz + sz * (platD * 0.5 - 0.25);
-            addBox('cement', 0.24, 1.25, 0.24, cpx, deckY + 0.62, cpz, 0xf8fafc);
-            const gBulb = new THREE.SphereGeometry(0.20, 6, 6);
-            gBulb.translate(cpx, deckY + 1.38, cpz);
-            pierGlowGeos.push(gBulb);
-          }
+        // Crisp white coastal corner deck posts & glowing festive corner lanterns + deck garland string lights!
+        const deckCorners: [number, number][] = [
+          [tcx - platW * 0.5 + 0.3, tcz - platD * 0.5 + 0.3],
+          [tcx + platW * 0.5 - 0.3, tcz - platD * 0.5 + 0.3],
+          [tcx + platW * 0.5 - 0.3, tcz + platD * 0.5 - 0.3],
+          [tcx - platW * 0.5 + 0.3, tcz + platD * 0.5 - 0.3],
+        ];
+        for (let ci = 0; ci < 4; ci++) {
+          const [cpx, cpz] = deckCorners[ci];
+          addBox('cement', 0.26, 2.4, 0.26, cpx, deckY + 1.2, cpz, 0xf8fafc);
+          addBox('iron', 0.34, 0.16, 0.34, cpx, deckY + 2.38, cpz, xmasRed);
+          const gBulb = new THREE.SphereGeometry(0.22, 6, 6);
+          gBulb.translate(cpx, deckY + 2.58, cpz);
+          pierGlowGeos.push(gBulb);
         }
 
-        // 1ST FLOOR: 100% ENTERABLE HOLLOW COASTAL VILLA (Wide 2.6m Open Pass-Through Entrances on BOTH North & South + Ocean Breeze Windows!)
-        addBox('cement', vW, 0.14, vD, tcx, deckY + 0.07, tcz, 0xb8966e); // Warm interior hardwood floor
-        // Structural corner timber pillars
+        // Helper to string UE5 twinkling pisca-pisca around a full rectangular floor perimeter
+        const pushRectPisca = (rx1: number, rz1: number, rx2: number, rz2: number, py: number, sag = 0.28, step = 1.05, size = 1.28) => {
+          christmasExtraStrings.push(
+            { ax: rx1, ay: py, az: rz1, bx: rx2, by: py, bz: rz1, sag, step, bulbSize: size },
+            { ax: rx2, ay: py, az: rz1, bx: rx2, by: py, bz: rz2, sag, step, bulbSize: size },
+            { ax: rx2, ay: py, az: rz2, bx: rx1, by: py, bz: rz2, sag, step, bulbSize: size },
+            { ax: rx1, ay: py, az: rz2, bx: rx1, by: py, bz: rz1, sag, step, bulbSize: size },
+          );
+        };
+
+        // 1ST FLOOR: 100% ENTERABLE HOLLOW COASTAL CHRISTMAS VILLA
+        addBox('cement', vW, 0.14, vD, tcx, deckY + 0.07, tcz, 0xb8966e);
         for (const cxp of [vx1, vx2]) {
           for (const czp of [vz1, vz2]) {
-            addBox('cement', 0.48, vH1 + vH2 + 0.2, 0.48, cxp, deckY + (vH1 + vH2) * 0.5, czp, woodBeam);
+            addBox('cement', 0.48, vH1 + vH2 + 0.24, 0.48, cxp, deckY + (vH1 + vH2) * 0.5, czp, woodBeam);
           }
         }
-        // North & South walls split around wide 2.6m OPEN walk-through coastal doorways!
+        // North & South walls split around wide 2.6m OPEN walk-through doorways + festive red/green pine garlands!
         const pDoorHalf = 1.3;
-        for (const [wzA, wzB] of [[vz1, vz1 + wt], [vz2 - wt, vz2]] as [number, number][]) {
+        for (const [wzA, wzB, faceYaw] of [
+          [vz1, vz1 + wt, Math.PI],
+          [vz2 - wt, vz2, 0],
+        ] as [number, number, number][]) {
           wlSeg('cement', vx1, wzA, tcx - pDoorHalf, wzB, vH1, wallHex, deckY);
           wlSeg('cement', tcx + pDoorHalf, wzA, vx2, wzB, vH1, wallHex, deckY);
           addBox('cement', pDoorHalf * 2 + 0.2, vH1 - 2.65, wt, tcx, deckY + 2.65 + (vH1 - 2.65) * 0.5, (wzA + wzB) * 0.5, wallHex);
-          addBox('iron', pDoorHalf * 2 + 0.24, 0.14, wt + 0.1, tcx, deckY + 2.66, (wzA + wzB) * 0.5, accentHex);
+          addBox('iron', pDoorHalf * 2 + 0.36, 0.22, wt + 0.14, tcx, deckY + 2.70, (wzA + wzB) * 0.5, xmasGreen);
+          // 3D Christmas Wreath with Crimson Bow & Twinkling Micro-Bulbs over both 1st-floor entrances!
+          christmasExtraWreaths.push({
+            x: tcx,
+            y: deckY + 3.16,
+            z: faceYaw === 0 ? vz2 + 0.14 : vz1 - 0.14,
+            yaw: faceYaw,
+            scale: 1.08,
+          });
         }
-        // East & West walls with wide panoramic ocean-view window openings (real sill + upper lintel + coastal blue shutters!)
+        // East & West walls with wide panoramic ocean-view window openings + festive holiday shutters!
         for (const [wxA, wxB] of [[vx1, vx1 + wt], [vx2 - wt, vx2]] as [number, number][]) {
-          wlSeg('cement', wxA, vz1, wxB, tcz - 1.5, vH1, wallHex, deckY);
-          wlSeg('cement', wxA, tcz + 1.5, wxB, vz2, vH1, wallHex, deckY);
-          wlSeg('cement', wxA, tcz - 1.5, wxB, tcz + 1.5, 1.05, wallHex, deckY); // Window sill
-          addBox('cement', wt, vH1 - 2.55, 3.0, (wxA + wxB) * 0.5, deckY + 2.55 + (vH1 - 2.55) * 0.5, tcz, wallHex);
-          addBox('iron', wt + 0.12, 1.55, 0.32, (wxA + wxB) * 0.5, deckY + 1.8, tcz - 1.62, accentHex); // Shutter L
-          addBox('iron', wt + 0.12, 1.55, 0.32, (wxA + wxB) * 0.5, deckY + 1.8, tcz + 1.62, accentHex); // Shutter R
+          wlSeg('cement', wxA, vz1, wxB, tcz - 1.55, vH1, wallHex, deckY);
+          wlSeg('cement', wxA, tcz + 1.55, wxB, vz2, vH1, wallHex, deckY);
+          wlSeg('cement', wxA, tcz - 1.55, wxB, tcz + 1.55, 1.05, wallHex, deckY);
+          addBox('cement', wt, vH1 - 2.55, 3.1, (wxA + wxB) * 0.5, deckY + 2.55 + (vH1 - 2.55) * 0.5, tcz, wallHex);
+          addBox('iron', wt + 0.14, 1.55, 0.34, (wxA + wxB) * 0.5, deckY + 1.82, tcz - 1.66, xmasRed);
+          addBox('iron', wt + 0.14, 1.55, 0.34, (wxA + wxB) * 0.5, deckY + 1.82, tcz + 1.66, xmasRed);
         }
-        // Interior Coastal Lounge Furniture (leaves center corridor 100% open & snag-free!)
-        addBox('cement', 2.2, 0.78, 1.05, vx1 + 1.75, deckY + 0.45, tcz, woodDeck); // Wooden dining table
-        addBox('cement', 1.8, 0.52, 0.85, vx2 - 1.5, deckY + 0.32, tcz - 1.6, accentHex); // Coastal sofa
-        addBox('cement', 1.8, 0.92, 0.22, vx2 - 1.5, deckY + 0.56, tcz - 2.0, accentHex); // Sofa back
+        // Interior 1st-Floor Festive Lounge Furniture + Christmas Gift Boxes (center corridor stays 100% snag-free!)
+        addBox('cement', 2.3, 0.78, 1.1, vx1 + 1.9, deckY + 0.45, tcz, woodDeck); // Banquet table
+        addBox('iron', 2.0, 0.08, 0.65, vx1 + 1.9, deckY + 0.88, tcz, xmasRed); // Red holiday table runner
+        addBox('cement', 1.9, 0.52, 0.88, vx2 - 1.7, deckY + 0.32, tcz - 1.8, accentHex); // Coastal sofa
+        addBox('cement', 1.9, 0.92, 0.22, vx2 - 1.7, deckY + 0.56, tcz - 2.2, accentHex);
+        // Wrapped indoor Christmas presents tucked neatly in the corner
+        addBox('iron', 0.68, 0.62, 0.68, vx2 - 1.35, deckY + 0.36, tcz + 2.2, xmasRed);
+        addBox('iron', 0.72, 0.64, 0.12, vx2 - 1.35, deckY + 0.37, tcz + 2.2, xmasGold);
+        addBox('iron', 0.52, 0.48, 0.52, vx2 - 2.1, deckY + 0.29, tcz + 2.4, xmasGreen);
 
-        // Exterior Timber Staircase climbing to 2nd Floor Ocean Suite & Panoramic Terrace!
+        // Glowing Waterfront Christmas Tree + Wrapped Gifts right on the spacious pier veranda corner!
+        christmasPlazaSpots.push({
+          x: tcx - platW * 0.36,
+          y: deckY,
+          z: tcz + platD * 0.34,
+          scale: 0.62,
+          withSnowman: false,
+        });
+
+        // Exterior Timber Staircase 1 -> 2 (East side)
         const y2Floor = deckY + vH1 + 0.24;
-        addStaircase(vx2 + 1.05, deckY, tcz - 2.4, 'z', 1, 1.45, vH1 + 0.24, 5.2, 11, 'cement', 0x9b6b43, 0xf8fafc);
+        addStaircase(vx2 + 1.15, deckY, tcz - 2.5, 'z', 1, 1.5, vH1 + 0.24, 5.4, 11, 'cement', 0x9b6b43, 0xf8fafc);
 
-        // 2ND FLOOR: Walkable Panoramic Ocean Terrace + Enterable Upper Beach Loft + Pergola!
-        addBox('cement', vW + 3.2, 0.28, vD + 3.0, tcx, deckY + vH1 + 0.12, tcz, 0x9b6b43);
+        // 2ND FLOOR: Walkable Wraparound Ocean Balcony + Complete Enterable 2nd-Floor Christmas Suite!
+        addBox('cement', vW + 3.6, 0.28, vD + 3.4, tcx, deckY + vH1 + 0.12, tcz, 0x9b6b43);
         roofs.push({
-          x1: vx1 - 1.65,
-          z1: vz1 - 1.55,
-          x2: vx2 + 1.65,
-          z2: vz2 + 1.55,
+          x1: vx1 - 1.85,
+          z1: vz1 - 1.75,
+          x2: vx2 + 1.85,
+          z2: vz2 + 1.75,
           topY: y2Floor,
           minY: deckY + vH1 - 0.6,
         });
-        // White coastal upper terrace railings
-        addBox('cement', vW + 3.2, 0.08, 0.08, tcx, y2Floor + 0.92, vz2 + 1.44, 0xf8fafc);
-        addBox('cement', vW + 3.2, 0.08, 0.08, tcx, y2Floor + 0.92, vz1 - 1.44, 0xf8fafc);
-        addBox('cement', 0.08, 0.08, vD + 3.0, vx1 - 1.54, y2Floor + 0.92, tcz, 0xf8fafc);
-        // 2nd Floor Enterable Upper Suite Walls (wide open 2.4m veranda doors + ocean windows!)
-        const uW = vW * 0.82;
-        const uD = vD * 0.80;
+        // Crisp white 2nd-floor balcony guardrails + festive evergreen garland trim!
+        addBox('cement', vW + 3.6, 0.10, 0.10, tcx, y2Floor + 0.94, vz2 + 1.64, 0xf8fafc);
+        addBox('cement', vW + 3.6, 0.10, 0.10, tcx, y2Floor + 0.94, vz1 - 1.64, 0xf8fafc);
+        addBox('cement', 0.10, 0.10, vD + 3.4, vx1 - 1.74, y2Floor + 0.94, tcz, 0xf8fafc);
+        addBox('iron', vW + 3.5, 0.16, 0.16, tcx, y2Floor + 0.80, vz2 + 1.66, xmasGreen);
+        addBox('iron', vW + 3.5, 0.16, 0.16, tcx, y2Floor + 0.80, vz1 - 1.66, xmasGreen);
+
+        const uW = vW * 0.86;
+        const uD = vD * 0.82;
         const ux1 = tcx - uW * 0.5;
         const ux2 = tcx + uW * 0.5;
         const uz1 = tcz - uD * 0.5;
@@ -6251,37 +6369,103 @@ export function buildWorld(
         wlSeg('cement', ux1, uz1, ux2, uz1 + wt, vH2, wallHex, y2Floor);
         wlSeg('cement', ux1, uz1, ux1 + wt, uz2, vH2, wallHex, y2Floor);
         wlSeg('cement', ux2 - wt, uz1, ux2, uz2, vH2, wallHex, y2Floor);
-        wlSeg('cement', ux1, uz2 - wt, tcx - 1.2, uz2, vH2, wallHex, y2Floor);
-        wlSeg('cement', tcx + 1.2, uz2 - wt, ux2, uz2, vH2, wallHex, y2Floor);
-        addBox('glass', 2.4, 1.35, 0.1, tcx, y2Floor + 1.75, uz1 - 0.04, 0x7dd3fc);
-        addBox('iron', 2.6, 0.12, 0.16, tcx, y2Floor + 2.45, uz1 - 0.04, accentHex);
+        // Wide 2.4m enterable doorway on South + North-facing ocean window + 2nd-floor wreath!
+        wlSeg('cement', ux1, uz2 - wt, tcx - 1.25, uz2, vH2, wallHex, y2Floor);
+        wlSeg('cement', tcx + 1.25, uz2 - wt, ux2, uz2, vH2, wallHex, y2Floor);
+        addBox('cement', 2.7, vH2 - 2.55, wt, tcx, y2Floor + 2.55 + (vH2 - 2.55) * 0.5, uz2 - wt * 0.5, wallHex);
+        addBox('glass', 2.8, 1.4, 0.12, tcx, y2Floor + 1.78, uz1 - 0.04, 0x7dd3fc);
+        addBox('iron', 3.0, 0.14, 0.18, tcx, y2Floor + 2.52, uz1 - 0.04, xmasRed);
+        christmasExtraWreaths.push({ x: tcx, y: y2Floor + 2.96, z: uz2 + 0.14, yaw: 0, scale: 1.0 });
+        // 2nd-floor bedroom furniture (bed + side table)
+        addBox('cement', 2.1, 0.52, 1.6, ux1 + 1.65, y2Floor + 0.26, uz1 + 1.45, 0xf8fafc);
+        addBox('iron', 2.12, 0.22, 1.05, ux1 + 1.65, y2Floor + 0.44, uz1 + 1.75, xmasRed);
 
-        // Stunning 2027 Pitched Mediterranean Terracotta Gabled Roof + Timber Pergola Rafters!
-        const villaRoofY = y2Floor + vH2 + 0.12;
-        addBox('cement', uW + 1.4, 0.28, uD + 1.4, tcx, villaRoofY, tcz, 0xf8fafc);
+        // Exterior Timber Staircase 2 -> 3 (West side, climbing smoothly to the 3rd Floor Penthouse!)
+        const y3Floor = y2Floor + vH2 + 0.24;
+        addStaircase(ux1 - 0.92, y2Floor, tcz + 2.4, 'z', -1, 1.4, vH2 + 0.24, 5.1, 11, 'cement', 0x9b6b43, 0xf8fafc);
+
+        // 3RD FLOOR (COBERTURA PANORÂMICA DE NATAL): Walkable Sunset Terrace + Enterable 3rd-Floor Penthouse Suite!
+        addBox('cement', uW + 3.0, 0.28, uD + 3.0, tcx, y2Floor + vH2 + 0.12, tcz, 0x9b6b43);
+        roofs.push({
+          x1: ux1 - 1.55,
+          z1: uz1 - 1.55,
+          x2: ux2 + 1.55,
+          z2: uz2 + 1.55,
+          topY: y3Floor,
+          minY: y2Floor + vH2 - 0.6,
+        });
+        // Crisp 3rd-floor penthouse railings + festive golden/emerald trim
+        addBox('cement', uW + 3.0, 0.10, 0.10, tcx, y3Floor + 0.94, uz2 + 1.44, 0xf8fafc);
+        addBox('cement', uW + 3.0, 0.10, 0.10, tcx, y3Floor + 0.94, uz1 - 1.44, 0xf8fafc);
+        addBox('cement', 0.10, 0.10, uD + 3.0, ux2 + 1.44, y3Floor + 0.94, tcz, 0xf8fafc);
+        addBox('iron', uW + 2.9, 0.14, 0.14, tcx, y3Floor + 0.80, uz2 + 1.46, xmasRed);
+
+        const pW = uW * 0.80;
+        const pD = uD * 0.78;
+        const px3a = tcx - pW * 0.5;
+        const px3b = tcx + pW * 0.5;
+        const pz3a = tcz - pD * 0.5;
+        const pz3b = tcz + pD * 0.5;
+        wlSeg('cement', px3a, pz3a, px3b, pz3a + wt, vH3, wallHex, y3Floor);
+        wlSeg('cement', px3a, pz3a, px3a + wt, pz3b, vH3, wallHex, y3Floor);
+        wlSeg('cement', px3b - wt, pz3a, px3b, pz3b, vH3, wallHex, y3Floor);
+        // Wide 2.3m open penthouse terrace entrance on South + panoramic skylights!
+        wlSeg('cement', px3a, pz3b - wt, tcx - 1.15, pz3b, vH3, wallHex, y3Floor);
+        wlSeg('cement', tcx + 1.15, pz3b - wt, px3b, pz3b, vH3, wallHex, y3Floor);
+        addBox('cement', 2.5, vH3 - 2.45, wt, tcx, y3Floor + 2.45 + (vH3 - 2.45) * 0.5, pz3b - wt * 0.5, wallHex);
+        addBox('glass', 2.5, 1.35, 0.12, tcx, y3Floor + 1.72, pz3a - 0.04, 0x7dd3fc);
+        christmasExtraWreaths.push({ x: tcx, y: y3Floor + 2.86, z: pz3b + 0.14, yaw: 0, scale: 0.95 });
+
+        // Stunning Pitched Mediterranean Gabled Roof + Festive Brick Chimney + Pergola Rafters atop the 3rd Floor!
+        const villaRoofY = y3Floor + vH3 + 0.12;
+        addBox('cement', pW + 1.5, 0.28, pD + 1.5, tcx, villaRoofY, tcz, 0xf8fafc);
         const pSteps = 5;
         for (let rs = 0; rs < pSteps; rs++) {
           const t0 = rs / pSteps;
-          const rDepth = Math.max(1.2, (1 - t0) * (uD + 2.1));
-          addBox('roof', uW + 2.0, 0.28, rDepth, tcx, villaRoofY + 0.22 + t0 * 2.25, tcz, 0xffffff, 2.2);
+          const rDepth = Math.max(1.1, (1 - t0) * (pD + 2.2));
+          addBox('roof', pW + 2.1, 0.28, rDepth, tcx, villaRoofY + 0.22 + t0 * 2.25, tcz, 0xffffff, 2.2);
         }
-        addBox('iron', uW + 2.2, 0.22, 0.34, tcx, villaRoofY + 2.42, tcz, accentHex); // Ridge cap
-        // Pergola shade beams over the front 2nd-floor terrace
-        for (let px = -uW * 0.42; px <= uW * 0.42; px += 1.4) {
-          addBox('cement', 0.12, 0.14, 2.2, tcx + px, villaRoofY - 0.15, uz2 + 1.0, woodBeam);
+        addBox('iron', pW + 2.3, 0.22, 0.34, tcx, villaRoofY + 2.42, tcz, xmasRed); // Festive crimson ridge cap
+        // Cozy brick Christmas chimney rising beside the ridge
+        addBox('brick', 1.1, 2.2, 1.1, px3b - 1.2, villaRoofY + 1.65, pz3a + 1.2, 0x991b1b);
+        addBox('cement', 1.3, 0.2, 1.3, px3b - 1.2, villaRoofY + 2.75, pz3a + 1.2, 0xf8fafc);
+        // Pergola shade beams over the 3rd-floor panoramic terrace
+        for (let px = -pW * 0.42; px <= pW * 0.42; px += 1.35) {
+          addBox('cement', 0.12, 0.14, 2.1, tcx + px, villaRoofY - 0.14, pz3b + 0.95, woodBeam);
         }
+
+        // UE5 ANIMATED TWINKLING PISCA-PISCA LIGHTS ON ALL 3 FLOORS + ROOF RIDGE + TERRACE!
+        // Floor 1 Eaves, Floor 2 Balcony & Eaves, Floor 3 Terrace Eaves & Gable Ridge Peak
+        pushRectPisca(vx1 - 1.6, vz1 - 1.5, vx2 + 1.6, vz2 + 1.5, y2Floor + 0.92, 0.24, 1.1, 1.24);
+        pushRectPisca(ux1 - 1.45, uz1 - 1.45, ux2 + 1.45, uz2 + 1.45, y3Floor + 0.92, 0.24, 1.05, 1.28);
+        pushRectPisca(px3a - 0.85, pz3a - 0.85, px3b + 0.85, pz3b + 0.85, villaRoofY + 0.08, 0.22, 0.95, 1.32);
+        // Sparkling Pisca-Pisca along the 3rd-floor Gable Ridge Peak + Diagonal Roof Eaves!
+        christmasExtraStrings.push(
+          { ax: px3a - 1.0, ay: villaRoofY + 2.55, az: tcz, bx: px3b + 1.0, by: villaRoofY + 2.55, bz: tcz, sag: 0.05, step: 0.85, bulbSize: 1.45 },
+          { ax: px3a - 0.9, ay: villaRoofY + 0.16, az: pz3b + 0.9, bx: px3a - 0.9, by: villaRoofY + 2.52, bz: tcz, sag: 0.06, step: 0.9, bulbSize: 1.30 },
+          { ax: px3b + 0.9, ay: villaRoofY + 0.16, az: pz3b + 0.9, bx: px3b + 0.9, by: villaRoofY + 2.52, bz: tcz, sag: 0.06, step: 0.9, bulbSize: 1.30 },
+          { ax: px3a - 0.9, ay: villaRoofY + 0.16, az: pz3a - 0.9, bx: px3a - 0.9, by: villaRoofY + 2.52, bz: tcz, sag: 0.06, step: 0.9, bulbSize: 1.30 },
+          { ax: px3b + 0.9, ay: villaRoofY + 0.16, az: pz3a - 0.9, bx: px3b + 0.9, by: villaRoofY + 2.52, bz: tcz, sag: 0.06, step: 0.9, bulbSize: 1.30 },
+        );
+        // Real Dynamic PointLight Anchors bathing the 3-story Christmas pier villa in warm holiday light!
+        christmasExtraLightAnchors.push(
+          { x: tcx, y: y2Floor + 2.2, z: vz2 + 1.2, colorHex: 0xffd27d, baseIntensity: 26, distance: 36 },
+          { x: tcx, y: villaRoofY + 1.5, z: tcz, colorHex: 0xffbe68, baseIntensity: 22, distance: 34 },
+        );
 
         shelters.push({ x1: vx1, z1: vz1, x2: vx2, z2: vz2, roofY: villaRoofY, baseY: deckY });
         houses.push([vx1, vz1, vx2, vz2]);
 
-        // Guaranteed High-Tier Waterfront Loot inside the Pier House, 2nd-Floor Suite & Ocean Veranda!
+        // Guaranteed High-Tier Waterfront Loot on ALL 3 FLOORS + Ocean Veranda!
         indoorLootSpots.push(
           [tcx, deckY + 0.22, tcz],
           [tcx, y2Floor + 0.18, tcz],
+          [tcx, y3Floor + 0.18, tcz],
         );
         lajeLootSpots.push(
-          [tcx - 2.6, y2Floor + 0.18, vz2 + 0.75],
-          [tcx + 3.2, deckY + 0.22, tcz + platD * 0.36],
+          [tcx - 2.6, y2Floor + 0.18, vz2 + 0.85],
+          [tcx + 2.2, y3Floor + 0.18, pz3b + 0.75],
+          [tcx + 3.4, deckY + 0.22, tcz + platD * 0.36],
         );
       }
       if (pierGlowGeos.length) {
@@ -6295,9 +6479,9 @@ export function buildWorld(
       buildFavela(fav.x, fav.z, fav.spread, fav.y, true);
     }
 
-    // 4B. COMPLETE MILITARY AIR BASE ("Base Aérea Militar" — Runway, 2 Curved-Arch Hangars, Control Tower, 2 Fighter Jets & Helipads!)
-    if (aIlhaData.militaryBase) {
-      buildAirBase(aIlhaData.militaryBase.y);
+    // 4B. TWIN MILITARY AIR BASES ("Base Aérea Militar" & "Base Aérea do Norte" — Runways, Curved-Arch Hangars, Control Towers, Fighter Jets & Helipads!)
+    for (const mb of aIlhaData.militaryBases) {
+      buildAirBase(mb.y, mb);
     }
 
     // 5. ALL ARCHITECTURAL LANDMARKS & STRUCTURES ACROSS ALL 4 SECTORS (100% chunk-batched!)
@@ -6516,23 +6700,22 @@ export function buildWorld(
     buildSpatialIndex();
   }
 
-  // Exact cached Fortnite Foliage Textures + Ultra-Lightweight Solid 3D Volumetric Geometries (ZERO alphaTest overdraw!)
-  const barkTex = getFortniteTexture('bark', maxAniso, 1, 2);
-  const leavesTex = getFortniteTexture('leaves', maxAniso, 2, 2);
-
-  const barkPbr = getArchitecturalPbrMaps('bark', maxAniso, 1, 2);
+  // UE5 Realistic Tree Bark PBR (deep fissures, root moss, normal/roughness) + Real Botanical Alpha-Cutout Leaf Clusters & SSS Wind Shader!
+  const ue5BarkPbr = getUe5BarkPbrMaps(maxAniso);
   const barkMat = new THREE.MeshStandardMaterial({
-    map: barkTex,
-    normalMap: barkPbr.normalMap,
-    normalScale: new THREE.Vector2(1.25, 1.25),
-    roughnessMap: barkPbr.roughnessMap,
+    map: ue5BarkPbr.map,
+    normalMap: ue5BarkPbr.normalMap,
+    normalScale: new THREE.Vector2(1.45, 1.45),
+    roughnessMap: ue5BarkPbr.roughnessMap,
     color: 0xffffff,
     roughness: 1.0,
     metalness: 0.0,
-    envMapIntensity: 0.36,
+    envMapIntensity: 0.34,
   });
 
-  // Lightweight vertex-only wind sway (zero heavy fragment discard or SSS lighting cost!)
+  const leavesTex = getFortniteTexture('leaves', maxAniso, 2, 2);
+
+  // Lightweight vertex-only wind sway for opaque distant LOD1 silhouettes & bushes (ZERO alpha-discard overdraw beyond 48m!)
   const applyCanopyWindShader = (mat: THREE.MeshStandardMaterial, key: string, amp: number) => {
     mat.customProgramCacheKey = () => `${key}-lite-v1`;
     mat.onBeforeCompile = (shader) => {
@@ -6557,69 +6740,66 @@ export function buildWorld(
     return mat;
   };
 
-  const leafCanopyMat = applyCanopyWindShader(
+  // LOD1 Fast Opaque Materials (0 alpha-discard overdraw at >48m -> keeps 60-120 FPS locked!)
+  const leafCanopyLod1Mat = applyCanopyWindShader(
     new THREE.MeshStandardMaterial({
       map: leavesTex,
-      color: 0xffffff,
+      color: 0xdcf0cc,
       roughness: 0.80,
       metalness: 0.0,
       envMapIntensity: 0.32,
     }),
-    'fn-leaf-canopy',
-    0.095,
+    'fn-leaf-canopy-lod1',
+    0.09,
   );
-  const pineCanopyMat = applyCanopyWindShader(
+  const pineCanopyLod1Mat = applyCanopyWindShader(
     new THREE.MeshStandardMaterial({
       map: leavesTex,
-      color: 0xf0f6ec,
+      color: 0xb8d9b0,
       roughness: 0.82,
       metalness: 0.0,
       envMapIntensity: 0.3,
     }),
-    'fn-pine-canopy',
-    0.075,
+    'fn-pine-canopy-lod1',
+    0.07,
   );
-  const palmFrondMat = applyCanopyWindShader(
+  const palmFrondLod1Mat = applyCanopyWindShader(
     new THREE.MeshStandardMaterial({
       map: leavesTex,
-      color: 0xffffff,
+      color: 0xd4eeaa,
       side: THREE.DoubleSide,
       roughness: 0.78,
       metalness: 0.0,
       envMapIntensity: 0.32,
     }),
-    'fn-palm-canopy',
-    0.115,
+    'fn-palm-canopy-lod1',
+    0.11,
   );
 
-  // Sculpted 3D Volumetric Broadleaf Canopy (4 puffy organic lobes — faithful stylized volume, zero flat cards!)
-  const buildBroadleafClusterGeo = (scale = 1) => {
-    const parts: THREE.BufferGeometry[] = [];
-    const lobes: [number, number, number, number, number][] = [
-      [0, 0.38, 0, 2.15, 0.86],
-      [1.35, -0.15, 0.52, 1.58, 0.82],
-      [-1.25, -0.12, 0.65, 1.54, 0.84],
-      [0.05, -0.18, -1.28, 1.62, 0.82],
-    ];
-    for (let li = 0; li < lobes.length; li++) {
-      const [lx, ly, lz, r, sy] = lobes[li];
-      const g = new THREE.IcosahedronGeometry(r * scale, 1);
-      g.scale(1.04, sy, 1.04);
-      g.rotateY(li * 1.17);
-      g.translate(lx * scale, ly * scale, lz * scale);
-      parts.push(g);
-    }
-    return mergeSimpleGeoms(parts);
-  };
+  // Shared live sun direction uniform (also bound to skyUniforms.sd so day/night sun updates drive UE5 leaf SSS translucency!)
+  const sharedSunDirUniform = { value: new THREE.Vector3(0, 1, 0) };
 
-  // Sculpted 3D Conifer Pine Whorl (closed low-poly fluted cone — zero alphaTest overdraw!)
-  const buildPineTierGeo = (radius: number) => {
-    const g = new THREE.ConeGeometry(radius * 1.18, radius * 1.28, 7, 1, false);
-    g.translate(0, radius * 0.2, 0);
-    return g;
-  };
+  // LOD0 UE5 Photorealistic Botanical Foliage Materials (Real veined leaves, conifer needles & pinnate palm fronds + Backlit Sun SSS!)
+  const leafCanopyMat = buildUe5FoliageMaterial(
+    getUe5BroadleafClusterMaps(maxAniso),
+    foliageUniforms,
+    sharedSunDirUniform,
+    { key: 'broadleaf', color: 0xffffff, swayAmp: 0.115, sssTint: [0.46, 0.82, 0.16], alphaTest: 0.42 },
+  );
+  const pineCanopyMat = buildUe5FoliageMaterial(
+    getUe5PineBoughMaps(maxAniso),
+    foliageUniforms,
+    sharedSunDirUniform,
+    { key: 'pine', color: 0xf0faf2, swayAmp: 0.085, sssTint: [0.24, 0.64, 0.22], alphaTest: 0.38 },
+  );
+  const palmFrondMat = buildUe5FoliageMaterial(
+    getUe5PalmFrondMaps(maxAniso),
+    foliageUniforms,
+    sharedSunDirUniform,
+    { key: 'palm', color: 0xffffff, swayAmp: 0.13, sssTint: [0.54, 0.86, 0.18], alphaTest: 0.38 },
+  );
 
-  // Tapered 3D Diamond Palm Frond Crown (opaque leaf blades tapering cleanly to natural pointed tips!)
+  // Tapered 3D Diamond Palm Frond Crown (used for Banana plants & fast LOD1 palm silhouettes)
   const buildTaperedFrond = (maxW: number, len: number, lift: number, drop: number): THREE.BufferGeometry => {
     const segs = 4;
     const pos: number[] = [];
@@ -6631,7 +6811,6 @@ export function buildWorld(
       const z = t * len;
       const y = Math.sin(t * Math.PI * 0.86) * lift - t * t * drop;
       const droop = halfW * 0.28;
-      // 3 vertices per cross-section (left, center spine, right) for natural V-cupped palm frond
       pos.push(-halfW, y - droop, z, 0, y, z, halfW, y - droop, z);
       uv.push(0, t, 0.5, t, 1, t);
       if (s < segs) {
@@ -6646,18 +6825,6 @@ export function buildWorld(
     g.setIndex(idx);
     g.computeVertexNormals();
     return g;
-  };
-
-  const buildPalmCrownGeo = () => {
-    const parts: THREE.BufferGeometry[] = [];
-    for (let k = 0; k < 8; k++) {
-      const g = buildTaperedFrond(0.95, 3.25, k % 2 === 0 ? 0.95 : 0.78, 1.35);
-      const a = (k / 8) * Math.PI * 2;
-      g.rotateY(-a);
-      g.translate(Math.cos(a) * 0.22, 0, Math.sin(a) * 0.22);
-      parts.push(g);
-    }
-    return mergeSimpleGeoms(parts);
   };
 
   const buildBananaCrownGeo = () => {
@@ -6758,7 +6925,7 @@ export function buildWorld(
     return mergeSimpleGeoms(parts);
   };
 
-  // Ultra-Low-Poly Solid LOD1 Geometries (dramatic triangle reduction at medium/far distance)
+  // Ultra-Low-Poly Solid LOD1 Geometries (dramatic triangle reduction + ZERO alpha overdraw beyond 48m!)
   const buildBroadleafLod1Geo = (scale = 1) => {
     const g = new THREE.IcosahedronGeometry(2.45 * scale, 0);
     g.scale(1.08, 0.85, 1.08);
@@ -6767,7 +6934,7 @@ export function buildWorld(
   };
 
   const buildPineTierLod1Geo = (radius: number) => {
-    const g = new THREE.ConeGeometry(radius * 1.14, radius * 1.2, 5, 1, false);
+    const g = new THREE.ConeGeometry(radius * 1.16, radius * 1.24, 5, 1, false);
     g.translate(0, radius * 0.2, 0);
     return g;
   };
@@ -6803,26 +6970,27 @@ export function buildWorld(
     return g;
   };
 
-  // Material-Batched Normalized Geometries: collapses 12+ redundant vegetation draw calls into unified Quadtree layers!
-  // 1. Unified Bark Trunks (merges Palm Trunks + Broadleaf/Pine Trunks + Vila Banana Trunks into 1 single draw call pair)
-  const unifiedTrunkGeo = new THREE.CylinderGeometry(0.18, 0.38, 1.0, 7);
-  const unifiedTrunkLod1Geo = new THREE.CylinderGeometry(0.18, 0.38, 1.0, 4, 1, true);
-  const unifiedTrunks: number[][] = [];
+  // UE5 Sculpted Bark Trunks (flared buttress roots + organic taper + 4 Y-forked primary branches) + Curved Ringed Palm Trunks!
+  const ue5TreeTrunkGeo = buildUe5SculptedTrunkGeo();
+  const ue5PalmTrunkGeo = buildUe5PalmTrunkGeo();
+  const unifiedTrunkLod1Geo = new THREE.CylinderGeometry(0.18, 0.38, 1.0, 5, 1, true);
+  const forestTrunks: number[][] = [];
+  const palmTrunks: number[][] = [];
   const palmCrowns: number[][] = [];
   for (let i = 0; i < PL.t.length; i++) {
     const a = PL.t[i];
-    unifiedTrunks.push([a[0], a[1], a[2], a[3] * 0.86, a[4] * 6.4, a[5] * 0.86, a[6], a[7]]);
+    palmTrunks.push([a[0], a[1], a[2], a[3] * 0.92, a[4] * 6.4, a[5] * 0.92, a[6], a[7]]);
     palmCrowns.push([a[0], 6.35 * a[4], a[2], a[3], a[4], a[5], a[6], 0xffffff]);
   }
   for (let i = 0; i < TL.t.length; i++) {
     const a = TL.t[i];
-    unifiedTrunks.push([a[0], a[1], a[2], a[3] * 1.12, a[4] * 3.4, a[5] * 1.12, a[6], a[7]]);
+    forestTrunks.push([a[0], a[1], a[2], a[3] * 1.18, a[4] * 3.45, a[5] * 1.18, a[6], a[7]]);
   }
   for (let i = 0; i < bananaTrunkTransforms.length; i++) {
-    unifiedTrunks.push(bananaTrunkTransforms[i]);
+    palmTrunks.push(bananaTrunkTransforms[i]);
   }
 
-  // 2. Unified Pine Canopy (merges all 4 pine tiers p1/p2/p3/p4 into 1 single draw call pair -> -6 draw calls!)
+  // 2. Unified Pine Canopy (all 4 conifer tiers with UE5 drooping needle-bough whorls!)
   const unifiedPineCanopy: number[][] = [];
   const pineTierGroups: [number[][], number][] = [
     [TL.p1, 2.9],
@@ -6838,7 +7006,7 @@ export function buildWorld(
     }
   }
 
-  // 3. Unified Broadleaf Canopy (merges b1 + b2 + broadleaf bushes TL.bu into 1 single draw call pair -> -4 draw calls!)
+  // 3. Unified Broadleaf Canopy (layered UE5 real-leaf sprig crowns!)
   const unifiedBroadleafCanopy: number[][] = [];
   for (let i = 0; i < TL.b1.length; i++) unifiedBroadleafCanopy.push(TL.b1[i]);
   for (let i = 0; i < TL.b2.length; i++) {
@@ -6850,13 +7018,14 @@ export function buildWorld(
     unifiedBroadleafCanopy.push([a[0], a[1], a[2], a[3] * 0.46, a[4] * 0.46, a[5] * 0.46, a[6], a[7]]);
   }
 
-  inst(unifiedTrunkGeo, unifiedTrunks, false, barkMat, unifiedTrunkLod1Geo, 52, 290, 'veg', false, true);
-  inst(buildPalmCrownGeo(), palmCrowns, false, palmFrondMat, buildPalmCrownLod1Geo(), 48, 290, 'veg', false, true);
-  inst(buildPineTierGeo(1.0), unifiedPineCanopy, false, pineCanopyMat, buildPineTierLod1Geo(1.0), 50, 290, 'veg', false, true);
-  inst(buildBroadleafClusterGeo(1.0), unifiedBroadleafCanopy, false, leafCanopyMat, buildBroadleafLod1Geo(1.0), 48, 280, 'veg', false, true);
+  inst(ue5TreeTrunkGeo, forestTrunks, false, barkMat, unifiedTrunkLod1Geo, 56, 295, 'veg', false, true);
+  inst(ue5PalmTrunkGeo, palmTrunks, false, barkMat, unifiedTrunkLod1Geo, 52, 295, 'veg', false, true);
+  inst(buildUe5PalmCrownGeo(), palmCrowns, false, palmFrondMat, buildPalmCrownLod1Geo(), 50, 295, 'veg', false, true, palmFrondLod1Mat);
+  inst(buildUe5PineWhorlGeo(1.0), unifiedPineCanopy, false, pineCanopyMat, buildPineTierLod1Geo(1.0), 50, 295, 'veg', false, true, pineCanopyLod1Mat);
+  inst(buildUe5BroadleafCrownGeo(1.0), unifiedBroadleafCanopy, false, leafCanopyMat, buildBroadleafLod1Geo(1.0), 50, 285, 'veg', false, true, leafCanopyLod1Mat);
 
   if (bananaCrownTransforms.length > 0) {
-    inst(buildBananaCrownGeo(), bananaCrownTransforms, false, palmFrondMat, buildBananaCrownLod1Geo(), 44, 240, 'veg', false, true);
+    inst(buildBananaCrownGeo(), bananaCrownTransforms, false, palmFrondLod1Mat, buildBananaCrownLod1Geo(), 44, 240, 'veg', false, true);
   }
 
   const shrubInstanced = inst(buildWildMatosGeo(), SHRUB, false, wildWeedMat, buildWildMatosLod1Geo(), 32, 84, 'shrub', false, true);
@@ -7174,7 +7343,7 @@ export function buildWorld(
     top: { value: new THREE.Color(0x2f7bd1) },
     mid: { value: new THREE.Color(0x9fd0f0) },
     bot: { value: new THREE.Color(0xdff0fa) },
-    sd: { value: new THREE.Vector3(0, 1, 0) },
+    sd: sharedSunDirUniform,
     tm: { value: 0 },
     cover: { value: 0.45 },
     night: { value: 0 },
@@ -8276,7 +8445,7 @@ void main(){
     (Boolean(window.matchMedia?.('(pointer:coarse)').matches) ||
       /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
   const maxMapLamps = isClash ? (isCoarseWorldClient ? 10 : 14) : isCoarseWorldClient ? 84 : 124;
-  const maxMapTrees = isClash ? 2 : isCoarseWorldClient ? 7 : 10;
+  const maxMapTrees = isClash ? 2 : isAIlha ? (isCoarseWorldClient ? 13 : 16) : isCoarseWorldClient ? 7 : 10;
   const canPlaceLamp = (lx: number, lz: number, minGap = 21): boolean => {
     if (christmasLampSpots.length >= maxMapLamps) return false;
     if (Math.abs(lx) > H - 16 || Math.abs(lz) > H - 16) return false;
@@ -8454,7 +8623,13 @@ void main(){
     worldGroup,
     christmasLampSpots,
     christmasPlazaSpots,
-    { isCoarse: isCoarseClient, isClash },
+    {
+      isCoarse: isCoarseClient,
+      isClash,
+      extraStrings: christmasExtraStrings,
+      extraWreaths: christmasExtraWreaths,
+      extraLightAnchors: christmasExtraLightAnchors,
+    },
   );
 
   // UE5 High-Density Dynamic-Chunk 3D Grass Field (15,000–25,000 curved 3-segment blades in 1 draw call!)

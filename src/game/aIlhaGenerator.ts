@@ -85,6 +85,16 @@ export interface AIlhaFavelaSite {
   spread: number;
 }
 
+export interface AIlhaMilitaryBase {
+  name: string;
+  x: number;
+  z: number;
+  y: number;
+  w: number;
+  d: number;
+  helipads: [number, number][];
+}
+
 export interface AIlhaMapData {
   seed: number;
   gridN: number;
@@ -108,14 +118,8 @@ export interface AIlhaMapData {
   lots: AIlhaBuildLot[];
   favelas: AIlhaFavelaSite[];
   helipads: [number, number][];
-  militaryBase: {
-    x: number;
-    z: number;
-    y: number;
-    w: number;
-    d: number;
-    helipads: [number, number][];
-  } | null;
+  militaryBase: AIlhaMilitaryBase | null;
+  militaryBases: AIlhaMilitaryBase[];
   sectorCenters: { name: string; x: number; z: number; y: number }[];
   groundHeight: (x: number, z: number) => number;
   getMoisture: (x: number, z: number) => number;
@@ -556,24 +560,26 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
   }
 
   // =========================================================================
-  // 3B. SELECT DEDICATED MILITARY AIR BASE ("Base Aérea Militar") PLATEAU
+  // 3B. SELECT TWO DEDICATED MILITARY AIR BASES ("Base Aérea Militar" & "Base Aérea do Norte")
   // =========================================================================
-  let militaryBase: AIlhaMapData['militaryBase'] = null;
-  {
+  const militaryBases: AIlhaMilitaryBase[] = [];
+  const airBaseNames = ['Base Aérea Militar', 'Base Aérea do Norte'];
+  for (let bIdx = 0; bIdx < 2; bIdx++) {
     let bestBase: { gx: number; gy: number; score: number } | null = null;
+    const minPoiGap = bIdx === 0 ? 18 : 15;
     for (let attempt = 0; attempt < 3000; attempt++) {
       const gx = 28 + r() * (N - 56);
       const gy = 28 + r() * (N - 56);
       const sec = sectorOfGrid(gx, gy);
       if (sec === 3) continue;
       const h = rawNormH[(gy | 0) * N + (gx | 0)];
-      if (h < 0.37 || h > 0.56) continue;
-      if (pois.some((p) => Math.hypot(p.gx - gx, p.gy - gy) < 18)) continue;
-      // Prefer flat, central-coastal dry plateau with dry neighbours
+      if (h < 0.365 || h > 0.58) continue;
+      if (pois.some((p) => Math.hypot(p.gx - gx, p.gy - gy) < minPoiGap)) continue;
+      if (militaryBases.some((mb) => Math.hypot(worldToGrid(mb.x) - gx, worldToGrid(mb.z) - gy) < 38)) continue;
       let dryOk = true;
       for (const [ox, oy] of [[-9, -6], [9, -6], [-9, 6], [9, 6], [0, -7], [0, 7]]) {
         const nh = rawNormH[((gy + oy) | 0) * N + ((gx + ox) | 0)];
-        if (nh < 0.345) {
+        if (nh < 0.342) {
           dryOk = false;
           break;
         }
@@ -590,8 +596,9 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
         const gy = 24 + r() * (N - 48);
         if (sectorOfGrid(gx, gy) === 3) continue;
         const h = rawNormH[(gy | 0) * N + (gx | 0)];
-        if (h < 0.35 || h > 0.62) continue;
-        if (pois.some((p) => Math.hypot(p.gx - gx, p.gy - gy) < 13)) continue;
+        if (h < 0.35 || h > 0.64) continue;
+        if (pois.some((p) => Math.hypot(p.gx - gx, p.gy - gy) < 12)) continue;
+        if (militaryBases.some((mb) => Math.hypot(worldToGrid(mb.x) - gx, worldToGrid(mb.z) - gy) < 28)) continue;
         const score = 1.0 - Math.abs(h - 0.44);
         if (!bestBase || score > bestBase.score) bestBase = { gx, gy, score };
       }
@@ -599,22 +606,24 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
     if (bestBase) {
       const bx = gridToWorld(bestBase.gx);
       const bz = gridToWorld(bestBase.gy);
-      const by = flattenPad(bx, bz, 66, 28);
-      const bw = 116;
-      const bd = 80;
-      militaryBase = {
+      const by = flattenPad(bx, bz, 64, 26);
+      const bw = bIdx === 0 ? 116 : 104;
+      const bd = bIdx === 0 ? 80 : 72;
+      const baseName = airBaseNames[bIdx];
+      militaryBases.push({
+        name: baseName,
         x: bx,
         z: bz,
         y: by,
         w: bw,
         d: bd,
         helipads: [
-          [bx - 24, bz - 12],
-          [bx + 20, bz - 16],
+          [bx - 22, bz - 12],
+          [bx + 18, bz - 14],
         ],
-      };
+      });
       pois.push({
-        name: 'Base Aérea Militar',
+        name: baseName,
         gx: bestBase.gx,
         gy: bestBase.gy,
         wx: bx,
@@ -628,11 +637,52 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
       });
     }
   }
+  const militaryBase: AIlhaMilitaryBase | null = militaryBases[0] ?? null;
+
+  // =========================================================================
+  // 3C. ADD 3 CHARMING NAMED RESIDENTIAL VILLAGES ("Vilas" with Cozy Clustered Houses)
+  // =========================================================================
+  const extraVilaSpecs: { name: string; sector: AIlhaSector }[] = [
+    { name: 'Vila da Praia', sector: 0 },
+    { name: 'Vila das Flores', sector: 1 },
+    { name: 'Vila do Morro', sector: 2 },
+  ];
+  for (const vila of extraVilaSpecs) {
+    let bestVila: { gx: number; gy: number; score: number } | null = null;
+    for (let attempt = 0; attempt < 1800; attempt++) {
+      const gx = 16 + r() * (N - 32);
+      const gy = 16 + r() * (N - 32);
+      if (sectorOfGrid(gx, gy) !== vila.sector) continue;
+      const h = rawNormH[(gy | 0) * N + (gx | 0)];
+      if (h < 0.355 || h > 0.60) continue;
+      if (pois.some((p) => Math.hypot(p.gx - gx, p.gy - gy) < 13.5)) continue;
+      const score = 1.0 - Math.abs(h - 0.43);
+      if (!bestVila || score > bestVila.score) bestVila = { gx, gy, score };
+    }
+    if (bestVila) {
+      const vx = gridToWorld(bestVila.gx);
+      const vz = gridToWorld(bestVila.gy);
+      pois.push({
+        name: vila.name,
+        gx: bestVila.gx,
+        gy: bestVila.gy,
+        wx: vx,
+        wz: vz,
+        wy: groundHeight(vx, vz),
+        radGrid: 9.0,
+        radWorld: 9.0 * CELL_WORLD,
+        kind: 'v',
+        sector: vila.sector,
+        major: true,
+      });
+    }
+  }
 
   // Flatten smooth pads under all major non-pier POIs so buildings & roads sit flush!
+  const airBaseNameSet = new Set(airBaseNames);
   for (const p of pois) {
-    if (p.kind === 'favela' || p.kind === 'p' || p.name === 'Base Aérea Militar') continue;
-    const flatR = p.kind === 'c' ? 46 : p.kind === 'g' ? 44 : 32;
+    if (p.kind === 'favela' || p.kind === 'p' || airBaseNameSet.has(p.name)) continue;
+    const flatR = p.kind === 'c' ? 46 : p.kind === 'g' ? 44 : 34;
     p.wy = flattenPad(p.wx, p.wz, flatR, 24);
   }
   // Gently level coastal pier entrance ramps
@@ -960,9 +1010,9 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
       }
     }
   }
-  if (militaryBase) {
-    const bgx = Math.round(worldToGrid(militaryBase.x));
-    const bgy = Math.round(worldToGrid(militaryBase.z));
+  for (const mb of militaryBases) {
+    const bgx = Math.round(worldToGrid(mb.x));
+    const bgy = Math.round(worldToGrid(mb.z));
     for (let dy = -9; dy <= 9; dy++) {
       for (let dx = -12; dx <= 12; dx++) {
         const nx = bgx + dx;
@@ -974,7 +1024,10 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
 
   let placedHospital = false;
   let placedLighthouse = false;
-  const helipads: [number, number][] = militaryBase ? [...militaryBase.helipads] : [];
+  const helipads: [number, number][] = [];
+  for (const mb of militaryBases) {
+    for (const hp of mb.helipads) helipads.push(hp);
+  }
 
   const findRingLot = (cx: number, cy: number, rCells: number, minRad: number, maxRad: number): [number, number] | null => {
     for (let rad = minRad; rad <= maxRad; rad += 1.5) {
@@ -989,7 +1042,7 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
   };
 
   for (const p of pois) {
-    if (p.kind === 'favela' || p.name === 'Base Aérea Militar') continue;
+    if (p.kind === 'favela' || airBaseNameSet.has(p.name)) continue;
 
     // Special landmark: Hospital Central in Sector 0 (guaranteed ring placement clear of roads!)
     if (p.sector === 0 && !placedHospital && (p.name.includes('Hospital') || p.name === 'Centro')) {
@@ -1046,9 +1099,9 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
       }
     }
 
-    // Populate dense, sector-authentic structures around EVERY POI (City, Port, Forest Villages & Piers)
-    const attempts = p.kind === 'c' ? 72 : p.kind === 'g' ? 58 : p.kind === 'p' ? 30 : 48;
-    const maxLots = p.kind === 'c' ? 18 : p.kind === 'g' ? 15 : p.kind === 'p' ? 6 : 12;
+    // Populate dense, sector-authentic structures around EVERY POI (City, Port, Forest Villages, Vilas & Piers)
+    const attempts = p.kind === 'c' ? 84 : p.kind === 'g' ? 62 : p.kind === 'p' ? 36 : 64;
+    const maxLots = p.kind === 'c' ? 21 : p.kind === 'g' ? 16 : p.kind === 'p' ? 8 : 16;
     let builtHere = 0;
     let builtHangarsHere = 0;
 
@@ -1281,6 +1334,7 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
     favelas,
     helipads,
     militaryBase,
+    militaryBases,
     sectorCenters,
     groundHeight,
     getMoisture,

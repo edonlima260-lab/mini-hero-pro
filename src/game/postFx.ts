@@ -20,7 +20,7 @@ export const TacticalPostShader = {
     uVignette: { value: 0.16 },
     uSpeedFocus: { value: 0.0 },
     uLowHp: { value: 0.0 },
-    uSaturation: { value: 1.03 },
+    uSaturation: { value: 1.32 },
     uSunScreenPos: { value: new THREE.Vector2(0.5, 0.75) },
     uSunGlare: { value: 0.0 },
     uHdrBoost: { value: 1.04 },
@@ -74,7 +74,7 @@ export const TacticalPostShader = {
       if (peak <= 0.88) return c;
       float excess = peak - 0.88;
       float compressed = 0.88 + excess / (1.0 + excess * 0.85);
-      float desat = smoothstep(0.92, 2.2, peak) * 0.36;
+      float desat = smoothstep(0.96, 2.3, peak) * 0.22;
       vec3 scaled = c * (compressed / max(peak, 0.0001));
       float luma = dot(scaled, vec3(0.2126, 0.7152, 0.0722));
       return mix(scaled, vec3(luma), desat);
@@ -269,18 +269,18 @@ export const TacticalPostShader = {
       col *= mix(vec3(1.0), shadowTint, shadowMask * 0.52);
       col *= mix(vec3(1.0), highlightTint, highlightMask * 0.62);
 
-      // Natural vibrance-aware saturation
+      // Vivid vibrance-aware saturation (rich tropical greens, deep skies & punchy skins without neon clipping)
       float sat = mix(uSaturation, 0.56, uLowHp * 0.75);
       float maxC = max(col.r, max(col.g, col.b));
       float minC = min(col.r, min(col.g, col.b));
       float curSat = maxC - minC;
-      float vibranceFactor = mix(sat, 1.0 + (sat - 1.0) * 0.55, smoothstep(0.20, 0.75, curSat));
+      float vibranceFactor = mix(sat, 1.0 + (sat - 1.0) * 0.82, smoothstep(0.35, 0.88, curSat));
       col = mix(vec3(luma), col, vibranceFactor);
 
       // AgX highlight preservation + Filmic S-curve micro-contrast
       col = agxHighlightRollOff(max(vec3(0.0), col));
       vec3 clamped = clamp(col, 0.0, 1.0);
-      col = mix(col, clamped * clamped * (3.0 - 2.0 * clamped) + max(vec3(0.0), col - 1.0), 0.16);
+      col = mix(col, clamped * clamped * (3.0 - 2.0 * clamped) + max(vec3(0.0), col - 1.0), 0.22);
 
       // 6. Tactical Vignette + Headshot/Kill Impact Rim + Low-HP Adrenaline Crimson Pulse
       float vig = smoothstep(0.42, 0.96, dist * 1.26);

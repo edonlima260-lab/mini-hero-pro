@@ -1338,19 +1338,21 @@ const _extBonePosA = new THREE.Vector3();
 const _extBonePosB = new THREE.Vector3();
 const _extWristChildPos = new THREE.Vector3();
 const _extWristTargetWorld = new THREE.Vector3();
-const _extFingerQ = new THREE.Quaternion();
-const _extFingerEuler = new THREE.Euler();
+const _extFingerTargetWorld = new THREE.Vector3();
+const _extFingerChildPos = new THREE.Vector3();
 
 interface ExternalFingerBone {
   bone: THREE.Bone;
+  childBone: THREE.Bone | null;
   restQ: THREE.Quaternion;
   isThumb: boolean;
   depth: number;
 }
 
 /**
- * Orients an external GLB/FBX hand wrist toward a target point on the weapon and curls all
- * finger bones into a realistic closed tactical grip (eliminates stiff flat mannequin hands!).
+ * Axis-agnostic wrist alignment and inward finger curling for external GLB/FBX rigs.
+ * Uses world-space direction vectors toward the weapon contact point so fingers ALWAYS curl
+ * smoothly inward around the grip/handguard on Mixamo/Blender/RPM/VRM/Unreal without splaying or bloating hands.
  */
 function applyExternalHandGripPose(
   hostGroup: THREE.Object3D,
@@ -1358,14 +1360,15 @@ function applyExternalHandGripPose(
   fingers: ExternalFingerBone[],
   aimPointInHost: THREE.Vector3,
   curlAmount: number,
-  sideSign: number,
+  gripCenterInHost: THREE.Vector3,
 ): void {
   if (!handBone || !handBone.parent) return;
+
+  hostGroup.updateWorldMatrix(true, false);
 
   // 1. Gently align wrist forward axis toward the weapon contact axis (receiver / barrel)
   const refChild = fingers.find((f) => !f.isThumb && f.depth === 1)?.bone ?? fingers[0]?.bone;
   if (refChild) {
-    hostGroup.updateWorldMatrix(true, false);
     handBone.parent.updateWorldMatrix(true, false);
     handBone.updateWorldMatrix(false, false);
     refChild.updateWorldMatrix(false, false);
@@ -1388,27 +1391,45 @@ function applyExternalHandGripPose(
         _extParentWorldQInv.copy(_extParentWorldQ).invert();
         handBone.getWorldQuaternion(_extBoneWorldQ);
         _extBoneWorldQ.premultiply(_extWorldDelta).premultiply(_extParentWorldQInv);
-        handBone.quaternion.slerp(_extBoneWorldQ, 0.72);
+        handBone.quaternion.slerp(_extBoneWorldQ, 0.58);
         handBone.updateWorldMatrix(false, false);
       }
     }
   }
 
-  // 2. Curl fingers smoothly into a closed trigger/handguard grip around the rifle
+  // 2. Axis-agnostic inward curl: steer each phalanx gently toward the weapon grip center in world space
   if (fingers.length === 0 || curlAmount <= 0.01) return;
+  _extFingerTargetWorld.copy(gripCenterInHost).applyMatrix4(hostGroup.matrixWorld);
+
   for (let i = 0; i < fingers.length; i++) {
     const f = fingers[i];
-    if (f.isThumb) {
-      // Thumb opposes fingers across the grip / handguard
-      const tAngle = (0.34 + f.depth * 0.18) * curlAmount;
-      _extFingerEuler.set(tAngle * 0.55, sideSign * tAngle * 0.42, -sideSign * tAngle * 0.65, 'XYZ');
-    } else {
-      // Index / middle / ring / pinky phalanges curl inward around pistol grip or foregrip
-      const fAngle = (f.depth === 1 ? 0.82 : f.depth === 2 ? 0.96 : 0.74) * curlAmount;
-      _extFingerEuler.set(fAngle, 0, -sideSign * 0.08 * curlAmount, 'XYZ');
+    if (!f.childBone || !f.bone.parent) continue;
+    f.bone.parent.updateWorldMatrix(false, false);
+    f.bone.updateWorldMatrix(false, false);
+    f.childBone.updateWorldMatrix(false, false);
+
+    f.bone.getWorldPosition(_extBonePosA);
+    f.childBone.getWorldPosition(_extFingerChildPos);
+    _extCurDir.subVectors(_extFingerChildPos, _extBonePosA);
+    const curLen = _extCurDir.length();
+
+    _extDesDir.subVectors(_extFingerTargetWorld, _extBonePosA);
+    const desLen = _extDesDir.length();
+
+    if (curLen > 0.002 && desLen > 0.005) {
+      _extCurDir.divideScalar(curLen);
+      _extDesDir.divideScalar(desLen);
+      if (_extCurDir.dot(_extDesDir) > -0.88) {
+        _extWorldDelta.setFromUnitVectors(_extCurDir, _extDesDir);
+        f.bone.parent.getWorldQuaternion(_extParentWorldQ);
+        _extParentWorldQInv.copy(_extParentWorldQ).invert();
+        f.bone.getWorldQuaternion(_extBoneWorldQ);
+        _extBoneWorldQ.premultiply(_extWorldDelta).premultiply(_extParentWorldQInv);
+        const w = (f.isThumb ? 0.34 : f.depth === 1 ? 0.36 : 0.48) * curlAmount;
+        f.bone.quaternion.slerp(_extBoneWorldQ, Math.min(0.62, w));
+        f.bone.updateWorldMatrix(false, false);
+      }
     }
-    _extFingerQ.setFromEuler(_extFingerEuler);
-    f.bone.quaternion.copy(f.restQ).multiply(_extFingerQ);
   }
 }
 
@@ -2014,7 +2035,7 @@ export function attachGlbHeroController(
     });
   }
 
-  // Collect all descendant finger bones under RightHand & LeftHand for realistic weapon finger curling
+  // Collect all descendant finger bones under RightHand & LeftHand for axis-agnostic weapon finger curling
   const collectFingerBones = (handBone: THREE.Object3D | undefined): ExternalFingerBone[] => {
     if (!handBone) return [];
     const list: ExternalFingerBone[] = [];
@@ -2024,8 +2045,10 @@ export function attachGlbHeroController(
           const b = child as THREE.Bone;
           const n = b.name.toLowerCase();
           if (!/end|_end$|nub|tip|weapon|gun|socket/i.test(n)) {
+            const firstChild = (b.children.find((c) => (c as THREE.Bone).isBone) as THREE.Bone | undefined) ?? null;
             list.push({
               bone: b,
+              childBone: firstChild,
               restQ: b.quaternion.clone(),
               isThumb: /thumb|pollex|polegar/i.test(n),
               depth,
@@ -2040,6 +2063,37 @@ export function attachGlbHeroController(
   };
   const rightFingerBones = isCustomExternalGlb ? collectFingerBones(rightHand) : [];
   const leftFingerBones = isCustomExternalGlb ? collectFingerBones(leftHand) : [];
+
+  // Calibrate anatomical hand proportions for external GLB/FBX skins (prevents oversized stylized hands like Soldier.glb!)
+  let externalHandScaleFactor = 1;
+  if (isCustomExternalGlb && (rightHand || leftHand)) {
+    cloned.updateMatrixWorld(true);
+    let maxHandSpan = 0;
+    const sampleHand = rightHand ?? leftHand;
+    if (sampleHand) {
+      sampleHand.getWorldPosition(_extBonePosA);
+      sampleHand.traverse((o) => {
+        if (o !== sampleHand && (o as THREE.Bone).isBone) {
+          o.getWorldPosition(_extBonePosB);
+          const d = _extBonePosA.distanceTo(_extBonePosB);
+          if (d > maxHandSpan && d < 0.45) maxHandSpan = d;
+        }
+      });
+    }
+    // Ideal human wrist-to-fingertip bone span on a 1.72m character is ~0.115m; clamp gently between 0.72 and 0.84
+    externalHandScaleFactor =
+      maxHandSpan > 0.04 ? THREE.MathUtils.clamp(0.115 / maxHandSpan, 0.72, 0.84) : 0.80;
+    if (rightHand) rightHand.scale.multiplyScalar(externalHandScaleFactor);
+    if (leftHand) leftHand.scale.multiplyScalar(externalHandScaleFactor);
+    for (let i = 0; i < allExternalBonesRest.length; i++) {
+      const rec = allExternalBonesRest[i];
+      if (rec.bone === rightHand || rec.bone === leftHand) {
+        rec.scale.copy(rec.bone.scale);
+      }
+    }
+  }
+  const restRightHandScale = rightHand ? rightHand.scale.clone() : null;
+  const restLeftHandScale = leftHand ? leftHand.scale.clone() : null;
 
   const restHipsPos = hipsBone ? hipsBone.position.clone() : null;
   const restRightUpperQ = rightUpperArmBone ? rightUpperArmBone.quaternion.clone() : null;
@@ -2064,6 +2118,9 @@ export function attachGlbHeroController(
       hipsBone.position.x = restHipsPos.x;
       hipsBone.position.z = restHipsPos.z;
     }
+    // Always preserve calibrated anatomical hand scale even when an embedded clip has scale keyframes
+    if (rightHand && restRightHandScale) rightHand.scale.copy(restRightHandScale);
+    if (leftHand && restLeftHandScale) leftHand.scale.copy(restLeftHandScale);
     if (includeArms) {
       if (rightUpperArmBone && restRightUpperQ) rightUpperArmBone.quaternion.copy(restRightUpperQ);
       if (rightForearmBone && restRightForeQ) rightForearmBone.quaternion.copy(restRightForeQ);
@@ -2129,10 +2186,17 @@ export function attachGlbHeroController(
   );
   const isNativeMhpRig = !isCustomExternalGlb && hasFullIkRig && Boolean(chestBone);
 
+  // Slim native MHP sculpted hands to realistic athletic human proportions (0.78x) so hands never look oversized on weapons
+  const nativeHandScale = 0.78;
+  if (isNativeMhpRig) {
+    if (rightHand) rightHand.scale.setScalar(nativeHandScale);
+    if (leftHand) leftHand.scale.setScalar(nativeHandScale);
+  }
+
   if (isNativeMhpRig && chestBone) {
     gunSocket.position.set(-0.01 * rightSideSign, -0.045, -0.355);
     gunSocket.rotation.set(-0.18, 1.08 * rightSideSign, -0.06 * rightSideSign);
-    gunSocket.scale.setScalar(0.78);
+    gunSocket.scale.setScalar(0.84);
     chestBone.add(gunSocket);
     gunSocket.add(gunGroup);
     gunGroup.position.set(0, 0, 0);
@@ -2143,7 +2207,7 @@ export function attachGlbHeroController(
     // This prevents 0.01x centimeter-export scaling bugs or Z-up rotation bugs from shrinking or hiding the weapon.
     gunSocket.position.set(0.22, 1.08, -0.34);
     gunSocket.rotation.set(-0.12, 0.35, -0.04);
-    gunSocket.scale.setScalar(0.84);
+    gunSocket.scale.setScalar(0.86);
     hostGroup.add(gunSocket);
     gunSocket.add(gunGroup);
     gunGroup.position.set(0, 0, 0);
@@ -2154,7 +2218,7 @@ export function attachGlbHeroController(
   if (isNativeMhpRig && leftHand) {
     handMedkit.position.set(0.02, -0.05, -0.04);
     handMedkit.rotation.set(0.3, 0.4, 0.15);
-    handMedkit.scale.setScalar(1);
+    handMedkit.scale.setScalar(1 / nativeHandScale);
     leftHand.add(handMedkit);
   } else {
     // Mount handMedkit in 1:1 metric hostGroup space for external FBX/GLB rigs so centimeter skeletons never shrink it 100x
@@ -3128,7 +3192,7 @@ export function attachGlbHeroController(
 
       _extGunEuler.set(curRx, curRy, curRz, 'YXZ');
       _extGunTargetQ.setFromEuler(_extGunEuler);
-      const gunScale = 0.78;
+      const gunScale = 0.86;
       anchorY = THREE.MathUtils.clamp(anchorY, 0.74, 1.48);
       anchorX = shoulderSide * Math.abs(anchorX);
 
@@ -3178,15 +3242,16 @@ export function attachGlbHeroController(
       gunSocket.position.copy(_extHandInHost).sub(_extGripOffset);
       gunSocket.updateMatrix();
 
-      // Orient Right Wrist toward trigger guard / receiver & curl right fingers tightly around pistol grip
+      // Orient Right Wrist toward trigger guard / receiver & curl right fingers inward around pistol grip
       _extTargetHost.set(0, -0.055, 0.06).applyMatrix4(gunSocket.matrix);
-      applyExternalHandGripPose(hostGroup, rightHand, rightFingerBones, _extTargetHost, 0.95, shoulderSide);
+      _extPoleHost.set(0, -0.125, 0.135).applyMatrix4(gunSocket.matrix);
+      applyExternalHandGripPose(hostGroup, rightHand, rightFingerBones, _extTargetHost, 0.92, _extPoleHost);
 
       // Step 3: Bring Left Wrist cleanly onto the forward rifle handguard/foregrip (completely clear of magazine!)
       if (leftUpperArmBone && leftForearmBone && leftHand) {
         if (isReloading) {
           const guardPos = _extTargetHost.copy(_extGuardLocal).applyMatrix4(gunSocket.matrix);
-          let leftCurl = 0.92;
+          let leftCurl = 0.88;
           if (rProg < 0.42) {
             const p = rProg / 0.42;
             const pouchX = -0.22 * shoulderSide;
@@ -3197,7 +3262,7 @@ export function attachGlbHeroController(
               THREE.MathUtils.lerp(guardPos.y, pouchY, p),
               THREE.MathUtils.lerp(guardPos.z, pouchZ, p),
             );
-            leftCurl = THREE.MathUtils.lerp(0.92, 0.45, p);
+            leftCurl = THREE.MathUtils.lerp(0.88, 0.42, p);
           } else if (rProg < 0.8) {
             const p = (rProg - 0.42) / 0.38;
             const magWellX = gunSocket.position.x;
@@ -3208,11 +3273,11 @@ export function attachGlbHeroController(
               THREE.MathUtils.lerp(Math.max(0.72, anchorY - 0.34), magWellY, p),
               THREE.MathUtils.lerp(-0.06, magWellZ, p),
             );
-            leftCurl = 0.85;
+            leftCurl = 0.80;
           }
           _extPoleHost.set(-0.62 * shoulderSide, -0.68, 0.44);
           solveExternalArmWorldIK(hostGroup, leftUpperArmBone, leftForearmBone, leftHand, guardPos, _extPoleHost, 0.95);
-          applyExternalHandGripPose(hostGroup, leftHand, leftFingerBones, guardPos, leftCurl, -shoulderSide);
+          applyExternalHandGripPose(hostGroup, leftHand, leftFingerBones, guardPos, leftCurl, guardPos);
         } else if (solvedRightArm || hasTrackedHand) {
           _extTargetHost.copy(_extGuardLocal).applyMatrix4(gunSocket.matrix);
           _extPoleHost.set(-0.62 * shoulderSide, -0.68, 0.44);
@@ -3225,9 +3290,10 @@ export function attachGlbHeroController(
             _extPoleHost,
             0.96,
           );
-          // Orient Left Wrist along the forward barrel/handguard & curl left fingers tightly around the foregrip!
+          // Orient Left Wrist along the forward barrel/handguard & curl left fingers inward around the foregrip!
           _extTargetHost.set(0, -0.015, -0.44).applyMatrix4(gunSocket.matrix);
-          applyExternalHandGripPose(hostGroup, leftHand, leftFingerBones, _extTargetHost, 0.92, -shoulderSide);
+          _extPoleHost.set(0, -0.025, -0.32).applyMatrix4(gunSocket.matrix);
+          applyExternalHandGripPose(hostGroup, leftHand, leftFingerBones, _extTargetHost, 0.88, _extPoleHost);
         }
       }
       return;
@@ -3816,7 +3882,7 @@ export function attachGlbHeroController(
 
     gunSocket.position.set(curGx, curGy, curGz);
     gunSocket.rotation.set(curRx, curRy, curRz);
-    gunSocket.scale.setScalar(0.78);
+    gunSocket.scale.setScalar(0.84);
     gunSocket.updateMatrix();
 
     // Transform exact rifle Pistol Grip (RightHand) & Barrel Handguard (LeftHand) into Chest local space

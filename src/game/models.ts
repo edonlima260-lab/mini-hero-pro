@@ -2489,29 +2489,29 @@ export function buildCharacter(s: CharacterLook): CharacterGroup {
     wz: number,
     side: 1 | -1,
   ) => {
-    // Velcro wrist cuff + armored palm
-    mkCy(list, 0.056, 0.058, 0.068, wx, wy + 0.004, wz + 0.022, matteBlack, 1.0, 0.86, 1.0, 'leather');
-    mkBo(list, 0.088, 0.040, 0.096, wx, wy - 0.006, wz - 0.048, carbonBlack, 'leather');
+    // Slim Velcro wrist cuff + contoured armored palm (realistic athletic proportions)
+    mkCy(list, 0.042, 0.044, 0.052, wx, wy + 0.003, wz + 0.018, matteBlack, 1.0, 0.86, 1.0, 'leather');
+    mkBo(list, 0.066, 0.030, 0.072, wx, wy - 0.005, wz - 0.036, carbonBlack, 'leather');
     // Molded hard carbon-fiber knuckle protector across dorsal hand
-    mkBo(list, 0.092, 0.024, 0.034, wx, wy + 0.014, wz - 0.086, graphiteMid, 'armor');
-    for (const kx of [-0.030, -0.010, 0.010, 0.030]) {
-      mkSp(list, 0.013, wx + kx, wy + 0.018, wz - 0.088, graphiteLight, 0.9, 0.75, 0.9, 'armor');
+    mkBo(list, 0.068, 0.018, 0.025, wx, wy + 0.011, wz - 0.064, graphiteMid, 'armor');
+    for (const kx of [-0.022, -0.007, 0.007, 0.022]) {
+      mkSp(list, 0.0095, wx + kx, wy + 0.014, wz - 0.066, graphiteLight, 0.9, 0.75, 0.9, 'armor');
     }
 
     // 4 articulated tactical gloved fingers curled in combat grip
     const fingerSpecs = [
-      { ox: -side * 0.031, len: 0.055, rad: 0.0122 },
-      { ox: -side * 0.010, len: 0.061, rad: 0.0128 },
-      { ox: side * 0.011, len: 0.056, rad: 0.0120 },
-      { ox: side * 0.031, len: 0.045, rad: 0.0106 },
+      { ox: -side * 0.023, len: 0.042, rad: 0.0088 },
+      { ox: -side * 0.0075, len: 0.047, rad: 0.0092 },
+      { ox: side * 0.008, len: 0.043, rad: 0.0086 },
+      { ox: side * 0.023, len: 0.035, rad: 0.0076 },
     ];
     for (const f of fingerSpecs) {
       const fx = wx + f.ox;
-      const fy0 = wy - 0.006;
-      const fz0 = wz - 0.090;
-      const fy1 = fy0 - 0.015;
+      const fy0 = wy - 0.005;
+      const fz0 = wz - 0.068;
+      const fy1 = fy0 - 0.012;
       const fz1 = fz0 - f.len * 0.56;
-      const fy2 = fy1 - 0.028;
+      const fy2 = fy1 - 0.022;
       const fz2 = fz1 - f.len * 0.36;
       addLimb(list, [fx, fy0, fz0], [fx, fy1, fz1], f.rad, f.rad * 0.9, matteBlack, 'leather');
       addLimb(list, [fx, fy1, fz1], [fx, fy2, fz2], f.rad * 0.88, f.rad * 0.76, carbonBlack, 'leather');
@@ -2519,18 +2519,18 @@ export function buildCharacter(s: CharacterLook): CharacterGroup {
     }
 
     // Opposable gloved thumb
-    const tx0 = wx - side * 0.044;
-    const ty0 = wy - 0.012;
-    const tz0 = wz - 0.032;
-    const tx1 = tx0 - side * 0.024;
-    const ty1 = ty0 - 0.016;
-    const tz1 = tz0 - 0.034;
-    const tx2 = tx1 - side * 0.006;
-    const ty2 = ty1 - 0.012;
-    const tz2 = tz1 - 0.030;
-    addLimb(list, [tx0, ty0, tz0], [tx1, ty1, tz1], 0.0145, 0.0125, matteBlack, 'leather');
-    addLimb(list, [tx1, ty1, tz1], [tx2, ty2, tz2], 0.0125, 0.0105, carbonBlack, 'leather');
-    mkSp(list, 0.011, tx2, ty2, tz2, matteBlack, undefined, undefined, undefined, 'leather');
+    const tx0 = wx - side * 0.033;
+    const ty0 = wy - 0.009;
+    const tz0 = wz - 0.024;
+    const tx1 = tx0 - side * 0.018;
+    const ty1 = ty0 - 0.012;
+    const tz1 = tz0 - 0.026;
+    const tx2 = tx1 - side * 0.005;
+    const ty2 = ty1 - 0.009;
+    const tz2 = tz1 - 0.022;
+    addLimb(list, [tx0, ty0, tz0], [tx1, ty1, tz1], 0.0105, 0.0092, matteBlack, 'leather');
+    addLimb(list, [tx1, ty1, tz1], [tx2, ty2, tz2], 0.0092, 0.0078, carbonBlack, 'leather');
+    mkSp(list, 0.0082, tx2, ty2, tz2, matteBlack, undefined, undefined, undefined, 'leather');
   };
 
   // =========================================================================
@@ -3451,24 +3451,24 @@ export function buildViewModel(): ViewModelGroup {
 
   const L: PartEntry[] = [];
   // Right sculpted tactical sleeve ('cloth'), watch bezel ('armor'), fingerless leather glove + exposed gripping fingers ('skin')
-  addLimb(L, [0.16, -0.45, 0.55], [0.04, -0.2, 0.18], 0.054, 0.043, 0x2b3624, 'cloth');
-  addPart(L, new THREE.CylinderGeometry(0.046, 0.048, 0.045, 12), 0.04, -0.19, 0.17, 0x1b2118, undefined, undefined, undefined, 'cloth');
-  addPart(L, new THREE.SphereGeometry(0.046, 12, 10), 0.028, -0.145, 0.115, 0x1a1e24, 0.92, 0.85, 1.12, 'leather');
-  addPart(L, new THREE.BoxGeometry(0.066, 0.024, 0.054), 0.026, -0.122, 0.095, 0x2a313b, undefined, undefined, undefined, 'armor');
+  addLimb(L, [0.16, -0.45, 0.55], [0.04, -0.2, 0.18], 0.046, 0.036, 0x2b3624, 'cloth');
+  addPart(L, new THREE.CylinderGeometry(0.038, 0.040, 0.038, 12), 0.04, -0.19, 0.17, 0x1b2118, undefined, undefined, undefined, 'cloth');
+  addPart(L, new THREE.SphereGeometry(0.036, 12, 10), 0.026, -0.145, 0.118, 0x1a1e24, 0.90, 0.82, 1.08, 'leather');
+  addPart(L, new THREE.BoxGeometry(0.052, 0.019, 0.044), 0.024, -0.124, 0.098, 0x2a313b, undefined, undefined, undefined, 'armor');
   // Exposed right-hand fingers wrapping grip
   for (let fi = 0; fi < 3; fi++) {
-    addPart(L, new THREE.CapsuleGeometry(0.0085, 0.028, 4, 6), 0.024, -0.138 - fi * 0.017, 0.078 + fi * 0.006, 0xc79574, 1, 1, 1, 'skin');
+    addPart(L, new THREE.CapsuleGeometry(0.0068, 0.022, 4, 6), 0.022, -0.136 - fi * 0.015, 0.080 + fi * 0.005, 0xc79574, 1, 1, 1, 'skin');
   }
   // Left sculpted tactical sleeve, wrist watch ('armor'), leather tactical glove & gripping fingers ('skin')
-  addLimb(L, [-0.21, -0.42, 0.4], [0, -0.075, -0.24], 0.054, 0.042, 0x2b3624, 'cloth');
-  addPart(L, new THREE.CylinderGeometry(0.045, 0.047, 0.042, 12), -0.02, -0.09, -0.2, 0x181c22, undefined, undefined, undefined, 'leather');
-  addPart(L, new THREE.CylinderGeometry(0.018, 0.018, 0.01, 12), -0.046, -0.072, -0.205, 0x64748b, 1, 1, 1, 'armor');
-  addPart(L, new THREE.SphereGeometry(0.048, 12, 10), 0, -0.05, -0.295, 0x191d23, 1.04, 0.86, 1.12, 'leather');
-  addPart(L, new THREE.BoxGeometry(0.066, 0.022, 0.06), -0.015, -0.042, -0.31, 0x2c343e, undefined, undefined, undefined, 'armor');
-  addPart(L, new THREE.CapsuleGeometry(0.009, 0.036, 4, 6), -0.034, -0.024, -0.32, 0xc79574, 1, 1, 1, 'skin');
+  addLimb(L, [-0.21, -0.42, 0.4], [0, -0.075, -0.24], 0.046, 0.036, 0x2b3624, 'cloth');
+  addPart(L, new THREE.CylinderGeometry(0.037, 0.039, 0.036, 12), -0.02, -0.09, -0.2, 0x181c22, undefined, undefined, undefined, 'leather');
+  addPart(L, new THREE.CylinderGeometry(0.015, 0.015, 0.008, 12), -0.042, -0.072, -0.205, 0x64748b, 1, 1, 1, 'armor');
+  addPart(L, new THREE.SphereGeometry(0.037, 12, 10), 0, -0.052, -0.295, 0x191d23, 1.0, 0.82, 1.08, 'leather');
+  addPart(L, new THREE.BoxGeometry(0.052, 0.018, 0.048), -0.012, -0.044, -0.31, 0x2c343e, undefined, undefined, undefined, 'armor');
+  addPart(L, new THREE.CapsuleGeometry(0.0072, 0.028, 4, 6), -0.028, -0.028, -0.32, 0xc79574, 1, 1, 1, 'skin');
   vg.add(mergeBucketedParts(L, false));
 
-  vg.scale.set(1.26, 1.26, 1.26);
+  vg.scale.set(1.16, 1.16, 1.16);
   vg.position.set(0.21, -0.21, -0.54);
   vg.rotation.y = 0.06;
   vg.visible = false;

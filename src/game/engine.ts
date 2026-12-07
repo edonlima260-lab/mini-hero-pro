@@ -1788,8 +1788,8 @@ export class GameEngine {
       this.tacticalPostPass.enabled =
         allowPost && !this.lobbyHangar?.isActive && Boolean(this.loadout.unityPostProcess ?? true);
       this.tacticalPostPass.uniforms.uSharpness.value = q === 3 ? 0.48 : q === 2 ? 0.38 : 0.28;
-      this.tacticalPostPass.uniforms.uSaturation.value = q === 3 ? 1.10 : q === 2 ? 1.06 : 1.03;
-      this.tacticalPostPass.uniforms.uHdrBoost.value = q === 3 ? 1.14 : q === 2 ? 1.08 : 1.02;
+      this.tacticalPostPass.uniforms.uSaturation.value = q === 3 ? 1.36 : q === 2 ? 1.32 : 1.28;
+      this.tacticalPostPass.uniforms.uHdrBoost.value = q === 3 ? 1.18 : q === 2 ? 1.12 : 1.06;
     }
     if (this.sunLight.castShadow) {
       this.renderer.shadowMap.needsUpdate = true;
@@ -17438,9 +17438,9 @@ export class GameEngine {
           ? computeTimeOfDayWarmth(this.currentHour, this.currentNight) + climateWarmBias
           : 0.14 + climateWarmBias * 0.65;
         const climateSat =
-          activeWx === 1 ? 1.18 : activeWx === 0 ? 1.15 : activeWx === 4 ? 1.04 : activeWx === 2 ? 0.95 : 0.92;
-        u.uSaturation.value = maxGfxOn ? climateSat : Math.min(1.04, climateSat * 0.95);
-        u.uHdrBoost.value = maxGfxOn ? (activeWx === 1 ? 1.26 : 1.18) : 1.02;
+          activeWx === 1 ? 1.40 : activeWx === 0 ? 1.36 : activeWx === 4 ? 1.26 : activeWx === 2 ? 1.20 : 1.18;
+        u.uSaturation.value = maxGfxOn ? climateSat : Math.max(1.22, climateSat * 0.94);
+        u.uHdrBoost.value = maxGfxOn ? (activeWx === 1 ? 1.30 : 1.22) : 1.08;
         u.uVignette.value = inCombatLive && pNow!.ads ? 0.34 : this.inMatch ? 0.21 : 0.14;
         const sharpBoost = maxGfxOn ? 0.10 : 0.0;
         if (!this.inMatch) {
@@ -17519,6 +17519,10 @@ export class GameEngine {
         !this.isSoftwareGl &&
         Boolean(this.composer) &&
         (thermalNeedsComposer || (this.perfAutoTier === 0 && anyPostPassEnabled));
+      const targetCanvasFilter = useUnityComposer ? '' : 'saturate(1.28) contrast(1.04)';
+      if (this.renderer.domElement.style.filter !== targetCanvasFilter) {
+        this.renderer.domElement.style.filter = targetCanvasFilter;
+      }
       if (useUnityComposer) {
         if (this.tacticalPostPass && thermalNeedsComposer && !this.tacticalPostPass.enabled) {
           this.tacticalPostPass.enabled = true;

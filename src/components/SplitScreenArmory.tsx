@@ -4,6 +4,7 @@ import {
   Crosshair,
   Eye,
   Layers,
+  Link2,
   Lock,
   Palette,
   RotateCcw,
@@ -32,6 +33,7 @@ import {
 import {
   deleteCustomGlbMod,
   importCustomGlbFile,
+  importCustomModelFromUrl,
   listCustomGlbMods,
   type CustomGlbModMeta,
 } from '../game/customGlbImporter';
@@ -110,6 +112,7 @@ export const SplitScreenArmory: React.FC<SplitScreenArmoryProps> = ({
   const [brokenPortraits, setBrokenPortraits] = useState<Record<number, boolean>>({});
   const [customMods, setCustomMods] = useState<CustomGlbModMeta[]>([]);
   const [glbImporting, setGlbImporting] = useState(false);
+  const [fbxUrlInput, setFbxUrlInput] = useState('');
   const [glbFeedback, setGlbFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const glbFileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -169,14 +172,54 @@ export const SplitScreenArmory: React.FC<SplitScreenArmoryProps> = ({
         customGlbName: meta.name,
       });
       onTriggerHeroPose?.();
+      const fmtTag = (meta.format || 'glb').toUpperCase();
       setGlbFeedback({
         kind: 'ok',
-        text: `"${meta.name}" importado (${RIG_TYPE_LABELS[meta.rigType]}, ${meta.boneCount} ossos) com animações, empunhadura de armas e permissão total em todas as partidas.`,
+        text: `"${meta.name}" (${fmtTag}) importado (${RIG_TYPE_LABELS[meta.rigType]}, ${meta.boneCount} ossos, ${meta.animationCount} animações) com sombras, empunhadura de armas e permissão total no jogo.`,
       });
     } catch (err) {
       setGlbFeedback({
         kind: 'err',
-        text: err instanceof Error ? err.message : 'Falha ao importar o arquivo .GLB.',
+        text: err instanceof Error ? err.message : 'Falha ao importar o arquivo .FBX/.GLB.',
+      });
+    } finally {
+      setGlbImporting(false);
+    }
+  };
+
+  const handleModelUrlImport = async () => {
+    const trimmed = fbxUrlInput.trim();
+    if (!trimmed) {
+      setGlbFeedback({
+        kind: 'err',
+        text: 'Cole o link direto (RAW) do seu arquivo .FBX ou .GLB.',
+      });
+      return;
+    }
+    onUiClick();
+    setGlbImporting(true);
+    setGlbFeedback(null);
+    try {
+      const meta = await importCustomModelFromUrl(trimmed);
+      const mods = await listCustomGlbMods();
+      setCustomMods(mods);
+      setFbxUrlInput('');
+      setCameraFocus('armory_hero');
+      onClearPreview?.();
+      onUpdateLoadout({
+        customGlbId: meta.id,
+        customGlbName: meta.name,
+      });
+      onTriggerHeroPose?.();
+      const fmtTag = (meta.format || 'fbx').toUpperCase();
+      setGlbFeedback({
+        kind: 'ok',
+        text: `"${meta.name}" (${fmtTag}) carregado pelo link (${RIG_TYPE_LABELS[meta.rigType]}, ${meta.boneCount} ossos, ${meta.animationCount} animações) e salvo offline no aparelho.`,
+      });
+    } catch (err) {
+      setGlbFeedback({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Erro ao carregar o FBX. Verifique o link ou CORS.',
       });
     } finally {
       setGlbImporting(false);
@@ -204,7 +247,7 @@ export const SplitScreenArmory: React.FC<SplitScreenArmoryProps> = ({
   const activeHero = loadout.hr > 0 ? HEROES[loadout.hr - 1] : null;
   const activeBaseChar = BASE_CHARACTERS[loadout.sel] || BASE_CHARACTERS[0];
   const activeCharacterLabel = loadout.customGlbId
-    ? `${loadout.customGlbName || 'Mod .GLB'} (GLB)`
+    ? `${loadout.customGlbName || 'Mod 3D'} (3D)`
     : activeHero
       ? activeHero.n
       : activeBaseChar.n;
@@ -673,7 +716,7 @@ export const SplitScreenArmory: React.FC<SplitScreenArmoryProps> = ({
                 <div className="rounded-xl bg-sky-500/15 border border-sky-400/50 p-2.5 flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="text-[10px] font-mono-num uppercase tracking-wider text-sky-300">
-                      Mod .GLB Ativo
+                      Personagem 3D Custom Ativo (.FBX / .GLB)
                     </div>
                     <div className="text-xs font-bold text-white truncate">
                       {loadout.customGlbName || 'Personagem Customizado'}
@@ -692,6 +735,18 @@ export const SplitScreenArmory: React.FC<SplitScreenArmoryProps> = ({
                   </button>
                 </div>
               )}
+
+              <button
+                type="button"
+                onClick={() => handleSectionSwitch('gear')}
+                className="w-full py-2 px-3 rounded-xl bg-sky-500/16 hover:bg-sky-500/26 border border-sky-400/45 text-sky-100 text-xs font-bold flex items-center justify-between gap-2 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Upload className="w-4 h-4 text-sky-300 shrink-0" />
+                  <span className="truncate">Importar Personagem 3D (.FBX Mixamo / .GLB ou Link)</span>
+                </span>
+                <span className="text-[10px] font-mono-num uppercase text-sky-300 shrink-0">Abrir →</span>
+              </button>
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
@@ -963,15 +1018,15 @@ export const SplitScreenArmory: React.FC<SplitScreenArmoryProps> = ({
                 </div>
               </div>
 
-              {/* Custom .GLB Mod Importer */}
+              {/* Custom .FBX / .GLB Character Importer (File Upload + Direct RAW URL) */}
               <div className="space-y-2.5 pt-3 border-t border-white/10">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <div className="text-xs font-bold uppercase tracking-wider text-sky-300">
-                      Importar Mod Personagem (.GLB / .GLTF / .VRM)
+                      Importar Personagem 3D (.FBX / .GLB / .GLTF / .VRM)
                     </div>
                     <div className="text-[11px] text-slate-400">
-                      Mixamo, VRM, Unreal, Blender ou RPM · Animações, armas e permissão total no jogo
+                      Mixamo FBX (escala 0.01 automática), VRM, Unreal, Blender ou RPM · Animações, sombras e armas no jogo todo
                     </div>
                   </div>
                 </div>
@@ -979,7 +1034,7 @@ export const SplitScreenArmory: React.FC<SplitScreenArmoryProps> = ({
                 <input
                   ref={glbFileInputRef}
                   type="file"
-                  accept=".glb,.gltf,.vrm"
+                  accept=".fbx,.glb,.gltf,.vrm"
                   onChange={handleGlbUpload}
                   className="hidden"
                 />
@@ -994,8 +1049,36 @@ export const SplitScreenArmory: React.FC<SplitScreenArmoryProps> = ({
                   className="w-full py-2.5 px-3 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-100 text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
                 >
                   <Upload className="w-4 h-4 shrink-0" />
-                  <span>{glbImporting ? 'Processando esqueleto e animações...' : 'Carregar Skin Mod (.GLB / .GLTF / .VRM)'}</span>
+                  <span>{glbImporting ? 'Carregando personagem 3D e esqueleto...' : 'Enviar Arquivo (.FBX / .GLB / .GLTF / .VRM)'}</span>
                 </button>
+
+                {/* Direct RAW URL input (supports Mixamo/GitHub Raw/CDN .fbx & .glb links) */}
+                <div className="flex items-center gap-1.5">
+                  <div className="relative flex-1 min-w-0">
+                    <Link2 className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="url"
+                      value={fbxUrlInput}
+                      onChange={(e) => setFbxUrlInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !glbImporting) {
+                          e.preventDefault();
+                          void handleModelUrlImport();
+                        }
+                      }}
+                      placeholder="Cole o link direto (RAW) do seu .FBX ou .GLB..."
+                      className="w-full pl-8 pr-2.5 py-2 rounded-xl bg-slate-950/85 border border-white/14 focus:border-sky-400/70 outline-none text-[11px] text-slate-100 placeholder:text-slate-500"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={glbImporting || !fbxUrlInput.trim()}
+                    onClick={() => void handleModelUrlImport()}
+                    className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-[11px] font-bold shrink-0 cursor-pointer transition-colors"
+                  >
+                    Carregar Link
+                  </button>
+                </div>
 
                 {glbFeedback && (
                   <div
@@ -1014,6 +1097,7 @@ export const SplitScreenArmory: React.FC<SplitScreenArmoryProps> = ({
                     {customMods.map((mod) => {
                       const active = loadout.customGlbId === mod.id;
                       const kb = Math.max(1, Math.round(mod.fileSizeKb));
+                      const fmtTag = (mod.format || 'glb').toUpperCase();
                       return (
                         <div
                           key={mod.id}
@@ -1024,9 +1108,14 @@ export const SplitScreenArmory: React.FC<SplitScreenArmoryProps> = ({
                           }`}
                         >
                           <div className="min-w-0 flex-1">
-                            <div className="text-xs font-bold truncate">{mod.name}</div>
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-xs font-bold truncate">{mod.name}</span>
+                              <span className="px-1.5 py-0.5 rounded bg-sky-500/25 border border-sky-400/40 text-[9px] font-mono-num font-bold text-sky-200 shrink-0">
+                                .{fmtTag}
+                              </span>
+                            </div>
                             <div className="text-[10px] font-mono-num text-slate-400">
-                              {RIG_TYPE_LABELS[mod.rigType]} · {mod.boneCount} ossos · {kb} KB
+                              {RIG_TYPE_LABELS[mod.rigType]} · {mod.boneCount} ossos · {mod.animationCount} anim · {kb} KB
                             </div>
                             <div className="text-[9px] font-bold uppercase tracking-wider text-emerald-300 mt-0.5 truncate">
                               Permissão Total · Armas · Animações · Emotes · Veículos
@@ -1069,7 +1158,7 @@ export const SplitScreenArmory: React.FC<SplitScreenArmoryProps> = ({
                   </div>
                 ) : (
                   <div className="rounded-xl bg-slate-950/60 border border-dashed border-white/14 p-3 text-[11px] text-slate-400 leading-relaxed">
-                    Nenhum mod .GLB importado ainda. Carregue qualquer humanoide .GLB (Mixamo, Ready Player Me ou Blender) — o motor escala automaticamente para 1.78m, mapeia o esqueleto e aplica shaders PBR realistas.
+                    Nenhum personagem .FBX ou .GLB importado ainda. Envie seu arquivo .FBX do Mixamo/Blender ou cole o link direto (RAW) acima — o jogo ajusta a escala (cm → 1.78m), ativa sombras, roda as animações embutidas e equipa o personagem no lobby e nas partidas.
                   </div>
                 )}
               </div>

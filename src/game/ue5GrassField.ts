@@ -252,7 +252,13 @@ export function createUe5GrassField(params: Ue5GrassFieldParams): Ue5GrassFieldH
 
   const geometry = buildUe5GrassTuftGeometry();
 
-  // Pre-build compact AABB arrays for ultra-fast O(N) rejection of house interiors & paved roads
+  // Pre-build compact AABB arrays + 32m 2D spatial hash grid for O(1) rejection of house interiors & paved roads
+  const SPATIAL_CELL = 32;
+  const INV_SPATIAL_CELL = 1 / SPATIAL_CELL;
+  const bucketKey = (cx: number, cz: number) => ((cx + 2048) << 12) | ((cz + 2048) & 0xfff);
+  const houseBuckets = new Map<number, number[]>();
+  const roadBuckets = new Map<number, number[]>();
+
   const houseBounds = new Float32Array(houses.length * 4);
   for (let i = 0; i < houses.length; i++) {
     const h = houses[i];
@@ -264,13 +270,33 @@ export function createUe5GrassField(params: Ue5GrassFieldParams): Ue5GrassFieldH
     houseBounds[i * 4 + 1] = xMax;
     houseBounds[i * 4 + 2] = zMin;
     houseBounds[i * 4 + 3] = zMax;
+    const cx0 = Math.floor(xMin * INV_SPATIAL_CELL);
+    const cx1 = Math.floor(xMax * INV_SPATIAL_CELL);
+    const cz0 = Math.floor(zMin * INV_SPATIAL_CELL);
+    const cz1 = Math.floor(zMax * INV_SPATIAL_CELL);
+    for (let cx = cx0; cx <= cx1; cx++) {
+      for (let cz = cz0; cz <= cz1; cz++) {
+        const k = bucketKey(cx, cz);
+        let list = houseBuckets.get(k);
+        if (!list) {
+          list = [];
+          houseBuckets.set(k, list);
+        }
+        list.push(i);
+      }
+    }
   }
 
   const roadData = new Float32Array(roadSegments.length * 9);
+  const roadMaxZ = new Float32Array(roadSegments.length);
   for (let i = 0; i < roadSegments.length; i++) {
     const r = roadSegments[i];
     const pad = r.w * 0.5 + 1.1;
     const base = i * 9;
+    const xMin = Math.min(r.x1, r.x2) - pad;
+    const xMax = Math.max(r.x1, r.x2) + pad;
+    const zMin = Math.min(r.z1, r.z2) - pad;
+    const zMax = Math.max(r.z1, r.z2) + pad;
     roadData[base] = r.x1;
     roadData[base + 1] = r.z1;
     roadData[base + 2] = r.x2 - r.x1;
@@ -278,15 +304,25 @@ export function createUe5GrassField(params: Ue5GrassFieldParams): Ue5GrassFieldH
     const lenSq = roadData[base + 2] * roadData[base + 2] + roadData[base + 3] * roadData[base + 3];
     roadData[base + 4] = lenSq > 1e-4 ? 1.0 / lenSq : 0;
     roadData[base + 5] = pad * pad;
-    roadData[base + 6] = Math.min(r.x1, r.x2) - pad;
-    roadData[base + 7] = Math.max(r.x1, r.x2) + pad;
-    roadData[base + 8] = Math.min(r.z1, r.z2) - pad;
-    // Note: maxZ checked via quick bound or direct segment test
-  }
-  const roadMaxZ = new Float32Array(roadSegments.length);
-  for (let i = 0; i < roadSegments.length; i++) {
-    const r = roadSegments[i];
-    roadMaxZ[i] = Math.max(r.z1, r.z2) + r.w * 0.5 + 1.1;
+    roadData[base + 6] = xMin;
+    roadData[base + 7] = xMax;
+    roadData[base + 8] = zMin;
+    roadMaxZ[i] = zMax;
+    const cx0 = Math.floor(xMin * INV_SPATIAL_CELL);
+    const cx1 = Math.floor(xMax * INV_SPATIAL_CELL);
+    const cz0 = Math.floor(zMin * INV_SPATIAL_CELL);
+    const cz1 = Math.floor(zMax * INV_SPATIAL_CELL);
+    for (let cx = cx0; cx <= cx1; cx++) {
+      for (let cz = cz0; cz <= cz1; cz++) {
+        const k = bucketKey(cx, cz);
+        let list = roadBuckets.get(k);
+        if (!list) {
+          list = [];
+          roadBuckets.set(k, list);
+        }
+        list.push(i);
+      }
+    }
   }
 
   const maxPlayableHalf = isClash ? halfSize - 5 : halfSize - 26;
@@ -306,29 +342,38 @@ export function createUe5GrassField(params: Ue5GrassFieldParams): Ue5GrassFieldH
     // Reject A Ilha procedural road mask
     if (isOnRoadMask && isOnRoadMask(wx, wz)) return true;
 
-    // Reject paved road segments
-    for (let i = 0; i < roadSegments.length; i++) {
-      const base = i * 9;
-      if (wx < roadData[base + 6] || wx > roadData[base + 7] || wz < roadData[base + 8] || wz > roadMaxZ[i]) {
-        continue;
+    const bKey = bucketKey(Math.floor(wx * INV_SPATIAL_CELL), Math.floor(wz * INV_SPATIAL_CELL));
+
+    // Reject paved road segments via O(1) local spatial bucket
+    const localRoads = roadBuckets.get(bKey);
+    if (localRoads) {
+      for (let idx = 0; idx < localRoads.length; idx++) {
+        const i = localRoads[idx];
+        const base = i * 9;
+        if (wx < roadData[base + 6] || wx > roadData[base + 7] || wz < roadData[base + 8] || wz > roadMaxZ[i]) {
+          continue;
+        }
+        const dx = wx - roadData[base];
+        const dz = wz - roadData[base + 1];
+        const vx = roadData[base + 2];
+        const vz = roadData[base + 3];
+        let t = (dx * vx + dz * vz) * roadData[base + 4];
+        if (t < 0) t = 0;
+        else if (t > 1) t = 1;
+        const px = dx - vx * t;
+        const pz = dz - vz * t;
+        if (px * px + pz * pz <= roadData[base + 5]) return true;
       }
-      const dx = wx - roadData[base];
-      const dz = wz - roadData[base + 1];
-      const vx = roadData[base + 2];
-      const vz = roadData[base + 3];
-      let t = (dx * vx + dz * vz) * roadData[base + 4];
-      if (t < 0) t = 0;
-      else if (t > 1) t = 1;
-      const px = dx - vx * t;
-      const pz = dz - vz * t;
-      if (px * px + pz * pz <= roadData[base + 5]) return true;
     }
 
-    // Reject house footprints so grass never pokes through interior floors
-    for (let i = 0; i < houses.length; i++) {
-      const b = i * 4;
-      if (wx >= houseBounds[b] && wx <= houseBounds[b + 1] && wz >= houseBounds[b + 2] && wz <= houseBounds[b + 3]) {
-        return true;
+    // Reject house footprints via O(1) local spatial bucket so grass never pokes through interior floors
+    const localHouses = houseBuckets.get(bKey);
+    if (localHouses) {
+      for (let idx = 0; idx < localHouses.length; idx++) {
+        const b = localHouses[idx] * 4;
+        if (wx >= houseBounds[b] && wx <= houseBounds[b + 1] && wz >= houseBounds[b + 2] && wz <= houseBounds[b + 3]) {
+          return true;
+        }
       }
     }
     return false;

@@ -172,6 +172,17 @@ export function attachModularOutfitGear(
     });
   };
 
+  const _tmpBoneScale = new THREE.Vector3();
+  const attachWithWorldScaleCompensation = (parent: THREE.Object3D, child: THREE.Object3D) => {
+    parent.updateWorldMatrix(true, false);
+    parent.getWorldScale(_tmpBoneScale);
+    const avgScale = (Math.abs(_tmpBoneScale.x) + Math.abs(_tmpBoneScale.y) + Math.abs(_tmpBoneScale.z)) / 3;
+    if (avgScale > 0.0005 && Math.abs(avgScale - 1) > 0.08) {
+      child.scale.setScalar(THREE.MathUtils.clamp(1 / avgScale, 0.25, 150));
+    }
+    parent.add(child);
+  };
+
   // =========================================================================
   // 1. MODULAR HEADGEAR (Mounted on Head bone)
   // =========================================================================
@@ -292,7 +303,7 @@ export function attachModularOutfitGear(
     }
 
     addShadows(hg);
-    bones.head.add(hg);
+    attachWithWorldScaleCompensation(bones.head, hg);
     objects.push(hg);
   }
 
@@ -382,7 +393,7 @@ export function attachModularOutfitGear(
     }
 
     addShadows(vg);
-    torsoHost.add(vg);
+    attachWithWorldScaleCompensation(torsoHost, vg);
     objects.push(vg);
   }
 
@@ -438,7 +449,7 @@ export function attachModularOutfitGear(
     }
 
     addShadows(bg);
-    torsoHost.add(bg);
+    attachWithWorldScaleCompensation(torsoHost, bg);
     objects.push(bg);
   }
 

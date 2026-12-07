@@ -4895,7 +4895,8 @@ export function buildWorld(
     // Index all static colliders, roofs, and stair ramps before foliage placement & runtime play
     buildSpatialIndex();
 
-    for (let i = 0, n = 0; i < 18500 && n < 7200; i++) {
+    // Scatter shrubs, ferns, and wildflowers (dense 3D grass blades are driven by the dynamic UE5 grass field)
+    for (let i = 0, n = 0; i < 8200 && n < 2800; i++) {
       const x = rnd(-H + 20, H - 20);
       const z = rnd(-H + 20, H - 20);
       if (
@@ -4908,24 +4909,13 @@ export function buildWorld(
         continue;
       }
       n++;
-      const k = rnd(0.84, 1.66);
-      const isDryTuft = n % 5 === 0;
-      GR2.push([
-        x,
-        0,
-        z,
-        k,
-        k * rnd(0.86, 1.42),
-        k,
-        rnd(0, 6.28),
-        isDryTuft ? hc(rnd(44, 62), rnd(0.26, 0.40), rnd(0.58, 0.78)) : hc(rnd(68, 100), rnd(0.28, 0.44), rnd(0.46, 0.72)),
-      ]);
-      if (SHRUB.length < 2800 && n % 2 === 0) {
-        const sk = rnd(0.92, 1.82);
-        SHRUB.push([x + rnd(-0.65, 0.65), 0, z + rnd(-0.65, 0.65), sk, sk * rnd(0.92, 1.42), sk, rnd(0, 6.28), hc(rnd(70, 102), rnd(0.28, 0.44), rnd(0.42, 0.66))]);
+      const sk = rnd(0.92, 1.82);
+      SHRUB.push([x + rnd(-0.65, 0.65), 0, z + rnd(-0.65, 0.65), sk, sk * rnd(0.92, 1.42), sk, rnd(0, 6.28), hc(rnd(70, 102), rnd(0.28, 0.44), rnd(0.42, 0.66))]);
+      if (n % 6 === 0) FN.push([x, 0.14, z, rnd(0.82, 1.55), 0.52, rnd(0.82, 1.55), rnd(0, 6), hc(rnd(78, 108), 0.34, rnd(0.22, 0.34))]);
+      if (n % 10 === 0) {
+        const k = rnd(0.84, 1.66);
+        FW.push([x + 0.3, 0.42 * k, z, k * 0.82, k * 0.82, k * 0.82, 0, [0xe8dc96, 0xf2efe6, 0xd9c0a8, 0xd4c898][n % 4]]);
       }
-      if (n % 16 === 0) FN.push([x, 0.14, z, rnd(0.82, 1.55), 0.52, rnd(0.82, 1.55), rnd(0, 6), hc(rnd(78, 108), 0.34, rnd(0.22, 0.34))]);
-      if (n % 26 === 0) FW.push([x + 0.3, 0.42 * k, z, k * 0.82, k * 0.82, k * 0.82, 0, [0xe8dc96, 0xf2efe6, 0xd9c0a8, 0xd4c898][n % 4]]);
     }
   } else if (isTropical) {
     // =========================================================================
@@ -5120,30 +5110,19 @@ export function buildWorld(
     // Index colliders before spawning dense tall grass & banana instanced meshes
     buildSpatialIndex();
 
-    // Dense Instanced Tall Grass Tufts & Mediterranean Understory (Quadtree-culled for high mobile FPS)
-    for (let i = 0, n = 0; i < 17500 && n < 6400; i++) {
+    // Tropical shrubs, ferns, and wildflowers (3D grass blades handled by dynamic UE5 grass field)
+    for (let i = 0, n = 0; i < 7600 && n < 2600; i++) {
       const x = rnd(-H + 20, H - 20);
       const z = rnd(-H + 20, H - 20);
       if (inTropicalRiver(x, z, 5) || onRoad(x, z) || nearLake(x, z, 2) || pointBlocked(x, 0.5, z, 0.5)) continue;
       n++;
-      const k = rnd(0.88, 1.72);
-      const isDryTuft = n % 5 === 0;
-      GR2.push([
-        x,
-        0,
-        z,
-        k,
-        k * rnd(0.9, 1.46),
-        k,
-        rnd(0, 6.28),
-        isDryTuft ? hc(rnd(44, 62), rnd(0.26, 0.40), rnd(0.58, 0.78)) : hc(rnd(68, 102), rnd(0.28, 0.44), rnd(0.46, 0.72)),
-      ]);
-      if (SHRUB.length < 2600 && n % 2 === 0) {
-        const sk = rnd(0.95, 1.85);
-        SHRUB.push([x + rnd(-0.65, 0.65), 0, z + rnd(-0.65, 0.65), sk, sk * rnd(0.92, 1.44), sk, rnd(0, 6.28), hc(rnd(70, 104), rnd(0.28, 0.44), rnd(0.42, 0.66))]);
+      const sk = rnd(0.95, 1.85);
+      SHRUB.push([x + rnd(-0.65, 0.65), 0, z + rnd(-0.65, 0.65), sk, sk * rnd(0.92, 1.44), sk, rnd(0, 6.28), hc(rnd(70, 104), rnd(0.28, 0.44), rnd(0.42, 0.66))]);
+      if (n % 6 === 0) FN.push([x, 0.14, z, rnd(0.85, 1.6), 0.54, rnd(0.85, 1.6), rnd(0, 6), hc(rnd(78, 108), 0.36, rnd(0.22, 0.34))]);
+      if (n % 10 === 0) {
+        const k = rnd(0.88, 1.72);
+        FW.push([x + 0.3, 0.42 * k, z, k * 0.82, k * 0.82, k * 0.82, 0, [0xe8dc96, 0xd9a87a, 0xe8e2d5, 0xd4c898][n % 4]]);
       }
-      if (n % 15 === 0) FN.push([x, 0.14, z, rnd(0.85, 1.6), 0.54, rnd(0.85, 1.6), rnd(0, 6), hc(rnd(78, 108), 0.36, rnd(0.22, 0.34))]);
-      if (n % 24 === 0) FW.push([x + 0.3, 0.42 * k, z, k * 0.82, k * 0.82, k * 0.82, 0, [0xe8dc96, 0xd9a87a, 0xe8e2d5, 0xd4c898][n % 4]]);
     }
   } else if (isNovoRecomeco) {
     // =========================================================================
@@ -5666,30 +5645,19 @@ export function buildWorld(
 
     buildSpatialIndex();
 
-    // Quadtree-culled Instanced Tall Grass & Understory (Ultra-smooth FPS!)
-    for (let i = 0, n = 0; i < 16500 && n < 5800; i++) {
+    // Understory shrubs, ferns, and wildflowers (3D grass blades handled by dynamic UE5 grass field)
+    for (let i = 0, n = 0; i < 7200 && n < 2400; i++) {
       const x = rnd(-H + 20, H - 20);
       const z = rnd(-H + 20, H - 20);
       if (onRoad(x, z) || nearLake(x, z, 2) || nearAirBase(x, z, 4) || pointBlocked(x, 0.5, z, 0.5)) continue;
       n++;
-      const k = rnd(0.88, 1.68);
-      const isDryTuft = n % 5 === 0;
-      GR2.push([
-        x,
-        0,
-        z,
-        k,
-        k * rnd(0.9, 1.44),
-        k,
-        rnd(0, 6.28),
-        isDryTuft ? hc(rnd(44, 62), rnd(0.26, 0.40), rnd(0.58, 0.78)) : hc(rnd(68, 102), rnd(0.28, 0.44), rnd(0.46, 0.72)),
-      ]);
-      if (SHRUB.length < 2400 && n % 2 === 0) {
-        const sk = rnd(0.95, 1.8);
-        SHRUB.push([x + rnd(-0.65, 0.65), 0, z + rnd(-0.65, 0.65), sk, sk * rnd(0.9, 1.4), sk, rnd(0, 6.28), hc(rnd(70, 104), rnd(0.28, 0.44), rnd(0.42, 0.66))]);
+      const sk = rnd(0.95, 1.8);
+      SHRUB.push([x + rnd(-0.65, 0.65), 0, z + rnd(-0.65, 0.65), sk, sk * rnd(0.9, 1.4), sk, rnd(0, 6.28), hc(rnd(70, 104), rnd(0.28, 0.44), rnd(0.42, 0.66))]);
+      if (n % 7 === 0) FN.push([x, 0.14, z, rnd(0.85, 1.55), 0.52, rnd(0.85, 1.55), rnd(0, 6), hc(rnd(78, 108), 0.36, rnd(0.22, 0.34))]);
+      if (n % 11 === 0) {
+        const k = rnd(0.88, 1.68);
+        FW.push([x + 0.3, 0.42 * k, z, k * 0.82, k * 0.82, k * 0.82, 0, [0xe8dc96, 0xd9a87a, 0xe8e2d5, 0xd4c898][n % 4]]);
       }
-      if (n % 16 === 0) FN.push([x, 0.14, z, rnd(0.85, 1.55), 0.52, rnd(0.85, 1.55), rnd(0, 6), hc(rnd(78, 108), 0.36, rnd(0.22, 0.34))]);
-      if (n % 26 === 0) FW.push([x + 0.3, 0.42 * k, z, k * 0.82, k * 0.82, k * 0.82, 0, [0xe8dc96, 0xd9a87a, 0xe8e2d5, 0xd4c898][n % 4]]);
     }
   } else if (isAIlha && aIlhaData) {
     // =========================================================================
@@ -6419,32 +6387,21 @@ export function buildWorld(
 
     buildSpatialIndex();
 
-    // Quadtree-culled Wind-Animated Tall Grass & Meadow Understory (fast lightweight cap for smooth mobile FPS!)
-    for (let i = 0, n = 0; i < 10500 && n < 3200; i++) {
+    // Meadow understory shrubs, ferns, and wildflowers (3D grass blades handled by dynamic UE5 grass field)
+    for (let i = 0, n = 0; i < 4200 && n < 1100; i++) {
       const x = rnd(-H + 18, H - 18);
       const z = rnd(-H + 18, H - 18);
       const gy = groundHeight(x, z);
       if (gy < 1.35 || gy > 19.5) continue;
       if (aIlhaData.isOnRoadMask(x, z) || pointBlocked(x, gy + 0.5, z, 0.6)) continue;
       n++;
-      const k = rnd(0.86, 1.65);
-      const isDryTuft = n % 5 === 0;
-      GR2.push([
-        x,
-        0,
-        z,
-        k,
-        k * rnd(0.9, 1.44),
-        k,
-        rnd(0, 6.28),
-        isDryTuft ? hc(rnd(44, 62), rnd(0.26, 0.40), rnd(0.58, 0.78)) : hc(rnd(68, 102), rnd(0.28, 0.44), rnd(0.46, 0.72)),
-      ]);
-      if (SHRUB.length < 1100 && n % 3 === 0) {
-        const sk = rnd(0.92, 1.75);
-        SHRUB.push([x + rnd(-0.6, 0.6), 0, z + rnd(-0.6, 0.6), sk, sk * rnd(0.9, 1.4), sk, rnd(0, 6.28), hc(rnd(70, 104), 0.3, rnd(0.42, 0.66))]);
+      const sk = rnd(0.92, 1.75);
+      SHRUB.push([x + rnd(-0.6, 0.6), 0, z + rnd(-0.6, 0.6), sk, sk * rnd(0.9, 1.4), sk, rnd(0, 6.28), hc(rnd(70, 104), 0.3, rnd(0.42, 0.66))]);
+      if (n % 6 === 0) FN.push([x, 0.14, z, rnd(0.85, 1.5), 0.52, rnd(0.85, 1.5), rnd(0, 6), hc(rnd(78, 108), 0.36, rnd(0.22, 0.34))]);
+      if (n % 10 === 0) {
+        const k = rnd(0.86, 1.65);
+        FW.push([x + 0.3, 0.42 * k, z, k * 0.82, k * 0.82, k * 0.82, 0, [0xe8dc96, 0xd9a87a, 0xe8e2d5, 0xd4c898][n % 4]]);
       }
-      if (n % 18 === 0) FN.push([x, 0.14, z, rnd(0.85, 1.5), 0.52, rnd(0.85, 1.5), rnd(0, 6), hc(rnd(78, 108), 0.36, rnd(0.22, 0.34))]);
-      if (n % 30 === 0) FW.push([x + 0.3, 0.42 * k, z, k * 0.82, k * 0.82, k * 0.82, 0, [0xe8dc96, 0xd9a87a, 0xe8e2d5, 0xd4c898][n % 4]]);
     }
   } else {
     buildSpatialIndex();

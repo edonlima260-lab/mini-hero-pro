@@ -1368,11 +1368,12 @@ function applyHostSpaceBoneDelta(
   } else {
     bone.quaternion.slerp(_extBoneWorldQ, weight);
   }
-  bone.updateMatrixWorld(true);
+  // Update only this bone's world matrix (avoids traversing 30+ child finger bones on every call)
+  bone.updateWorldMatrix(false, false);
 }
 
 /**
- * Axis-agnostic world-space 2-Bone Arm IK for external GLB rigs (Mixamo, Blender, Sketchfab, RPM, Unity, Unreal).
+ * Axis-agnostic world-space 2-Bone Arm IK for external GLB/FBX rigs (Mixamo, Blender, Sketchfab, RPM, Unity, Unreal).
  * Works regardless of centimeter/meter scale, Z-up export, or bone local rest axes!
  */
 function solveExternalArmWorldIK(
@@ -1387,10 +1388,15 @@ function solveExternalArmWorldIK(
   if (!upperArm || !forearm || !hand || weight <= 0.001) return false;
   if (!upperArm.parent || !forearm.parent) return false;
 
-  hostGroup.updateMatrixWorld(true);
+  hostGroup.updateWorldMatrix(true, false);
   _extInvHost.copy(hostGroup.matrixWorld).invert();
   hostGroup.getWorldQuaternion(_extHostWorldQ);
   _extHostWorldQInv.copy(_extHostWorldQ).invert();
+
+  // Targeted ancestor-chain updates only (avoids full-character traversal including 30+ finger bones)
+  upperArm.updateWorldMatrix(true, false);
+  forearm.updateWorldMatrix(true, false);
+  hand.updateWorldMatrix(true, false);
 
   upperArm.getWorldPosition(_extShPos).applyMatrix4(_extInvHost);
   forearm.getWorldPosition(_extElPos).applyMatrix4(_extInvHost);
@@ -1440,7 +1446,9 @@ function solveExternalArmWorldIK(
   } else {
     upperArm.quaternion.slerp(_extBoneWorldQ, weight);
   }
-  upperArm.updateMatrixWorld(true);
+  upperArm.updateWorldMatrix(false, false);
+  forearm.updateWorldMatrix(true, false);
+  hand.updateWorldMatrix(true, false);
 
   // Re-measure live elbow & hand after upperArm moved, then align (elbow -> hand) to targetInHost
   forearm.getWorldPosition(_extElPos).applyMatrix4(_extInvHost);
@@ -1463,7 +1471,8 @@ function solveExternalArmWorldIK(
   } else {
     forearm.quaternion.slerp(_extBoneWorldQ, weight);
   }
-  forearm.updateMatrixWorld(true);
+  forearm.updateWorldMatrix(false, false);
+  hand.updateWorldMatrix(true, false);
   return true;
 }
 
@@ -1884,7 +1893,8 @@ export function attachGlbHeroController(
     }
   }
 
-  // Capture complete rest-pose quaternions for EVERY external bone so axis-agnostic procedural animations never drift or accumulate
+  // Capture complete rest-pose transforms for EVERY external bone so procedural animations never drift & Mixamo root-motion never offsets the character
+  const restHipsPos = hipsBone ? hipsBone.position.clone() : null;
   const restHipsQ = hipsBone ? hipsBone.quaternion.clone() : null;
   const restSpineQ = spineBone ? spineBone.quaternion.clone() : null;
   const restChestQ = chestBone && chestBone !== spineBone ? chestBone.quaternion.clone() : null;
@@ -1904,6 +1914,7 @@ export function attachGlbHeroController(
 
   const restoreExternalRestPose = (includeLegsAndTorso: boolean, includeArms: boolean) => {
     if (includeLegsAndTorso) {
+      if (hipsBone && restHipsPos) hipsBone.position.copy(restHipsPos);
       if (hipsBone && restHipsQ) hipsBone.quaternion.copy(restHipsQ);
       if (spineBone && restSpineQ) spineBone.quaternion.copy(restSpineQ);
       if (chestBone && restChestQ) chestBone.quaternion.copy(restChestQ);
@@ -1914,6 +1925,10 @@ export function attachGlbHeroController(
       if (rightShinBone && restRShinQ) rightShinBone.quaternion.copy(restRShinQ);
       if (leftFootBone && restLFootQ) leftFootBone.quaternion.copy(restLFootQ);
       if (rightFootBone && restRFootQ) rightFootBone.quaternion.copy(restRFootQ);
+    } else if (hipsBone && restHipsPos) {
+      // Prevent embedded Mixamo Idle clips with root-motion XZ sway from drifting the character off its collider
+      hipsBone.position.x = restHipsPos.x;
+      hipsBone.position.z = restHipsPos.z;
     }
     if (includeArms) {
       if (rightUpperArmBone && restRightUpperQ) rightUpperArmBone.quaternion.copy(restRightUpperQ);
@@ -1948,6 +1963,8 @@ export function attachGlbHeroController(
     );
   }
 
+  // Refresh bone world matrices before attaching modular gear so centimeter-scale FBX/Mixamo skeletons get exact 1:1 scale compensation!
+  cloned.updateMatrixWorld(true);
   // Mount live 3D Modular Layered Tactical Clothing (Helmet/NVG, Plate Carrier, Ghillie, Backpack/Cape)
   const modularAttachment = attachModularOutfitGear(
     options?.modularOutfit,
@@ -1982,7 +1999,7 @@ export function attachGlbHeroController(
     gunGroup.rotation.set(0, 0, 0);
     gunGroup.scale.setScalar(1);
   } else {
-    // External/custom GLBs (Mixamo, Sketchfab, Blender, RPM, static) ALWAYS mount gunSocket in 1:1 metric hostGroup space!
+    // External/custom GLBs & FBXs (Mixamo, Sketchfab, Blender, RPM, static) ALWAYS mount gunSocket in 1:1 metric hostGroup space!
     // This prevents 0.01x centimeter-export scaling bugs or Z-up rotation bugs from shrinking or hiding the weapon.
     gunSocket.position.set(0.22, 1.08, -0.34);
     gunSocket.rotation.set(-0.12, 0.35, -0.04);
@@ -1994,13 +2011,17 @@ export function attachGlbHeroController(
     gunGroup.scale.setScalar(1);
   }
 
-  if (leftHand) {
+  if (isNativeMhpRig && leftHand) {
     handMedkit.position.set(0.02, -0.05, -0.04);
     handMedkit.rotation.set(0.3, 0.4, 0.15);
+    handMedkit.scale.setScalar(1);
     leftHand.add(handMedkit);
   } else {
-    cloned.add(handMedkit);
-    handMedkit.position.set(0, 1.05, -0.24);
+    // Mount handMedkit in 1:1 metric hostGroup space for external FBX/GLB rigs so centimeter skeletons never shrink it 100x
+    handMedkit.position.set(0, 1.03, -0.35);
+    handMedkit.rotation.set(0.25, 0.3, 0.1);
+    handMedkit.scale.setScalar(1);
+    hostGroup.add(handMedkit);
   }
 
   // Compute exact unparented local ground baseline BEFORE attaching to hostGroup!
@@ -2218,10 +2239,11 @@ export function attachGlbHeroController(
       gunSocket.visible = false;
       handMedkit.visible = false;
       contactShadow.visible = false;
+      mixer.update(dt);
       if (!isNativeMhpRig) {
+        // Restore AFTER mixer.update so embedded FBX/GLB clips never fight seated vehicle pose
         restoreExternalRestPose(true, true);
       }
-      mixer.update(dt);
       if (isNativeMhpRig) {
         if (leftThighBone) leftThighBone.rotation.x = 1.05;
         if (rightThighBone) rightThighBone.rotation.x = 1.05;
@@ -2262,11 +2284,10 @@ export function attachGlbHeroController(
       if (lootAction && lootAction.isRunning()) lootAction.fadeOut(0.1);
       gunSocket.visible = false;
       handMedkit.visible = true;
-      if (!isNativeMhpRig) {
-        restoreExternalRestPose(!hasExternalEmbeddedAnim, true);
-      }
       mixer.update(dt);
       if (!isNativeMhpRig) {
+        // Restore AFTER mixer.update so embedded FBX/GLB clips never twist legs or arms while healing
+        restoreExternalRestPose(true, true);
         const healPulse = Math.sin(walkCycleTime * 2.4) * 0.04;
         cloned.position.y = groundOffsetY - 0.14;
         hostGroup.updateMatrixWorld(true);
@@ -2285,6 +2306,27 @@ export function attachGlbHeroController(
           _extTargetHost.set(0.08, 1.04 - healPulse, -0.36);
           _extPoleHost.set(0.7, -0.55, 0.3);
           solveExternalArmWorldIK(hostGroup, rightUpperArmBone, rightForearmBone, rightHand, _extTargetHost, _extPoleHost, 0.95);
+        }
+        // Track 1:1 metric handMedkit directly onto the left hand position
+        if (leftHand) {
+          leftHand.updateWorldMatrix(true, false);
+          hostGroup.updateWorldMatrix(true, false);
+          _extInvHost.copy(hostGroup.matrixWorld).invert();
+          leftHand.getWorldPosition(_extHandInHost).applyMatrix4(_extInvHost);
+          if (
+            Number.isFinite(_extHandInHost.x) &&
+            Number.isFinite(_extHandInHost.y) &&
+            Number.isFinite(_extHandInHost.z) &&
+            Math.abs(_extHandInHost.x) < 0.9 &&
+            _extHandInHost.y > 0.3 &&
+            _extHandInHost.y < 1.65
+          ) {
+            handMedkit.position.set(_extHandInHost.x + 0.04, _extHandInHost.y - 0.02, _extHandInHost.z - 0.03);
+          } else {
+            handMedkit.position.set(0, 1.03 + healPulse, -0.35);
+          }
+        } else {
+          handMedkit.position.set(0, 1.03 + healPulse, -0.35);
         }
       }
       return;
@@ -2328,22 +2370,23 @@ export function attachGlbHeroController(
 
     const activeEmote = !state.inVehicle && !state.air && !state.healing ? state.emoteId ?? null : null;
     const emT = state.emoteTime ?? 0;
-    const showWeapon = state.hasWeapon && lootHoldTimer <= 0.08 && !activeEmote;
+    const showWeapon = state.hasWeapon && lootHoldTimer <= 0.08 && !activeEmote && !state.freefall && !state.parachuting;
     gunSocket.visible = showWeapon;
     if (showWeapon && gunGroup.parent === gunSocket) {
       gunGroup.visible = true;
     }
 
-    // Universal 3D Emote / Dance Choreography for ALL GLB rigs (Native MHP + External/Custom GLBs!)
+    // Universal 3D Emote / Dance Choreography for ALL GLB/FBX rigs (Native MHP + External/Custom!)
     if (activeEmote) {
       if (baseActions.Idle) {
         switchBase('Idle', 0.14);
         baseActions.Idle.setEffectiveTimeScale(0.25);
       }
-      if (!isNativeMhpRig) {
-        restoreExternalRestPose(!hasExternalEmbeddedAnim, true);
-      }
       mixer.update(dt);
+      if (!isNativeMhpRig) {
+        // Restore AFTER mixer.update so embedded FBX/GLB clips never fight emote choreography
+        restoreExternalRestPose(true, true);
+      }
 
       let eRootY = 0;
       let eRootYaw = 0;
@@ -2558,9 +2601,9 @@ export function attachGlbHeroController(
         Boolean(state.landingRoll && state.landingRoll > 0.01) ||
         lootHoldTimer > 0.05;
 
-      // Always restore rest pose on channels we drive procedurally so rotations NEVER accumulate or drift!
-      restoreExternalRestPose(driveLegsProcedurally, true);
+      // Run embedded AnimationMixer FIRST, then reset procedurally driven channels so embedded Mixamo/FBX clips NEVER fight running, jumping, skydiving, parachuting, crouching, looting, or 2-handed weapon IK!
       mixer.update(dt);
+      restoreExternalRestPose(driveLegsProcedurally, true);
 
       const tExt = state.lobbyTime ?? walkCycleTime;
       const breathExt = Math.sin(tExt * 2.1);
@@ -3582,10 +3625,11 @@ export function attachGlbHeroController(
     }
     mixer.stopAllAction();
     mixer.uncacheRoot(cloned);
-    // Detach gunGroup cleanly before removing cloned mesh
+    // Detach gunGroup cleanly before removing cloned mesh & host-mounted gunSocket
     if (gunGroup.parent === gunSocket) {
       hostGroup.add(gunGroup);
     }
+    gunSocket.removeFromParent();
     for (const m of clonedTintMaterials) {
       m.dispose();
     }

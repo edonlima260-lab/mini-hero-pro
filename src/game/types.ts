@@ -947,6 +947,7 @@ export interface HudSnapshot {
   killBannerSkinName?: string;
   glooPreviewActive?: boolean;
   fps: number;
+  frameTimeMs?: number;
   fpsAvg?: number;
   fpsTarget?: number;
   fpsStabilityPct?: number;

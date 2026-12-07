@@ -296,6 +296,7 @@ export interface WorldData {
   pointBlocked: (x: number, y: number, z: number, pad?: number) => boolean;
   groundHeight: (x: number, z: number) => number;
   surfaceHeight: (x: number, z: number, feetY?: number) => number;
+  findSafeLandingSpot: (x: number, z: number, y: number) => { x: number; y: number; z: number; relocated: boolean };
   waterLevel: number;
   getWaterDepth: (x: number, z: number) => number;
   isFreeGround: (x: number, z: number, margin: number) => boolean;
@@ -838,26 +839,61 @@ export function buildWorld(
     }
   };
 
+  const normalizeBoxBounds = (b: ColliderBox) => {
+    if (b[0] > b[2]) {
+      const tmp = b[0];
+      b[0] = b[2];
+      b[2] = tmp;
+    }
+    if (b[1] > b[3]) {
+      const tmp = b[1];
+      b[1] = b[3];
+      b[3] = tmp;
+    }
+  };
+
   const buildSpatialIndex = () => {
     colliderGrid.clear();
     roofGrid.clear();
     rampGrid.clear();
     for (let i = 0; i < colliders.length; i++) {
       const b = colliders[i];
+      normalizeBoxBounds(b);
       insertIntoGrid(colliderGrid, b, b[0], b[1], b[2], b[3]);
     }
     for (let i = 0; i < roofs.length; i++) {
       const r = roofs[i];
+      if (r.x1 > r.x2) {
+        const tmp = r.x1;
+        r.x1 = r.x2;
+        r.x2 = tmp;
+      }
+      if (r.z1 > r.z2) {
+        const tmp = r.z1;
+        r.z1 = r.z2;
+        r.z2 = tmp;
+      }
       insertIntoGrid(roofGrid, r, r.x1, r.z1, r.x2, r.z2);
     }
     for (let i = 0; i < stairRamps.length; i++) {
       const s = stairRamps[i];
+      if (s.x1 > s.x2) {
+        const tmp = s.x1;
+        s.x1 = s.x2;
+        s.x2 = tmp;
+      }
+      if (s.z1 > s.z2) {
+        const tmp = s.z1;
+        s.z1 = s.z2;
+        s.z2 = tmp;
+      }
       insertIntoGrid(rampGrid, s, s.x1, s.z1, s.x2, s.z2);
     }
     spatialIndexBuilt = true;
   };
 
   const addDynamicCollider = (b: ColliderBox) => {
+    normalizeBoxBounds(b);
     colliders.push(b);
     dynamicColliders.push(b);
   };
@@ -936,7 +972,7 @@ export function buildWorld(
 
   const pushOutCircle = (o: { x: number; y: number; z: number; hit: number }, r: number) => {
     let anyHit = 0;
-    for (let pass = 0; pass < 3; pass++) {
+    for (let pass = 0; pass < 5; pass++) {
       o.hit = 0;
       const gx0 = Math.floor((o.x - r) / SPATIAL_CELL);
       const gx1 = Math.floor((o.x + r) / SPATIAL_CELL);
@@ -1447,6 +1483,61 @@ export function buildWorld(
       }
     }
     return best;
+  };
+
+  // Parachute / spawn trap guard: rejects solid interiors, hollow cliffs, and rim ocean pits, snapping to nearest safe ground/roof
+  const findSafeLandingSpot = (
+    rawX: number,
+    rawZ: number,
+    rawY: number,
+  ): { x: number; y: number; z: number; relocated: boolean } => {
+    const safeHalf = isClash ? H - 5 : H - 22;
+    const baseX = Math.max(-safeHalf, Math.min(safeHalf, rawX));
+    const baseZ = Math.max(-safeHalf, Math.min(safeHalf, rawZ));
+    const probe = { x: baseX, y: rawY, z: baseZ, hit: 0 };
+
+    const isSpotSafe = (cx: number, cy: number, cz: number): boolean => {
+      if (Math.abs(cx) > safeHalf || Math.abs(cz) > safeHalf) return false;
+      const gh = groundHeight(cx, cz);
+      if (cy < gh - 0.15) return false;
+      // Avoid deep ocean traps along island perimeter
+      if (!isClash && cy < WATER_LEVEL - 0.65 && (Math.abs(cx) > H - 64 || Math.abs(cz) > H - 64)) return false;
+      // Reject steep unwalkable mountain cores/cliff faces when landing directly on terrain
+      const onRoof = cy > gh + 0.65;
+      if (!onRoof) {
+        const slope = Math.abs(groundHeight(cx + 2.0, cz) - gh) + Math.abs(groundHeight(cx, cz + 2.0) - gh);
+        if (slope > 3.6) return false;
+      }
+      if (pointBlocked(cx, cy + 0.55, cz, 0.52) || pointBlocked(cx, cy + 1.45, cz, 0.46)) return false;
+      return true;
+    };
+
+    const initialY = Math.max(groundHeight(baseX, baseZ), surfaceHeight(baseX, baseZ, rawY + 1.6));
+    probe.y = initialY;
+    pushOutCircle(probe, 0.72);
+    const settledY = Math.max(groundHeight(probe.x, probe.z), surfaceHeight(probe.x, probe.z, probe.y + 1.2));
+    if (isSpotSafe(probe.x, settledY, probe.z)) {
+      const moved = Math.hypot(probe.x - rawX, probe.z - rawZ) > 0.35;
+      return { x: probe.x, y: settledY, z: probe.z, relocated: moved };
+    }
+
+    // Concentric search to escape any narrow gap, sealed tower interior, or cliff pit
+    const radii = [2.2, 4.2, 7.0, 11.0, 16.5, 24.0, 34.0];
+    for (let ri = 0; ri < radii.length; ri++) {
+      const rad = radii[ri];
+      for (let ai = 0; ai < 12; ai++) {
+        const ang = (ai / 12) * Math.PI * 2 + ri * 0.25;
+        const cx = Math.max(-safeHalf, Math.min(safeHalf, baseX + Math.cos(ang) * rad));
+        const cz = Math.max(-safeHalf, Math.min(safeHalf, baseZ + Math.sin(ang) * rad));
+        const cy = Math.max(groundHeight(cx, cz), surfaceHeight(cx, cz, rawY + 6.0));
+        if (isSpotSafe(cx, cy, cz)) {
+          return { x: cx, y: cy, z: cz, relocated: true };
+        }
+      }
+    }
+
+    const fallbackY = Math.max(WATER_LEVEL + 0.2, groundHeight(baseX, baseZ));
+    return { x: baseX, y: fallbackY, z: baseZ, relocated: true };
   };
 
   const inHill = (x: number, z: number, r: number) =>
@@ -2957,6 +3048,9 @@ export function buildWorld(
     // Grounded weathered concrete foundation plinth, hillside skirt & 2027 covered entrance porch
     if (yBase > 0.1) {
       addBox('cement', w + 0.72, 2.3, d + 0.72, x, yBase - 1.12, z, 0x7b766c, 3.0);
+      const plinthCol: ColliderBox = [x1 - 0.36, z1 - 0.36, x2 + 0.36, z2 + 0.36, yBase - 0.04];
+      plinthCol.minY = yBase - 2.35;
+      colliders.push(plinthCol);
     }
     for (const cx of [x1, x2]) {
       for (const cz of [z1, z2]) {
@@ -4841,7 +4935,11 @@ export function buildWorld(
         }
         if (fn % 9 === 0) {
           const rk = rnd(0.8, 1.65);
-          TL.ro.push([x - 1.8, 0.36 * rk, z + 1.4, rk, rk * 0.75, rk, rnd(0, 6), 0x6f7c6c]);
+          const rx = x - 1.8;
+          const rz = z + 1.4;
+          TL.ro.push([rx, 0.36 * rk, rz, rk, rk * 0.75, rk, rnd(0, 6), 0x6f7c6c]);
+          const rgy = groundHeight(rx, rz);
+          colliders.push([rx - rk * 0.68, rz - rk * 0.68, rx + rk * 0.68, rz + rk * 0.68, rgy + rk * 0.92]);
         }
       }
     }
@@ -4863,6 +4961,10 @@ export function buildWorld(
       const rz = rnd(-H + 30, H - 30);
       if (onRoad(rx, rz, 6.5) || nearAirBase(rx, rz, 14) || nearLake(rx, rz, 3) || pointBlocked(rx, 0.5, rz, 2.5)) continue;
       TL.ro.push([rx, 0.4 * k, rz, k, k * 0.8, k, rnd(0, 6), 0x8a8f94]);
+      if (k >= 0.72) {
+        const rgy = groundHeight(rx, rz);
+        colliders.push([rx - k * 0.68, rz - k * 0.68, rx + k * 0.68, rz + k * 0.68, rgy + k * 0.95]);
+      }
     }
     // Scenic coastal rock outcrops along Bermuda shoreline (natural island framing!)
     for (let i = 0; i < 48; i++) {
@@ -4874,6 +4976,8 @@ export function buildWorld(
       if (onRoad(rx, rz, 8) || nearLake(rx, rz, 6)) continue;
       const k = rnd(1.4, 3.2);
       TL.ro.push([rx, 0.35 * k, rz, k * 1.3, k * 0.75, k * 1.15, rnd(0, 6), 0x7c838a]);
+      const rgy = groundHeight(rx, rz);
+      colliders.push([rx - k * 0.82, rz - k * 0.76, rx + k * 0.82, rz + k * 0.76, rgy + k * 0.95]);
     }
 
     for (let i = 0, n = 0; i < 2500 && n < 180; i++) {
@@ -5086,13 +5190,15 @@ export function buildWorld(
       bananaCrownTransforms.push([bx, 3.05 * sc, bz, sc, sc, sc, ry, hc(rnd(86, 114), 0.54, rnd(0.68, 0.9))]);
     }
 
-    // Coastal & Interior Rocks
+    // Coastal & Interior Rocks (with solid colliders so players cannot walk through boulders)
     for (let i = 0; i < 82; i++) {
       const k = rnd(0.7, 2.2);
       const rx = rnd(-H + 26, H - 26);
       const rz = rnd(-H + 26, H - 26);
       if (inTropicalRiver(rx, rz, 4) || onRoad(rx, rz, 5.5) || nearLake(rx, rz, 3) || pointBlocked(rx, 0.5, rz, 2.2)) continue;
       TL.ro.push([rx, 0.38 * k, rz, k * 1.18, k * 0.78, k, rnd(0, 6), 0x818a91]);
+      const rgy = groundHeight(rx, rz);
+      colliders.push([rx - k * 0.76, rz - k * 0.68, rx + k * 0.76, rz + k * 0.68, rgy + k * 0.94]);
     }
 
     // Tactical Bushes
@@ -5622,13 +5728,15 @@ export function buildWorld(
       }
     }
 
-    // Coastal & Hillside Rocks
+    // Coastal & Hillside Rocks (with solid colliders)
     for (let i = 0; i < 88; i++) {
       const k = rnd(0.75, 2.3);
       const rx = rnd(-H + 26, H - 26);
       const rz = rnd(-H + 26, H - 26);
       if (onRoad(rx, rz, 5.5) || nearLake(rx, rz, 3) || pointBlocked(rx, 0.5, rz, 2.2)) continue;
       TL.ro.push([rx, 0.38 * k, rz, k * 1.18, k * 0.78, k, rnd(0, 6), 0x818a91]);
+      const rgy = groundHeight(rx, rz);
+      colliders.push([rx - k * 0.76, rz - k * 0.68, rx + k * 0.76, rz + k * 0.68, rgy + k * 0.95]);
     }
 
     // Tactical Bushes
@@ -6360,7 +6468,7 @@ export function buildWorld(
       PL.t.push([x, 3.2 * s2, z, s2, s2, s2, ry, hc(rnd(28, 38), 0.32, rnd(0.60, 0.78))]);
     }
 
-    // Scenic Serra Alta & Coastal Granite Boulders
+    // Scenic Serra Alta & Coastal Granite Boulders (with solid colliders)
     for (let i = 0, rn = 0; i < 420 && rn < 105; i++) {
       const rx = rnd(-H + 20, H - 20);
       const rz = rnd(-H + 20, H - 20);
@@ -6370,6 +6478,7 @@ export function buildWorld(
       rn++;
       const k = rnd(0.8, 2.5);
       TL.ro.push([rx, 0.36 * k, rz, k * 1.22, k * 0.8, k, rnd(0, 6), gy > 13 ? 0x6b7280 : 0x818a91]);
+      colliders.push([rx - k * 0.78, rz - k * 0.68, rx + k * 0.78, rz + k * 0.68, gy + k * 0.95]);
     }
 
     // Tactical Concealment Bushes across open meadows
@@ -7921,16 +8030,23 @@ void main(){
         const dist = mt.radius * (0.46 + (b % 2) * 0.14);
         const subR = mt.radius * (0.48 + (b % 3) * 0.08);
         const subH = mt.height * (0.42 + (b % 2) * 0.16);
+        const bx = mt.x + Math.cos(ang) * dist;
+        const bz = mt.z + Math.sin(ang) * dist;
         const bGeo = buildJaggedPeakGeo(subR, subH, mt.seed + b * 1.9);
-        bGeo.translate(mt.x + Math.cos(ang) * dist, baseY - 0.5, mt.z + Math.sin(ang) * dist);
+        bGeo.translate(bx, baseY - 0.5, bz);
         if (b % 2 === 0) mountainMossGeoms.push(bGeo);
         else mountainRockGeoms.push(bGeo);
+        // Solid buttress collider so players cannot parachute or walk into hollow mountain flanks
+        if (!isClash && Math.abs(bx) < H - 8 && Math.abs(bz) < H - 8) {
+          const bRad = subR * 0.66;
+          colliders.push([bx - bRad, bz - bRad, bx + bRad, bz + bRad, baseY + subH + 3.0]);
+        }
       }
 
-      // Collision block at mountain core (for playable Bermuda mountains inside map bounds)
-      if (!isClash && Math.abs(mt.x) < H - 18 && Math.abs(mt.z) < H - 18) {
-        const cRad = mt.radius * 0.58;
-        colliders.push([mt.x - cRad, mt.z - cRad, mt.x + cRad, mt.z + cRad, baseY + mt.height * 0.7]);
+      // Full-height solid mountain core collider (prevents skydivers/players from falling inside hollow peaks!)
+      if (!isClash && Math.abs(mt.x) < H - 8 && Math.abs(mt.z) < H - 8) {
+        const cRad = mt.radius * 0.78;
+        colliders.push([mt.x - cRad, mt.z - cRad, mt.x + cRad, mt.z + cRad, baseY + mt.height + 6.0]);
       }
 
       // Animated 3D Waterfall (Cachoeira) cascading down the mountain cliff into a splash lagoon
@@ -8328,6 +8444,8 @@ void main(){
       }
     }
     buildSpatialIndex();
+  } else {
+    buildSpatialIndex();
   }
 
   const isCoarseClient =
@@ -8431,6 +8549,7 @@ void main(){
     pointBlocked,
     groundHeight,
     surfaceHeight,
+    findSafeLandingSpot,
     waterLevel: WATER_LEVEL,
     getWaterDepth,
     isFreeGround,

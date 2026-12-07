@@ -145,6 +145,8 @@ export class MultiplayerClient {
   private ws: WebSocket | null = null;
   private disposed = false;
   private reconnectTimer: number | null = null;
+  private connectTimeoutTimer: number | null = null;
+  private initialProbeTimer: number | null = null;
   private pingTimer: number | null = null;
   private httpFallbackTimer: number | null = null;
   private httpProbeInFlight = false;
@@ -257,12 +259,48 @@ export class MultiplayerClient {
     try {
       socket = new WebSocket(url);
     } catch {
+      this.startHttpFallbackLoop();
       this.scheduleReconnect();
       return;
     }
     this.ws = socket;
 
+    if (this.connectTimeoutTimer !== null) {
+      window.clearTimeout(this.connectTimeoutTimer);
+    }
+    if (this.initialProbeTimer !== null) {
+      window.clearTimeout(this.initialProbeTimer);
+    }
+    // If initial WS handshake hasn't returned an RTT within 850ms, run a real /api/ping probe immediately so ping never hangs on RECON
+    this.initialProbeTimer = window.setTimeout(() => {
+      this.initialProbeTimer = null;
+      if (!this.disposed && !this.isConnected() && this.latencyMs === null) {
+        void this.probeHttpFallbackPing();
+      }
+    }, 850);
+    // Abort stalled CONNECTING sockets after 3.2s (common on mobile proxies) and reconnect cleanly
+    this.connectTimeoutTimer = window.setTimeout(() => {
+      this.connectTimeoutTimer = null;
+      if (this.ws === socket && socket.readyState === WebSocket.CONNECTING) {
+        try {
+          socket.close();
+        } catch {
+          // ignore
+        }
+        this.startHttpFallbackLoop();
+        this.scheduleReconnect();
+      }
+    }, 3200);
+
     socket.onopen = () => {
+      if (this.connectTimeoutTimer !== null) {
+        window.clearTimeout(this.connectTimeoutTimer);
+        this.connectTimeoutTimer = null;
+      }
+      if (this.initialProbeTimer !== null) {
+        window.clearTimeout(this.initialProbeTimer);
+        this.initialProbeTimer = null;
+      }
       if (this.disposed || this.ws !== socket) {
         socket.close();
         return;
@@ -323,6 +361,10 @@ export class MultiplayerClient {
     };
 
     socket.onclose = () => {
+      if (this.connectTimeoutTimer !== null) {
+        window.clearTimeout(this.connectTimeoutTimer);
+        this.connectTimeoutTimer = null;
+      }
       if (this.ws === socket) {
         this.ws = null;
       }
@@ -558,16 +600,16 @@ export class MultiplayerClient {
     this.pingWarmupTimer = window.setTimeout(() => {
       this.pingWarmupTimer = null;
       this.sendPingFrame();
-    }, 220);
+    }, 90);
     this.pingWarmupTimer2 = window.setTimeout(() => {
       this.pingWarmupTimer2 = null;
       this.sendPingFrame();
-    }, 520);
+    }, 280);
     this.pingWarmupTimer3 = window.setTimeout(() => {
       this.pingWarmupTimer3 = null;
       this.sendPingFrame();
-    }, 900);
-    const pingIntervalMs = this.isMobileNet ? 1600 : 1250;
+    }, 620);
+    const pingIntervalMs = this.isMobileNet ? 1200 : 950;
     this.pingTimer = window.setInterval(() => {
       this.sendPingFrame();
     }, pingIntervalMs);
@@ -1115,6 +1157,14 @@ export class MultiplayerClient {
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
+    }
+    if (this.connectTimeoutTimer !== null) {
+      window.clearTimeout(this.connectTimeoutTimer);
+      this.connectTimeoutTimer = null;
+    }
+    if (this.initialProbeTimer !== null) {
+      window.clearTimeout(this.initialProbeTimer);
+      this.initialProbeTimer = null;
     }
     if (this.pendingFriendAckTimer !== null) {
       window.clearTimeout(this.pendingFriendAckTimer);

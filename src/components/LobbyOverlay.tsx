@@ -1098,6 +1098,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
               const netReachable = mpConnected || (mpFallbackHttp && typeof mpLatencyMs === 'number');
               const gfxLabel = ['BAIXO', 'MÉDIO', 'ALTO', 'ULTRA'][loadout.q] ?? 'ALTO';
               const targetGoal = loadout.targetFps ?? 120;
+              const lobbyFrameMs = (1000 / Math.max(1, lobbyFps)).toFixed(1);
               const fpsTone =
                 lobbyFps >= (targetGoal >= 120 ? 85 : 55)
                   ? 'text-emerald-300'
@@ -1111,11 +1112,11 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   ? 'text-amber-300'
                   : 'text-rose-300'
                 : typeof mpLatencyMs === 'number'
-                  ? mpLatencyMs <= 65
+                  ? mpLatencyMs <= 55
                     ? 'text-emerald-300'
-                    : mpLatencyMs <= 120
+                    : mpLatencyMs <= 110
                       ? 'text-sky-300'
-                      : mpLatencyMs <= 185
+                      : mpLatencyMs <= 175
                         ? 'text-amber-300'
                         : 'text-rose-300'
                   : 'text-emerald-300';
@@ -1127,7 +1128,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                     : 'RECON';
               return (
                 <div
-                  title={`FPS Avançado: ${lobbyFps} FPS (${gfxLabel}) · ${
+                  title={`UE5 Stat Unit · ${lobbyFps} FPS (${lobbyFrameMs}ms · ${gfxLabel}) · ${
                     netReachable
                       ? `Servidor Ultra-Low Latency · ${onlinePlayersCount} jogadores${
                           typeof mpLatencyMs === 'number'
@@ -1141,6 +1142,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   <span className={`inline-flex items-center gap-0.5 ${fpsTone}`}>
                     <span>{lobbyFps}</span>
                     <span className="text-[8.5px] opacity-80">FPS</span>
+                    <span className="hidden sm:inline text-[8.5px] text-slate-300/80 ml-1">{lobbyFrameMs}ms</span>
                     <span className="hidden xl:inline text-[8px] px-1 py-0.2 rounded bg-white/8 text-slate-200/90 ml-0.5 tracking-wider">
                       {gfxLabel}
                     </span>

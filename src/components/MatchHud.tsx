@@ -1583,6 +1583,10 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                     const jitterVal = hud.pingJitterMs ?? 0;
                     const netStab = hud.netStabilityPct ?? 100;
                     const fpsStab = hud.fpsStabilityPct ?? 98;
+                    const frameMsVal =
+                      typeof hud.frameTimeMs === 'number' && Number.isFinite(hud.frameTimeMs)
+                        ? hud.frameTimeMs.toFixed(1)
+                        : (1000 / Math.max(1, hud.fps)).toFixed(1);
                     const fpsTone =
                       hud.fps >= (targetGoal >= 120 ? 85 : 55)
                         ? 'text-emerald-300'
@@ -1594,32 +1598,32 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                     const pingTone = !isConnectedNet
                       ? 'text-amber-300'
                       : hasPing
-                        ? hud.pingMs! <= 65
+                        ? hud.pingMs! <= 55
                           ? 'text-emerald-300'
-                          : hud.pingMs! <= 120
+                          : hud.pingMs! <= 110
                             ? 'text-sky-300'
-                            : hud.pingMs! <= 185
+                            : hud.pingMs! <= 175
                               ? 'text-amber-300'
                               : 'text-rose-300'
                         : 'text-emerald-300';
                     const pingTierTag = !isConnectedNet
                       ? 'RECON'
                       : hasPing
-                        ? hud.pingMs! <= 65
+                        ? hud.pingMs! <= 55
                           ? 'ULTRA'
-                          : hud.pingMs! <= 120
+                          : hud.pingMs! <= 110
                             ? 'PRO'
-                            : hud.pingMs! <= 185
+                            : hud.pingMs! <= 175
                               ? 'BOM'
                               : 'ALTO'
                         : 'PRO';
 
                     return (
                       <div
-                        title={`FPS Avançado: ${hud.fps} FPS (Média ${hud.fpsAvg ?? hud.fps} · ${fpsStab}% estável · Gráfico ${gfxTag} · Res ${hud.renderResLabel})${
+                        title={`UE5 Stat Unit · ${hud.fps} FPS (${frameMsVal}ms · Média ${hud.fpsAvg ?? hud.fps} · ${fpsStab}% estável · ${gfxTag} · ${hud.renderResLabel})${
                           hasPing
-                            ? ` · Ping Avançado: ${hud.pingMs}ms (±${jitterVal}ms · ${netStab}% · ${pingTierTag})`
-                            : ' · Reconectando rede...'
+                            ? ` · Ping ${hud.pingMs}ms (±${jitterVal}ms · ${netStab}% · ${pingTierTag})`
+                            : ' · Sincronizando rede...'
                         }`}
                         className="px-2 py-0.5 rounded bg-[#080e1a]/95 border border-white/15 text-[10px] font-mono-num font-bold whitespace-nowrap flex items-center gap-1.5 shadow-sm"
                       >
@@ -1637,6 +1641,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                           />
                           <span>{hud.fps}</span>
                           <span className="text-[8.5px] opacity-80">FPS</span>
+                          <span className="hidden sm:inline text-[8.5px] text-slate-300/80">{frameMsVal}ms</span>
                           <span className="hidden md:inline text-[8px] px-1 rounded bg-white/8 text-slate-200/90 tracking-wider">
                             {gfxTag}
                           </span>

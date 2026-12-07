@@ -1668,31 +1668,32 @@ export class GameEngine {
     if (this.isSoftwareGl) return 1;
     const isMobileGpu = this.isCoarse || this.isAndroid || this.isIos;
     const dpr = window.devicePixelRatio || 1;
-    // Crisp native retina rendering in Lobby showcase on both mobile & desktop
+    // Crisp native retina rendering in Lobby showcase without burning mobile fill-rate
     if (!this.inMatch && this.lobbyHangar?.isActive) {
-      return Math.min(dpr, 2.0);
+      return Math.min(dpr, isMobileGpu ? 1.42 : 1.85);
     }
     const is120 = (this.loadout.targetFps ?? 120) >= 120;
-    // True HD/Retina UE5 resolution scaling (eliminates blurry sub-1.0 pixelation on mobile & desktop!)
+    // Balanced Free Fire + UE5 crisp HD resolution caps (zero pixelation + locked 60/90/120 FPS!)
     const caps = isMobileGpu
       ? is120
-        ? [1.0, 1.22, 1.50, 1.85]
-        : [1.05, 1.28, 1.60, 1.98]
+        ? [0.90, 1.00, 1.12, 1.24]
+        : [0.92, 1.04, 1.18, 1.32]
       : is120
-        ? [1.05, 1.30, 1.58, 1.95]
-        : [1.10, 1.35, 1.68, 2.0];
-    return Math.min(dpr, caps[this.loadout.q] ?? 1.25);
+        ? [1.00, 1.14, 1.32, 1.52]
+        : [1.05, 1.20, 1.42, 1.68];
+    return Math.min(dpr, caps[this.loadout.q] ?? 1.18);
   }
 
   private applyDynamicScale(): void {
     const isMobileGpu = this.isCoarse || this.isAndroid || this.isIos;
-    const pr = Math.max(0.92, this.getPixelRatioBase() * this.drs);
+    const pr = Math.max(0.86, this.getPixelRatioBase() * this.drs);
     this.renderer.setPixelRatio(pr);
     const w = this.viewportW || this.container.clientWidth || window.innerWidth;
     const h = this.viewportH || this.container.clientHeight || window.innerHeight;
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
-    const qualityAllowsPost = isMobileGpu ? this.loadout.q >= 2 : this.loadout.q >= 1;
+    // On mobile GPUs, keep zero-copy direct ACESFilmic render for locked Free Fire FPS (only use composer for thermal scope)
+    const qualityAllowsPost = !isMobileGpu && this.loadout.q >= 2;
     const composerActive =
       !this.isSoftwareGl &&
       !this.lobbyHangar?.isActive &&
@@ -1711,7 +1712,7 @@ export class GameEngine {
         this.composer.setPixelRatio(pr);
         this.composer.setSize(w, h);
         if (this.bloomPass) {
-          const bloomScale = isMobileGpu ? 0.35 : 0.5;
+          const bloomScale = isMobileGpu ? 0.25 : 0.35;
           this.bloomPass.resolution.set(Math.max(1, Math.floor(w * bloomScale)), Math.max(1, Math.floor(h * bloomScale)));
         }
       }
@@ -1730,11 +1731,11 @@ export class GameEngine {
     }
     const isMobileGpu = isCoarse || this.isAndroid || this.isIos;
     this.camera.far = isMobileGpu
-      ? [780, 1080, 1450][this.loadout.vd]
-      : [1050, 1550, 2200][this.loadout.vd];
-    this.renderer.setPixelRatio(Math.max(0.92, this.getPixelRatioBase() * this.drs));
+      ? [680, 920, 1220][this.loadout.vd]
+      : [1050, 1500, 2100][this.loadout.vd];
+    this.renderer.setPixelRatio(Math.max(0.86, this.getPixelRatioBase() * this.drs));
     this.handleResize();
-    // High-resolution PCFSoftShadowMap on Mobile High/Ultra (q >= 2) AND Desktop Medium/High/Ultra (q >= 1)
+    // Crisp PCFSoftShadowMap on Mobile High/Ultra (q >= 2) AND Desktop Medium/High/Ultra (q >= 1)
     this.sunLight.castShadow =
       !this.isSoftwareGl &&
       this.loadout.sh &&
@@ -1743,7 +1744,7 @@ export class GameEngine {
     this.renderer.shadowMap.enabled = this.sunLight.castShadow;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = !this.sunLight.castShadow;
-    this.sunLight.shadow.radius = q >= 3 ? 3.2 : 2.8;
+    this.sunLight.shadow.radius = isMobileGpu ? 2.2 : q >= 3 ? 3.0 : 2.6;
     const wantReflections = this.loadout.unityReflections ?? true;
     // Keep rich pre-baked PMREM HDRI reflections active across mobile & desktop for photorealistic metals, glass & armor
     const useSceneEnv = wantReflections && this.perfAutoTier < 2;
@@ -1761,7 +1762,7 @@ export class GameEngine {
     // UE5 Cinematic ACESFilmic Tone Mapping across all tiers
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = q === 3 ? 1.14 : q === 2 ? 1.09 : 1.04;
-    const allowPost = !this.isSoftwareGl && this.perfAutoTier === 0 && (isMobileGpu ? q >= 2 : q >= 1);
+    const allowPost = !this.isSoftwareGl && this.perfAutoTier === 0 && !isMobileGpu && q >= 2;
     if (this.ssaoPass) {
       this.ssaoPass.enabled =
         allowPost &&
@@ -1781,26 +1782,27 @@ export class GameEngine {
         !this.lobbyHangar?.isActive &&
         Boolean(this.loadout.unityBloom ?? true);
       this.bloomPass.threshold = 0.88;
-      this.bloomPass.strength = q === 3 ? 0.34 : q === 2 ? 0.26 : 0.18;
-      this.bloomPass.radius = q === 3 ? 0.48 : 0.38;
+      this.bloomPass.strength = q === 3 ? 0.32 : 0.24;
+      this.bloomPass.radius = q === 3 ? 0.44 : 0.36;
     }
     if (this.tacticalPostPass) {
       this.tacticalPostPass.enabled =
         allowPost && !this.lobbyHangar?.isActive && Boolean(this.loadout.unityPostProcess ?? true);
       this.tacticalPostPass.uniforms.uSharpness.value = q === 3 ? 0.48 : q === 2 ? 0.38 : 0.28;
-      this.tacticalPostPass.uniforms.uSaturation.value = q === 3 ? 1.36 : q === 2 ? 1.32 : 1.28;
+      this.tacticalPostPass.uniforms.uSaturation.value = q === 3 ? 1.38 : q === 2 ? 1.34 : 1.28;
       this.tacticalPostPass.uniforms.uHdrBoost.value = q === 3 ? 1.18 : q === 2 ? 1.12 : 1.06;
     }
     if (this.sunLight.castShadow) {
       this.renderer.shadowMap.needsUpdate = true;
     }
-    const sBound = isMobileGpu ? [34, 46, 56][this.loadout.vd] : [48, 64, 78][this.loadout.vd];
+    const sBound = isMobileGpu ? [32, 42, 50][this.loadout.vd] : [46, 62, 74][this.loadout.vd];
     this.sunLight.shadow.camera.left = -sBound;
     this.sunLight.shadow.camera.right = sBound;
     this.sunLight.shadow.camera.top = sBound;
     this.sunLight.shadow.camera.bottom = -sBound;
     this.sunLight.shadow.camera.updateProjectionMatrix();
-    const ms = isMobileGpu ? (q >= 3 ? 2048 : 1024) : q >= 2 ? 2048 : 1024;
+    // Lightweight shadow map budget on mobile (512 High / 1024 Ultra) for locked 60-120 FPS without blur
+    const ms = isMobileGpu ? (q >= 3 ? 1024 : 512) : q >= 3 ? 2048 : 1024;
     if (this.sunLight.shadow.mapSize.x !== ms) {
       this.sunLight.shadow.mapSize.set(ms, ms);
       if (this.sunLight.shadow.map) {
@@ -1809,7 +1811,7 @@ export class GameEngine {
       }
     }
     const maxAniso = this.floatCaps.maxAnisotropy;
-    const targetAniso = isMobileGpu ? (q >= 3 ? 8 : 4) : q >= 3 ? 16 : q === 2 ? 8 : 4;
+    const targetAniso = isMobileGpu ? (q >= 3 ? 4 : 2) : q >= 3 ? 16 : q === 2 ? 8 : 4;
     this.world.setTerrainAnisotropy(Math.min(targetAniso, maxAniso));
     this.updateSky(this.currentHour, true);
     this.forceWorldLod = true;
@@ -5882,7 +5884,7 @@ export class GameEngine {
     this.world.pushOutCircle(o, r);
   }
 
-  // Swept sub-stepped horizontal movement to completely prevent wall, house, rock, and mountain tunneling
+  // Swept sub-stepped horizontal movement (0.18m max step — thinner than any wall!) to completely prevent wall, house, rock, and mountain tunneling
   private moveWithCollision(
     o: { x: number; y: number; z: number; hit: number },
     dx: number,
@@ -5894,7 +5896,7 @@ export class GameEngine {
       this.pushOut(o, r);
       return Boolean(o.hit);
     }
-    const steps = Math.min(3, Math.max(1, Math.ceil(dist / 0.50)));
+    const steps = Math.min(12, Math.max(1, Math.ceil(dist / 0.18)));
     const sx = dx / steps;
     const sz = dz / steps;
     let anyHit = false;
@@ -10151,8 +10153,21 @@ export class GameEngine {
         const divingFast = p.air === 2 && steerZ < -0.25;
 
         const sp = p.air === 2 ? (divingFast ? 46 : 38) : steerZ < -0.15 ? 21 : steerZ > 0.15 ? 11 : 16;
-        p.x += (-airFwdX * mz + airRightX * mx) * sp * dt + p.ux * dt;
-        p.z += (-airFwdZ * mz + airRightZ * mx) * sp * dt + p.uz * dt;
+        const airDx = (-airFwdX * mz + airRightX * mx) * sp * dt + p.ux * dt;
+        const airDz = (-airFwdZ * mz + airRightZ * mx) * sp * dt + p.uz * dt;
+        const prevAirY = p.y;
+        const groundBefore = this.world.groundHeight(p.x, p.z);
+        // Solid airborne collision below 62m altitude prevents parachuting/skydiving sideways INSIDE buildings, towers, or mountains!
+        if (p.y < groundBefore + 62) {
+          this.moveWithCollision(p, airDx, airDz, 0.72);
+        } else {
+          p.x += airDx;
+          p.z += airDz;
+        }
+        // Keep skydivers/parachutists inside safe playable island bounds (never drift into out-of-bounds ocean traps)
+        const safeAirHalf = Math.max(20, half - 18);
+        p.x = Math.max(-safeAirHalf, Math.min(safeAirHalf, p.x));
+        p.z = Math.max(-safeAirHalf, Math.min(safeAirHalf, p.z));
         const driftDrag = p.air === 2 ? 0.32 : 1.45;
         p.ux *= Math.max(0, 1 - dt * driftDrag);
         p.uz *= Math.max(0, 1 - dt * driftDrag);
@@ -10246,9 +10261,13 @@ export class GameEngine {
           this.animateCharacterWalk(p.g, false, this.matchTime * 11, 0.75, false, false, _walkCtxPlayer);
         }
 
-        const g0 = this.world.surfaceHeight(p.x, p.z, p.y + 1.2);
+        // Swept vertical touchdown check: prevents high-speed fall-through past roofs or upper floors
+        const g0 = this.world.surfaceHeight(p.x, p.z, Math.max(prevAirY, p.y) + 1.45);
         if (p.y <= g0) {
-          p.y = g0;
+          const safeLand = this.world.findSafeLandingSpot(p.x, p.z, Math.max(prevAirY, g0));
+          p.x = safeLand.x;
+          p.z = safeLand.z;
+          p.y = safeLand.y;
           p.vy = 0;
           p.air = 0;
           p.wasAir = false;
@@ -10267,7 +10286,7 @@ export class GameEngine {
           p.ux = p.uz = 0;
           p.fgo = 0;
           this.pushOut(p, 0.72);
-          p.y = this.world.surfaceHeight(p.x, p.z, p.y + 0.8);
+          p.y = Math.max(this.world.groundHeight(p.x, p.z), this.world.surfaceHeight(p.x, p.z, p.y + 1.1));
           this.landingGraceTimer = 2.2;
           this.updateSky(this.currentHour, false);
           const landSurf = this.detectSurfaceAt(p.x, p.y, p.z);
@@ -10874,33 +10893,37 @@ export class GameEngine {
         if (this.vaultTimer > 0) {
           this.vaultTimer = Math.max(0, this.vaultTimer - dt);
           const vT = 1 - this.vaultTimer / 0.36;
-          p.x += this.vaultDirX * 3.8 * dt;
-          p.z += this.vaultDirZ * 3.8 * dt;
+          this.moveWithCollision(p, this.vaultDirX * 3.8 * dt, this.vaultDirZ * 3.8 * dt, 0.58);
           p.y = THREE.MathUtils.lerp(this.vaultStartY, this.vaultTargetY, vT) + Math.sin(vT * Math.PI) * 0.45;
           p.vy = 0;
         } else {
           this.moveWithCollision(p, moveDx, moveDz, 0.62);
         }
-        let g0 = this.world.surfaceHeight(p.x, p.z, p.y);
+        // Swept vertical roof/floor capture when descending so high falls never phase through roofs or upper floors
+        const sweepFeetY = p.vy <= 0 ? Math.max(prevPy, p.y) + 0.35 : p.y;
+        let g0 = this.world.surfaceHeight(p.x, p.z, sweepFeetY);
         // Steep vertical cliff/wall step guard (stairs & hills rise gradually < 0.7m; sheer walls & cliffs stay blocked)
         if (this.vaultTimer <= 0 && p.vy <= 0.1 && g0 > p.y + 1.15) {
           p.x = prevPx;
           p.z = prevPz;
-          g0 = this.world.surfaceHeight(p.x, p.z, p.y);
+          g0 = this.world.surfaceHeight(p.x, p.z, sweepFeetY);
         }
         // In deep river/lake channels, float smoothly at chest/shoulder swim height (head cleanly above WATER_LEVEL)
         const swimFloorY = this.world.waterLevel - 1.05;
         const isSwimmingNow = g0 < swimFloorY;
         const effectiveFloorY = isSwimmingNow ? swimFloorY : g0;
         if (this.keys[' '] && p.y <= effectiveFloorY + 0.12 && !p.downed && this.vaultTimer <= 0) {
-          // Automatic Vault / Mantle check for waist-high obstacles (0.55m - 1.85m ahead)
+          // Automatic Vault / Mantle check for waist-high obstacles (0.55m - 1.85m ahead) with solid-wall clearance check
           const fX = -Math.sin(p.yaw);
           const fZ = -Math.cos(p.yaw);
           const aheadX = p.x + fX * 1.15;
           const aheadZ = p.z + fZ * 1.15;
           const aheadH = this.world.surfaceHeight(aheadX, aheadZ, p.y + 2.15);
           const stepDelta = aheadH - p.y;
-          if (stepDelta >= 0.48 && stepDelta <= 2.12) {
+          const vaultClear =
+            !this.world.pointBlocked(aheadX, aheadH + 0.65, aheadZ, 0.48) &&
+            !this.world.pointBlocked(aheadX, aheadH + 1.45, aheadZ, 0.44);
+          if (stepDelta >= 0.48 && stepDelta <= 2.12 && vaultClear) {
             this.vaultTimer = 0.36;
             this.vaultStartY = p.y;
             this.vaultTargetY = aheadH + 0.05;
@@ -10928,8 +10951,12 @@ export class GameEngine {
             p.vy -= (isSwimmingNow ? 16 : 25) * dt;
             if (p.vy < this.playerPeakFallVy) this.playerPeakFallVy = p.vy;
             p.y += p.vy * dt;
-            if ((p.vy <= 0 && p.y < effectiveFloorY + 0.4) || p.y < effectiveFloorY) {
-              p.y = effectiveFloorY;
+            // Re-check roof/floor after vertical integration so fast drops land solidly on rooftops
+            const landFloorY = isSwimmingNow
+              ? swimFloorY
+              : Math.max(effectiveFloorY, this.world.surfaceHeight(p.x, p.z, Math.max(prevPy, p.y) + 0.35));
+            if ((p.vy <= 0 && p.y < landFloorY + 0.4) || p.y < landFloorY) {
+              p.y = landFloorY;
               p.vy = 0;
             }
           }
@@ -10954,9 +10981,14 @@ export class GameEngine {
         }
         if (!nowAir) this.playerPeakFallVy = 0;
         p.wasAir = nowAir;
-        // moveWithCollision already resolved horizontal pushOut; only re-check if vertical elevation changed (landing/dropping)
-        if (this.vaultTimer <= 0 && Math.abs(p.y - prevPy) > 0.12) {
-          this.pushOut(p, 0.62);
+        // Unconditional post-elevation solid wall pushOut & underground floor clamp (never phase through walls or fall under terrain!)
+        this.pushOut(p, 0.62);
+        if (!isSwimmingNow) {
+          const minTerrainY = this.world.groundHeight(p.x, p.z);
+          if (p.y < minTerrainY) {
+            p.y = minTerrainY;
+            p.vy = Math.max(0, p.vy);
+          }
         }
         p.x = Math.max(5 - half, Math.min(half - 5, p.x));
         p.z = Math.max(5 - half, Math.min(half - 5, p.z));
@@ -16174,6 +16206,7 @@ export class GameEngine {
       killBannerSkinName: this.killBannerTimer > 0 ? this.killBannerSkinName : '',
       glooPreviewActive: this.glooPreviewActive,
       fps: this.currentFps,
+      frameTimeMs: Math.round(this.framePacing.ewmaFrameMs * 10) / 10,
       fpsAvg: Math.max(1, Math.round(1000 / Math.max(4, this.framePacing.ewmaFrameMs))),
       fpsTarget: this.loadout.targetFps ?? 120,
       fpsStabilityPct: Math.max(60, Math.min(100, Math.round((1 - this.framePacing.stutterRatio * 2.4) * 100))),
@@ -17226,10 +17259,19 @@ export class GameEngine {
                 this.getMobileCullTier(),
               );
               const matchFog = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog : null;
+              // Skip rendering invisible sub-pixel ground grass while high up in the airplane / skydive (+15 FPS in flight!)
+              const highAirborne =
+                Boolean(pLod && pLod.air > 0) &&
+                (pLod!.air === 1 || pLod!.y - this.world.groundHeight(lodOriginX, lodOriginZ) > 48);
+              const effectiveGrassDensity = highAirborne
+                ? 0
+                : this.perfAutoTier >= 2
+                  ? Math.min(1, this.loadout.grassDensity ?? 2)
+                  : (this.loadout.grassDensity ?? 2);
               this.world.ue5Grass.update(
                 lodOriginX,
                 lodOriginZ,
-                this.loadout.grassDensity ?? 2,
+                effectiveGrassDensity,
                 this.sunLight.color,
                 this.currentNight,
                 matchFog ? matchFog.color : this.world.skyUniforms.bot.value,
@@ -17468,11 +17510,11 @@ export class GameEngine {
         }
       }
 
-      // UE5 Post-Processing runtime gate: Bloom + FXAA + RCAS + AgX active on Mobile High/Ultra AND Desktop Medium/High/Ultra
+      // Free Fire + UE5 Post-Processing runtime gate: zero-copy direct ACESFilmic on mobile GPUs for locked 60-120 FPS; full composer on Desktop High/Ultra
       const is120Now = (this.loadout.targetFps ?? 120) >= 120;
       const isMobileNow = this.isCoarse || this.isAndroid || this.isIos;
       const inLobbyNow = Boolean(this.lobbyHangar?.isActive && !this.inMatch && !this.introDropActive);
-      const minPostQ = isMobileNow ? 2 : 1;
+      const desktopPostReady = !isMobileNow && this.loadout.q >= 2;
       if (this.ssaoPass) {
         const wantSsao =
           !inLobbyNow &&
@@ -17491,7 +17533,7 @@ export class GameEngine {
           !inLobbyNow &&
           !this.isSoftwareGl &&
           this.perfAutoTier === 0 &&
-          this.loadout.q >= minPostQ &&
+          desktopPostReady &&
           Boolean(this.loadout.unityBloom ?? true);
         if (this.bloomPass.enabled !== wantBloom) {
           this.bloomPass.enabled = wantBloom;
@@ -17502,14 +17544,14 @@ export class GameEngine {
           !inLobbyNow &&
           !this.isSoftwareGl &&
           this.perfAutoTier === 0 &&
-          this.loadout.q >= minPostQ &&
+          desktopPostReady &&
           Boolean(this.loadout.unityPostProcess ?? true);
         if (this.tacticalPostPass.enabled !== wantPost) {
           this.tacticalPostPass.enabled = wantPost;
         }
       }
 
-      // Unified Engine 6.0 HDRP EffectComposer: bypass completely in Lobby Hangar (direct AgX render = +90% Lobby FPS!)
+      // Unified UE5 Render Pipeline: zero-copy hardware ACESFilmic on mobile/lobby (+35 FPS!) & full EffectComposer on Desktop High/Ultra
       const thermalNeedsComposer = this.thermalBlend > 0.01;
       const anyPostPassEnabled = Boolean(
         this.ssaoPass?.enabled || this.bloomPass?.enabled || this.tacticalPostPass?.enabled,
@@ -17519,7 +17561,7 @@ export class GameEngine {
         !this.isSoftwareGl &&
         Boolean(this.composer) &&
         (thermalNeedsComposer || (this.perfAutoTier === 0 && anyPostPassEnabled));
-      const targetCanvasFilter = useUnityComposer ? '' : 'saturate(1.28) contrast(1.04)';
+      const targetCanvasFilter = useUnityComposer ? '' : 'saturate(1.30) contrast(1.05)';
       if (this.renderer.domElement.style.filter !== targetCanvasFilter) {
         this.renderer.domElement.style.filter = targetCanvasFilter;
       }

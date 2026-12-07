@@ -128,6 +128,7 @@ import { ProximityVoiceManager } from './voice';
 import { getEmoteDef } from './emotes';
 import { CombatUpgradesManager, computeFlashbangBlindIntensity } from './combatUpgrades';
 import { GyroController } from './gyroControls';
+import { RealisticWeaponController } from './realisticWeaponController';
 import { WorldEvent2027Manager } from './worldEvents2027';
 import {
   AttachmentTier,
@@ -756,16 +757,9 @@ export class GameEngine {
   private prematchElapsed = 0;
   private prematchHiddenWorldObjs: THREE.Object3D[] = [];
   private world: WorldData;
-  private vmAdsBlend = 0;
-  private vmSprintBlend = 0;
-  private vmSwayX = 0;
-  private vmSwayY = 0;
   private vmPrevYaw = 0;
   private vmPrevPitch = 0;
-  private vmBobPhase = 0;
-  private vmRecoilZ = 0;
-  private vmRecoilPitch = 0;
-  private vmRecoilRoll = 0;
+  private weaponController!: RealisticWeaponController;
   private lobbyPreview: CharacterGroup | null = null;
   private lobbyHangar!: LobbyHangarStage;
   private savedMatchFog: THREE.FogExp2 | null = null;
@@ -1290,6 +1284,11 @@ export class GameEngine {
 
     this.viewModel = buildViewModel();
     this.camera.add(this.viewModel);
+    this.weaponController = new RealisticWeaponController(this.camera, this.viewModel, {
+      hipPosition: new THREE.Vector3(0.2, -0.22, -0.6),
+      adsPosition: new THREE.Vector3(0.0, -0.2, -0.52),
+      bindInputs: false,
+    });
 
     // Desktop-only Post-Processing Pipeline (skip allocating full-screen FBOs & Bloom mip chains on Android/iOS!)
     if (!this.isSoftwareGl && !isMobileInit) {
@@ -7088,11 +7087,9 @@ export class GameEngine {
     p.kick = 1;
     const stockCfg = STOCK_TIERS[this.playerStockLevel] ?? STOCK_TIERS[0];
     const scopeCfg = HOLO_SCOPES[this.playerScopeVariant] ?? HOLO_SCOPES[0];
-    // Unity-grade firearm recoil impulse calibrated by weapon class + Stock attachment
+    // Realistic firearm recoil impulse calibrated by weapon class + Stock attachment
     const heavyKick = isSniperWeapon(p.w) ? 1.65 : isShotgunWeapon(p.w) ? 1.45 : isSidearmPistolWeapon(p.w) ? 0.85 : 1.0;
-    this.vmRecoilZ = Math.min(0.11, this.vmRecoilZ + 0.048 * heavyKick * stockCfg.recoilMult);
-    this.vmRecoilPitch = Math.min(0.18, this.vmRecoilPitch + 0.068 * heavyKick * stockCfg.recoilMult);
-    this.vmRecoilRoll = (Math.random() - 0.5) * 0.06 * heavyKick * stockCfg.recoilMult;
+    this.weaponController.triggerFireRecoil(heavyKick * stockCfg.recoilMult);
     this.camShake = Math.min(1, this.camShake + (isSniperWeapon(p.w) ? 0.22 : isShotgunWeapon(p.w) ? 0.17 : 0.032) * stockCfg.recoilMult);
     if (isSniperWeapon(p.w) || isShotgunWeapon(p.w)) {
       this.chromaImpulse = Math.min(1, this.chromaImpulse + 0.22);
@@ -7427,11 +7424,19 @@ export class GameEngine {
     const baseReload = this.getEffectiveReloadTime(p.w);
     p.rl = hasChambered ? Math.max(0.55, baseReload * 0.72) : baseReload;
     p.ads = 0;
+    this.weaponController.playAnimation('reload', true);
     this.sound.playReload({
       weaponIndex: p.w,
       reloadDuration: p.rl,
       isLocal: true,
     });
+  }
+
+  public inspectWeapon(): void {
+    if (!this.inMatch || !this.player || this.player.w < 0 || this.player.veh || this.player.air > 0 || this.player.rl > 0) return;
+    if (this.player.ads || this.fireHeld) return;
+    this.weaponController.playAnimation('inspect', true);
+    this.sound.uiClick();
   }
 
   public switchWeapon(weaponIndex: number): void {
@@ -7441,6 +7446,7 @@ export class GameEngine {
     this.player.rl = 0;
     this.player.ads = 0;
     this.player.equipAnim = 0.3;
+    this.weaponController.playAnimation('draw', true);
     this.sound.playWeaponSwap(weaponIndex);
     const silOn = this.playerHasSilencer && this.playerSilencerActive && canWeaponUseSilencer(weaponIndex);
     applyWeaponSkin(this.player.g.gun, weaponIndex, this.resolvePlayerWeaponSkin(weaponIndex));
@@ -8119,6 +8125,10 @@ export class GameEngine {
           return;
         }
       }
+    }
+    // If nothing nearby to interact with on foot, trigger tactical weapon inspect animation!
+    if (p.w >= 0 && !p.ads && p.rl <= 0) {
+      this.inspectWeapon();
     }
   }
 
@@ -13842,11 +13852,14 @@ export class GameEngine {
 
     // Update 3rd-person firearm recoil snap on character model (GLB gunSocket sits at local origin)
     if (p.g?.gun && p.w >= 0) {
-      p.g.gun.rotation.x = p.kick * 0.14;
-      p.g.gun.position.z = p.g.glbController ? p.kick * 0.045 : -0.45 + p.kick * 0.036;
+      p.g.gun.rotation.x = p.kick * 0.14 + this.weaponController.recoilRotation.x * 0.65;
+      p.g.gun.rotation.z = this.weaponController.recoilRotation.z * 0.8;
+      p.g.gun.position.z = p.g.glbController
+        ? p.kick * 0.045 + this.weaponController.recoilOffset.z * 0.45
+        : -0.45 + p.kick * 0.036 + this.weaponController.recoilOffset.z * 0.35;
     }
 
-    // Unity-grade 1st-Person ViewModel Procedural Motion (Turn Sway, Breathing, Sprint Cant, ADS Damping & Recoil Spring)
+    // RealisticWeaponController 1st-Person ViewModel Animation (ADS, Idle Sway, Look Sway, Walk/Sprint Bob & Cant, Recoil Spring, Reload, Inspect & Draw)
     const vmOn = this.inMatch && m === 0 && !p.air && !p.veh && p.hp > 0 && p.w >= 0 && !this.isScoped();
     this.viewModel.visible = vmOn;
     if (vmOn) {
@@ -13877,62 +13890,31 @@ export class GameEngine {
       this.vmPrevYaw = p.yaw;
       this.vmPrevPitch = p.pitch;
 
-      const isSprint = isSprintingOnFoot;
-      this.vmAdsBlend = THREE.MathUtils.damp(this.vmAdsBlend, p.ads ? 1 : 0, 16, dt);
-      this.vmSprintBlend = THREE.MathUtils.damp(this.vmSprintBlend, isSprint ? 1 : 0, 11, dt);
-
-      const ad = this.vmAdsBlend;
-      const sb = this.vmSprintBlend;
-      const swayScale = 1 - ad * 0.72;
-      const targetSwayX = Math.max(-0.04, Math.min(0.04, dYaw * 1.15)) * swayScale;
-      const targetSwayY = Math.max(-0.032, Math.min(0.032, dPitch * 0.95)) * swayScale;
-      this.vmSwayX = THREE.MathUtils.damp(this.vmSwayX, targetSwayX, 12, dt);
-      this.vmSwayY = THREE.MathUtils.damp(this.vmSwayY, targetSwayY, 12, dt);
-
-      // Spring-damped recoil recovery
-      this.vmRecoilZ = THREE.MathUtils.damp(this.vmRecoilZ, 0, 18, dt);
-      this.vmRecoilPitch = THREE.MathUtils.damp(this.vmRecoilPitch, 0, 16, dt);
-      this.vmRecoilRoll = THREE.MathUtils.damp(this.vmRecoilRoll, 0, 15, dt);
-
-      // Subtle breathing + figure-8 tactical stride bob
-      const breathX = Math.sin(this.matchTime * 1.45) * 0.0022 * (1 - ad * 0.65);
-      const breathY = Math.cos(this.matchTime * 2.2) * 0.0026 * (1 - ad * 0.65);
-      const moveSpeedFactor = p.L ? (isSprint ? 12.6 : 9.4) : 0;
-      if (p.L) this.vmBobPhase += dt * moveSpeedFactor;
-      const bobX = p.L ? Math.cos(this.vmBobPhase * 0.5) * (isSprint ? 0.024 : 0.011) * (1 - ad * 0.74) : 0;
-      const bobY = p.L ? Math.abs(Math.sin(this.vmBobPhase)) * (isSprint ? 0.025 : 0.012) * (1 - ad * 0.74) : 0;
-
-      // Multi-stage tactile reload tilt & mag drop motion
-      let reloadDrop = 0;
-      let reloadTiltZ = 0;
-      let reloadPitchX = 0;
-      if (p.rl && p.w >= 0) {
-        const rp = Math.min(1, Math.max(0, 1 - p.rl / WEAPONS[p.w].rl));
-        const rWave = Math.sin(rp * Math.PI);
-        reloadDrop = rWave * 0.16;
-        reloadTiltZ = rWave * 0.44;
-        reloadPitchX = Math.sin(rp * Math.PI * 2) * 0.22;
-      }
-
+      const reloadProgress =
+        p.rl > 0 && p.w >= 0 ? Math.min(1, Math.max(0, 1 - p.rl / this.getEffectiveReloadTime(p.w))) : 0;
       const airOffset =
         p.y > this.world.surfaceHeight(p.x, p.z, p.y) + 0.14
           ? Math.max(-0.06, Math.min(0.06, -p.vy * 0.006))
           : 0;
-      const landDip = (p.landSquash || 0) * 0.17;
-      const lootDip = (p.lootAnim || 0) * 0.23;
-      const equipDrop = (p.equipAnim || 0) * 0.38;
 
-      this.viewModel.position.set(
-        0.2 - ad * 0.2 + bobX + breathX - this.vmSwayX * 0.85,
-        -0.22 - reloadDrop - bobY + breathY - landDip - lootDip - equipDrop + airOffset - ad * 0.02 + this.vmSwayY * 0.75,
-        -0.6 + this.vmRecoilZ + ad * 0.08 + sb * 0.055,
-      );
-      this.viewModel.rotation.set(
-        this.vmRecoilPitch - reloadPitchX - equipDrop * 1.05 - lootDip * 0.55 - sb * 0.12 - this.vmSwayY * 1.4,
-        sb * 0.3 + this.vmSwayX * 1.8,
-        -sb * 0.36 + this.vmRecoilRoll - reloadTiltZ - this.vmSwayX * 0.9,
-      );
+      this.weaponController.isAiming = Boolean(p.ads);
+      this.weaponController.isMoving = Boolean(p.L);
+      this.weaponController.isSprinting = isSprintingOnFoot;
+      this.weaponController.update(dt, {
+        dYaw,
+        dPitch,
+        reloadProgress,
+        airOffset,
+        landDip: (p.landSquash || 0) * 0.17,
+        lootDip: (p.lootAnim || 0) * 0.23,
+        equipDrop: (p.equipAnim || 0) * 0.38,
+      });
     } else {
+      // Keep recoil recovery decaying smoothly even in 3rd-person view
+      this.weaponController.isAiming = Boolean(p.ads);
+      this.weaponController.isMoving = Boolean(p.L);
+      this.weaponController.isSprinting = isSprintingOnFoot;
+      this.weaponController.update(dt);
       this.vmPrevYaw = p.yaw;
       this.vmPrevPitch = p.pitch;
     }
@@ -16717,6 +16699,8 @@ export class GameEngine {
         this.toggleSilencer();
       } else if (k === 'capslock') {
         this.toggleSprint();
+      } else if (k === 'i') {
+        this.inspectWeapon();
       } else if (k === 'h' && this.player?.veh) {
         this.honkVehicleHorn();
       }
@@ -17606,6 +17590,7 @@ export class GameEngine {
     this.realismFx?.dispose();
     this.combatUpgrades?.dispose();
     this.worldEvents2027?.dispose();
+    this.weaponController?.dispose();
     this.gyro.dispose();
     if (this.ssaoPass) {
       this.ssaoPass.dispose();

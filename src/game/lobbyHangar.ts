@@ -582,18 +582,18 @@ void main(){
     this.snowPoints.frustumCulled = false;
     this.group.add(this.snowPoints);
 
-    // 4. Lightweight 3-Point Studio Portrait Lighting (enabled on BOTH mobile & desktop — DirectionalLights have zero spot cone/shadow cost!)
-    this.spotKey = new THREE.DirectionalLight(0xffe8c6, 1.15);
-    this.spotKey.position.set(3.8, 4.6, 4.4);
+    // 4. UE5 3-Point Studio Portrait Lighting (complements live sunLight PCFSoftShadowMap with warm key + cool rim edge)
+    this.spotKey = new THREE.DirectionalLight(0xffecd0, 1.38);
+    this.spotKey.position.set(3.8, 4.8, 4.4);
     this.spotKey.target.position.set(0.8, 1.25, 0);
     this.spotKey.castShadow = false;
 
-    this.spotRim = new THREE.DirectionalLight(0x8ec5ff, 0.85);
+    this.spotRim = new THREE.DirectionalLight(0x7cc8ff, 1.15);
     this.spotRim.position.set(-4.2, 4.2, -3.4);
     this.spotRim.target.position.set(0.8, 1.3, 0);
     this.spotRim.castShadow = false;
 
-    this.portraitFill = new THREE.DirectionalLight(0xdcebff, 0.42);
+    this.portraitFill = new THREE.DirectionalLight(0xdcebff, 0.46);
     this.portraitFill.position.set(-3.4, 2.2, 4.6);
     this.portraitFill.target.position.set(0.8, 1.2, 0);
     this.portraitFill.castShadow = false;

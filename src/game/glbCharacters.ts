@@ -1303,8 +1303,11 @@ const _ikTargetR = new THREE.Vector3();
 const _ikTargetL = new THREE.Vector3();
 const _ikPoleR = new THREE.Vector3();
 const _ikPoleL = new THREE.Vector3();
-const _ikGripLocal = new THREE.Vector3(0, -0.105, 0.135);
-const _ikGuardLocal = new THREE.Vector3(0, -0.025, -0.185);
+const _ikGripLocal = new THREE.Vector3(0, -0.112, 0.142);
+const _ikGuardLocal = new THREE.Vector3(0, -0.055, -0.285);
+// Wrist-offset weapon targets for external GLB/FBX rigs (Mixamo/RPM/Blender/Sketchfab) so the palm & curled fingers wrap pistol grip & forward handguard/foregrip with ZERO magazine clipping
+const _extGripLocal = new THREE.Vector3(0.012, -0.116, 0.198);
+const _extGuardLocal = new THREE.Vector3(-0.012, -0.072, -0.312);
 
 // Zero-allocation scratch math for universal world-space arm IK & 1:1 metric hand tracking (external/custom GLBs)
 const _extInvHost = new THREE.Matrix4();
@@ -1333,6 +1336,81 @@ const _extHostDeltaEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _extHostDeltaQ = new THREE.Quaternion();
 const _extBonePosA = new THREE.Vector3();
 const _extBonePosB = new THREE.Vector3();
+const _extWristChildPos = new THREE.Vector3();
+const _extWristTargetWorld = new THREE.Vector3();
+const _extFingerQ = new THREE.Quaternion();
+const _extFingerEuler = new THREE.Euler();
+
+interface ExternalFingerBone {
+  bone: THREE.Bone;
+  restQ: THREE.Quaternion;
+  isThumb: boolean;
+  depth: number;
+}
+
+/**
+ * Orients an external GLB/FBX hand wrist toward a target point on the weapon and curls all
+ * finger bones into a realistic closed tactical grip (eliminates stiff flat mannequin hands!).
+ */
+function applyExternalHandGripPose(
+  hostGroup: THREE.Object3D,
+  handBone: THREE.Object3D | undefined,
+  fingers: ExternalFingerBone[],
+  aimPointInHost: THREE.Vector3,
+  curlAmount: number,
+  sideSign: number,
+): void {
+  if (!handBone || !handBone.parent) return;
+
+  // 1. Gently align wrist forward axis toward the weapon contact axis (receiver / barrel)
+  const refChild = fingers.find((f) => !f.isThumb && f.depth === 1)?.bone ?? fingers[0]?.bone;
+  if (refChild) {
+    hostGroup.updateWorldMatrix(true, false);
+    handBone.parent.updateWorldMatrix(true, false);
+    handBone.updateWorldMatrix(false, false);
+    refChild.updateWorldMatrix(false, false);
+
+    handBone.getWorldPosition(_extBonePosA);
+    refChild.getWorldPosition(_extWristChildPos);
+    _extCurDir.subVectors(_extWristChildPos, _extBonePosA);
+    const curLen = _extCurDir.length();
+
+    _extWristTargetWorld.copy(aimPointInHost).applyMatrix4(hostGroup.matrixWorld);
+    _extDesDir.subVectors(_extWristTargetWorld, _extBonePosA);
+    const desLen = _extDesDir.length();
+
+    if (curLen > 0.004 && desLen > 0.01) {
+      _extCurDir.divideScalar(curLen);
+      _extDesDir.divideScalar(desLen);
+      if (_extCurDir.dot(_extDesDir) > -0.92) {
+        _extWorldDelta.setFromUnitVectors(_extCurDir, _extDesDir);
+        handBone.parent.getWorldQuaternion(_extParentWorldQ);
+        _extParentWorldQInv.copy(_extParentWorldQ).invert();
+        handBone.getWorldQuaternion(_extBoneWorldQ);
+        _extBoneWorldQ.premultiply(_extWorldDelta).premultiply(_extParentWorldQInv);
+        handBone.quaternion.slerp(_extBoneWorldQ, 0.72);
+        handBone.updateWorldMatrix(false, false);
+      }
+    }
+  }
+
+  // 2. Curl fingers smoothly into a closed trigger/handguard grip around the rifle
+  if (fingers.length === 0 || curlAmount <= 0.01) return;
+  for (let i = 0; i < fingers.length; i++) {
+    const f = fingers[i];
+    if (f.isThumb) {
+      // Thumb opposes fingers across the grip / handguard
+      const tAngle = (0.34 + f.depth * 0.18) * curlAmount;
+      _extFingerEuler.set(tAngle * 0.55, sideSign * tAngle * 0.42, -sideSign * tAngle * 0.65, 'XYZ');
+    } else {
+      // Index / middle / ring / pinky phalanges curl inward around pistol grip or foregrip
+      const fAngle = (f.depth === 1 ? 0.82 : f.depth === 2 ? 0.96 : 0.74) * curlAmount;
+      _extFingerEuler.set(fAngle, 0, -sideSign * 0.08 * curlAmount, 'XYZ');
+    }
+    _extFingerQ.setFromEuler(_extFingerEuler);
+    f.bone.quaternion.copy(f.restQ).multiply(_extFingerQ);
+  }
+}
 
 /**
  * Applies an Euler rotation (rx, ry, rz) defined in metric hostGroup space (+X right, +Y up, -Z forward)
@@ -1893,18 +1971,77 @@ export function attachGlbHeroController(
     }
   }
 
-  // Capture complete rest-pose transforms for EVERY external bone so procedural animations never drift & Mixamo root-motion never offsets the character
+  // Ensure thigh -> shin -> foot chains are strictly distinct (guards against regex collisions on ambiguous bone names like "LeftLeg")
+  const firstChildBone = (parentBone: THREE.Object3D | undefined): THREE.Bone | undefined => {
+    if (!parentBone) return undefined;
+    for (const c of parentBone.children) {
+      if ((c as THREE.Bone).isBone) return c as THREE.Bone;
+    }
+    return undefined;
+  };
+  if (leftThighBone && leftShinBone === leftThighBone) {
+    leftShinBone = firstChildBone(leftThighBone);
+  }
+  if (leftShinBone && leftFootBone === leftShinBone) {
+    leftFootBone = firstChildBone(leftShinBone);
+  }
+  if (rightThighBone && rightShinBone === rightThighBone) {
+    rightShinBone = firstChildBone(rightThighBone);
+  }
+  if (rightShinBone && rightFootBone === rightShinBone) {
+    rightFootBone = firstChildBone(rightShinBone);
+  }
+
+  // Capture complete rest-pose transforms for EVERY bone in the external skeleton BEFORE AnimationMixer runs!
+  // This guarantees zero leftover twists on Spine1/Clavicle/Shoulder/Roll/ToeBase bones when switching between embedded clips & procedural animation.
+  const allExternalBonesRest: {
+    bone: THREE.Bone;
+    pos: THREE.Vector3;
+    quat: THREE.Quaternion;
+    scale: THREE.Vector3;
+  }[] = [];
+  if (isCustomExternalGlb) {
+    cloned.traverse((o) => {
+      if ((o as THREE.Bone).isBone) {
+        const b = o as THREE.Bone;
+        allExternalBonesRest.push({
+          bone: b,
+          pos: b.position.clone(),
+          quat: b.quaternion.clone(),
+          scale: b.scale.clone(),
+        });
+      }
+    });
+  }
+
+  // Collect all descendant finger bones under RightHand & LeftHand for realistic weapon finger curling
+  const collectFingerBones = (handBone: THREE.Object3D | undefined): ExternalFingerBone[] => {
+    if (!handBone) return [];
+    const list: ExternalFingerBone[] = [];
+    const walk = (node: THREE.Object3D, depth: number) => {
+      for (const child of node.children) {
+        if ((child as THREE.Bone).isBone) {
+          const b = child as THREE.Bone;
+          const n = b.name.toLowerCase();
+          if (!/end|_end$|nub|tip|weapon|gun|socket/i.test(n)) {
+            list.push({
+              bone: b,
+              restQ: b.quaternion.clone(),
+              isThumb: /thumb|pollex|polegar/i.test(n),
+              depth,
+            });
+          }
+          if (depth < 3) walk(b, depth + 1);
+        }
+      }
+    };
+    walk(handBone, 1);
+    return list;
+  };
+  const rightFingerBones = isCustomExternalGlb ? collectFingerBones(rightHand) : [];
+  const leftFingerBones = isCustomExternalGlb ? collectFingerBones(leftHand) : [];
+
   const restHipsPos = hipsBone ? hipsBone.position.clone() : null;
-  const restHipsQ = hipsBone ? hipsBone.quaternion.clone() : null;
-  const restSpineQ = spineBone ? spineBone.quaternion.clone() : null;
-  const restChestQ = chestBone && chestBone !== spineBone ? chestBone.quaternion.clone() : null;
-  const restHeadQ = headBone ? headBone.quaternion.clone() : null;
-  const restLThighQ = leftThighBone ? leftThighBone.quaternion.clone() : null;
-  const restRThighQ = rightThighBone ? rightThighBone.quaternion.clone() : null;
-  const restLShinQ = leftShinBone ? leftShinBone.quaternion.clone() : null;
-  const restRShinQ = rightShinBone ? rightShinBone.quaternion.clone() : null;
-  const restLFootQ = leftFootBone ? leftFootBone.quaternion.clone() : null;
-  const restRFootQ = rightFootBone ? rightFootBone.quaternion.clone() : null;
   const restRightUpperQ = rightUpperArmBone ? rightUpperArmBone.quaternion.clone() : null;
   const restRightForeQ = rightForearmBone ? rightForearmBone.quaternion.clone() : null;
   const restRightHandQ = rightHand ? rightHand.quaternion.clone() : null;
@@ -1914,19 +2051,16 @@ export function attachGlbHeroController(
 
   const restoreExternalRestPose = (includeLegsAndTorso: boolean, includeArms: boolean) => {
     if (includeLegsAndTorso) {
-      if (hipsBone && restHipsPos) hipsBone.position.copy(restHipsPos);
-      if (hipsBone && restHipsQ) hipsBone.quaternion.copy(restHipsQ);
-      if (spineBone && restSpineQ) spineBone.quaternion.copy(restSpineQ);
-      if (chestBone && restChestQ) chestBone.quaternion.copy(restChestQ);
-      if (headBone && restHeadQ) headBone.quaternion.copy(restHeadQ);
-      if (leftThighBone && restLThighQ) leftThighBone.quaternion.copy(restLThighQ);
-      if (rightThighBone && restRThighQ) rightThighBone.quaternion.copy(restRThighQ);
-      if (leftShinBone && restLShinQ) leftShinBone.quaternion.copy(restLShinQ);
-      if (rightShinBone && restRShinQ) rightShinBone.quaternion.copy(restRShinQ);
-      if (leftFootBone && restLFootQ) leftFootBone.quaternion.copy(restLFootQ);
-      if (rightFootBone && restRFootQ) rightFootBone.quaternion.copy(restRFootQ);
+      for (let i = 0; i < allExternalBonesRest.length; i++) {
+        const rec = allExternalBonesRest[i];
+        rec.bone.quaternion.copy(rec.quat);
+        rec.bone.scale.copy(rec.scale);
+        if (rec.bone === hipsBone) {
+          rec.bone.position.copy(rec.pos);
+        }
+      }
     } else if (hipsBone && restHipsPos) {
-      // Prevent embedded Mixamo Idle clips with root-motion XZ sway from drifting the character off its collider
+      // Prevent embedded Mixamo/GLB clips with root-motion XZ travel from drifting the character off its collider
       hipsBone.position.x = restHipsPos.x;
       hipsBone.position.z = restHipsPos.z;
     }
@@ -1937,6 +2071,12 @@ export function attachGlbHeroController(
       if (leftUpperArmBone && restLeftUpperQ) leftUpperArmBone.quaternion.copy(restLeftUpperQ);
       if (leftForearmBone && restLeftForeQ) leftForearmBone.quaternion.copy(restLeftForeQ);
       if (leftHand && restLeftHandQ) leftHand.quaternion.copy(restLeftHandQ);
+      for (let i = 0; i < rightFingerBones.length; i++) {
+        rightFingerBones[i].bone.quaternion.copy(rightFingerBones[i].restQ);
+      }
+      for (let i = 0; i < leftFingerBones.length; i++) {
+        leftFingerBones[i].bone.quaternion.copy(leftFingerBones[i].restQ);
+      }
     }
   };
 
@@ -2095,30 +2235,58 @@ export function attachGlbHeroController(
   };
   const lootAction = makeAction('Loot', true);
 
-  // For custom/external GLBs (Mixamo, Sketchfab, Blender) that ship clips with arbitrary names, pick the best Idle/Run clips!
-  const hasNativeClips = Boolean(baseActions.Idle || baseActions.Run);
-  let fallbackExternalAction: THREE.AnimationAction | null = null;
-  if (!hasNativeClips && gltf.animations.length > 0) {
-    const pickByRegex = (rx: RegExp) =>
-      gltf.animations.find((c) => rx.test(c.name || '')) ?? null;
+  // For custom/external GLBs (Mixamo, Sketchfab, Blender, Three.js Soldier.glb, etc.), detect Idle / Walk / Run / Jump clips reliably!
+  let extWalkAction: THREE.AnimationAction | null = null;
+  if (isCustomExternalGlb && gltf.animations.length > 0) {
+    const usableClips = gltf.animations.filter((c) => !/t[\s_-]?pose|a[\s_-]?pose|bind|rest/i.test(c.name || ''));
+    const pool = usableClips.length > 0 ? usableClips : gltf.animations;
+    const pickByRegex = (rx: RegExp) => pool.find((c) => rx.test(c.name || '')) ?? null;
+    if (!baseActions.Idle) {
+      const idleClip = pickByRegex(/idle|stand|breath|wait/i) ?? pool[0];
+      if (idleClip) {
+        baseActions.Idle = mixer.clipAction(idleClip);
+        baseActions.Idle.setLoop(THREE.LoopRepeat, Infinity);
+      }
+    }
+    const walkClip = pickByRegex(/walk|jog|strut/i);
+    if (walkClip) {
+      extWalkAction = mixer.clipAction(walkClip);
+      extWalkAction.setLoop(THREE.LoopRepeat, Infinity);
+    }
+    if (!baseActions.Run) {
+      const runClip = pickByRegex(/run|sprint|dash|move|loco/i) ?? walkClip;
+      if (runClip && runClip !== baseActions.Idle?.getClip()) {
+        baseActions.Run = mixer.clipAction(runClip);
+        baseActions.Run.setLoop(THREE.LoopRepeat, Infinity);
+      }
+    }
+    if (!baseActions.Jump) {
+      const jumpClip = pickByRegex(/jump|fall|air|leap/i);
+      if (jumpClip && jumpClip !== baseActions.Idle?.getClip()) {
+        baseActions.Jump = mixer.clipAction(jumpClip);
+        baseActions.Jump.setLoop(THREE.LoopRepeat, Infinity);
+      }
+    }
+  } else if (!baseActions.Idle && !baseActions.Run && gltf.animations.length > 0) {
+    const pickByRegex = (rx: RegExp) => gltf.animations.find((c) => rx.test(c.name || '')) ?? null;
     const idleClip = pickByRegex(/idle|stand|breath|wait/i) ?? gltf.animations[0];
-    const runClip = pickByRegex(/run|walk|jog|move|loco/i);
-    const jumpClip = pickByRegex(/jump|fall|air/i);
     if (idleClip) {
       baseActions.Idle = mixer.clipAction(idleClip);
       baseActions.Idle.setLoop(THREE.LoopRepeat, Infinity);
-      fallbackExternalAction = baseActions.Idle;
-    }
-    if (runClip && runClip !== idleClip) {
-      baseActions.Run = mixer.clipAction(runClip);
-      baseActions.Run.setLoop(THREE.LoopRepeat, Infinity);
-    }
-    if (jumpClip && jumpClip !== idleClip) {
-      baseActions.Jump = mixer.clipAction(jumpClip);
-      baseActions.Jump.setLoop(THREE.LoopRepeat, Infinity);
     }
   }
-  const hasExternalEmbeddedAnim = isCustomExternalGlb && Boolean(fallbackExternalAction);
+  const hasExternalEmbeddedAnim =
+    isCustomExternalGlb && Boolean(baseActions.Idle || baseActions.Run || extWalkAction);
+  let activeExternalAction: THREE.AnimationAction | null = baseActions.Idle;
+  const switchExternalAction = (nextAct: THREE.AnimationAction | null, fadeSec = 0.16) => {
+    if (!nextAct || activeExternalAction === nextAct) return;
+    nextAct.enabled = true;
+    nextAct.reset().setEffectiveWeight(1).fadeIn(fadeSec).play();
+    if (activeExternalAction && activeExternalAction !== nextAct) {
+      activeExternalAction.fadeOut(fadeSec);
+    }
+    activeExternalAction = nextAct;
+  };
 
   let currentBase: BaseAnimKey = 'Idle';
   if (baseActions.Idle) {
@@ -2579,21 +2747,33 @@ export function attachGlbHeroController(
     // =========================================================================
     if (!isNativeMhpRig) {
       const hasEmbeddedRun = Boolean(baseActions.Run);
+      const hasEmbeddedWalk = Boolean(extWalkAction);
+      const hasEmbeddedLocomotion = hasEmbeddedRun || hasEmbeddedWalk;
       const hasEmbeddedJump = Boolean(baseActions.Jump);
+
       if (state.air && hasEmbeddedJump) {
-        switchBase('Jump', 0.14);
-      } else if (state.moving && !state.inLobby && hasEmbeddedRun) {
-        switchBase('Run', 0.14);
-        baseActions.Run!.setEffectiveTimeScale(state.sprint ? 1.2 : 0.95);
+        switchExternalAction(baseActions.Jump, 0.14);
+      } else if (state.moving && !state.inLobby && hasEmbeddedLocomotion) {
+        if (!state.sprint && extWalkAction) {
+          switchExternalAction(extWalkAction, 0.16);
+          extWalkAction.setEffectiveTimeScale(Math.max(0.72, Math.min(1.25, speedSmooth > 0.05 ? speedSmooth * 1.15 : 1.0)));
+        } else if (baseActions.Run) {
+          switchExternalAction(baseActions.Run, 0.14);
+          baseActions.Run.setEffectiveTimeScale(state.sprint ? 1.12 : 0.88);
+        } else if (extWalkAction) {
+          switchExternalAction(extWalkAction, 0.14);
+          extWalkAction.setEffectiveTimeScale(state.sprint ? 1.38 : 1.0);
+        }
       } else if (baseActions.Idle) {
-        switchBase('Idle', 0.18);
-        baseActions.Idle.setEffectiveTimeScale(state.inLobby ? 0.82 : 0.65);
+        switchExternalAction(baseActions.Idle, 0.20);
+        baseActions.Idle.setEffectiveTimeScale(state.inLobby ? 0.85 : 0.72);
       }
 
-      // Determine whether we drive full-body legs/torso procedurally (always when no embedded Run/Jump clip covers current state)
+      // Use embedded motion-capture Idle/Walk/Run clips whenever available!
+      // Only drive legs procedurally when no embedded clip covers the current state (crouch, air, skydive, parachute, roll, loot, or clip-less rig).
       const driveLegsProcedurally =
         !hasExternalEmbeddedAnim ||
-        (state.moving && !hasEmbeddedRun) ||
+        (state.moving && !hasEmbeddedLocomotion) ||
         (state.air && !hasEmbeddedJump) ||
         Boolean(state.crouched) ||
         Boolean(state.freefall) ||
@@ -2601,9 +2781,17 @@ export function attachGlbHeroController(
         Boolean(state.landingRoll && state.landingRoll > 0.01) ||
         lootHoldTimer > 0.05;
 
-      // Run embedded AnimationMixer FIRST, then reset procedurally driven channels so embedded Mixamo/FBX clips NEVER fight running, jumping, skydiving, parachuting, crouching, looting, or 2-handed weapon IK!
+      // Keep embedded arms intact during unarmed Idle/Walk/Run; take over arms with 2-Bone IK whenever armed or in procedural states.
+      const driveArmsProcedurally =
+        showWeapon ||
+        driveLegsProcedurally ||
+        Boolean(state.freefall) ||
+        Boolean(state.parachuting) ||
+        lootHoldTimer > 0.05;
+
+      // Advance embedded AnimationMixer FIRST, then cleanly restore ALL bones for procedurally driven channels so ZERO stray tracks twist shins/feet/shoulders!
       mixer.update(dt);
-      restoreExternalRestPose(driveLegsProcedurally, true);
+      restoreExternalRestPose(driveLegsProcedurally, driveArmsProcedurally);
 
       const tExt = state.lobbyTime ?? walkCycleTime;
       const breathExt = Math.sin(tExt * 2.1);
@@ -2617,21 +2805,24 @@ export function attachGlbHeroController(
           ? Math.sin(Math.min(1, state.landingRoll / 0.55) * Math.PI)
           : 0;
       const crouchDrop = crouchBlend * 0.22;
-      const moveBounce = !state.inLobby && !state.air ? Math.abs(sCycleE) * (0.032 + sprintBlend * 0.026) * moveBlend : 0;
+      const moveBounce =
+        driveLegsProcedurally && !state.inLobby && !state.air
+          ? Math.abs(sCycleE) * (0.026 + sprintBlend * 0.020) * moveBlend
+          : 0;
 
       // Target biomechanical channels (shared metric hostGroup axes: +X right, +Y up, -Z forward)
       let eSpineX = -0.02 + breathExt * 0.012;
       let eSpineY = 0;
-      let eSpineZ = weightExt * 0.018;
+      let eSpineZ = weightExt * 0.016;
       let eHeadX = -breathExt * 0.008;
       let eHeadY = state.inLobby ? Math.sin(tExt * 0.62) * 0.09 : 0;
       let eHeadZ = 0;
-      let eLThighX = 0.06;
-      let eRThighX = -0.05;
-      let eLShinX = -0.10;
-      let eRShinX = -0.08;
-      let eLFootX = 0.04;
-      let eRFootX = 0.06;
+      let eLThighX = 0.04;
+      let eRThighX = -0.04;
+      let eLShinX = -0.08;
+      let eRShinX = -0.06;
+      let eLFootX = 0.03;
+      let eRFootX = 0.04;
       let rootPitchE = 0;
       let rootRollE = 0;
 
@@ -2640,15 +2831,15 @@ export function attachGlbHeroController(
       if (state.freefall) {
         const fast = Boolean(state.divingFast);
         const steerX = THREE.MathUtils.clamp(state.parachuteSteerX ?? 0, -1, 1);
-        const flutter = Math.sin(walkCycleTime * (fast ? 3.2 : 1.9)) * (fast ? 0.05 : 0.1);
+        const flutter = Math.sin(walkCycleTime * (fast ? 3.2 : 1.9)) * (fast ? 0.05 : 0.09);
         eSpineX = fast ? 0.16 : 0.2;
         eSpineZ = -steerX * 0.22;
         eHeadX = 0.42;
         eHeadY = -steerX * 0.25;
-        eLThighX = fast ? -0.1 : -0.26 + flutter;
-        eRThighX = fast ? -0.1 : -0.22 - flutter;
-        eLShinX = fast ? -0.15 : -0.62;
-        eRShinX = fast ? -0.15 : -0.56;
+        eLThighX = fast ? -0.1 : -0.24 + flutter;
+        eRThighX = fast ? -0.1 : -0.20 - flutter;
+        eLShinX = fast ? -0.15 : -0.56;
+        eRShinX = fast ? -0.15 : -0.50;
         rootPitchE = fast ? -0.95 : -0.58;
         rootRollE = -steerX * 0.26;
       } else if (state.parachuting) {
@@ -2659,79 +2850,79 @@ export function attachGlbHeroController(
         eSpineZ = -steerX * 0.1;
         eHeadX = 0.12;
         eHeadY = -steerX * 0.22;
-        eLThighX = 0.34 + sway * 0.07;
-        eRThighX = 0.22 - sway * 0.07;
-        eLShinX = -0.48;
-        eRShinX = -0.36;
+        eLThighX = 0.30 + sway * 0.06;
+        eRThighX = 0.20 - sway * 0.06;
+        eLShinX = -0.44;
+        eRShinX = -0.34;
         rootRollE = -steerX * 0.14;
       } else if (state.air) {
         const vy = state.vy ?? 0;
         const rising = vy > 1.8;
-        eSpineX = rising ? -0.1 : -0.18;
-        eHeadX = 0.12;
-        eLThighX = rising ? 0.88 : 0.45;
-        eRThighX = rising ? -0.3 : 0.26;
-        eLShinX = rising ? -1.18 : -0.66;
-        eRShinX = rising ? -0.52 : -0.48;
-        rootPitchE = rising ? -0.08 : 0.06;
+        eSpineX = rising ? -0.08 : -0.14;
+        eHeadX = 0.10;
+        eLThighX = rising ? 0.62 : 0.36;
+        eRThighX = rising ? -0.24 : 0.20;
+        eLShinX = rising ? -0.82 : -0.52;
+        eRShinX = rising ? -0.38 : -0.40;
+        rootPitchE = rising ? -0.06 : 0.05;
       } else if (rollExt > 0.02) {
-        eSpineX = -0.48 * rollExt;
-        eHeadX = 0.32 * rollExt;
-        eLThighX = 0.92 * rollExt;
-        eRThighX = 0.72 * rollExt;
-        eLShinX = -1.35 * rollExt;
-        eRShinX = -1.12 * rollExt;
-        rootPitchE = -0.32 * rollExt;
+        eSpineX = -0.44 * rollExt;
+        eHeadX = 0.28 * rollExt;
+        eLThighX = 0.78 * rollExt;
+        eRThighX = 0.62 * rollExt;
+        eLShinX = -1.05 * rollExt;
+        eRShinX = -0.92 * rollExt;
+        rootPitchE = -0.28 * rollExt;
       } else if (lootHoldTimer > 0.05) {
         const lp = Math.sin(Math.min(1, lootHoldTimer / 0.56) * Math.PI);
-        eSpineX = -0.38 * lp;
-        eHeadX = 0.28 * lp;
-        eLThighX = 0.52 * lp;
-        eRThighX = 0.36 * lp;
-        eLShinX = -0.78 * lp;
-        eRShinX = -0.58 * lp;
+        eSpineX = -0.34 * lp;
+        eHeadX = 0.24 * lp;
+        eLThighX = 0.44 * lp;
+        eRThighX = 0.32 * lp;
+        eLShinX = -0.68 * lp;
+        eRShinX = -0.52 * lp;
       } else {
-        // Full 3-Gear Biomechanical Walk / Jog / Sprint + Crouch + Turn Banking
-        const spdScaleE = Math.max(0.4, Math.min(1.22, speedSmooth > 0.05 ? speedSmooth : sprintBlend > 0.45 ? 1.05 : 0.72));
+        // Calibrated natural athletic Walk / Jog / Sprint stride (anatomical knee limits — never hyper-folded backwards!)
+        const spdScaleE = Math.max(0.45, Math.min(1.15, speedSmooth > 0.05 ? speedSmooth : sprintBlend > 0.45 ? 1.0 : 0.72));
         const walkingBackE = forwardSmooth < -0.25;
         const swingDirE = walkingBackE ? -1 : 1;
-        const strideAmpE = (0.52 + sprintBlend * 0.4) * (0.6 + spdScaleE * 0.4) * (1 - crouchBlend * 0.34);
+        const strideAmpE = (0.40 + sprintBlend * 0.24) * (0.65 + spdScaleE * 0.35) * (1 - crouchBlend * 0.32);
 
-        const idleLTh = 0.06 + crouchBlend * 0.58 + sqWaveE * 0.42;
-        const idleRTh = -0.05 + crouchBlend * 0.54 + sqWaveE * 0.42;
-        const idleLSh = -0.10 - crouchBlend * 0.92 - sqWaveE * 0.68;
-        const idleRSh = -0.08 - crouchBlend * 0.88 - sqWaveE * 0.68;
+        const idleLTh = 0.04 + crouchBlend * 0.52 + sqWaveE * 0.36;
+        const idleRTh = -0.04 + crouchBlend * 0.48 + sqWaveE * 0.36;
+        const idleLSh = -0.08 - crouchBlend * 0.84 - sqWaveE * 0.56;
+        const idleRSh = -0.06 - crouchBlend * 0.80 - sqWaveE * 0.56;
 
-        const walkLTh = (sCycleE >= 0 ? sCycleE * strideAmpE * 1.12 : sCycleE * strideAmpE * 0.88) + crouchBlend * 0.48 + sqWaveE * 0.32;
-        const walkRTh = (-sCycleE >= 0 ? -sCycleE * strideAmpE * 1.12 : -sCycleE * strideAmpE * 0.88) + crouchBlend * 0.48 + sqWaveE * 0.32;
+        const walkLTh = (sCycleE >= 0 ? sCycleE * strideAmpE * 1.08 : sCycleE * strideAmpE * 0.82) + crouchBlend * 0.44 + sqWaveE * 0.28;
+        const walkRTh = (-sCycleE >= 0 ? -sCycleE * strideAmpE * 1.08 : -sCycleE * strideAmpE * 0.82) + crouchBlend * 0.44 + sqWaveE * 0.28;
         const lSwingE = Math.max(0, cCycleE * swingDirE);
         const rSwingE = Math.max(0, -cCycleE * swingDirE);
         const lToeE = Math.max(0, -sCycleE * swingDirE);
         const rToeE = Math.max(0, sCycleE * swingDirE);
-        const kneePeakE = (0.76 + sprintBlend * 0.52) * (0.64 + spdScaleE * 0.36);
-        const walkLSh = -Math.min(1.38, 0.08 + lSwingE * kneePeakE + lToeE * (0.24 + sprintBlend * 0.2)) - crouchBlend * 0.78 - sqWaveE * 0.54;
-        const walkRSh = -Math.min(1.38, 0.08 + rSwingE * kneePeakE + rToeE * (0.24 + sprintBlend * 0.2)) - crouchBlend * 0.78 - sqWaveE * 0.54;
+        const kneePeakE = (0.52 + sprintBlend * 0.30) * (0.68 + spdScaleE * 0.32);
+        const walkLSh = -Math.min(0.86, 0.08 + lSwingE * kneePeakE + lToeE * (0.14 + sprintBlend * 0.12)) - crouchBlend * 0.68 - sqWaveE * 0.42;
+        const walkRSh = -Math.min(0.86, 0.08 + rSwingE * kneePeakE + rToeE * (0.14 + sprintBlend * 0.12)) - crouchBlend * 0.68 - sqWaveE * 0.42;
 
         eLThighX = THREE.MathUtils.lerp(idleLTh, walkLTh, moveBlend);
         eRThighX = THREE.MathUtils.lerp(idleRTh, walkRTh, moveBlend);
         eLShinX = Math.min(-0.04, THREE.MathUtils.lerp(idleLSh, walkLSh, moveBlend));
         eRShinX = Math.min(-0.04, THREE.MathUtils.lerp(idleRSh, walkRSh, moveBlend));
-        eLFootX = THREE.MathUtils.clamp(-(eLThighX + eLShinX) * 0.55, -0.35, 0.42);
-        eRFootX = THREE.MathUtils.clamp(-(eRThighX + eRShinX) * 0.55, -0.35, 0.42);
+        eLFootX = THREE.MathUtils.clamp(-(eLThighX + eLShinX) * 0.42, -0.22, 0.24);
+        eRFootX = THREE.MathUtils.clamp(-(eRThighX + eRShinX) * 0.42, -0.22, 0.24);
 
-        const turnBankE = THREE.MathUtils.clamp(-turnSmooth * 0.055, -0.16, 0.16);
-        const forwardLeanE = walkingBackE ? 0.07 * moveBlend : (-0.08 - sprintBlend * 0.16) * moveBlend;
-        eSpineX = forwardLeanE + breathExt * 0.012 * (1 - moveBlend * 0.5) - crouchBlend * 0.15 - sqWaveE * 0.14 + recoilKick * 0.055;
-        eSpineY = moveBlend * (sCycleE * (0.08 + sprintBlend * 0.07) + strafeSmooth * 0.16) + (state.ads || state.firing ? -0.14 : 0);
-        eSpineZ = moveBlend * (-strafeSmooth * 0.055 + turnBankE) + (1 - moveBlend) * weightExt * 0.02;
-        eHeadX = -forwardLeanE * 0.7 + crouchBlend * 0.11;
-        eHeadY = THREE.MathUtils.clamp(-turnSmooth * 0.08, -0.32, 0.32) + (state.ads || state.firing ? 0.12 : state.inLobby ? Math.sin(tExt * 0.62) * 0.09 : 0);
-        eHeadZ = -eSpineZ * 0.5;
+        const turnBankE = THREE.MathUtils.clamp(-turnSmooth * 0.048, -0.14, 0.14);
+        const forwardLeanE = walkingBackE ? 0.06 * moveBlend : (-0.06 - sprintBlend * 0.13) * moveBlend;
+        eSpineX = forwardLeanE + breathExt * 0.012 * (1 - moveBlend * 0.5) - crouchBlend * 0.14 - sqWaveE * 0.12 + recoilKick * 0.05;
+        eSpineY = moveBlend * (sCycleE * (0.06 + sprintBlend * 0.05) + strafeSmooth * 0.14) + (state.ads || state.firing ? -0.12 : 0);
+        eSpineZ = moveBlend * (-strafeSmooth * 0.048 + turnBankE) + (1 - moveBlend) * weightExt * 0.018;
+        eHeadX = -forwardLeanE * 0.7 + crouchBlend * 0.10;
+        eHeadY = THREE.MathUtils.clamp(-turnSmooth * 0.08, -0.30, 0.30) + (state.ads || state.firing ? 0.10 : state.inLobby ? Math.sin(tExt * 0.62) * 0.09 : 0);
+        eHeadZ = -eSpineZ * 0.45;
 
         // Dynamic root motion fallback for static (0-bone) mod meshes so even unrigged mods feel responsive & alive!
         if (!hasSkeletonLimbs) {
           rootPitchE = forwardLeanE * 0.85 - crouchBlend * 0.09 + recoilKick * 0.06;
-          rootRollE = moveBlend * (sCycleE * (0.045 + sprintBlend * 0.035) - strafeSmooth * 0.08) + turnBankE * 0.8;
+          rootRollE = moveBlend * (sCycleE * (0.04 + sprintBlend * 0.03) - strafeSmooth * 0.07) + turnBankE * 0.75;
         }
       }
 
@@ -2773,18 +2964,33 @@ export function attachGlbHeroController(
         applyHostSpaceBoneDelta(hostGroup, headBone, curHeadX, curHeadY, curHeadZ, 1);
       }
 
+      // Measure actual shoulder height/side in hostGroup metric space once for natural arm/weapon proportions
+      hostGroup.updateMatrixWorld(true);
+      _extInvHost.copy(hostGroup.matrixWorld).invert();
+      let shoulderSide = 1;
+      let measuredShoulderY = 1.40 - crouchDrop;
+      if (rightUpperArmBone) {
+        rightUpperArmBone.getWorldPosition(_extShPos).applyMatrix4(_extInvHost);
+        if (Math.abs(_extShPos.x) > 0.03) {
+          shoulderSide = _extShPos.x >= 0 ? 1 : -1;
+        }
+        if (_extShPos.y > 0.72 && _extShPos.y < 1.75) {
+          measuredShoulderY = _extShPos.y;
+        }
+      }
+
       if (state.parachuting) {
         const steerX = state.parachuteSteerX ?? 0;
         const pullL = Math.max(0, -steerX) * 0.16;
         const pullR = Math.max(0, steerX) * 0.16;
         if (rightUpperArmBone && rightForearmBone && rightHand) {
-          _extTargetHost.set(0.34, 2.01 - pullR, 0.04);
-          _extPoleHost.set(0.65, 1.55, -0.35);
+          _extTargetHost.set(0.32 * shoulderSide, measuredShoulderY + 0.54 - pullR, 0.04);
+          _extPoleHost.set(0.62 * shoulderSide, 1.50, -0.35);
           solveExternalArmWorldIK(hostGroup, rightUpperArmBone, rightForearmBone, rightHand, _extTargetHost, _extPoleHost, 0.95);
         }
         if (leftUpperArmBone && leftForearmBone && leftHand) {
-          _extTargetHost.set(-0.34, 2.01 - pullL, 0.04);
-          _extPoleHost.set(-0.65, 1.55, -0.35);
+          _extTargetHost.set(-0.32 * shoulderSide, measuredShoulderY + 0.54 - pullL, 0.04);
+          _extPoleHost.set(-0.62 * shoulderSide, 1.50, -0.35);
           solveExternalArmWorldIK(hostGroup, leftUpperArmBone, leftForearmBone, leftHand, _extTargetHost, _extPoleHost, 0.95);
         }
         return;
@@ -2794,13 +3000,13 @@ export function attachGlbHeroController(
         const fast = Boolean(state.divingFast);
         const flutter = Math.sin(walkCycleTime * (fast ? 3.2 : 1.9)) * 0.06;
         if (rightUpperArmBone && rightForearmBone && rightHand) {
-          _extTargetHost.set(fast ? 0.34 : 0.78, fast ? 0.86 : 1.46 + flutter, fast ? 0.16 : 0.08);
-          _extPoleHost.set(0.8, 1.1, 0.45);
+          _extTargetHost.set((fast ? 0.34 : 0.72) * shoulderSide, fast ? 0.88 : measuredShoulderY + 0.04 + flutter, fast ? 0.16 : 0.08);
+          _extPoleHost.set(0.75 * shoulderSide, 1.1, 0.45);
           solveExternalArmWorldIK(hostGroup, rightUpperArmBone, rightForearmBone, rightHand, _extTargetHost, _extPoleHost, 0.92);
         }
         if (leftUpperArmBone && leftForearmBone && leftHand) {
-          _extTargetHost.set(fast ? -0.34 : -0.78, fast ? 0.86 : 1.46 - flutter, fast ? 0.16 : 0.08);
-          _extPoleHost.set(-0.8, 1.1, 0.45);
+          _extTargetHost.set((fast ? -0.34 : -0.72) * shoulderSide, fast ? 0.88 : measuredShoulderY + 0.04 - flutter, fast ? 0.16 : 0.08);
+          _extPoleHost.set(-0.75 * shoulderSide, 1.1, 0.45);
           solveExternalArmWorldIK(hostGroup, leftUpperArmBone, leftForearmBone, leftHand, _extTargetHost, _extPoleHost, 0.92);
         }
         return;
@@ -2809,31 +3015,46 @@ export function attachGlbHeroController(
       if (lootHoldTimer > 0.05) {
         const lp = Math.sin(Math.min(1, lootHoldTimer / 0.56) * Math.PI);
         if (rightUpperArmBone && rightForearmBone && rightHand) {
-          _extTargetHost.set(0.14, 1.05 - lp * 0.46, -0.38 - lp * 0.14);
-          _extPoleHost.set(0.65, -0.3, 0.35);
+          _extTargetHost.set(0.14 * shoulderSide, measuredShoulderY - 0.35 - lp * 0.42, -0.36 - lp * 0.14);
+          _extPoleHost.set(0.60 * shoulderSide, -0.35, 0.40);
           solveExternalArmWorldIK(hostGroup, rightUpperArmBone, rightForearmBone, rightHand, _extTargetHost, _extPoleHost, 0.94);
         }
         if (leftUpperArmBone && leftForearmBone && leftHand) {
-          _extTargetHost.set(-0.22, 0.96 - lp * 0.18, -0.22);
-          _extPoleHost.set(-0.65, -0.45, 0.35);
+          _extTargetHost.set(-0.20 * shoulderSide, measuredShoulderY - 0.44 - lp * 0.16, -0.20);
+          _extPoleHost.set(-0.60 * shoulderSide, -0.45, 0.40);
           solveExternalArmWorldIK(hostGroup, leftUpperArmBone, leftForearmBone, leftHand, _extTargetHost, _extPoleHost, 0.85);
         }
         return;
       }
 
-      // Unarmed natural athletic arm swing (breaks T-pose/A-pose cleanly when not holding a weapon!)
+      // Unarmed arms: when embedded Idle/Walk/Run clip is active, let the real mocap arm animation play untouched!
+      // Otherwise drive natural athletic arms (relaxed by hips in idle, bent ~80° pumping front-to-back in sprint — NEVER airplane sideways!).
       if (!showWeapon) {
-        const armSwing = sCycleE * (0.24 + sprintBlend * 0.18) * moveBlend;
-        const armLift = (0.04 + sprintBlend * 0.14) * moveBlend;
+        if (!driveArmsProcedurally) {
+          return;
+        }
+        const armSwing = sCycleE * (0.20 + sprintBlend * 0.14) * moveBlend;
+        const idleHandY = measuredShoulderY - 0.54;
+        const runHandY = measuredShoulderY - 0.34 + sprintBlend * 0.04;
+        const baseHandY = THREE.MathUtils.lerp(idleHandY, runHandY, moveBlend);
+        const baseHandZ = THREE.MathUtils.lerp(-0.03, -0.18, moveBlend);
         if (rightUpperArmBone && rightForearmBone && rightHand) {
-          _extTargetHost.set(0.32, 0.92 + armLift + Math.max(0, armSwing) * 0.25 - crouchDrop, -0.06 - armSwing);
-          _extPoleHost.set(0.6, -0.65, 0.55);
-          solveExternalArmWorldIK(hostGroup, rightUpperArmBone, rightForearmBone, rightHand, _extTargetHost, _extPoleHost, 0.88);
+          _extTargetHost.set(
+            0.21 * shoulderSide,
+            baseHandY + Math.max(0, -armSwing) * 0.18,
+            baseHandZ + armSwing,
+          );
+          _extPoleHost.set(0.24 * shoulderSide, -0.52, 0.84);
+          solveExternalArmWorldIK(hostGroup, rightUpperArmBone, rightForearmBone, rightHand, _extTargetHost, _extPoleHost, 0.90);
         }
         if (leftUpperArmBone && leftForearmBone && leftHand) {
-          _extTargetHost.set(-0.32, 0.92 + armLift + Math.max(0, -armSwing) * 0.25 - crouchDrop, -0.06 + armSwing);
-          _extPoleHost.set(-0.6, -0.65, 0.55);
-          solveExternalArmWorldIK(hostGroup, leftUpperArmBone, leftForearmBone, leftHand, _extTargetHost, _extPoleHost, 0.88);
+          _extTargetHost.set(
+            -0.21 * shoulderSide,
+            baseHandY + Math.max(0, armSwing) * 0.18,
+            baseHandZ - armSwing,
+          );
+          _extPoleHost.set(-0.24 * shoulderSide, -0.52, 0.84);
+          solveExternalArmWorldIK(hostGroup, leftUpperArmBone, leftForearmBone, leftHand, _extTargetHost, _extPoleHost, 0.90);
         }
         return;
       }
@@ -2841,63 +3062,63 @@ export function attachGlbHeroController(
       // =========================================================================
       // GUARANTEED TWO-HANDED WEAPON GRIP ("TOCA NAS ARMAS") FOR ALL MOD SKINS
       // Compute clean 1:1 metric weapon pose in hostGroup space (forward = -Z),
-      // solve right hand -> pistol grip, lock gunSocket dead-center into the hand,
-      // then solve left hand -> rifle handguard (or tactile magazine swap on reload!).
+      // solve right wrist -> pistol grip (_extGripLocal), lock gunSocket dead-center,
+      // solve left wrist -> forward handguard (_extGuardLocal — zero mag clipping!),
+      // then orient BOTH wrists & curl ALL finger bones tightly around the weapon!
       // =========================================================================
       const isReloading = Boolean(state.reloading);
       const rProg = THREE.MathUtils.clamp(state.reloadProgress ?? 0, 0, 1);
       const reloadTilt = isReloading ? Math.sin(rProg * Math.PI) : 0;
 
-      let wRx = -0.10 + breathExt * 0.012;
-      let wRy = 0.28;
+      let wRx = -0.08 + breathExt * 0.010;
+      let wRy = 0.32;
       let wRz = -0.04;
-      let anchorX = 0.18;
-      let anchorY = 1.12 - crouchDrop + moveBounce;
+      let anchorX = 0.16;
+      let anchorY = measuredShoulderY - 0.25 + moveBounce;
       let anchorZ = -0.34;
 
       if (state.inLobby && !state.air) {
         const cyc = tExt % 10.4;
         const aimPhase = cyc > 3.5 && cyc < 6.5 ? Math.sin(((cyc - 3.5) / 3.0) * Math.PI) : 0;
         const inspectPhase = cyc > 6.8 && cyc < 9.4 ? Math.sin(((cyc - 6.8) / 2.6) * Math.PI) : 0;
-        wRx = THREE.MathUtils.lerp(-0.10, 0.02, aimPhase) + inspectPhase * 0.08 + breathExt * 0.012;
-        wRy = THREE.MathUtils.lerp(0.42, 0.16, aimPhase) + inspectPhase * 0.24;
-        wRz = THREE.MathUtils.lerp(-0.05, 0.02, aimPhase) + inspectPhase * 0.22;
-        anchorX = THREE.MathUtils.lerp(0.18, 0.14, aimPhase);
-        anchorY = THREE.MathUtils.lerp(1.10, 1.24, aimPhase) + breathExt * 0.008;
-        anchorZ = THREE.MathUtils.lerp(-0.34, -0.38, aimPhase);
+        wRx = THREE.MathUtils.lerp(-0.07, 0.01, aimPhase) + inspectPhase * 0.06 + breathExt * 0.010;
+        wRy = THREE.MathUtils.lerp(0.54, 0.18, aimPhase) + inspectPhase * 0.20;
+        wRz = THREE.MathUtils.lerp(-0.04, 0.02, aimPhase) + inspectPhase * 0.18;
+        anchorX = THREE.MathUtils.lerp(0.15, 0.13, aimPhase);
+        anchorY = measuredShoulderY - THREE.MathUtils.lerp(0.25, 0.15, aimPhase) + breathExt * 0.007;
+        anchorZ = THREE.MathUtils.lerp(-0.34, -0.37, aimPhase);
       } else if (isReloading) {
-        // Tactical canted weapon pose while swapping magazines
-        wRx = 0.22 * reloadTilt - 0.06;
-        wRy = 0.58 * reloadTilt + 0.18;
-        wRz = 0.34 * reloadTilt;
-        anchorX = 0.16;
-        anchorY = 1.15 - crouchDrop + moveBounce + reloadTilt * 0.04;
+        wRx = 0.20 * reloadTilt - 0.05;
+        wRy = 0.56 * reloadTilt + 0.20;
+        wRz = 0.30 * reloadTilt;
+        anchorX = 0.15;
+        anchorY = measuredShoulderY - 0.22 + moveBounce + reloadTilt * 0.04;
         anchorZ = -0.33;
       } else if (state.ads || state.firing) {
-        const kickZ = recoilKick * 0.038;
-        const kickPitch = recoilKick * 0.095;
-        wRx = 0.02 + kickPitch;
+        const kickZ = recoilKick * 0.036;
+        const kickPitch = recoilKick * 0.088;
+        wRx = 0.015 + kickPitch;
         wRy = 0.08;
         wRz = 0;
-        anchorX = 0.14;
-        anchorY = 1.26 - crouchDrop + moveBounce;
-        anchorZ = -0.38 + kickZ;
+        anchorX = 0.13;
+        anchorY = measuredShoulderY - 0.14 + moveBounce;
+        anchorZ = -0.37 + kickZ;
       } else if (state.moving && state.sprint) {
         const s = sCycleE;
-        wRx = -0.16 + s * 0.05;
-        wRy = 0.62 + s * 0.08;
-        wRz = -0.06;
-        anchorX = 0.11 + s * 0.02;
-        anchorY = 1.06 - crouchDrop + moveBounce;
-        anchorZ = -0.35;
+        wRx = -0.14 + s * 0.04;
+        wRy = 0.60 + s * 0.06;
+        wRz = -0.05;
+        anchorX = 0.12 + s * 0.018;
+        anchorY = measuredShoulderY - 0.28 + moveBounce;
+        anchorZ = -0.34;
       } else if (state.moving) {
         const s = sCycleE;
-        wRx = -0.08 + s * 0.025;
-        wRy = 0.26 + s * 0.04;
+        wRx = -0.07 + s * 0.022;
+        wRy = 0.28 + s * 0.035;
         wRz = -0.03;
-        anchorX = 0.18 + s * 0.01;
-        anchorY = 1.13 - crouchDrop + moveBounce;
-        anchorZ = -0.35;
+        anchorX = 0.16 + s * 0.01;
+        anchorY = measuredShoulderY - 0.24 + moveBounce;
+        anchorZ = -0.34;
       }
 
       const dampExt = state.firing || state.ads ? 24 : 14;
@@ -2907,26 +3128,13 @@ export function attachGlbHeroController(
 
       _extGunEuler.set(curRx, curRy, curRz, 'YXZ');
       _extGunTargetQ.setFromEuler(_extGunEuler);
-      const gunScale = 0.84;
+      const gunScale = 0.78;
+      anchorY = THREE.MathUtils.clamp(anchorY, 0.74, 1.48);
+      anchorX = shoulderSide * Math.abs(anchorX);
 
-      // Measure actual shoulder height/side in hostGroup metric space to keep the weapon locked cleanly to this mod's body proportions
-      hostGroup.updateMatrixWorld(true);
-      _extInvHost.copy(hostGroup.matrixWorld).invert();
-      let shoulderSide = 1;
-      if (rightUpperArmBone) {
-        rightUpperArmBone.getWorldPosition(_extShPos).applyMatrix4(_extInvHost);
-        if (Math.abs(_extShPos.x) > 0.03) {
-          shoulderSide = _extShPos.x >= 0 ? 1 : -1;
-        }
-        if (_extShPos.y > 0.72 && _extShPos.y < 1.75) {
-          anchorY = THREE.MathUtils.clamp(_extShPos.y - (state.ads || state.firing ? 0.15 : 0.26), 0.76, 1.48);
-          anchorX = shoulderSide * Math.abs(anchorX);
-        }
-      }
-
-      // Step 1: Bring Right Hand onto the weapon pistol grip target using axis-agnostic 2-bone World IK
+      // Step 1: Bring Right Wrist onto the weapon pistol grip target using axis-agnostic 2-bone World IK
       _extTargetHost.set(anchorX, anchorY, anchorZ);
-      _extPoleHost.set(0.76 * shoulderSide, -0.65, 0.38);
+      _extPoleHost.set(0.62 * shoulderSide, -0.68, 0.44);
 
       const solvedRightArm = solveExternalArmWorldIK(
         hostGroup,
@@ -2938,7 +3146,7 @@ export function attachGlbHeroController(
         0.98,
       );
 
-      // Step 2: Read live Right Hand position in 1:1 metric hostGroup space and snap the weapon pistol grip DEAD-CENTER into the hand!
+      // Step 2: Read live Right Wrist position in 1:1 metric hostGroup space and snap the weapon pistol grip DEAD-CENTER into the hand!
       let hasTrackedHand = false;
       const handAnchorBone = rightHand ?? rightForearmBone;
       if (handAnchorBone) {
@@ -2963,18 +3171,22 @@ export function attachGlbHeroController(
         _extHandInHost.copy(_extTargetHost);
       }
 
-      // Position gunSocket so gun's pistol grip (_ikGripLocal) sits directly inside the mod's right hand!
-      _extGripOffset.copy(_ikGripLocal).multiplyScalar(gunScale).applyQuaternion(_extGunTargetQ);
+      // Position gunSocket so gun's pistol grip (_extGripLocal) locks cleanly into the mod's right palm (zero magazine clipping!)
+      _extGripOffset.copy(_extGripLocal).multiplyScalar(gunScale).applyQuaternion(_extGunTargetQ);
       gunSocket.quaternion.copy(_extGunTargetQ);
       gunSocket.scale.setScalar(gunScale);
       gunSocket.position.copy(_extHandInHost).sub(_extGripOffset);
       gunSocket.updateMatrix();
 
-      // Step 3: Bring Left Hand directly onto the rifle barrel handguard (OR animate magazine grab -> magwell slap during reload!)
+      // Orient Right Wrist toward trigger guard / receiver & curl right fingers tightly around pistol grip
+      _extTargetHost.set(0, -0.055, 0.06).applyMatrix4(gunSocket.matrix);
+      applyExternalHandGripPose(hostGroup, rightHand, rightFingerBones, _extTargetHost, 0.95, shoulderSide);
+
+      // Step 3: Bring Left Wrist cleanly onto the forward rifle handguard/foregrip (completely clear of magazine!)
       if (leftUpperArmBone && leftForearmBone && leftHand) {
         if (isReloading) {
-          // 0..0.38 drop left hand to hip ammo pouch, 0.38..0.78 bring fresh magazine to receiver, 0.78..1.0 return to handguard
-          const guardPos = _extTargetHost.copy(_ikGuardLocal).applyMatrix4(gunSocket.matrix);
+          const guardPos = _extTargetHost.copy(_extGuardLocal).applyMatrix4(gunSocket.matrix);
+          let leftCurl = 0.92;
           if (rProg < 0.42) {
             const p = rProg / 0.42;
             const pouchX = -0.22 * shoulderSide;
@@ -2985,22 +3197,25 @@ export function attachGlbHeroController(
               THREE.MathUtils.lerp(guardPos.y, pouchY, p),
               THREE.MathUtils.lerp(guardPos.z, pouchZ, p),
             );
+            leftCurl = THREE.MathUtils.lerp(0.92, 0.45, p);
           } else if (rProg < 0.8) {
             const p = (rProg - 0.42) / 0.38;
             const magWellX = gunSocket.position.x;
-            const magWellY = gunSocket.position.y - 0.08;
-            const magWellZ = gunSocket.position.z - 0.06;
+            const magWellY = gunSocket.position.y - 0.12;
+            const magWellZ = gunSocket.position.z - 0.05;
             guardPos.set(
               THREE.MathUtils.lerp(-0.22 * shoulderSide, magWellX, p),
               THREE.MathUtils.lerp(Math.max(0.72, anchorY - 0.34), magWellY, p),
               THREE.MathUtils.lerp(-0.06, magWellZ, p),
             );
+            leftCurl = 0.85;
           }
-          _extPoleHost.set(-0.75 * shoulderSide, -0.65, 0.38);
+          _extPoleHost.set(-0.62 * shoulderSide, -0.68, 0.44);
           solveExternalArmWorldIK(hostGroup, leftUpperArmBone, leftForearmBone, leftHand, guardPos, _extPoleHost, 0.95);
+          applyExternalHandGripPose(hostGroup, leftHand, leftFingerBones, guardPos, leftCurl, -shoulderSide);
         } else if (solvedRightArm || hasTrackedHand) {
-          _extTargetHost.copy(_ikGuardLocal).applyMatrix4(gunSocket.matrix);
-          _extPoleHost.set(-0.75 * shoulderSide, -0.65, 0.38);
+          _extTargetHost.copy(_extGuardLocal).applyMatrix4(gunSocket.matrix);
+          _extPoleHost.set(-0.62 * shoulderSide, -0.68, 0.44);
           solveExternalArmWorldIK(
             hostGroup,
             leftUpperArmBone,
@@ -3008,8 +3223,11 @@ export function attachGlbHeroController(
             leftHand,
             _extTargetHost,
             _extPoleHost,
-            0.94,
+            0.96,
           );
+          // Orient Left Wrist along the forward barrel/handguard & curl left fingers tightly around the foregrip!
+          _extTargetHost.set(0, -0.015, -0.44).applyMatrix4(gunSocket.matrix);
+          applyExternalHandGripPose(hostGroup, leftHand, leftFingerBones, _extTargetHost, 0.92, -shoulderSide);
         }
       }
       return;

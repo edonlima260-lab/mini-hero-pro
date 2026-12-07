@@ -511,13 +511,13 @@ export interface EngineCallbacks {
 }
 
 const SKY_STOPS: [number, number, number, number, number, number, number][] = [
-  [0, 0x091326, 0x13223d, 0x223454, 0.12, 0.22, 0x121d33],
-  [6, 0x4b628c, 0xdfa27a, 0xf2d9b4, 0.58, 0.56, 0xdec09e],
-  [12, 0x4573ab, 0x8cb2d4, 0xdce4ec, 1.0, 0.92, 0xcad6e2],
-  [17, 0x466b9b, 0xaabed2, 0xe8dbc4, 0.88, 0.82, 0xd8cfc0],
-  [19, 0x2e3f72, 0xd87448, 0xf2b57e, 0.46, 0.5, 0xd69666],
-  [21, 0x0e1836, 0x212c4d, 0x3b3e5e, 0.2, 0.3, 0x18233d],
-  [24, 0x091326, 0x13223d, 0x223454, 0.12, 0.22, 0x121d33],
+  [0, 0x060f1f, 0x0f213d, 0x1e385c, 0.16, 0.28, 0x10223e],
+  [6, 0x3b588c, 0xe89b6a, 0xf8d9ad, 0.64, 0.60, 0xe2bc92],
+  [12, 0x2d66b0, 0x7ab4e6, 0xd8ecfa, 1.0, 0.96, 0xc6dff2],
+  [17, 0x355f99, 0xa2bed8, 0xf2dec0, 0.90, 0.86, 0xd9d2c4],
+  [19, 0x23386b, 0xe07140, 0xf7b97c, 0.50, 0.54, 0xd99662],
+  [21, 0x0a1632, 0x16294b, 0x263f68, 0.24, 0.34, 0x142645],
+  [24, 0x060f1f, 0x0f213d, 0x1e385c, 0.16, 0.28, 0x10223e],
 ];
 
 interface WeatherProfile {
@@ -1135,7 +1135,7 @@ export class GameEngine {
 
     const isMobileInit = this.isCoarse || this.isAndroid || this.isIos;
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl && !isMobileInit,
+      antialias: !this.isSoftwareGl,
       powerPreference: 'high-performance',
       precision: 'highp',
       alpha: false,
@@ -1149,8 +1149,9 @@ export class GameEngine {
     this.floatCaps = initWebGLFloatTextureSupport(this.renderer, isMobileInit);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && !isMobileInit && this.loadout.sh && this.loadout.q >= 1;
+    this.renderer.toneMappingExposure = 1.10;
+    const initShadows = !this.isSoftwareGl && this.loadout.sh && (isMobileInit ? this.loadout.q >= 2 : this.loadout.q >= 1);
+    this.renderer.shadowMap.enabled = initShadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
@@ -1161,7 +1162,7 @@ export class GameEngine {
     try {
       this.unityPbrEnv = buildUnityHdrpReflectionEnv(this.renderer, this.floatCaps);
       this.scene.environment = this.unityPbrEnv;
-      this.scene.environmentIntensity = 1.05;
+      this.scene.environmentIntensity = 1.24;
     } catch (envErr) {
       console.warn('[MiniHeroPro] PMREM env fallback:', envErr);
       this.unityPbrEnv = null;
@@ -1171,22 +1172,22 @@ export class GameEngine {
     this.scene.add(this.camera);
 
     // UE5 Photorealistic Hemisphere Sky + Warm Earth Bounce Light
-    this.hemiLight = new THREE.HemisphereLight(0xd4ebff, 0x625742, 0.78);
+    this.hemiLight = new THREE.HemisphereLight(0xd4ecff, 0x5b5845, 0.86);
     this.scene.add(this.hemiLight);
 
     // UE5 Warm Golden Directional Sunlight with High-Res PCFSoftShadowMap
-    this.sunLight = new THREE.DirectionalLight(0xffe9c7, 1.38);
-    this.sunLight.castShadow = !this.isSoftwareGl && !isMobileInit && this.loadout.sh && this.loadout.q >= 1;
-    const initShadowSize = isMobileInit ? 512 : this.loadout.q >= 2 ? 2048 : 1024;
+    this.sunLight = new THREE.DirectionalLight(0xfff0d2, 1.56);
+    this.sunLight.castShadow = initShadows;
+    const initShadowSize = isMobileInit ? (this.loadout.q >= 3 ? 2048 : 1024) : this.loadout.q >= 2 ? 2048 : 1024;
     this.sunLight.shadow.mapSize.set(initShadowSize, initShadowSize);
     Object.assign(this.sunLight.shadow.camera, { left: -62, right: 62, top: 62, bottom: -62, near: 8, far: 280 });
-    this.sunLight.shadow.bias = -0.00032;
-    this.sunLight.shadow.normalBias = 0.022;
-    this.sunLight.shadow.radius = 2.8;
+    this.sunLight.shadow.bias = -0.00028;
+    this.sunLight.shadow.normalBias = 0.020;
+    this.sunLight.shadow.radius = 3.0;
     this.scene.add(this.sunLight, this.sunLight.target);
 
     // UE5 Cool Sky-Rim Backlight for crisp hero & architectural silhouette separation
-    this.rimLight = new THREE.DirectionalLight(0x9ed4ff, 0.38);
+    this.rimLight = new THREE.DirectionalLight(0x96d4ff, 0.52);
     this.rimLight.position.set(-48, 28, -54);
     this.rimLight.castShadow = false;
     this.scene.add(this.rimLight);
@@ -1290,8 +1291,9 @@ export class GameEngine {
       bindInputs: false,
     });
 
-    // Desktop-only Post-Processing Pipeline (skip allocating full-screen FBOs & Bloom mip chains on Android/iOS!)
-    if (!this.isSoftwareGl && !isMobileInit) {
+    // UE5 Cinematic Post-Processing Pipeline (Bloom + FXAA + RCAS Sharpening + Cavity Micro-AO + AgX Grading + Sun Shafts)
+    // Enabled across BOTH Desktop and Mobile High/Ultra GPUs (SSAO stays desktop-only to preserve silky mobile FPS!)
+    if (!this.isSoftwareGl) {
       try {
         const initW = Math.max(1, container.clientWidth || window.innerWidth || 1280);
         const initH = Math.max(1, container.clientHeight || window.innerHeight || 720);
@@ -1300,7 +1302,8 @@ export class GameEngine {
             ? THREE.HalfFloatType
             : THREE.UnsignedByteType;
         const canUseDepthTex =
-          this.floatCaps.isWebGL2 || Boolean(this.renderer.extensions.get('WEBGL_depth_texture'));
+          !isMobileInit &&
+          (this.floatCaps.isWebGL2 || Boolean(this.renderer.extensions.get('WEBGL_depth_texture')));
         const depthTex = canUseDepthTex
           ? new THREE.DepthTexture(initW, initH, THREE.UnsignedIntType)
           : null;
@@ -1315,7 +1318,7 @@ export class GameEngine {
           depthBuffer: true,
           stencilBuffer: false,
           depthTexture: depthTex ?? undefined,
-          samples: 0,
+          samples: !depthTex && this.floatCaps.isWebGL2 ? 4 : 0,
         });
         this.composer = new EffectComposer(this.renderer, rt);
         this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -1323,12 +1326,12 @@ export class GameEngine {
           this.ssaoPass = new DepthSSAOPass(this.camera, initW, initH);
           this.composer.addPass(this.ssaoPass);
         }
-        const bloomScale = 0.25;
+        const bloomScale = isMobileInit ? 0.35 : 0.5;
         this.bloomPass = new UnrealBloomPass(
           new THREE.Vector2(Math.max(1, Math.floor(initW * bloomScale)), Math.max(1, Math.floor(initH * bloomScale))),
-          0.26,
-          0.42,
-          0.94,
+          0.32,
+          0.46,
+          0.88,
         );
         this.composer.addPass(this.bloomPass);
         this.tacticalPostPass = new ShaderPass(TacticalPostShader);
@@ -1665,39 +1668,42 @@ export class GameEngine {
     if (this.isSoftwareGl) return 1;
     const isMobileGpu = this.isCoarse || this.isAndroid || this.isIos;
     const dpr = window.devicePixelRatio || 1;
-    // Lightweight winter lobby renders at crisp HD resolution while avoiding excess mobile GPU fill-rate
+    // Crisp native retina rendering in Lobby showcase on both mobile & desktop
     if (!this.inMatch && this.lobbyHangar?.isActive) {
-      return Math.min(dpr, isMobileGpu ? 1.5 : 1.75);
+      return Math.min(dpr, 2.0);
     }
     const is120 = (this.loadout.targetFps ?? 120) >= 120;
-    // Balanced crisp 8K resolution scaling (keeps mobile tile GPUs smooth while walking, DRS protects FPS smoothly)
+    // True HD/Retina UE5 resolution scaling (eliminates blurry sub-1.0 pixelation on mobile & desktop!)
     const caps = isMobileGpu
       ? is120
-        ? [0.50, 0.62, 0.74, 0.86]
-        : [0.54, 0.66, 0.78, 0.90]
+        ? [1.0, 1.22, 1.50, 1.85]
+        : [1.05, 1.28, 1.60, 1.98]
       : is120
-        ? [0.85, 1.05, 1.25, 1.50]
-        : [0.90, 1.10, 1.32, 1.62];
-    return Math.min(dpr, caps[this.loadout.q] ?? 1);
+        ? [1.05, 1.30, 1.58, 1.95]
+        : [1.10, 1.35, 1.68, 2.0];
+    return Math.min(dpr, caps[this.loadout.q] ?? 1.25);
   }
 
   private applyDynamicScale(): void {
-    const pr = Math.max(0.45, this.getPixelRatioBase() * this.drs);
+    const isMobileGpu = this.isCoarse || this.isAndroid || this.isIos;
+    const pr = Math.max(0.92, this.getPixelRatioBase() * this.drs);
     this.renderer.setPixelRatio(pr);
     const w = this.viewportW || this.container.clientWidth || window.innerWidth;
     const h = this.viewportH || this.container.clientHeight || window.innerHeight;
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
+    const qualityAllowsPost = isMobileGpu ? this.loadout.q >= 2 : this.loadout.q >= 1;
     const composerActive =
       !this.isSoftwareGl &&
       !this.lobbyHangar?.isActive &&
       Boolean(this.composer) &&
       (this.thermalBlend > 0.01 ||
         (this.perfAutoTier === 0 &&
+          qualityAllowsPost &&
           (Boolean(this.loadout.unityPostProcess ?? true) || Boolean(this.loadout.unityBloom ?? true))));
     if (composerActive && this.composer) {
       const dimsChanged = this.lastComposerW !== w || this.lastComposerH !== h;
-      const prChangedEnough = Math.abs(this.lastComposerPr - pr) > 0.18;
+      const prChangedEnough = Math.abs(this.lastComposerPr - pr) > 0.14;
       if (dimsChanged || (prChangedEnough && this.landingGraceTimer <= 0)) {
         this.lastComposerW = w;
         this.lastComposerH = h;
@@ -1705,7 +1711,7 @@ export class GameEngine {
         this.composer.setPixelRatio(pr);
         this.composer.setSize(w, h);
         if (this.bloomPass) {
-          const bloomScale = 0.25;
+          const bloomScale = isMobileGpu ? 0.35 : 0.5;
           this.bloomPass.resolution.set(Math.max(1, Math.floor(w * bloomScale)), Math.max(1, Math.floor(h * bloomScale)));
         }
       }
@@ -1724,73 +1730,77 @@ export class GameEngine {
     }
     const isMobileGpu = isCoarse || this.isAndroid || this.isIos;
     this.camera.far = isMobileGpu
-      ? [640, 860, 1140][this.loadout.vd]
-      : [950, 1450, 2000][this.loadout.vd];
-    this.renderer.setPixelRatio(this.getPixelRatioBase() * this.drs);
+      ? [780, 1080, 1450][this.loadout.vd]
+      : [1050, 1550, 2200][this.loadout.vd];
+    this.renderer.setPixelRatio(Math.max(0.92, this.getPixelRatioBase() * this.drs));
     this.handleResize();
-    // High-resolution PCFSoftShadowMap on desktop Medium/High/Ultra (mobile stays lightweight for locked FPS)
-    this.sunLight.castShadow = !this.isSoftwareGl && !isMobileGpu && this.loadout.sh && this.perfAutoTier < 2 && q >= 1;
+    // High-resolution PCFSoftShadowMap on Mobile High/Ultra (q >= 2) AND Desktop Medium/High/Ultra (q >= 1)
+    this.sunLight.castShadow =
+      !this.isSoftwareGl &&
+      this.loadout.sh &&
+      this.perfAutoTier < 2 &&
+      (isMobileGpu ? q >= 2 : q >= 1);
     this.renderer.shadowMap.enabled = this.sunLight.castShadow;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = !this.sunLight.castShadow;
-    this.sunLight.shadow.radius = q >= 3 ? 3.0 : 2.6;
+    this.sunLight.shadow.radius = q >= 3 ? 3.2 : 2.8;
     const wantReflections = this.loadout.unityReflections ?? true;
-    // Keep pre-baked PMREM HDRI reflections active on both mobile & desktop for photorealistic metals, glass & armor
+    // Keep rich pre-baked PMREM HDRI reflections active across mobile & desktop for photorealistic metals, glass & armor
     const useSceneEnv = wantReflections && this.perfAutoTier < 2;
     this.scene.environment = useSceneEnv ? this.unityPbrEnv : null;
     this.baseEnvIntensity = useSceneEnv
       ? q === 3
-        ? 1.24
+        ? 1.38
         : q === 2
-          ? 1.10
+          ? 1.22
           : q === 1
-            ? 0.96
-            : 0.86
+            ? 1.06
+            : 0.94
       : 0;
-    this.baseRimIntensity = wantReflections ? (q >= 3 ? 0.62 : q >= 2 ? 0.52 : 0.42) : 0.28;
+    this.baseRimIntensity = wantReflections ? (q >= 3 ? 0.72 : q >= 2 ? 0.58 : 0.46) : 0.32;
     // UE5 Cinematic ACESFilmic Tone Mapping across all tiers
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = q === 3 ? 1.12 : q === 2 ? 1.07 : 1.03;
-    const allowPost = !this.isSoftwareGl && !isCoarse && !this.isAndroid && !this.isIos && this.perfAutoTier === 0;
+    this.renderer.toneMappingExposure = q === 3 ? 1.14 : q === 2 ? 1.09 : 1.04;
+    const allowPost = !this.isSoftwareGl && this.perfAutoTier === 0 && (isMobileGpu ? q >= 2 : q >= 1);
     if (this.ssaoPass) {
       this.ssaoPass.enabled =
         allowPost &&
+        !isMobileGpu &&
         !is120 &&
         !this.lobbyHangar?.isActive &&
         q >= 3 &&
         Boolean(this.loadout.unityPostProcess ?? true);
       this.ssaoPass.sampleCount = 6;
-      this.ssaoPass.intensity = 0.72;
-      this.ssaoPass.radius = 1.52;
-      this.ssaoPass.maxDistance = 132;
+      this.ssaoPass.intensity = 0.78;
+      this.ssaoPass.radius = 1.56;
+      this.ssaoPass.maxDistance = 140;
     }
     if (this.bloomPass) {
       this.bloomPass.enabled =
         allowPost &&
         !this.lobbyHangar?.isActive &&
-        q >= 1 &&
         Boolean(this.loadout.unityBloom ?? true);
-      this.bloomPass.threshold = 0.94;
-      this.bloomPass.strength = q === 3 ? 0.30 : q === 2 ? 0.24 : 0.18;
-      this.bloomPass.radius = q === 3 ? 0.44 : 0.36;
+      this.bloomPass.threshold = 0.88;
+      this.bloomPass.strength = q === 3 ? 0.34 : q === 2 ? 0.26 : 0.18;
+      this.bloomPass.radius = q === 3 ? 0.48 : 0.38;
     }
     if (this.tacticalPostPass) {
       this.tacticalPostPass.enabled =
-        allowPost && q >= 1 && !this.lobbyHangar?.isActive && Boolean(this.loadout.unityPostProcess ?? true);
-      this.tacticalPostPass.uniforms.uSharpness.value = q === 3 ? 0.42 : q === 2 ? 0.34 : 0.24;
-      this.tacticalPostPass.uniforms.uSaturation.value = q === 3 ? 1.08 : q === 2 ? 1.05 : 1.02;
-      this.tacticalPostPass.uniforms.uHdrBoost.value = q === 3 ? 1.10 : q === 2 ? 1.04 : 0.98;
+        allowPost && !this.lobbyHangar?.isActive && Boolean(this.loadout.unityPostProcess ?? true);
+      this.tacticalPostPass.uniforms.uSharpness.value = q === 3 ? 0.48 : q === 2 ? 0.38 : 0.28;
+      this.tacticalPostPass.uniforms.uSaturation.value = q === 3 ? 1.10 : q === 2 ? 1.06 : 1.03;
+      this.tacticalPostPass.uniforms.uHdrBoost.value = q === 3 ? 1.14 : q === 2 ? 1.08 : 1.02;
     }
     if (this.sunLight.castShadow) {
       this.renderer.shadowMap.needsUpdate = true;
     }
-    const sBound = isCoarse ? [24, 32, 40][this.loadout.vd] : [48, 62, 76][this.loadout.vd];
+    const sBound = isMobileGpu ? [34, 46, 56][this.loadout.vd] : [48, 64, 78][this.loadout.vd];
     this.sunLight.shadow.camera.left = -sBound;
     this.sunLight.shadow.camera.right = sBound;
     this.sunLight.shadow.camera.top = sBound;
     this.sunLight.shadow.camera.bottom = -sBound;
     this.sunLight.shadow.camera.updateProjectionMatrix();
-    const ms = isCoarse ? 512 : q >= 2 ? 2048 : 1024;
+    const ms = isMobileGpu ? (q >= 3 ? 2048 : 1024) : q >= 2 ? 2048 : 1024;
     if (this.sunLight.shadow.mapSize.x !== ms) {
       this.sunLight.shadow.mapSize.set(ms, ms);
       if (this.sunLight.shadow.map) {
@@ -1799,7 +1809,7 @@ export class GameEngine {
       }
     }
     const maxAniso = this.floatCaps.maxAnisotropy;
-    const targetAniso = isMobileGpu ? (q >= 3 ? 4 : 2) : q >= 3 ? 16 : q === 2 ? 8 : 4;
+    const targetAniso = isMobileGpu ? (q >= 3 ? 8 : 4) : q >= 3 ? 16 : q === 2 ? 8 : 4;
     this.world.setTerrainAnisotropy(Math.min(targetAniso, maxAniso));
     this.updateSky(this.currentHour, true);
     this.forceWorldLod = true;
@@ -1952,29 +1962,33 @@ export class GameEngine {
       fog.color.copy(mixW(lerpedCol(6, _wxFog)));
       if (sunsetWarmth > 0.02) {
         fog.color.lerp(_c3.setHex(0xee9c68), sunsetWarmth * 0.68);
+      } else if (dayLum < 0.38) {
+        // Keep nocturnal atmospheric depth crisp deep-blue instead of muddy grey-brown
+        fog.color.lerp(_c3.setHex(0x132846), (0.38 - dayLum) * 1.15);
       }
     }
 
     const isMobileCam = this.isCoarse || this.isAndroid || this.isIos;
-    const baseCamFar = isMobileCam ? [680, 920, 1180][this.loadout.vd] : [950, 1500, 2100][this.loadout.vd];
+    const baseCamFar = isMobileCam ? [780, 1080, 1450][this.loadout.vd] : [1050, 1550, 2200][this.loadout.vd];
     let targetCamFar = baseCamFar;
     let targetCamNear = !this.inMatch ? 0.35 : this.effectiveMode() === 0 ? 0.22 : 0.42;
     if (this.inMatch && this.player?.air) {
-      const airFarCap = isMobileCam ? 1520 : 2200;
+      const airFarCap = isMobileCam ? 1750 : 2300;
       if (applyMatchFog) {
-        fog.density = isMobileCam ? 0.00085 : 0.00062;
+        // Ultra-clear airborne atmospheric scattering for crisp island & plane jump visibility
+        fog.density = isMobileCam ? 0.00046 : 0.00038;
       }
       targetCamFar = airFarCap;
-      targetCamNear = this.camera.position.y > 22 ? 2.4 : 0.75;
+      targetCamNear = this.camera.position.y > 22 ? 2.0 : 0.65;
     } else {
       if (applyMatchFog) {
         // Volumetric exponential depth density calibrated to weather visibility & view distance
         const denseBoost = fogNearBase < 25 ? 1.65 : 1.0;
-        const targetDensity = (1.38 * denseBoost) / Math.max(85, computedFogFar);
-        fog.density = Math.max(0.0011, Math.min(0.0185, targetDensity));
+        const targetDensity = (1.28 * denseBoost) / Math.max(95, computedFogFar);
+        fog.density = Math.max(0.00095, Math.min(0.0175, targetDensity));
       }
       if (this.inMatch) {
-        targetCamFar = Math.min(isMobileCam ? 1200 : 2200, Math.max(computedFogFar + 80, baseCamFar * camFarScale));
+        targetCamFar = Math.min(isMobileCam ? 1480 : 2250, Math.max(computedFogFar + 100, baseCamFar * camFarScale));
       }
     }
     if (Math.abs(this.camera.far - targetCamFar) > 4 || Math.abs(this.camera.near - targetCamNear) > 0.04) {
@@ -1993,17 +2007,17 @@ export class GameEngine {
     const effectiveH = sunsetWarmth > 0.02 ? THREE.MathUtils.lerp(h, 18.2, sunsetWarmth * 0.85) : h;
     const an = ((effectiveH - 6) / 12) * Math.PI;
     // UE5 Photorealistic Lighting: Warm golden directional sun + atmospheric sky/ground hemisphere bounce + cool rim
-    this.hemiLight.color.copy(k2).lerp(_c3.setHex(0xe8f3ff), maxGfxOn ? 0.42 : 0.30);
-    this.hemiLight.groundColor.setHex(snowCover > 0.2 ? 0x738699 : 0x5f5541).lerp(_c3.setHex(0x1a2436), Math.max(0, 1 - dayLum * 1.4));
-    this.hemiLight.intensity = (0.24 + 0.62 * dayLum) * hemiMult * (maxGfxOn ? 1.10 : 1.0);
-    this.sunLight.intensity = Math.max(0.22, Math.max(day, sunsetWarmth * 0.88) * (maxGfxOn ? 1.62 : 1.38) * sunMult);
-    const envScale = (0.28 + 0.82 * dayLum) * (0.52 + 0.48 * hemiMult) * (maxGfxOn ? 1.14 : 1.0);
+    this.hemiLight.color.copy(k2).lerp(_c3.setHex(0xe8f4ff), maxGfxOn ? 0.44 : 0.32);
+    this.hemiLight.groundColor.setHex(snowCover > 0.2 ? 0x738699 : 0x5c5844).lerp(_c3.setHex(0x162640), Math.max(0, 1 - dayLum * 1.4));
+    this.hemiLight.intensity = (0.30 + 0.64 * dayLum) * hemiMult * (maxGfxOn ? 1.12 : 1.02);
+    this.sunLight.intensity = Math.max(0.32, Math.max(day, sunsetWarmth * 0.90) * (maxGfxOn ? 1.74 : 1.48) * sunMult);
+    const envScale = (0.34 + 0.84 * dayLum) * (0.55 + 0.45 * hemiMult) * (maxGfxOn ? 1.16 : 1.02);
     this.scene.environmentIntensity = this.baseEnvIntensity * envScale;
-    this.rimLight.intensity = this.baseRimIntensity * (0.38 + 0.72 * dayLum) * (maxGfxOn ? 1.30 : 1.08) * (1 + lateCircleTension * 0.22);
-    const baseExp = (this.loadout.q === 3 ? 1.10 : this.loadout.q === 2 ? 1.06 : 1.02) * (maxGfxOn ? 1.03 : 1.0);
-    const weatherExposureBoost = 1.0 + (1.0 - sunMult) * 0.12 + Math.max(0, 1 - dayLum) * 0.08;
+    this.rimLight.intensity = this.baseRimIntensity * (0.44 + 0.72 * dayLum) * (maxGfxOn ? 1.32 : 1.10) * (1 + lateCircleTension * 0.22);
+    const baseExp = (this.loadout.q === 3 ? 1.13 : this.loadout.q === 2 ? 1.08 : 1.04) * (maxGfxOn ? 1.03 : 1.0);
+    const weatherExposureBoost = 1.0 + (1.0 - sunMult) * 0.12 + Math.max(0, 1 - dayLum) * 0.10;
     this.renderer.toneMappingExposure = baseExp * weatherExposureBoost;
-    _c1.setHex(0x96aee4).lerp(_c2.setHex(0xffe9c2), Math.min(1, day * 1.6));
+    _c1.setHex(0x9cb8f0).lerp(_c2.setHex(0xffedd0), Math.min(1, day * 1.6));
     if (sunsetWarmth > 0.02) {
       _c1.lerp(_c2.setHex(0xff8e47), sunsetWarmth * 0.84);
     } else if (snowCover > 0.1) {
@@ -17000,34 +17014,35 @@ export class GameEngine {
               this.applyDynamicScale();
             }
           } else if ((this.landingGraceTimer <= 0 || severeLag) && this.drsCooldown <= 0) {
+            // Preserve crisp UE5 resolution floor on both mobile & desktop (never crush canvas to 240p!)
             const minDrs = !this.inMatch
-              ? 0.90
+              ? 0.94
               : isMobileGpu
-                ? 0.52
+                ? 0.86
                 : this.perfAutoTier >= 1
-                  ? 0.72
-                  : 0.80;
+                  ? 0.86
+                  : 0.90;
             const dropNeeded = this.inMatch
-              ? measuredFps < 48 || avgWorkMs > 13.0 || this.framePacing.isUnderThermalStress(targetFpsGoal)
-              : measuredFps < 44 || (isMobileGpu && avgWorkMs > 14.0);
+              ? measuredFps < 40 || avgWorkMs > 16.5 || this.framePacing.isUnderThermalStress(targetFpsGoal)
+              : measuredFps < 38 || (isMobileGpu && avgWorkMs > 17.5);
             const canRecover =
-              measuredFps >= 58 && avgWorkMs < 7.5 && this.framePacing.hasHeadroom(Math.min(60, targetFpsGoal));
+              measuredFps >= 54 && avgWorkMs < 9.5 && this.framePacing.hasHeadroom(Math.min(60, targetFpsGoal));
 
             if (dropNeeded && this.drs > minDrs) {
               this.drsHighCount = 0;
-              if (++this.drsLowCount >= (severeLag ? 1 : 2)) {
+              if (++this.drsLowCount >= (severeLag ? 1 : 3)) {
                 this.drsLowCount = 0;
-                this.drsCooldown = isMobileGpu ? 2.4 : 4.2;
-                this.drs = Math.max(minDrs, this.drs - (isMobileGpu ? 0.14 : 0.12));
+                this.drsCooldown = isMobileGpu ? 3.5 : 4.5;
+                this.drs = Math.max(minDrs, this.drs - 0.06);
                 this.applyDynamicScale();
               }
             } else {
               this.drsLowCount = 0;
               if (canRecover && this.drs < 1) {
-                if (++this.drsHighCount >= 16) {
+                if (++this.drsHighCount >= 12) {
                   this.drsHighCount = 0;
-                  this.drsCooldown = 7.5;
-                  this.drs = Math.min(1, this.drs + 0.10);
+                  this.drsCooldown = 6.0;
+                  this.drs = Math.min(1, this.drs + 0.07);
                   this.applyDynamicScale();
                 }
               } else {
@@ -17359,7 +17374,7 @@ export class GameEngine {
         this.sunLight.position.set(14, 22, 16);
         this.sunLight.target.position.set(0.8, 1.15, 0);
         this.rimLight.position.set(-16, 12, -16);
-        const shadowStride = this.isCoarse || this.isAndroid || this.isIos ? 12 : 4;
+        const shadowStride = this.isCoarse || this.isAndroid || this.isIos ? 4 : 2;
         if (this.sunLight.castShadow && ++this.shadowTick % shadowStride === 0) {
           this.renderer.shadowMap.needsUpdate = true;
         }
@@ -17453,16 +17468,17 @@ export class GameEngine {
         }
       }
 
-      // Skip SSAO & Bloom in Lobby Hangar AND in 120fps competitive mode for zero-stutter frame pacing
+      // UE5 Post-Processing runtime gate: Bloom + FXAA + RCAS + AgX active on Mobile High/Ultra AND Desktop Medium/High/Ultra
       const is120Now = (this.loadout.targetFps ?? 120) >= 120;
+      const isMobileNow = this.isCoarse || this.isAndroid || this.isIos;
       const inLobbyNow = Boolean(this.lobbyHangar?.isActive && !this.inMatch && !this.introDropActive);
+      const minPostQ = isMobileNow ? 2 : 1;
       if (this.ssaoPass) {
         const wantSsao =
           !inLobbyNow &&
           !is120Now &&
+          !isMobileNow &&
           !this.isSoftwareGl &&
-          !this.isAndroid &&
-          !this.isIos &&
           this.perfAutoTier === 0 &&
           this.loadout.q >= 3 &&
           Boolean(this.loadout.unityPostProcess ?? true);
@@ -17474,10 +17490,8 @@ export class GameEngine {
         const wantBloom =
           !inLobbyNow &&
           !this.isSoftwareGl &&
-          !this.isAndroid &&
-          !this.isIos &&
           this.perfAutoTier === 0 &&
-          this.loadout.q >= 1 &&
+          this.loadout.q >= minPostQ &&
           Boolean(this.loadout.unityBloom ?? true);
         if (this.bloomPass.enabled !== wantBloom) {
           this.bloomPass.enabled = wantBloom;
@@ -17487,10 +17501,8 @@ export class GameEngine {
         const wantPost =
           !inLobbyNow &&
           !this.isSoftwareGl &&
-          !this.isAndroid &&
-          !this.isIos &&
           this.perfAutoTier === 0 &&
-          this.loadout.q >= 1 &&
+          this.loadout.q >= minPostQ &&
           Boolean(this.loadout.unityPostProcess ?? true);
         if (this.tacticalPostPass.enabled !== wantPost) {
           this.tacticalPostPass.enabled = wantPost;

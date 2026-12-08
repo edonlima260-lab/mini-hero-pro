@@ -2905,17 +2905,17 @@ export class GameEngine {
     let targetFov = 76;
     let bankRad = 0;
     if (u < 0.28) {
-      // Act I: Wingtip sweep behind Bat-Jet ramp
+      // Act I: Wide distant cinematic sweep framing the ENTIRE UE5 transport aircraft (wingtip to wingtip)
       const a = u / 0.28;
       const sa = a * a * (3 - 2 * a);
       _vIntroCamPos.set(
-        THREE.MathUtils.lerp(14.5, 1.4, sa),
-        THREE.MathUtils.lerp(118.8, 115.6, sa),
-        jetZ + THREE.MathUtils.lerp(11.5, 8.2, sa),
+        THREE.MathUtils.lerp(42.0, 16.5, sa),
+        THREE.MathUtils.lerp(127.5, 121.0, sa),
+        jetZ + THREE.MathUtils.lerp(44.0, 32.0, sa),
       );
-      _vIntroLook.set(0, 114.1, jetZ - 4.5);
-      targetFov = THREE.MathUtils.lerp(74, 81, sa);
-      bankRad = -0.05 * (1 - sa);
+      _vIntroLook.set(0, 114.6, jetZ - 1.5);
+      targetFov = THREE.MathUtils.lerp(66, 72, sa);
+      bankRad = -0.04 * (1 - sa);
     } else if (u < 0.70) {
       // Act II: Freefall dive from plane ramp through cloud layer
       const a = (u - 0.28) / 0.42;
@@ -3733,7 +3733,7 @@ export class GameEngine {
       y: this.plane.y - 2,
       z: this.plane.z,
       yaw: this.plane.yaw,
-      pitch: -0.58,
+      pitch: -0.26,
       hp: customMaxHp,
       maxHp: customMaxHp,
       cd: 0,
@@ -4438,7 +4438,7 @@ export class GameEngine {
         a.g.position.set(a.x, a.y, a.z);
         if (a.canopy) a.canopy.visible = false;
       }
-      p.pitch = -0.58;
+      p.pitch = -0.26;
       this.setHeroBodyYawImmediate(pl.yaw);
       p.g.quaternion.copy(this.playerBodyQuat);
     }
@@ -13621,10 +13621,10 @@ export class GameEngine {
     }
     const m = this.effectiveMode();
     const y = p.yaw;
-    // Clamp vertical camera pitch cleanly per flight phase (Bat-Jet / Free Fire Skydive / Parachute / Ground)
+    // Clamp vertical camera pitch cleanly per flight phase (UE5 Transport Plane / Skydive / Parachute / Ground)
     const pch =
       p.air === 1
-        ? Math.max(-1.32, Math.min(0.22, p.pitch))
+        ? Math.max(-1.25, Math.min(0.42, p.pitch))
         : p.air === 2
           ? Math.max(-1.05, Math.min(0.45, p.pitch))
           : p.air === 3
@@ -13723,9 +13723,9 @@ export class GameEngine {
     }
 
     if (p.air === 1) {
-      // Wide, elevated chase camera behind & above the large Bat-Jet with commanding downward view of the map
-      const planeDist = -32.0;
-      const planeLift = 15.5;
+      // Distant panoramic chase camera showing the ENTIRE 38m UE5 transport aircraft (wings, 4 engines, tail & ramp) + island below
+      const planeDist = -62.0;
+      const planeLift = 14.0;
       this.camera.position.copy(h).addScaledVector(d, planeDist);
       this.camera.position.y += planeLift;
     } else if (p.air === 2) {
@@ -13811,11 +13811,11 @@ export class GameEngine {
     const swayLookY = breathAmp > 0 ? Math.cos(this.matchTime * (this.breathExhausted ? 4.4 : 2.15)) * breathAmp * 0.85 : 0;
 
     if (p.air === 1) {
-      // Aim slightly below the Bat-Jet toward the island terrain so the aircraft & ground panorama both read crisply
+      // Center the entire UE5 transport aircraft cleanly in the distant frame while keeping the island panorama visible below
       this.camera.lookAt(
-        h.x + d.x * 46,
-        h.y - 10.5 + d.y * 46,
-        h.z + d.z * 46,
+        h.x + d.x * 16,
+        h.y - 2.2 + d.y * 16,
+        h.z + d.z * 16,
       );
     } else if (p.air === 2) {
       this.camera.lookAt(
@@ -13862,7 +13862,7 @@ export class GameEngine {
               ? 2 * Math.atan(Math.tan(0.6109) / [1, 4, 8][this.loadout.sc]) * 57.3
               : WEAPONS[p.w].zoom * holoScale
         : p.air === 1
-          ? 86
+          ? 74
           : p.air === 2
             ? isFastDiveFov
               ? 84

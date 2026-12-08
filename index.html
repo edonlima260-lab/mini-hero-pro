@@ -45,7 +45,10 @@
     <script>
       (function () {
         try {
-          var isTouch = (window.matchMedia && window.matchMedia('(pointer:coarse)').matches) || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+          var isTouch =
+            (window.matchMedia && (window.matchMedia('(pointer:coarse)').matches || window.matchMedia('(any-pointer:coarse)').matches)) ||
+            (navigator && navigator.maxTouchPoints > 0) ||
+            /Android|iPhone|iPad|iPod|Mobile|SamsungBrowser|HarmonyOS/i.test(navigator.userAgent || '');
           var pw = Math.round((window.visualViewport && window.visualViewport.width) || window.innerWidth || 0);
           var ph = Math.round((window.visualViewport && window.visualViewport.height) || window.innerHeight || 0);
           var wantsSite = /[?&]site=1(&|$)/.test(window.location.search) || window.location.pathname.indexOf('/site') === 0;

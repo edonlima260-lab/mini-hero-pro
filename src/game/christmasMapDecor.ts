@@ -463,7 +463,7 @@ export function buildChristmasMapDecor(
     const wreathInst = new THREE.InstancedMesh(wreathGeo, wreathMat, lampCount);
     const bowInst = new THREE.InstancedMesh(bowGeo, bowMat, lampCount);
     const bellInst = new THREE.InstancedMesh(bellGeo, bellMat, lampCount);
-    const beamInst = new THREE.InstancedMesh(beamGeo, beamMat, lampCount);
+    const beamInst = isCoarse ? null : new THREE.InstancedMesh(beamGeo, beamMat, lampCount);
     const poolInst = new THREE.InstancedMesh(poolGeo, poolMat, lampCount);
 
     metalInst.castShadow = false;
@@ -472,7 +472,7 @@ export function buildChristmasMapDecor(
     insulatorInst.receiveShadow = false;
     wreathInst.castShadow = false;
     wreathInst.receiveShadow = true;
-    beamInst.renderOrder = 3;
+    if (beamInst) beamInst.renderOrder = 3;
     poolInst.renderOrder = 2;
 
     // Collect every streetlamp luminaire head for the UE5 Optical Bloom Halo Sprite pass (1 draw call!)
@@ -491,7 +491,7 @@ export function buildChristmasMapDecor(
       wreathInst.setMatrixAt(i, _dummy.matrix);
       bowInst.setMatrixAt(i, _dummy.matrix);
       bellInst.setMatrixAt(i, _dummy.matrix);
-      beamInst.setMatrixAt(i, _dummy.matrix);
+      if (beamInst) beamInst.setMatrixAt(i, _dummy.matrix);
 
       // Ground light pool positioned directly under the cobra-head luminaire (+1.76 along local +X)
       const cosY = Math.cos(l.yaw);
@@ -529,7 +529,17 @@ export function buildChristmasMapDecor(
       }
     }
 
-    for (const im of [metalInst, insulatorInst, glassInst, wreathInst, bowInst, bellInst, beamInst, poolInst]) {
+    const lampMeshes: THREE.InstancedMesh[] = [
+      metalInst,
+      insulatorInst,
+      glassInst,
+      wreathInst,
+      bowInst,
+      bellInst,
+      poolInst,
+    ];
+    if (beamInst) lampMeshes.push(beamInst);
+    for (const im of lampMeshes) {
       im.instanceMatrix.needsUpdate = true;
       im.computeBoundingSphere();
       im.matrixAutoUpdate = false;
@@ -1224,9 +1234,9 @@ export function buildChristmasMapDecor(
   }
 
   // =========================================================================
-  // 4. UE5 REAL-TIME POOLED POINTLIGHT RIG (3 ON MOBILE / 5 ON DESKTOP — REAL DYNAMIC STREET LIGHTING!)
+  // 4. UE5 REAL-TIME POOLED POINTLIGHT RIG (1 ON MOBILE / 3 ON DESKTOP — ULTRA-LIGHT DYNAMIC STREET LIGHTING!)
   // =========================================================================
-  const lightPoolSize = Math.min(lightAnchors.length, isCoarse ? 3 : 5);
+  const lightPoolSize = Math.min(lightAnchors.length, isCoarse ? 1 : 3);
   const pooledLights: THREE.PointLight[] = [];
   const pooledTargets: number[] = [];
   for (let i = 0; i < lightPoolSize; i++) {

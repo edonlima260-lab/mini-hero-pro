@@ -264,19 +264,46 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
     }
   }
 
-  // Smooth terrain pad flattener so enterable houses, towers, warehouses & favelas sit 100% flush with zero floating edges
-  const flattenPad = (wx: number, wz: number, flatRadiusWorld: number, skirtWorld: number, targetY?: number): number => {
+  // Cell-level protection mask so later pads/roads NEVER corrupt earlier favelas, airbases, or house floors
+  const lockedPadMask = new Uint8Array(N * N);
+
+  // Smooth circular terrain pad flattener so favelas & landmarks sit 100% flush with zero floating/buried edges
+  const flattenPad = (
+    wx: number,
+    wz: number,
+    flatRadiusWorld: number,
+    skirtWorld: number,
+    targetY?: number,
+    lockCore = true,
+    respectLock = true,
+  ): number => {
     const cgx = worldToGrid(wx);
     const cgy = worldToGrid(wz);
     const ix0 = Math.max(0, Math.min(N - 1, Math.round(cgx)));
     const iy0 = Math.max(0, Math.min(N - 1, Math.round(cgy)));
-    const padY = targetY !== undefined ? targetY : Math.max(1.1, heightGrid[iy0 * N + ix0]);
     const totalR = flatRadiusWorld + skirtWorld;
     const rCells = Math.ceil(totalR / CELL_WORLD) + 1;
     const minX = Math.max(1, ix0 - rCells);
     const maxX = Math.min(N - 2, ix0 + rCells);
     const minY = Math.max(1, iy0 - rCells);
     const maxY = Math.min(N - 2, iy0 + rCells);
+
+    let padY = targetY !== undefined ? targetY : heightGrid[iy0 * N + ix0];
+    if (targetY === undefined) {
+      let sum = 0;
+      let cnt = 0;
+      for (let gy = minY; gy <= maxY; gy++) {
+        const dz = gridToWorld(gy) - wz;
+        for (let gx = minX; gx <= maxX; gx++) {
+          const dist = Math.hypot(gridToWorld(gx) - wx, dz);
+          if (dist <= flatRadiusWorld) {
+            sum += heightGrid[gy * N + gx];
+            cnt++;
+          }
+        }
+      }
+      padY = Math.max(1.15, cnt > 0 ? sum / cnt : heightGrid[iy0 * N + ix0]);
+    }
 
     for (let gy = minY; gy <= maxY; gy++) {
       const py = gridToWorld(gy);
@@ -286,12 +313,74 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
         const dist = Math.hypot(px - wx, dz);
         if (dist >= totalR) continue;
         const idx = gy * N + gx;
-        // Do not overwrite ocean below coastline unless inside flat core
-        if (rawNormH[idx] < 0.305 && dist > flatRadiusWorld * 0.8) continue;
+        if (respectLock && lockedPadMask[idx]) continue;
+        if (rawNormH[idx] < 0.305 && dist > flatRadiusWorld * 0.85) continue;
         if (dist <= flatRadiusWorld) {
           heightGrid[idx] = padY;
+          if (lockCore) lockedPadMask[idx] = 1;
         } else {
           const t = (dist - flatRadiusWorld) / Math.max(0.01, skirtWorld);
+          const blend = t * t * (3 - 2 * t);
+          heightGrid[idx] = padY * (1 - blend) + heightGrid[idx] * blend;
+        }
+      }
+    }
+    return padY;
+  };
+
+  // Smooth rectangular terrain pad flattener for airbases, houses, towers, hangars & warehouses
+  const flattenRectPad = (
+    wx: number,
+    wz: number,
+    halfW: number,
+    halfD: number,
+    skirtWorld: number,
+    targetY?: number,
+    lockCore = true,
+    respectLock = true,
+  ): number => {
+    const cgx = worldToGrid(wx);
+    const cgy = worldToGrid(wz);
+    const ix0 = Math.max(0, Math.min(N - 1, Math.round(cgx)));
+    const iy0 = Math.max(0, Math.min(N - 1, Math.round(cgy)));
+    const rxCells = Math.ceil((halfW + skirtWorld) / CELL_WORLD) + 1;
+    const rzCells = Math.ceil((halfD + skirtWorld) / CELL_WORLD) + 1;
+    const minX = Math.max(1, ix0 - rxCells);
+    const maxX = Math.min(N - 2, ix0 + rxCells);
+    const minY = Math.max(1, iy0 - rzCells);
+    const maxY = Math.min(N - 2, iy0 + rzCells);
+
+    let padY = targetY !== undefined ? targetY : heightGrid[iy0 * N + ix0];
+    if (targetY === undefined) {
+      let sum = 0;
+      let cnt = 0;
+      for (let gy = minY; gy <= maxY; gy++) {
+        const adz = Math.abs(gridToWorld(gy) - wz);
+        if (adz > halfD) continue;
+        for (let gx = minX; gx <= maxX; gx++) {
+          if (Math.abs(gridToWorld(gx) - wx) <= halfW) {
+            sum += heightGrid[gy * N + gx];
+            cnt++;
+          }
+        }
+      }
+      padY = Math.max(1.15, cnt > 0 ? sum / cnt : heightGrid[iy0 * N + ix0]);
+    }
+
+    for (let gy = minY; gy <= maxY; gy++) {
+      const oy = Math.max(0, Math.abs(gridToWorld(gy) - wz) - halfD);
+      for (let gx = minX; gx <= maxX; gx++) {
+        const ox = Math.max(0, Math.abs(gridToWorld(gx) - wx) - halfW);
+        const outDist = Math.hypot(ox, oy);
+        if (outDist >= skirtWorld) continue;
+        const idx = gy * N + gx;
+        if (respectLock && lockedPadMask[idx]) continue;
+        if (rawNormH[idx] < 0.305 && outDist > 1.0) continue;
+        if (outDist <= 0.001) {
+          heightGrid[idx] = padY;
+          if (lockCore) lockedPadMask[idx] = 1;
+        } else {
+          const t = outDist / Math.max(0.01, skirtWorld);
           const blend = t * t * (3 - 2 * t);
           heightGrid[idx] = padY * (1 - blend) + heightGrid[idx] * blend;
         }
@@ -513,6 +602,17 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
       // Clear of existing POIs & piers
       if (pois.some((p) => Math.hypot(p.gx - gx, p.gy - gy) < 16)) continue;
       if (favelas.some((f) => Math.hypot(worldToGrid(f.x) - gx, worldToGrid(f.z) - gy) < 30)) continue;
+      // Ensure full favela plateau is on solid dry land (prevents coastal cliff drops!)
+      let dryOk = true;
+      for (const [ox, oy] of [[-7, -7], [7, -7], [-7, 7], [7, 7], [0, -8], [0, 8], [-8, 0], [8, 0]]) {
+        const nx0 = (gx + ox) | 0;
+        const ny0 = (gy + oy) | 0;
+        if (nx0 < 3 || ny0 < 3 || nx0 >= N - 3 || ny0 >= N - 3 || rawNormH[ny0 * N + nx0] < 0.345) {
+          dryOk = false;
+          break;
+        }
+      }
+      if (!dryOk) continue;
       // Prefer scenic elevated hillsides
       const score = h;
       if (!bestSite || score > bestSite.score) {
@@ -533,7 +633,7 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
     if (bestSite) {
       const fx = gridToWorld(bestSite.gx);
       const fz = gridToWorld(bestSite.gy);
-      const fy = flattenPad(fx, fz, 50, 26);
+      const fy = flattenRectPad(fx, fz, 46, 46, 26, undefined, true, true);
       const name = favelaNames[targetSec];
       favelas.push({
         name,
@@ -606,9 +706,9 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
     if (bestBase) {
       const bx = gridToWorld(bestBase.gx);
       const bz = gridToWorld(bestBase.gy);
-      const by = flattenPad(bx, bz, 64, 26);
       const bw = bIdx === 0 ? 116 : 104;
       const bd = bIdx === 0 ? 80 : 72;
+      const by = flattenRectPad(bx, bz, bw * 0.5 + 14, bd * 0.5 + 14, 24, undefined, true, true);
       const baseName = airBaseNames[bIdx];
       militaryBases.push({
         name: baseName,
@@ -678,16 +778,16 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
     }
   }
 
-  // Flatten smooth pads under all major non-pier POIs so buildings & roads sit flush!
+  // Gently terrace major non-pier POIs WITHOUT overwriting locked favelas or airbases
   const airBaseNameSet = new Set(airBaseNames);
   for (const p of pois) {
     if (p.kind === 'favela' || p.kind === 'p' || airBaseNameSet.has(p.name)) continue;
-    const flatR = p.kind === 'c' ? 46 : p.kind === 'g' ? 44 : 34;
-    p.wy = flattenPad(p.wx, p.wz, flatR, 24);
+    const flatR = p.kind === 'c' ? 42 : p.kind === 'g' ? 40 : 30;
+    p.wy = flattenPad(p.wx, p.wz, flatR, 22, undefined, false, true);
   }
   // Gently level coastal pier entrance ramps
   for (const pier of piers) {
-    flattenPad(pier.wx, pier.wz, 7.5, 10, 0.72);
+    flattenPad(pier.wx, pier.wz, 7.5, 10, 0.78, false, true);
   }
 
   // =========================================================================
@@ -952,10 +1052,9 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
       }
     }
 
-    // Downsample slightly (step 2 on straight land, step 1 on bridges) for clean low-poly ribbons
+    // Keep every node along curves and terrain undulations so asphalt ribbons follow hills with sub-decimeter accuracy
     const roadNodes: AIlhaRoadNode[] = [];
     for (let i = 0; i < L; i++) {
-      if (i > 0 && i < L - 1 && !isWater[i] && !isWater[i - 1] && !isWater[i + 1] && i % 2 === 1) continue;
       roadNodes.push({
         x: gridToWorld(pts[i][0]),
         z: gridToWorld(pts[i][1]),
@@ -987,7 +1086,7 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
         const ny = cy + dy;
         if (nx < 3 || ny < 3 || nx >= N - 3 || ny >= N - 3) return false;
         const idx = ny * N + nx;
-        if (roadMask[idx] || buildMask[idx] || rawNormH[idx] < 0.335) return false;
+        if (roadMask[idx] || buildMask[idx] || lockedPadMask[idx] || rawNormH[idx] < 0.342) return false;
       }
     }
     for (let dy = -rCells; dy <= rCells; dy++) {
@@ -1002,8 +1101,8 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
   for (const fav of favelas) {
     const fgx = Math.round(worldToGrid(fav.x));
     const fgy = Math.round(worldToGrid(fav.z));
-    for (let dy = -9; dy <= 9; dy++) {
-      for (let dx = -9; dx <= 9; dx++) {
+    for (let dy = -11; dy <= 11; dy++) {
+      for (let dx = -11; dx <= 11; dx++) {
         const nx = fgx + dx;
         const ny = fgy + dy;
         if (nx >= 0 && ny >= 0 && nx < N && ny < N) buildMask[ny * N + nx] = 1;
@@ -1013,8 +1112,8 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
   for (const mb of militaryBases) {
     const bgx = Math.round(worldToGrid(mb.x));
     const bgy = Math.round(worldToGrid(mb.z));
-    for (let dy = -9; dy <= 9; dy++) {
-      for (let dx = -12; dx <= 12; dx++) {
+    for (let dy = -11; dy <= 11; dy++) {
+      for (let dx = -14; dx <= 14; dx++) {
         const nx = bgx + dx;
         const ny = bgy + dy;
         if (nx >= 0 && ny >= 0 && nx < N && ny < N) buildMask[ny * N + nx] = 1;
@@ -1046,14 +1145,14 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
 
     // Special landmark: Hospital Central in Sector 0 (guaranteed ring placement clear of roads!)
     if (p.sector === 0 && !placedHospital && (p.name.includes('Hospital') || p.name === 'Centro')) {
-      const spot = findRingLot(p.gx, p.gy, 3, 4.5, 14);
+      const spot = findRingLot(p.gx, p.gy, 4, 5.5, 16);
       if (spot) {
         const hx = gridToWorld(spot[0]);
         const hz = gridToWorld(spot[1]);
         lots.push({
           x: hx,
           z: hz,
-          y: flattenPad(hx, hz, 24, 14, p.wy),
+          y: flattenRectPad(hx, hz, 22, 16, 12, undefined, true, true),
           kind: 'hospital',
           sector: 0,
           rotY: 0,
@@ -1068,14 +1167,14 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
 
     // Special landmark: Iconic Coastal Lighthouse (Farol) on Sector 3 (Ilha da Ponte)!
     if (p.sector === 3 && !placedLighthouse) {
-      const spot = findRingLot(p.gx, p.gy, 2, 3.5, 12);
+      const spot = findRingLot(p.gx, p.gy, 3, 4.0, 14);
       if (spot) {
         const lx = gridToWorld(spot[0]);
         const lz = gridToWorld(spot[1]);
         lots.push({
           x: lx,
           z: lz,
-          y: flattenPad(lx, lz, 12, 10, p.wy),
+          y: flattenPad(lx, lz, 12, 10, undefined, true, true),
           kind: 'lighthouse',
           sector: 3,
           rotY: 0,
@@ -1090,36 +1189,36 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
 
     // Additional Helipad spots (Cidade, Porto & Ilha da Ponte)
     if (helipads.length < 4 && (p.sector === 0 || p.sector === 2 || p.sector === 3)) {
-      const spot = findRingLot(p.gx, p.gy, 2, 4.5, 10);
+      const spot = findRingLot(p.gx, p.gy, 3, 5.0, 12);
       if (spot) {
         const hwx = gridToWorld(spot[0]);
         const hwz = gridToWorld(spot[1]);
-        flattenPad(hwx, hwz, 13, 10, p.wy);
+        flattenPad(hwx, hwz, 13, 10, undefined, true, true);
         helipads.push([hwx, hwz]);
       }
     }
 
-    // Populate dense, sector-authentic structures around EVERY POI (City, Port, Forest Villages, Vilas & Piers)
-    const attempts = p.kind === 'c' ? 84 : p.kind === 'g' ? 62 : p.kind === 'p' ? 36 : 64;
-    const maxLots = p.kind === 'c' ? 21 : p.kind === 'g' ? 16 : p.kind === 'p' ? 8 : 16;
+    // Populate well-spaced, zero-overlap sector structures around EVERY POI (City, Port, Forest Villages, Vilas & Piers)
+    const attempts = p.kind === 'c' ? 76 : p.kind === 'g' ? 58 : p.kind === 'p' ? 32 : 56;
+    const maxLots = p.kind === 'c' ? 14 : p.kind === 'g' ? 12 : p.kind === 'p' ? 5 : 10;
     let builtHere = 0;
     let builtHangarsHere = 0;
 
     for (let a = 0; a < attempts && builtHere < maxLots; a++) {
       const ang = r() * Math.PI * 2;
-      const dist = (0.26 + Math.sqrt(r()) * 0.74) * p.radGrid;
+      const dist = (0.28 + Math.sqrt(r()) * 0.72) * p.radGrid;
       const bx = p.gx + Math.cos(ang) * dist;
       const by = p.gy + Math.sin(ang) * dist;
-      if (bx < 8 || by < 8 || bx >= N - 8 || by >= N - 8) continue;
+      if (bx < 9 || by < 9 || bx >= N - 9 || by >= N - 9) continue;
 
       if (p.kind === 'g') {
         // SECTOR 2: PORTO INDUSTRIAL — 2027 Enterable Aviation/Cargo Hangars, Warehouses, Containers, Cranes & Silos!
         const roll = r();
         if (builtHangarsHere < 1 && roll < 0.45) {
-          if (!markLotMask(bx, by, 3)) continue;
+          if (!markLotMask(bx, by, 4)) continue;
           const wx = gridToWorld(bx);
           const wz = gridToWorld(by);
-          const wy = flattenPad(wx, wz, 19, 12);
+          const wy = flattenRectPad(wx, wz, 19, 16, 11, undefined, true, true);
           lots.push({
             x: wx,
             z: wz,
@@ -1138,7 +1237,8 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
           if (!markLotMask(bx, by, 3)) continue;
           const wx = gridToWorld(bx);
           const wz = gridToWorld(by);
-          const wy = flattenPad(wx, wz, 15, 10);
+          const ww = 22 + ((r() * 4) | 0);
+          const wy = flattenRectPad(wx, wz, ww * 0.5 + 5.0, 12.0, 10, undefined, true, true);
           lots.push({
             x: wx,
             z: wz,
@@ -1146,18 +1246,18 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
             kind: 'warehouse',
             sector: 2,
             rotY: 0,
-            w: 22 + (r() * 4) | 0,
+            w: ww,
             d: 14,
             h: 7.4,
-            colorHex: [0x334155, 0x1e3a5f, 0x3f3f46, 0x451a03][(builtHere) % 4],
+            colorHex: [0x334155, 0x1e3a5f, 0x3f3f46, 0x451a03][builtHere % 4],
           });
           builtHere++;
         } else if (roll < 0.50) {
           // Enterable 2-story Port Administration / Dockside House
-          if (!markLotMask(bx, by, 2)) continue;
+          if (!markLotMask(bx, by, 3)) continue;
           const wx = gridToWorld(bx);
           const wz = gridToWorld(by);
-          const wy = flattenPad(wx, wz, 11, 8);
+          const wy = flattenRectPad(wx, wz, 11.5, 11.0, 9.5, undefined, true, true);
           lots.push({
             x: wx,
             z: wz,
@@ -1176,14 +1276,15 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
           if (!markLotMask(bx, by, 2)) continue;
           const wx = gridToWorld(bx);
           const wz = gridToWorld(by);
-          const wy = groundHeight(wx, wz);
+          const rotY = Math.floor(r() * 4) * (Math.PI * 0.5);
+          const wy = flattenRectPad(wx, wz, 7.2, 7.2, 7.5, undefined, true, true);
           lots.push({
             x: wx,
             z: wz,
             y: wy,
             kind: 'container',
             sector: 2,
-            rotY: Math.floor(r() * 4) * (Math.PI * 0.5),
+            rotY,
             w: 3.1,
             d: 8.6,
             h: 3.1,
@@ -1194,7 +1295,7 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
           if (!markLotMask(bx, by, 2)) continue;
           const wx = gridToWorld(bx);
           const wz = gridToWorld(by);
-          const wy = groundHeight(wx, wz);
+          const wy = flattenRectPad(wx, wz, 8.0, 8.0, 8.0, undefined, true, true);
           lots.push({
             x: wx,
             z: wz,
@@ -1212,7 +1313,7 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
           if (!markLotMask(bx, by, 2)) continue;
           const wx = gridToWorld(bx);
           const wz = gridToWorld(by);
-          const wy = groundHeight(wx, wz);
+          const wy = flattenPad(wx, wz, 8.0, 8.0, undefined, true, true);
           lots.push({
             x: wx,
             z: wz,
@@ -1228,12 +1329,12 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
           builtHere++;
         }
       } else if (p.kind === 'c') {
-        // SECTOR 0: CIDADE — Multi-story Urban Towers + Dense Enterable 2-Story Houses
+        // SECTOR 0: CIDADE — Multi-story Urban Towers + Enterable 2-Story Houses (zero overlap!)
         const isTower = builtHere < 2 && dist < p.radGrid * 0.56;
-        if (!markLotMask(bx, by, 2)) continue;
+        if (!markLotMask(bx, by, 3)) continue;
         const wx = gridToWorld(bx);
         const wz = gridToWorld(by);
-        const wy = flattenPad(wx, wz, 11, 8);
+        const wy = flattenRectPad(wx, wz, isTower ? 12.2 : 11.5, isTower ? 11.8 : 11.0, 9.5, undefined, true, true);
         if (isTower) {
           lots.push({
             x: wx,
@@ -1266,10 +1367,19 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
       } else {
         // SECTOR 1 (Floresta/Serra), SECTOR 3 (Ilha da Ponte Resort), & Pier Coastal Villages — Rich 2-Story Enterable Houses!
         const isPierWarehouse = p.kind === 'p' && builtHere === 0 && p.name === 'Pier 2';
-        if (!markLotMask(bx, by, isPierWarehouse ? 3 : 2)) continue;
+        if (!markLotMask(bx, by, 3)) continue;
         const wx = gridToWorld(bx);
         const wz = gridToWorld(by);
-        const wy = flattenPad(wx, wz, isPierWarehouse ? 13 : 10, 8);
+        const wy = flattenRectPad(
+          wx,
+          wz,
+          isPierWarehouse ? 14.5 : 11.5,
+          isPierWarehouse ? 11.5 : 11.0,
+          9.5,
+          undefined,
+          true,
+          true,
+        );
         lots.push({
           x: wx,
           z: wz,
@@ -1284,6 +1394,77 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
           twoStory: p.sector === 3 || p.kind === 'p' || r() < 0.82,
         });
         builtHere++;
+      }
+    }
+  }
+
+  // =========================================================================
+  // 5B. FINAL NON-DESTRUCTIVE ROADBED GRADING & HEIGHT RE-SYNC PASS
+  //     Grades smooth asphalt corridors across unlocked cells, then re-syncs
+  //     ALL road nodes, lots, favelas, airbases & POIs to exact groundHeight!
+  // =========================================================================
+  for (const rd of roads) {
+    const nodes = rd.nodes;
+    const flatHalf = rd.width * 0.5 + 2.6;
+    const skirtW = 5.4;
+    // First sample current terrain along non-bridge nodes & softly smooth longitudinal bumps
+    const targetYs = nodes.map((nd) =>
+      nd.isBridge ? nd.y : Math.max(WATER_LEVEL + 0.34, groundHeight(nd.x, nd.z)),
+    );
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 1; i < nodes.length - 1; i++) {
+        if (nodes[i].isBridge || nodes[i - 1].isBridge || nodes[i + 1].isBridge) continue;
+        targetYs[i] = targetYs[i - 1] * 0.22 + targetYs[i] * 0.56 + targetYs[i + 1] * 0.22;
+      }
+    }
+    // Grade roadbed cross-sections smoothly on unlocked cells only (never disturbs house/favela/airbase pads!)
+    for (let i = 0; i < nodes.length; i++) {
+      const nd = nodes[i];
+      if (nd.isBridge) continue;
+      flattenPad(nd.x, nd.z, flatHalf, skirtW, targetYs[i], false, true);
+    }
+  }
+
+  // Deterministic Final Height Sync: EVERY building, favela, airbase, POI & non-bridge road node matches final terrain!
+  for (const fav of favelas) {
+    fav.y = groundHeight(fav.x, fav.z);
+  }
+  for (const mb of militaryBases) {
+    mb.y = groundHeight(mb.x, mb.z);
+  }
+  for (const lot of lots) {
+    lot.y = groundHeight(lot.x, lot.z);
+  }
+  for (const p of pois) {
+    p.wy = groundHeight(p.wx, p.wz);
+  }
+  for (const rd of roads) {
+    const nodes = rd.nodes;
+    for (let i = 0; i < nodes.length; i++) {
+      if (!nodes[i].isBridge) {
+        const gh = groundHeight(nodes[i].x, nodes[i].z);
+        if (gh < WATER_LEVEL + 0.22) {
+          // Promote coastal dip node to low causeway bridge so road never sinks into water or floats above ground
+          nodes[i].isBridge = true;
+          nodes[i].y = WATER_LEVEL + 0.55;
+        } else {
+          nodes[i].y = gh + 0.08;
+        }
+      }
+    }
+    // Smoothly connect the first/last ramp node of any bridge to the adjacent final shore elevation
+    for (let i = 1; i < nodes.length - 1; i++) {
+      if (nodes[i].isBridge && !nodes[i - 1].isBridge) {
+        nodes[i].y = Math.max(nodes[i].y, nodes[i - 1].y);
+      } else if (nodes[i].isBridge && !nodes[i + 1].isBridge) {
+        nodes[i].y = Math.max(nodes[i].y, nodes[i + 1].y);
+      }
+    }
+  }
+  if (mainBridge) {
+    for (let i = 0; i < mainBridge.nodes.length; i++) {
+      if (!mainBridge.nodes[i].isBridge) {
+        mainBridge.nodes[i].y = Math.max(groundHeight(mainBridge.nodes[i].x, mainBridge.nodes[i].z), WATER_LEVEL + 0.32) + 0.08;
       }
     }
   }

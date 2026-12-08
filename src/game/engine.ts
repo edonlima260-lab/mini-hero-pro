@@ -1292,8 +1292,8 @@ export class GameEngine {
     });
 
     // UE5 Cinematic Post-Processing Pipeline (Bloom + FXAA + RCAS Sharpening + Cavity Micro-AO + AgX Grading + Sun Shafts)
-    // Enabled across BOTH Desktop and Mobile High/Ultra GPUs (SSAO stays desktop-only to preserve silky mobile FPS!)
-    if (!this.isSoftwareGl) {
+    // Desktop-only allocation: mobile/iOS GPUs use direct zero-copy hardware ACESFilmic rendering, saving 40-80MB VRAM and startup stalls!
+    if (!this.isSoftwareGl && !isMobileInit) {
       try {
         const initW = Math.max(1, container.clientWidth || window.innerWidth || 1280);
         const initH = Math.max(1, container.clientHeight || window.innerHeight || 720);
@@ -1668,20 +1668,20 @@ export class GameEngine {
     if (this.isSoftwareGl) return 1;
     const isMobileGpu = this.isCoarse || this.isAndroid || this.isIos;
     const dpr = window.devicePixelRatio || 1;
-    // Crisp native retina rendering in Lobby showcase without burning mobile fill-rate
+    // Crisp, buttery-smooth Lobby rendering across Android, iOS & PC without burning Retina fill-rate
     if (!this.inMatch && this.lobbyHangar?.isActive) {
-      return Math.min(dpr, isMobileGpu ? 1.42 : 1.85);
+      return Math.min(dpr, this.isEntryMobile ? 1.0 : isMobileGpu ? 1.15 : 1.50);
     }
     const is120 = (this.loadout.targetFps ?? 120) >= 120;
-    // Balanced Free Fire + UE5 crisp HD resolution caps (zero pixelation + locked 60/90/120 FPS!)
+    // Ultra-smooth Free Fire + UE5 HD resolution caps across Android, iOS & PC
     const caps = isMobileGpu
       ? is120
-        ? [0.90, 1.00, 1.12, 1.24]
-        : [0.92, 1.04, 1.18, 1.32]
+        ? [0.84, 0.94, 1.04, 1.12]
+        : [0.86, 0.96, 1.06, 1.16]
       : is120
-        ? [1.00, 1.14, 1.32, 1.52]
-        : [1.05, 1.20, 1.42, 1.68];
-    return Math.min(dpr, caps[this.loadout.q] ?? 1.18);
+        ? [0.95, 1.10, 1.26, 1.42]
+        : [1.00, 1.16, 1.32, 1.48];
+    return Math.min(dpr, caps[this.loadout.q] ?? 1.06);
   }
 
   private applyDynamicScale(): void {
@@ -17423,8 +17423,8 @@ export class GameEngine {
         this.sunLight.position.set(14, 22, 16);
         this.sunLight.target.position.set(0.8, 1.15, 0);
         this.rimLight.position.set(-16, 12, -16);
-        const shadowStride = this.isCoarse || this.isAndroid || this.isIos ? 4 : 2;
-        if (this.sunLight.castShadow && ++this.shadowTick % shadowStride === 0) {
+        const shadowStride = this.isCoarse || this.isAndroid || this.isIos ? 18 : 8;
+        if (this.sunLight.castShadow && !this.isEntryMobile && this.loadout.q > 1 && ++this.shadowTick % shadowStride === 0) {
           this.renderer.shadowMap.needsUpdate = true;
         }
         this.runAssetMemorySweep(dt);

@@ -946,36 +946,38 @@ async function startServer(): Promise<void> {
 
   const buildUpdateManifestPayload = () => {
     refreshLiveBuildState(false);
-    const files: { path: string; label: string; sizeBytes: number; category: 'core' | 'engine' | 'assets' | 'manifest' }[] = [];
+    const files: { path: string; fileName: string; label: string; sizeBytes: number; category: 'core' | 'engine' | 'assets' | 'manifest' }[] = [];
     const pushFileIfExists = (
       diskRelPath: string,
       urlPath: string,
       label: string,
       category: 'core' | 'engine' | 'assets' | 'manifest',
       fallbackSize = 32768,
+      explicitFileName?: string,
     ) => {
+      const fileName = explicitFileName || path.basename(diskRelPath || urlPath) || 'index.html';
       try {
         const full = path.resolve(__dirname, diskRelPath);
         if (fs.existsSync(full)) {
           const st = fs.statSync(full);
-          files.push({ path: urlPath, label, sizeBytes: Math.max(1024, st.size), category });
+          files.push({ path: urlPath, fileName, label, sizeBytes: Math.max(1024, st.size), category });
           return true;
         }
       } catch {
         // ignore stat errors
       }
-      files.push({ path: urlPath, label, sizeBytes: fallbackSize, category });
+      files.push({ path: urlPath, fileName, label, sizeBytes: fallbackSize, category });
       return false;
     };
 
-    pushFileIfExists('public/pwa-192x192.png', '/pwa-192x192.png', 'Ícone Oficial HD (192x192)', 'assets', 42000);
-    pushFileIfExists('public/pwa-512x512.png', '/pwa-512x512.png', 'Ícone Oficial Ultra HD (512x512)', 'assets', 160000);
-    pushFileIfExists('public/apple-touch-icon.png', '/apple-touch-icon.png', 'Ícone iOS Tela Inicial', 'assets', 42000);
+    pushFileIfExists('public/pwa-192x192.png', '/pwa-192x192.png', 'Ícone Oficial HD (192x192)', 'assets', 42000, 'pwa-192x192.png');
+    pushFileIfExists('public/pwa-512x512.png', '/pwa-512x512.png', 'Ícone Oficial Ultra HD (512x512)', 'assets', 160000, 'pwa-512x512.png');
+    pushFileIfExists('public/apple-touch-icon.png', '/apple-touch-icon.png', 'Ícone iOS Tela Inicial', 'assets', 42000, 'apple-touch-icon.png');
 
     const distAssetsDir = path.resolve(__dirname, 'dist', 'assets');
     if (IS_PROD && fs.existsSync(distAssetsDir)) {
-      pushFileIfExists('dist/manifest.webmanifest', '/manifest.webmanifest', 'Manifesto PWA Atualizado', 'manifest', 2048);
-      pushFileIfExists('dist/index.html', '/', 'Entrada Principal do App', 'core', 8192);
+      pushFileIfExists('dist/manifest.webmanifest', '/manifest.webmanifest', 'Manifesto PWA Atualizado', 'manifest', 2048, 'manifest.webmanifest');
+      pushFileIfExists('dist/index.html', '/', 'Entrada Principal do App', 'core', 8192, 'index.html');
       try {
         const entries = fs.readdirSync(distAssetsDir, { withFileTypes: true });
         for (const ent of entries) {
@@ -986,7 +988,8 @@ async function startServer(): Promise<void> {
           const isCss = ent.name.endsWith('.css');
           files.push({
             path: `/assets/${ent.name}`,
-            label: isCss ? `Estilos & HUD (${ent.name})` : `Pacote Engine 3D (${ent.name})`,
+            fileName: ent.name,
+            label: isCss ? 'Estilos & HUD' : 'Pacote Engine 3D & Jogo',
             sizeBytes: Math.max(2048, st.size),
             category: isCss ? 'core' : 'engine',
           });
@@ -995,11 +998,14 @@ async function startServer(): Promise<void> {
         // ignore dist asset scan failure
       }
     } else {
-      files.push({ path: '/manifest.webmanifest', label: 'Manifesto PWA Oficial', sizeBytes: 2048, category: 'manifest' });
-      files.push({ path: '/', label: 'Núcleo do Aplicativo & Tela de Entrada', sizeBytes: 48000, category: 'core' });
-      files.push({ path: '/src/game/constants.ts', label: 'Catálogo de Armas, Mapas & Versão', sizeBytes: 120000, category: 'engine' });
-      files.push({ path: '/src/game/engine.ts', label: 'Motor 3D Ultra-Realismo & Física', sizeBytes: 340000, category: 'engine' });
-      files.push({ path: '/src/game/audio.ts', label: 'Sistema de Áudio Espacial 3D', sizeBytes: 95000, category: 'engine' });
+      files.push({ path: '/manifest.webmanifest', fileName: 'manifest.webmanifest', label: 'Manifesto PWA Oficial', sizeBytes: 2048, category: 'manifest' });
+      files.push({ path: '/', fileName: 'index.html', label: 'Núcleo do Aplicativo & Tela de Entrada', sizeBytes: 48000, category: 'core' });
+      files.push({ path: '/src/game/fullscreen.ts', fileName: 'fullscreen.ts', label: 'Tela Cheia Imersiva & Giro Automático', sizeBytes: 18500, category: 'core' });
+      files.push({ path: '/src/game/aIlhaGenerator.ts', fileName: 'aIlhaGenerator.ts', label: 'Terreno, Ruas & Casas do Mapa A Ilha', sizeBytes: 54000, category: 'engine' });
+      files.push({ path: '/src/game/world.ts', fileName: 'world.ts', label: 'Cenário 3D, Píer 3 Andares & Árvores UE5', sizeBytes: 380000, category: 'engine' });
+      files.push({ path: '/src/game/lobbyHangar.ts', fileName: 'lobbyHangar.ts', label: 'Lobby 3D Otimizado (60 FPS)', sizeBytes: 51000, category: 'engine' });
+      files.push({ path: '/src/game/engine.ts', fileName: 'engine.ts', label: 'Motor 3D Ultra-Leve & Física', sizeBytes: 680000, category: 'engine' });
+      files.push({ path: '/src/game/constants.ts', fileName: 'constants.ts', label: 'Catálogo de Armas, Mapas & Versão', sizeBytes: 122000, category: 'engine' });
     }
 
     // Read release title/summary/highlights dynamically from constants.ts

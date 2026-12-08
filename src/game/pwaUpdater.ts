@@ -3,6 +3,7 @@ import { APP_VERSION, LATEST_GAME_UPDATE } from './constants';
 
 export interface UpdateManifestFile {
   path: string;
+  fileName?: string;
   label: string;
   sizeBytes: number;
   category: 'core' | 'engine' | 'assets' | 'manifest';
@@ -21,14 +22,44 @@ export interface UpdateManifestPayload {
   files: UpdateManifestFile[];
 }
 
+export interface UpdateFileProgressItem {
+  path: string;
+  fileName: string;
+  label: string;
+  sizeBytes: number;
+  category: 'core' | 'engine' | 'assets' | 'manifest';
+  status: 'pending' | 'downloading' | 'done';
+}
+
 export interface AppUpdateProgress {
   stage: 'checking' | 'downloading' | 'clearing_cache' | 'activating' | 'reloading';
   percent: number;
+  currentFileName: string;
   currentFileLabel: string;
   completedFiles: number;
   totalFiles: number;
   downloadedBytes: number;
   totalBytes: number;
+  files: UpdateFileProgressItem[];
+}
+
+export function extractUpdateFileName(file: Pick<UpdateManifestFile, 'path' | 'fileName'>): string {
+  if (file.fileName && file.fileName.trim()) return file.fileName.trim();
+  const clean = (file.path || '').split('?')[0].split('#')[0];
+  if (!clean || clean === '/') return 'index.html';
+  const parts = clean.split('/').filter(Boolean);
+  return parts[parts.length - 1] || 'index.html';
+}
+
+export function getDefaultUpdateFiles(): UpdateManifestFile[] {
+  return [
+    { path: '/manifest.webmanifest', fileName: 'manifest.webmanifest', label: 'Manifesto do Aplicativo PWA', sizeBytes: 2048, category: 'manifest' },
+    { path: '/', fileName: 'index.html', label: 'Núcleo do Jogo & Tela Cheia', sizeBytes: 48000, category: 'core' },
+    { path: '/pwa-192x192.png', fileName: 'pwa-192x192.png', label: 'Ícone HD do App (192x192)', sizeBytes: 42000, category: 'assets' },
+    { path: '/pwa-512x512.png', fileName: 'pwa-512x512.png', label: 'Ícone Ultra HD do App (512x512)', sizeBytes: 165000, category: 'assets' },
+    { path: '/src/game/world.ts', fileName: 'world.ts', label: 'Mapa A Ilha, Píer & Árvores UE5', sizeBytes: 380000, category: 'engine' },
+    { path: '/src/game/engine.ts', fileName: 'engine.ts', label: 'Motor 3D Ultra-Leve & Física', sizeBytes: 640000, category: 'engine' },
+  ];
 }
 
 export interface AppUpdateState {
@@ -245,6 +276,19 @@ export function reopenAppUpdatePrompt(): void {
     dismissed: false,
   };
   emit();
+  if (!state.manifest) {
+    void fetchUpdateManifest().then((manifest) => {
+      if (manifest) {
+        state = {
+          ...state,
+          manifest,
+          latestVersion: manifest.appVersion || state.latestVersion,
+          latestBuildId: manifest.buildId || state.latestBuildId,
+        };
+        emit();
+      }
+    });
+  }
 }
 
 async function fetchUpdateManifest(): Promise<UpdateManifestPayload | null> {
@@ -448,45 +492,64 @@ export async function applyPermittedAppUpdate(
     }
   };
 
+  const initialFiles = (state.manifest?.files && state.manifest.files.length > 0
+    ? state.manifest.files
+    : getDefaultUpdateFiles()
+  ).map((f): UpdateFileProgressItem => ({
+    path: f.path,
+    fileName: extractUpdateFileName(f),
+    label: f.label,
+    sizeBytes: Math.max(1024, f.sizeBytes || 1024),
+    category: f.category,
+    status: 'pending',
+  }));
+
   emitProgress({
     stage: 'checking',
     percent: 6,
+    currentFileName: 'update-manifest.json',
     currentFileLabel: 'Verificando pacote oficial da atualização…',
     completedFiles: 0,
-    totalFiles: 1,
+    totalFiles: initialFiles.length,
     downloadedBytes: 0,
-    totalBytes: 1,
+    totalBytes: initialFiles.reduce((s, f) => s + f.sizeBytes, 0),
+    files: initialFiles,
   });
 
   const manifest = state.manifest || (await fetchUpdateManifest());
-  const files: UpdateManifestFile[] =
-    manifest?.files && manifest.files.length > 0
-      ? manifest.files
-      : [
-          { path: '/manifest.webmanifest', label: 'Manifesto do Aplicativo PWA', sizeBytes: 1800, category: 'manifest' },
-          { path: '/pwa-192x192.png', label: 'Ícone HD do App (192x192)', sizeBytes: 42000, category: 'assets' },
-          { path: '/pwa-512x512.png', label: 'Ícone Ultra HD do App (512x512)', sizeBytes: 165000, category: 'assets' },
-          { path: '/', label: 'Núcleo do Jogo & Engine 3D', sizeBytes: 640000, category: 'core' },
-        ];
+  const rawFiles: UpdateManifestFile[] =
+    manifest?.files && manifest.files.length > 0 ? manifest.files : getDefaultUpdateFiles();
+  const fileItems: UpdateFileProgressItem[] = rawFiles.map((f) => ({
+    path: f.path,
+    fileName: extractUpdateFileName(f),
+    label: f.label,
+    sizeBytes: Math.max(1024, f.sizeBytes || 1024),
+    category: f.category,
+    status: 'pending',
+  }));
+  const snapshotFiles = () => fileItems.map((item) => ({ ...item }));
 
   const totalBytes = Math.max(
     1,
-    files.reduce((sum, f) => sum + Math.max(1024, f.sizeBytes || 1024), 0),
+    fileItems.reduce((sum, f) => sum + f.sizeBytes, 0),
   );
   let downloadedBytes = 0;
-  const totalFiles = files.length;
+  const totalFiles = fileItems.length;
 
   for (let i = 0; i < totalFiles; i++) {
-    const file = files[i];
+    const file = fileItems[i];
+    file.status = 'downloading';
     const basePct = 10 + Math.round((i / totalFiles) * 72);
     emitProgress({
       stage: 'downloading',
       percent: basePct,
-      currentFileLabel: `Carregando ${file.label}…`,
+      currentFileName: file.fileName,
+      currentFileLabel: `Atualizando ${file.fileName} — ${file.label}`,
       completedFiles: i,
       totalFiles,
       downloadedBytes,
       totalBytes,
+      files: snapshotFiles(),
     });
 
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -511,26 +574,31 @@ export async function applyPermittedAppUpdate(
       window.clearTimeout(timer);
     }
 
+    file.status = 'done';
     const donePct = 10 + Math.round(((i + 1) / totalFiles) * 72);
     emitProgress({
       stage: 'downloading',
       percent: donePct,
-      currentFileLabel: `Arquivo verificado: ${file.label}`,
+      currentFileName: file.fileName,
+      currentFileLabel: `Atualizado: ${file.fileName}`,
       completedFiles: i + 1,
       totalFiles,
       downloadedBytes: Math.min(totalBytes, downloadedBytes),
       totalBytes,
+      files: snapshotFiles(),
     });
   }
 
   emitProgress({
     stage: 'clearing_cache',
     percent: 88,
+    currentFileName: 'sw.js',
     currentFileLabel: 'Limpando cache antigo e preparando arquivos novos…',
     completedFiles: totalFiles,
     totalFiles,
     downloadedBytes: totalBytes,
     totalBytes,
+    files: snapshotFiles(),
   });
 
   const targetVersion = manifest?.appVersion || state.latestVersion || APP_VERSION;
@@ -565,11 +633,13 @@ export async function applyPermittedAppUpdate(
   emitProgress({
     stage: 'activating',
     percent: 95,
+    currentFileName: 'manifest.webmanifest',
     currentFileLabel: `Ativando Mini Hero Pro ${targetVersion}…`,
     completedFiles: totalFiles,
     totalFiles,
     downloadedBytes: totalBytes,
     totalBytes,
+    files: snapshotFiles(),
   });
 
   // Activate waiting service worker without forcing duplicate reload inside registerSW
@@ -599,11 +669,13 @@ export async function applyPermittedAppUpdate(
   emitProgress({
     stage: 'reloading',
     percent: 100,
+    currentFileName: 'index.html',
     currentFileLabel: 'Atualização concluída! Iniciando o jogo normalmente…',
     completedFiles: totalFiles,
     totalFiles,
     downloadedBytes: totalBytes,
     totalBytes,
+    files: snapshotFiles(),
   });
 
   await new Promise((resolve) => window.setTimeout(resolve, 260));

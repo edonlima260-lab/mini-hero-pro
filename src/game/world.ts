@@ -35,6 +35,7 @@ import {
   buildUe5BushGeo,
   buildUe5BushLod1Geo,
   buildUe5FernGeo,
+  buildUe5FoliageLod1Material,
   buildUe5FoliageMaterial,
   buildUe5PalmCrownGeo,
   buildUe5PalmLod1Geo,
@@ -4658,20 +4659,16 @@ export function buildWorld(
   const roofPbr = getArchitecturalPbrMaps('roof', maxAniso);
   const steelPbr = getBrushedSteelPbrMaps(maxAniso);
 
-  const glassBucketMat = new THREE.MeshPhysicalMaterial({
+  const glassBucketMat = new THREE.MeshStandardMaterial({
     map: windowTex,
     normalMap: windowPbr.normalMap,
-    normalScale: new THREE.Vector2(0.85, 0.85),
+    normalScale: new THREE.Vector2(0.75, 0.75),
     roughnessMap: windowPbr.roughnessMap,
     metalnessMap: windowPbr.metalnessMap,
     vertexColors: true,
-    roughness: 1.0,
-    metalness: 1.0,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
-    ior: 1.52,
-    reflectivity: 1.0,
-    envMapIntensity: 1.55,
+    roughness: 0.24,
+    metalness: 0.88,
+    envMapIntensity: 1.45,
     emissive: 0x9c8149,
     emissiveIntensity: 0,
   });
@@ -5907,6 +5904,69 @@ export function buildWorld(
         arrIdx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
       };
 
+      const pushTerrainRoadSeg = (
+        arrPos: number[],
+        arrUv: number[],
+        arrIdx: number[],
+        ax: number,
+        ay: number,
+        az: number,
+        bx: number,
+        by: number,
+        bz: number,
+        halfW: number,
+        v0: number,
+        v1: number,
+      ) => {
+        const dx = bx - ax;
+        const dz = bz - az;
+        const len = Math.hypot(dx, dz) || 1;
+        const nx = (-dz / len) * halfW;
+        const nz = (dx / len) * halfW;
+
+        // Sample actual terrain under Left, Center, Right of both segment ends so asphalt hugs slopes
+        // with a slight +0.17m center crown and ZERO terrain triangles poking through or floating gaps!
+        const aLx = ax + nx, aLz = az + nz;
+        const aRx = ax - nx, aRz = az - nz;
+        const bLx = bx + nx, bLz = bz + nz;
+        const bRx = bx - nx, bRz = bz - nz;
+
+        const aCy = Math.max(ay, groundHeight(ax, az)) + 0.17;
+        const bCy = Math.max(by, groundHeight(bx, bz)) + 0.17;
+        const aLy = Math.max(groundHeight(aLx, aLz) + 0.13, aCy - 0.16);
+        const aRy = Math.max(groundHeight(aRx, aRz) + 0.13, aCy - 0.16);
+        const bLy = Math.max(groundHeight(bLx, bLz) + 0.13, bCy - 0.16);
+        const bRy = Math.max(groundHeight(bRx, bRz) + 0.13, bCy - 0.16);
+
+        const skirtDrop = 0.62;
+        const base = arrPos.length / 3;
+        // 5-vertex cross-section per end: [0] L-skirt, [1] L-edge, [2] Center crown, [3] R-edge, [4] R-skirt
+        arrPos.push(
+          aLx, aLy - skirtDrop, aLz,
+          aLx, aLy, aLz,
+          ax, aCy, az,
+          aRx, aRy, aRz,
+          aRx, aRy - skirtDrop, aRz,
+          bLx, bLy - skirtDrop, bLz,
+          bLx, bLy, bLz,
+          bx, bCy, bz,
+          bRx, bRy, bRz,
+          bRx, bRy - skirtDrop, bRz,
+        );
+        arrUv.push(
+          0, v0, 0.04, v0, 0.5, v0, 0.96, v0, 1, v0,
+          0, v1, 0.04, v1, 0.5, v1, 0.96, v1, 1, v1,
+        );
+        // 4 contiguous strips: left curb skirt, left lane, right lane, right curb skirt
+        for (let s = 0; s < 4; s++) {
+          const a0 = base + s;
+          const a1 = base + s + 1;
+          const b0 = base + 5 + s;
+          const b1 = base + 5 + s + 1;
+          arrIdx.push(a0, b0, a1, a1, b0, b1);
+        }
+      };
+
       const bridgePiers: [number, number, number][] = [];
 
       for (const rd of aIlhaData.roads) {
@@ -5918,7 +5978,6 @@ export function buildWorld(
           const segLen = Math.hypot(b.x - a.x, b.z - a.z);
           if (segLen < 0.4) continue;
           const isBr = a.isBridge || b.isBridge;
-          const lift = isBr ? 0 : 0.14;
           const vNext = vRun + segLen * 0.08;
           if (isBr) {
             pushRibbonSeg(bridgePos, bridgeUv, bridgeIdx, a.x, a.y, a.z, b.x, b.y, b.z, halfW + 0.55, vRun, vNext);
@@ -5950,7 +6009,7 @@ export function buildWorld(
               bridgePiers.push([a.x, a.y, a.z]);
             }
           } else {
-            pushRibbonSeg(roadPos, roadUv, roadIdx, a.x, a.y + lift, a.z, b.x, b.y + lift, b.z, halfW, vRun, vNext);
+            pushTerrainRoadSeg(roadPos, roadUv, roadIdx, a.x, a.y, a.z, b.x, b.y, b.z, halfW, vRun, vNext);
           }
           // Register segments for minimap rendering (sample every 2nd segment for ultra-clean curves)
           if (i % 2 === 0 || isBr) {
@@ -6286,8 +6345,9 @@ export function buildWorld(
         // UE5 COMPLETE ENTERABLE 3-STORY CHRISTMAS PIER MANSION ("Casa de 3 Andares do Pier")
         // Full 1st Floor + 2nd Floor Ocean Suite + 3rd Floor Panoramic Penthouse + Animated Pisca-Pisca & Christmas Tree!
         // =====================================================================
-        const tcx = pier.wx + ca * (pierL + 2.6);
-        const tcz = pier.wz + sa * (pierL + 2.6);
+        // Position mansion cleanly beyond boardwalk end so deck veranda connects outside all 1st-floor walls
+        const tcx = pier.wx + ca * (pierL + 8.2);
+        const tcz = pier.wz + sa * (pierL + 8.2);
         const platW = 19.2;
         const platD = 16.8;
         const deckY = pier.deckY + 0.16;
@@ -6671,8 +6731,8 @@ export function buildWorld(
       registerInstBoxLayer('struct', structGlassBoxes, instUnitBoxGeo, glassBucketMat, false, 420, 420);
     }
 
-    // 6. RICH MULTI-BIOME VEGETATION (Balanced for fast load & 60 FPS across mobile + desktop!)
-    for (let i = 0, fn = 0; i < 4200 && fn < 680; i++) {
+    // 6. RICH MULTI-BIOME VEGETATION (Balanced for fast load & silky 60 FPS across Android, iOS & PC!)
+    for (let i = 0, fn = 0; i < 3600 && fn < 480; i++) {
       const x = rnd(-H + 22, H - 22);
       const z = rnd(-H + 22, H - 22);
       const gy = groundHeight(x, z);
@@ -6691,10 +6751,9 @@ export function buildWorld(
       const isPine = sec === 1 || gy > 10.5 || fn % 3 === 0;
       if (isPine) {
         const ph = rnd(106, 138);
-        TL.p1.push([x, 3.6 * s2, z, s2, s2, s2, ry, hc(ph, 0.44, rnd(0.34, 0.48))]);
-        TL.p2.push([x, 5.2 * s2, z, s2, s2, s2, ry + 0.5, hc(ph + 3, 0.46, rnd(0.38, 0.52))]);
-        TL.p3.push([x, 6.7 * s2, z, s2, s2, s2, ry + 1.0, hc(ph + 5, 0.46, rnd(0.42, 0.58))]);
-        TL.p4.push([x, 7.9 * s2, z, s2, s2, s2, ry + 1.5, hc(ph + 8, 0.48, rnd(0.48, 0.64))]);
+        TL.p1.push([x, 3.65 * s2, z, s2 * 1.04, s2 * 1.06, s2 * 1.04, ry, hc(ph, 0.44, rnd(0.34, 0.48))]);
+        TL.p2.push([x, 5.55 * s2, z, s2 * 1.04, s2 * 1.06, s2 * 1.04, ry + 0.65, hc(ph + 4, 0.46, rnd(0.40, 0.54))]);
+        TL.p3.push([x, 7.25 * s2, z, s2 * 1.02, s2 * 1.04, s2 * 1.02, ry + 1.3, hc(ph + 7, 0.48, rnd(0.46, 0.62))]);
       } else {
         const gh2 = rnd(94, 132);
         TL.b1.push([x, 4.8 * s2, z, s2 * 1.14, s2, s2 * 1.14, ry, hc(gh2, 0.52, rnd(0.56, 0.78))]);
@@ -6707,7 +6766,7 @@ export function buildWorld(
     }
 
     // Coastal Coconut Palms lining all golden sandy beaches (0.4m .. 2.3m elevation) & Parte 4 · Ilha da Ponte!
-    for (let i = 0, pn = 0; i < 2800 && pn < 175; i++) {
+    for (let i = 0, pn = 0; i < 2400 && pn < 125; i++) {
       const x = rnd(-H + 18, H - 18);
       const z = rnd(-H + 18, H - 18);
       const gy = groundHeight(x, z);
@@ -6721,7 +6780,7 @@ export function buildWorld(
     }
 
     // Scenic Serra Alta & Coastal Granite Boulders (with solid colliders)
-    for (let i = 0, rn = 0; i < 420 && rn < 105; i++) {
+    for (let i = 0, rn = 0; i < 380 && rn < 92; i++) {
       const rx = rnd(-H + 20, H - 20);
       const rz = rnd(-H + 20, H - 20);
       const gy = groundHeight(rx, rz);
@@ -6734,7 +6793,7 @@ export function buildWorld(
     }
 
     // Tactical Concealment Bushes across open meadows
-    for (let i = 0, bn = 0; i < 800 && bn < 130; i++) {
+    for (let i = 0, bn = 0; i < 650 && bn < 95; i++) {
       const x = rnd(-H + 24, H - 24);
       const z = rnd(-H + 24, H - 24);
       const gy = groundHeight(x, z);
@@ -6749,7 +6808,7 @@ export function buildWorld(
     buildSpatialIndex();
 
     // Meadow understory shrubs, ferns, and wildflowers (3D grass blades handled by dynamic UE5 grass field)
-    for (let i = 0, n = 0; i < 4200 && n < 1100; i++) {
+    for (let i = 0, n = 0; i < 3200 && n < 720; i++) {
       const x = rnd(-H + 18, H - 18);
       const z = rnd(-H + 18, H - 18);
       const gy = groundHeight(x, z);
@@ -6841,6 +6900,12 @@ export function buildWorld(
     sharedSunDirUniform,
     { key: 'banana', color: 0xdff7b8, swayAmp: 0.11, sssTint: [0.52, 0.84, 0.18], alphaTest: 0.36 },
   );
+  // Ultra-lightweight UE5 LOD1 materials (real botanical alpha-cutout textures, ZERO normalMap/SSS shader cost beyond ~58m!)
+  const leafLod1Mat = buildUe5FoliageLod1Material(ue5BroadleafMaps, { color: 0xffffff, alphaTest: 0.44 });
+  const pineLod1Mat = buildUe5FoliageLod1Material(ue5PineMaps, { color: 0xf0faf2, alphaTest: 0.42 });
+  const palmLod1Mat = buildUe5FoliageLod1Material(ue5PalmMaps, { color: 0xffffff, alphaTest: 0.42 });
+  const bananaLod1Mat = buildUe5FoliageLod1Material(ue5PalmMaps, { color: 0xdff7b8, alphaTest: 0.40 });
+  const bushLod1Mat = buildUe5FoliageLod1Material(ue5BroadleafMaps, { color: 0xf2fce8, alphaTest: 0.44 });
 
   // UE5 Interactive Ground Bush Material (Real botanical veined leaf sprigs + wind sway + player/vehicle parting!)
   const buildUe5GroundFoliageMat = (
@@ -6967,22 +7032,22 @@ export function buildWorld(
     unifiedBroadleafCanopy.push([a[0], a[1], a[2], a[3] * 0.46, a[4] * 0.46, a[5] * 0.46, a[6], a[7]]);
   }
 
-  // 100% UE5 Realistic Trees & Botanical Foliage at EVERY distance (LOD0 full 3D -> LOD1 lightweight botanical crossed-cards, ZERO balls/cones!)
-  inst(ue5TreeTrunkGeo, forestTrunks, false, barkMat, ue5TrunkLod1Geo, 112, 335, 'veg', false, true);
-  inst(ue5PalmTrunkGeo, palmTrunks, false, barkMat, ue5TrunkLod1Geo, 108, 335, 'veg', false, true);
-  inst(buildUe5PalmCrownGeo(), palmCrowns, false, palmFrondMat, buildUe5PalmLod1Geo(), 104, 335, 'veg', false, true, palmFrondMat);
-  inst(buildUe5PineWhorlGeo(1.0), unifiedPineCanopy, false, pineCanopyMat, buildUe5PineLod1Geo(1.0), 104, 335, 'veg', false, true, pineCanopyMat);
-  inst(buildUe5BroadleafCrownGeo(1.0), unifiedBroadleafCanopy, false, leafCanopyMat, buildUe5BroadleafLod1Geo(1.0), 102, 325, 'veg', false, true, leafCanopyMat);
+  // 100% UE5 Realistic Trees & Botanical Foliage at EVERY distance (LOD0 full 3D PBR/SSS -> LOD1 ultra-light Lambert botanical cards!)
+  inst(ue5TreeTrunkGeo, forestTrunks, false, barkMat, ue5TrunkLod1Geo, 64, 275, 'veg', false, true);
+  inst(ue5PalmTrunkGeo, palmTrunks, false, barkMat, ue5TrunkLod1Geo, 62, 275, 'veg', false, true);
+  inst(buildUe5PalmCrownGeo(), palmCrowns, false, palmFrondMat, buildUe5PalmLod1Geo(), 60, 270, 'veg', false, true, palmLod1Mat);
+  inst(buildUe5PineWhorlGeo(1.0), unifiedPineCanopy, false, pineCanopyMat, buildUe5PineLod1Geo(1.0), 60, 270, 'veg', false, true, pineLod1Mat);
+  inst(buildUe5BroadleafCrownGeo(1.0), unifiedBroadleafCanopy, false, leafCanopyMat, buildUe5BroadleafLod1Geo(1.0), 58, 260, 'veg', false, true, leafLod1Mat);
 
   if (bananaCrownTransforms.length > 0) {
-    inst(buildUe5PalmCrownGeo(), bananaCrownTransforms, false, bananaFrondMat, buildUe5PalmLod1Geo(), 72, 260, 'veg', false, true, bananaFrondMat);
+    inst(buildUe5PalmCrownGeo(), bananaCrownTransforms, false, bananaFrondMat, buildUe5PalmLod1Geo(), 48, 210, 'veg', false, true, bananaLod1Mat);
   }
 
-  const shrubInstanced = inst(buildUe5BushGeo(), SHRUB, false, wildWeedMat, buildUe5BushLod1Geo(), 48, 108, 'shrub', false, true, wildWeedMat);
+  const shrubInstanced = inst(buildUe5BushGeo(), SHRUB, false, wildWeedMat, buildUe5BushLod1Geo(), 34, 88, 'shrub', false, true, bushLod1Mat);
   // Micro-scatter wildflowers & UE5 botanical ferns (automatically skipped on mid-range/entry Android & iOS)
-  inst(new THREE.SphereGeometry(0.13, 5, 4), FW, false, sharedFlatNatureMat, null, 34, 34, 'shrub', true);
-  inst(buildUe5FernGeo(), FN, false, fernFoliageMat, null, 48, 48, 'shrub', true, true);
-  inst(new THREE.DodecahedronGeometry(1), TL.ro, false, sharedFlatNatureMat, new THREE.OctahedronGeometry(1, 0), 48, 190, 'veg');
+  inst(new THREE.SphereGeometry(0.13, 5, 4), FW, false, sharedFlatNatureMat, null, 30, 30, 'shrub', true);
+  inst(buildUe5FernGeo(), FN, false, fernFoliageMat, null, 38, 38, 'shrub', true, true);
+  inst(new THREE.DodecahedronGeometry(1), TL.ro, false, sharedFlatNatureMat, new THREE.OctahedronGeometry(1, 0), 42, 165, 'veg');
 
   // Register river & lake reeds into the Quadtree + Frustum Culling manager
   if (lakeReedTransforms.length > 0) {
@@ -8394,9 +8459,9 @@ void main(){
     typeof window !== 'undefined' &&
     (Boolean(window.matchMedia?.('(pointer:coarse)').matches) ||
       /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
-  const maxMapLamps = isClash ? (isCoarseWorldClient ? 14 : 18) : isCoarseWorldClient ? 260 : 380;
-  const maxMapTrees = isClash ? 2 : isAIlha ? (isCoarseWorldClient ? 13 : 16) : isCoarseWorldClient ? 7 : 10;
-  const canPlaceLamp = (lx: number, lz: number, minGap = 18): boolean => {
+  const maxMapLamps = isClash ? (isCoarseWorldClient ? 14 : 18) : isCoarseWorldClient ? 145 : 240;
+  const maxMapTrees = isClash ? 2 : isAIlha ? (isCoarseWorldClient ? 10 : 14) : isCoarseWorldClient ? 6 : 9;
+  const canPlaceLamp = (lx: number, lz: number, minGap = 20): boolean => {
     if (christmasLampSpots.length >= maxMapLamps) return false;
     if (Math.abs(lx) > H - 14 || Math.abs(lz) > H - 14) return false;
     const ly = groundHeight(lx, lz);
@@ -8430,9 +8495,9 @@ void main(){
       const rd = aIlhaData.roads[r];
       if (!rd.nodes || rd.nodes.length < 3) continue;
       let chainId = christmasLampChainSeq++;
-      let accDist = 18;
+      let accDist = 20;
       const side = r % 2 === 0 ? 1 : -1;
-      const spacing = rd.isMain ? 28 : 32;
+      const spacing = rd.isMain ? 36 : 42;
       const roadHalf = rd.width * 0.5 + 1.55;
       for (let ni = 1; ni < rd.nodes.length && christmasLampSpots.length < maxMapLamps; ni++) {
         const prev = rd.nodes[ni - 1];

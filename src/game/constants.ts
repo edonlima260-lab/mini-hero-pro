@@ -3014,18 +3014,18 @@ export function saveFriends(friends: FriendItem[]): void {
   }
 }
 
-export const APP_VERSION = 'v8.1.0';
+export const APP_VERSION = 'v8.2.0';
 export const LATEST_GAME_UPDATE = {
   version: APP_VERSION,
-  kicker: 'ATUALIZAÇÃO TURBO 2027 · 60 FPS ESTÁVEL & PING ULTRA-BAIXO',
-  title: 'Mini Hero Pro v8.1.0 — Otimização Total de FPS, Shaders 2027, A Ilha Completa & Netcode Anti-Lag',
+  kicker: 'ATUALIZAÇÃO OFICIAL 2027 · TELA CHEIA REAL, ROTAÇÃO AUTOMÁTICA & ZERO TRAVAMENTOS',
+  title: 'Mini Hero Pro v8.2.0 — Mapa A Ilha Corrigido, Lobby/Partida Ultra-Leve & Tela Cheia Imersiva',
   summary:
-    'Revisão completa de desempenho em todo o jogo para eliminar travamentos, quedas de FPS e picos de ping: otimização pesada nos shaders PBR dos postes natalinos (culling de distância na GPU e redução de carga de luzes), coalescência inteligente do HUD e números de dano em combate intenso, remoção de blur pesado em modais, proteção anti-bufferbloat no WebSocket e atualização completa do mapa A Ilha 2027 com favelas com becos, píeres com casas sobre a água e hangares.',
+    'Atualização completa com lista em tempo real dos arquivos atualizados, correção definitiva da tela cheia imersiva no primeiro toque (ocultando barra de status e gestos do celular), rotação automática para paisagem, correção total de ruas e casas no mapa A Ilha e otimização pesada de FPS no lobby e partidas.',
   highlights: [
-    'Motor Gráfico 2027 Ultra-Leve: otimização nos shaders de iluminação PBR e culling de distância em GPU para postes natalinos e pisca-pisca, reduzindo em até 50% o esforço da GPU no celular',
-    'Combate Sem Travamentos (Zero Stutter): agrupamento inteligente de atualizações do HUD e números de dano em rajadas de tiro, eliminando quedas de FPS durante trocas intensas',
-    'Ping Baixo & Estável: fila anti-bufferbloat mais rígida no WebSocket (envio sem compressão e descarte de pacotes atrasados), mantendo tiros, hits e ping sempre responsivos',
-    'Mapa A Ilha 2027 + Tela Cheia Automática: casas de 2 andares, favelas com becos reais, píeres habitáveis, hangares e modo paisagem imersivo corrigido no Android',
+    'Atualizador com Nomes dos Arquivos ao Vivo: acompanhe exatamente cada arquivo baixado e aplicado durante a atualização do jogo',
+    'Tela Cheia Imersiva + Giro Automático no 1º Toque: oculta relógio, bateria, sinal e barra inferior do celular e trava em paisagem automaticamente',
+    'Mapa A Ilha 100% Nivelado: todas as 68 construções, 3 favelas, 2 bases aéreas, ruas com guias laterais e casa de 3 andares do píer corrigidos',
+    'Lobby & Partidas Ultra-Leves (Android, iOS e PC): árvores UE5 LOD1 otimizadas, pinheiros do lobby unificados e economia de VRAM sem travamentos',
   ],
 } as const;
 export const GAME_SLUG = 'mini-hero-pro';

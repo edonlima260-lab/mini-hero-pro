@@ -68,6 +68,8 @@ export class LobbyHangarStage {
   private readonly cameraPosSmooth = new THREE.Vector3(0.08, 1.64, 3.55);
   private readonly cameraLookSmooth = new THREE.Vector3(0.72, 1.24, 0);
   private cameraInitialized = false;
+  private readonly isMobileLobby: boolean;
+  private snowFrameTick = 0;
 
   private trackGeo<T extends THREE.BufferGeometry>(g: T): T {
     this.disposableGeometries.push(g);
@@ -85,7 +87,7 @@ export class LobbyHangarStage {
   }
 
   private createWinterSnowGroundTextures(): { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture } {
-    const sz = 512;
+    const sz = 256;
     const c = document.createElement('canvas');
     c.width = c.height = sz;
     const g = c.getContext('2d')!;
@@ -100,13 +102,13 @@ export class LobbyHangarStage {
     bg.fillRect(0, 0, sz, sz);
 
     // Subtle organic snowdrift undulations & packed footprints
-    for (let i = 0; i < 42; i++) {
+    for (let i = 0; i < 28; i++) {
       const px = (i * 137 + 29) % sz;
       const py = (i * 211 + 53) % sz;
-      const rx = 38 + ((i * 27) % 86);
-      const ry = 20 + ((i * 19) % 44);
+      const rx = 20 + ((i * 27) % 44);
+      const ry = 10 + ((i * 19) % 24);
       const light = i % 2 === 0;
-      const grad = g.createRadialGradient(px, py, 4, px, py, rx);
+      const grad = g.createRadialGradient(px, py, 2, px, py, rx);
       grad.addColorStop(0, light ? 'rgba(232, 241, 250, 0.55)' : 'rgba(132, 156, 184, 0.34)');
       grad.addColorStop(1, 'rgba(188, 205, 224, 0)');
       g.save();
@@ -118,7 +120,7 @@ export class LobbyHangarStage {
       g.fill();
       g.restore();
 
-      const bGrad = bg.createRadialGradient(px, py, 3, px, py, rx);
+      const bGrad = bg.createRadialGradient(px, py, 2, px, py, rx);
       bGrad.addColorStop(0, light ? 'rgba(225, 225, 225, 0.45)' : 'rgba(70, 70, 70, 0.38)');
       bGrad.addColorStop(1, 'rgba(128, 128, 128, 0)');
       bg.save();
@@ -131,12 +133,12 @@ export class LobbyHangarStage {
       bg.restore();
     }
 
-    // Fine natural crystalline snow micro-grain
-    for (let i = 0; i < 3600; i++) {
+    // Fine natural crystalline snow micro-grain (fast init across all mobile devices)
+    for (let i = 0; i < 900; i++) {
       const x = (i * 313 + ((i * 47) % 97)) % sz;
       const y = (i * 521 + ((i * 29) % 89)) % sz;
       const bright = i % 3 !== 0;
-      g.fillStyle = bright ? 'rgba(248, 252, 255, 0.20)' : 'rgba(118, 146, 178, 0.16)';
+      g.fillStyle = bright ? 'rgba(248, 252, 255, 0.22)' : 'rgba(118, 146, 178, 0.16)';
       g.fillRect(x, y, 2, 2);
       bg.fillStyle = bright ? 'rgba(210, 210, 210, 0.28)' : 'rgba(84, 84, 84, 0.26)';
       bg.fillRect(x, y, 2, 2);
@@ -146,13 +148,13 @@ export class LobbyHangarStage {
     map.colorSpace = THREE.SRGBColorSpace;
     map.wrapS = map.wrapT = THREE.RepeatWrapping;
     map.repeat.set(9, 9);
-    map.anisotropy = 8;
+    map.anisotropy = 4;
 
     const bumpMap = this.trackTex(new THREE.CanvasTexture(bc));
     bumpMap.colorSpace = THREE.NoColorSpace;
     bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
     bumpMap.repeat.set(9, 9);
-    bumpMap.anisotropy = 8;
+    bumpMap.anisotropy = 4;
 
     return { map, bumpMap };
   }
@@ -317,6 +319,7 @@ export class LobbyHangarStage {
       typeof window !== 'undefined' &&
       (Boolean(window.matchMedia?.('(pointer:coarse)').matches) ||
         /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
+    this.isMobileLobby = isMobileLobby;
 
     // 1. Clean Photorealistic Alpine Winter Night Sky & Snow-Capped Mountains (zero cluttered wallpaper!)
     const backdropGeo = this.trackGeo(new THREE.PlaneGeometry(76, 36));
@@ -727,26 +730,11 @@ void main(){
         }),
       );
       const pineMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
+        new THREE.MeshLambertMaterial({
           map: ue5Pine.map,
-          normalMap: ue5Pine.normalMap,
-          normalScale: new THREE.Vector2(0.75, 0.75),
-          color: 0xcde4d4,
-          alphaTest: 0.36,
+          color: 0xd8eee0,
+          alphaTest: 0.42,
           side: THREE.DoubleSide,
-          roughness: 0.80,
-          metalness: 0.02,
-          envMapIntensity: 0.42,
-        }),
-      );
-      const snowCushionMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
-          map: ue5Pine.map,
-          color: 0xe6f0fa,
-          alphaTest: 0.48,
-          side: THREE.DoubleSide,
-          roughness: 0.76,
-          metalness: 0.02,
         }),
       );
       const starGoldMat = this.trackMat(
@@ -773,20 +761,54 @@ void main(){
         }),
       );
 
-      // 5 balanced UE5 feathered conifer pine-bough whorls (real botanical needles, zero cone silhouettes!)
+      // Merge all 4 conifer needle tiers into ONE single BufferGeometry per spruce tree (4 draw calls vs 40, ~80% less Lobby alpha overdraw!)
       const trunkGeo = this.trackGeo(buildUe5SculptedTrunkGeo());
       trunkGeo.scale(0.68, 1.15, 0.68);
-      const tierSpecs: { r: number; h: number; y: number; lobes: number }[] = [
-        { r: 1.18, h: 1.18, y: 0.92, lobes: 10 },
-        { r: 0.98, h: 1.08, y: 1.66, lobes: 9 },
-        { r: 0.78, h: 0.96, y: 2.38, lobes: 8 },
-        { r: 0.56, h: 0.82, y: 3.02, lobes: 7 },
-        { r: 0.34, h: 0.66, y: 3.56, lobes: 5 },
+      const tierSpecs: { r: number; y: number; rot: number }[] = [
+        { r: 1.16, y: 0.96, rot: 0.0 },
+        { r: 0.92, y: 1.74, rot: 0.78 },
+        { r: 0.66, y: 2.50, rot: 1.56 },
+        { r: 0.38, y: 3.22, rot: 2.34 },
       ];
-      const tierGeos = tierSpecs.map((s) => this.trackGeo(buildUe5PineWhorlGeo(s.r)));
-      const snowCapGeos = tierSpecs.map((s) => this.trackGeo(buildUe5PineWhorlGeo(s.r * 0.74)));
+      const mergedPos: number[] = [];
+      const mergedNorm: number[] = [];
+      const mergedUv: number[] = [];
+      const mergedIdx: number[] = [];
+      let vCursor = 0;
+      for (const spec of tierSpecs) {
+        const part = buildUe5PineWhorlGeo(spec.r);
+        part.rotateY(spec.rot);
+        part.translate(0, spec.y, 0);
+        const posAttr = part.getAttribute('position');
+        const normAttr = part.getAttribute('normal');
+        const uvAttr = part.getAttribute('uv');
+        for (let vi = 0; vi < posAttr.count; vi++) {
+          mergedPos.push(posAttr.getX(vi), posAttr.getY(vi), posAttr.getZ(vi));
+          mergedNorm.push(normAttr.getX(vi), normAttr.getY(vi), normAttr.getZ(vi));
+          mergedUv.push(uvAttr.getX(vi), uvAttr.getY(vi));
+        }
+        const idxAttr = part.getIndex();
+        if (idxAttr) {
+          for (let ii = 0; ii < idxAttr.count; ii++) {
+            mergedIdx.push(idxAttr.getX(ii) + vCursor);
+          }
+        } else {
+          for (let ii = 0; ii < posAttr.count; ii++) {
+            mergedIdx.push(vCursor + ii);
+          }
+        }
+        vCursor += posAttr.count;
+        part.dispose();
+      }
+      const mergedCanopyGeo = this.trackGeo(new THREE.BufferGeometry());
+      mergedCanopyGeo.setAttribute('position', new THREE.Float32BufferAttribute(mergedPos, 3));
+      mergedCanopyGeo.setAttribute('normal', new THREE.Float32BufferAttribute(mergedNorm, 3));
+      mergedCanopyGeo.setAttribute('uv', new THREE.Float32BufferAttribute(mergedUv, 2));
+      mergedCanopyGeo.setIndex(mergedIdx);
+      mergedCanopyGeo.computeBoundingSphere();
+
       const starGeo = this.trackGeo(new THREE.OctahedronGeometry(0.16, 0));
-      const baubleGeo = this.trackGeo(new THREE.SphereGeometry(0.068, 10, 8));
+      const baubleGeo = this.trackGeo(new THREE.SphereGeometry(0.068, 8, 6));
 
       // 4 Well-framed Realistic Alpine Spruce Trees flanking the winter plaza & background billboard
       const treePlacements: [number, number, number][] = [
@@ -822,22 +844,13 @@ void main(){
         trunk.position.y = 0.48;
         tree.add(trunk);
 
-        for (let k = 0; k < tierSpecs.length; k++) {
-          const spec = tierSpecs[k];
-          const bough = new THREE.Mesh(tierGeos[k], pineMat);
-          bough.position.y = spec.y;
-          bough.rotation.y = k * 0.78 + t * 0.6;
-          tree.add(bough);
-
-          const snowCap = new THREE.Mesh(snowCapGeos[k], snowCushionMat);
-          snowCap.position.y = spec.y + spec.h * 0.26;
-          snowCap.rotation.y = bough.rotation.y + 0.18;
-          tree.add(snowCap);
-        }
+        const canopy = new THREE.Mesh(mergedCanopyGeo, pineMat);
+        canopy.rotation.y = t * 0.6;
+        tree.add(canopy);
 
         // Tasteful small golden star topper with gentle low-glare halo
         const star = new THREE.Mesh(starGeo, starGoldMat);
-        star.position.y = 4.14;
+        star.position.y = 3.92;
         star.scale.set(1.0, 1.3, 0.52);
         tree.add(star);
 
@@ -1117,14 +1130,15 @@ void main(){
     this.accentRingMat.opacity = 0.48 + Math.sin(elapsedTime * 2.2) * 0.12;
     this.accentOuterRingMat.opacity = 0.28 + Math.cos(elapsedTime * 1.9) * 0.08;
 
-    // Lightweight falling snow update (zero GC)
-    if (this.snowPoints.visible) {
+    // Lightweight falling snow update (zero GC; throttled to 30Hz buffer upload on mobile for locked 60 FPS)
+    if (this.snowPoints.visible && (!this.isMobileLobby || (++this.snowFrameTick & 1) === 0)) {
+      const snowDt = this.isMobileLobby ? safeDt * 2 : safeDt;
       const snowAttr = this.snowPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
       const sArr = this.snowPositions;
       for (let i = 0; i < this.snowSeeds.length; i++) {
         const sf = this.snowSeeds[i];
-        sf.y -= sf.fallSpeed * safeDt;
-        sf.x -= 0.35 * safeDt;
+        sf.y -= sf.fallSpeed * snowDt;
+        sf.x -= 0.35 * snowDt;
         if (sf.y < -0.1) {
           sf.y = 9.4;
           sf.x = (Math.random() - 0.5) * 26;

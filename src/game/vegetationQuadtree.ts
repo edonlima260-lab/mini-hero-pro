@@ -335,16 +335,16 @@ function resolveMobileInstanceBudget(
 ): number {
   if (mobileTier === 0) return totalCount;
   if (kind === 'grass') {
-    if (mobileTier === 2) return Math.min(totalCount, 120);
-    return Math.min(totalCount, quality >= 2 ? 220 : 160);
+    if (mobileTier === 2) return Math.min(totalCount, 90);
+    return Math.min(totalCount, quality >= 2 ? 160 : 120);
   }
   if (kind === 'shrub') {
-    if (mobileTier === 2) return Math.min(totalCount, 75);
-    return Math.min(totalCount, quality >= 2 ? 135 : 95);
+    if (mobileTier === 2) return Math.min(totalCount, 50);
+    return Math.min(totalCount, quality >= 2 ? 85 : 62);
   }
   if (kind === 'veg') {
-    if (mobileTier === 2) return Math.min(totalCount, 185);
-    return Math.min(totalCount, quality >= 2 ? 290 : 225);
+    if (mobileTier === 2) return Math.min(totalCount, 118);
+    return Math.min(totalCount, quality >= 2 ? 175 : 140);
   }
   return totalCount;
 }

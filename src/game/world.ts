@@ -31,11 +31,18 @@ import {
 import { Ue5GrassFieldHandle, createUe5GrassField } from './ue5GrassField';
 import {
   buildUe5BroadleafCrownGeo,
+  buildUe5BroadleafLod1Geo,
+  buildUe5BushGeo,
+  buildUe5BushLod1Geo,
+  buildUe5FernGeo,
   buildUe5FoliageMaterial,
   buildUe5PalmCrownGeo,
+  buildUe5PalmLod1Geo,
   buildUe5PalmTrunkGeo,
+  buildUe5PineLod1Geo,
   buildUe5PineWhorlGeo,
   buildUe5SculptedTrunkGeo,
+  buildUe5TrunkLod1Geo,
   getUe5BarkPbrMaps,
   getUe5BroadleafClusterMaps,
   getUe5PalmFrondMaps,
@@ -4556,11 +4563,12 @@ export function buildWorld(
       FN,
       worldGroup,
     });
-    // Also build Morro & Favela compounds on Ilha Tropical
-    FV.forEach((f) => buildFavela(f[0], f[1], 3));
   } else if (isAIlha) {
-    // A Ilha builds its complete custom 4-sector world, favelas, warehouses, piers & suspension bridge below
-  } else {
+    // A Ilha builds its complete custom 4-sector world, favelas, twin airbases, villages, 6 piers & suspension bridge below
+  } else if (isTropical) {
+    // Build Morro & Favela compounds on Ilha Tropical
+    FV.forEach((f) => buildFavela(f[0], f[1], 3));
+  } else if (isBermuda) {
     // 18 & 19. 4 Full Morro & Favela compounds across Bermuda (Rim Nam, Keraton, Morro Norte, Morro Sul)
     FV.forEach((f) => buildFavela(f[0], f[1], 4));
 
@@ -4923,7 +4931,7 @@ export function buildWorld(
   const bananaTrunkTransforms: number[][] = [];
   const bananaCrownTransforms: number[][] = [];
 
-  if (!isClash) {
+  if (isBermuda) {
     // Global Bermuda forest & woodland trees (expanded count, strictly road/building/lake safe)
     for (let i = 0, n = 0; i < 4400 && n < 880; i++) {
       const x = rnd(-H + 25, H - 25);
@@ -5266,6 +5274,20 @@ export function buildWorld(
         TL.bu.push([x + o[0], 0.9, z + o[1], 1.15, 0.92, 1.15, rnd(0, 6), hc(rnd(94, 130), 0.48, rnd(0.64, 0.86))]);
       }
     }
+
+    // Flush Ilha Tropical houses, villages & docks into spatial chunks
+    flushBucket('roads', roadBucketMat, false);
+    flushBucket('brick', brickBucketMat);
+    flushBucket('favelaBrick', favelaBucketMat);
+    flushBucket('cement', cementBucketMat);
+    flushBucket('roof', roofBucketMat);
+    flushBucket('iron', ironBucketMat);
+    flushBucket('glass', glassBucketMat, false);
+    registerInstBoxLayer('detail', detailIronBoxes, instUnitBoxGeo, ironBucketMat, false, 118, 118);
+    registerInstBoxLayer('detail', detailGlassBoxes, instUnitBoxGeo, glassBucketMat, false, 118, 118);
+    registerInstBoxLayer('detail', detailCementBoxes, instUnitBoxGeo, cementBucketMat, false, 118, 118);
+    registerInstBoxLayer('struct', structIronBoxes, instUnitBoxGeo, ironBucketMat, true, 420, 420);
+    registerInstBoxLayer('struct', structGlassBoxes, instUnitBoxGeo, glassBucketMat, false, 420, 420);
 
     // Index colliders before spawning dense tall grass & banana instanced meshes
     buildSpatialIndex();
@@ -5805,6 +5827,20 @@ export function buildWorld(
       }
     }
 
+    // Flush Novo Recomeço city, delegacia, favela, fazendas & porto into spatial chunks
+    flushBucket('roads', roadBucketMat, false);
+    flushBucket('brick', brickBucketMat);
+    flushBucket('favelaBrick', favelaBucketMat);
+    flushBucket('cement', cementBucketMat);
+    flushBucket('roof', roofBucketMat);
+    flushBucket('iron', ironBucketMat);
+    flushBucket('glass', glassBucketMat, false);
+    registerInstBoxLayer('detail', detailIronBoxes, instUnitBoxGeo, ironBucketMat, false, 118, 118);
+    registerInstBoxLayer('detail', detailGlassBoxes, instUnitBoxGeo, glassBucketMat, false, 118, 118);
+    registerInstBoxLayer('detail', detailCementBoxes, instUnitBoxGeo, cementBucketMat, false, 118, 118);
+    registerInstBoxLayer('struct', structIronBoxes, instUnitBoxGeo, ironBucketMat, true, 420, 420);
+    registerInstBoxLayer('struct', structGlassBoxes, instUnitBoxGeo, glassBucketMat, false, 420, 420);
+
     buildSpatialIndex();
 
     // Understory shrubs, ferns, and wildflowers (3D grass blades handled by dynamic UE5 grass field)
@@ -6223,7 +6259,25 @@ export function buildWorld(
         pushLocal('glass', new THREE.BoxGeometry(1.75, 0.65, 1.9), bx, by + 1.15, bz - 0.1, cx, cy, cz, yaw, 0x7dd3fc);
         pushLocal('iron', new THREE.BoxGeometry(2.05, 0.14, 2.6), bx, by + 1.68, bz - 0.5, cx, cy, cz, yaw, 0xf8fafc);
 
-        // Register 100% walkable oriented boardwalk deck
+        // Register 100% walkable oriented boardwalk deck + smooth sandy-beach entry ramp!
+        const rampLen = 4.6;
+        const rcx = pier.wx - ca * (rampLen * 0.45);
+        const rcz = pier.wz - sa * (rampLen * 0.45);
+        const beachY = Math.max(WATER_LEVEL + 0.12, groundHeight(rcx - ca * 1.6, rcz - sa * 1.6));
+        pushLocal('cement', new THREE.BoxGeometry(pierW - 0.3, 0.34, rampLen), 0, -0.18, -pierL * 0.5 - rampLen * 0.42, cx, cy, cz, yaw, 0x8b6743);
+        const obRamp = makeOriented(rcx, rcz, yaw, pierW * 0.5 + 0.45, rampLen * 0.5 + 0.6);
+        const [rx1, rz1, rx2, rz2] = orientedBounds(obRamp);
+        stairRamps.push({
+          x1: rx1,
+          z1: rz1,
+          x2: rx2,
+          z2: rz2,
+          axis: 'z',
+          dir: 1,
+          baseY: beachY,
+          topY: pier.deckY + 0.2,
+          oriented: obRamp,
+        });
         const obPier = makeOriented(cx, cz, yaw, pierW * 0.5 + 0.45, pierL * 0.5 + 0.8);
         const [px1, pz1, px2, pz2] = orientedBounds(obPier);
         roofs.push({ x1: px1, z1: pz1, x2: px2, z2: pz2, topY: pier.deckY + 0.2, minY: -0.5, oriented: obPier });
@@ -6754,122 +6808,59 @@ export function buildWorld(
     return mat;
   };
 
-  // LOD1 Fast Opaque Materials (0 alpha-discard overdraw at >48m -> keeps 60-120 FPS locked!)
-  const leafCanopyLod1Mat = applyCanopyWindShader(
-    new THREE.MeshStandardMaterial({
-      map: leavesTex,
-      color: 0xdcf0cc,
-      roughness: 0.80,
-      metalness: 0.0,
-      envMapIntensity: 0.32,
-    }),
-    'fn-leaf-canopy-lod1',
-    0.09,
-  );
-  const pineCanopyLod1Mat = applyCanopyWindShader(
-    new THREE.MeshStandardMaterial({
-      map: leavesTex,
-      color: 0xb8d9b0,
-      roughness: 0.82,
-      metalness: 0.0,
-      envMapIntensity: 0.3,
-    }),
-    'fn-pine-canopy-lod1',
-    0.07,
-  );
-  const palmFrondLod1Mat = applyCanopyWindShader(
-    new THREE.MeshStandardMaterial({
-      map: leavesTex,
-      color: 0xd4eeaa,
-      side: THREE.DoubleSide,
-      roughness: 0.78,
-      metalness: 0.0,
-      envMapIntensity: 0.32,
-    }),
-    'fn-palm-canopy-lod1',
-    0.11,
-  );
-
   // Shared live sun direction uniform (also bound to skyUniforms.sd so day/night sun updates drive UE5 leaf SSS translucency!)
   const sharedSunDirUniform = { value: new THREE.Vector3(0, 1, 0) };
 
-  // LOD0 UE5 Photorealistic Botanical Foliage Materials (Real veined leaves, conifer needles & pinnate palm fronds + Backlit Sun SSS!)
+  // UE5 Photorealistic Botanical Foliage Materials (Real veined leaves, conifer needles & pinnate palm fronds + Backlit Sun SSS!)
+  // Used across BOTH LOD0 & lightweight crossed-card LOD1 so ZERO primitive sphere/cone trees appear at ANY distance!
+  const ue5BroadleafMaps = getUe5BroadleafClusterMaps(maxAniso);
+  const ue5PineMaps = getUe5PineBoughMaps(maxAniso);
+  const ue5PalmMaps = getUe5PalmFrondMaps(maxAniso);
+
   const leafCanopyMat = buildUe5FoliageMaterial(
-    getUe5BroadleafClusterMaps(maxAniso),
+    ue5BroadleafMaps,
     foliageUniforms,
     sharedSunDirUniform,
     { key: 'broadleaf', color: 0xffffff, swayAmp: 0.115, sssTint: [0.46, 0.82, 0.16], alphaTest: 0.42 },
   );
   const pineCanopyMat = buildUe5FoliageMaterial(
-    getUe5PineBoughMaps(maxAniso),
+    ue5PineMaps,
     foliageUniforms,
     sharedSunDirUniform,
     { key: 'pine', color: 0xf0faf2, swayAmp: 0.085, sssTint: [0.24, 0.64, 0.22], alphaTest: 0.38 },
   );
   const palmFrondMat = buildUe5FoliageMaterial(
-    getUe5PalmFrondMaps(maxAniso),
+    ue5PalmMaps,
     foliageUniforms,
     sharedSunDirUniform,
     { key: 'palm', color: 0xffffff, swayAmp: 0.13, sssTint: [0.54, 0.86, 0.18], alphaTest: 0.38 },
   );
+  const bananaFrondMat = buildUe5FoliageMaterial(
+    ue5PalmMaps,
+    foliageUniforms,
+    sharedSunDirUniform,
+    { key: 'banana', color: 0xdff7b8, swayAmp: 0.11, sssTint: [0.52, 0.84, 0.18], alphaTest: 0.36 },
+  );
 
-  // Tapered 3D Diamond Palm Frond Crown (used for Banana plants & fast LOD1 palm silhouettes)
-  const buildTaperedFrond = (maxW: number, len: number, lift: number, drop: number): THREE.BufferGeometry => {
-    const segs = 4;
-    const pos: number[] = [];
-    const uv: number[] = [];
-    const idx: number[] = [];
-    for (let s = 0; s <= segs; s++) {
-      const t = s / segs;
-      const halfW = maxW * 0.5 * Math.sin(t * Math.PI * 0.94 + 0.08) * (1 - t * 0.25);
-      const z = t * len;
-      const y = Math.sin(t * Math.PI * 0.86) * lift - t * t * drop;
-      const droop = halfW * 0.28;
-      pos.push(-halfW, y - droop, z, 0, y, z, halfW, y - droop, z);
-      uv.push(0, t, 0.5, t, 1, t);
-      if (s < segs) {
-        const b = s * 3;
-        idx.push(b, b + 3, b + 1, b + 1, b + 3, b + 4);
-        idx.push(b + 1, b + 4, b + 2, b + 2, b + 4, b + 5);
-      }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    return g;
-  };
-
-  const buildBananaCrownGeo = () => {
-    const parts: THREE.BufferGeometry[] = [];
-    for (let k = 0; k < 7; k++) {
-      const sc = 0.92 + (k % 3) * 0.08;
-      const g = buildTaperedFrond(0.92 * sc, 2.35 * sc, (k % 2 === 0 ? 0.86 : 0.70) * sc, 1.02 * sc);
-      const a = (k / 7) * Math.PI * 2 + (k % 2 === 0 ? 0.08 : -0.06);
-      g.rotateY(-a);
-      g.translate(Math.cos(a) * 0.14, 0, Math.sin(a) * 0.14);
-      parts.push(g);
-    }
-    return mergeSimpleGeoms(parts);
-  };
-
-  // Ultra-Lightweight Wind Ground Foliage Material (NO alphaTest discard, smooth vertex wind + player/vehicle parting!)
-  const buildWindGroundFoliageMat = (
-    map: THREE.CanvasTexture,
+  // UE5 Interactive Ground Bush Material (Real botanical veined leaf sprigs + wind sway + player/vehicle parting!)
+  const buildUe5GroundFoliageMat = (
+    maps: { map: THREE.CanvasTexture; normalMap: THREE.CanvasTexture },
     key: string,
     swayScale: number,
-    doubleSided: boolean,
+    tintHex = 0xffffff,
   ) => {
     const mat = new THREE.MeshStandardMaterial({
-      map,
-      color: 0xffffff,
-      side: doubleSided ? THREE.DoubleSide : THREE.FrontSide,
-      roughness: 0.84,
+      map: maps.map,
+      normalMap: maps.normalMap,
+      normalScale: new THREE.Vector2(0.68, 0.68),
+      color: tintHex,
+      alphaTest: 0.40,
+      side: THREE.DoubleSide,
+      roughness: 0.78,
       metalness: 0.0,
-      envMapIntensity: 0.3,
+      envMapIntensity: 0.35,
     });
-    mat.customProgramCacheKey = () => `${key}-fn-lite-v1`;
+    mat.customProgramCacheKey = () => `${key}-ue5-ground-v2`;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uFoliageTime = foliageUniforms.uFoliageTime;
       shader.uniforms.uWindStrength = foliageUniforms.uWindStrength;
@@ -6918,83 +6909,27 @@ export function buildWorld(
     return mat;
   };
 
-  const wildWeedMat = buildWindGroundFoliageMat(leavesTex, 'wild-bush-fn', 0.72, false);
-
-  // Solid 3D Volumetric Stylized Bush ("matos reais") using exact TEX.leaves() (zero alphaTest overdraw!)
-  const buildWildMatosGeo = () => {
-    const parts: THREE.BufferGeometry[] = [];
-    const puffs: [number, number, number, number][] = [
-      [0, 0.52, 0, 0.68],
-      [0.46, 0.36, 0.22, 0.48],
-      [-0.42, 0.38, -0.26, 0.50],
-    ];
-    for (let i = 0; i < puffs.length; i++) {
-      const [px, py, pz, r] = puffs[i];
-      const g = new THREE.IcosahedronGeometry(r, 1);
-      g.scale(1.12, 0.86, 1.12);
-      g.rotateY(i * 1.4);
-      g.translate(px, py, pz);
-      parts.push(g);
-    }
-    return mergeSimpleGeoms(parts);
-  };
-
-  // Ultra-Low-Poly Solid LOD1 Geometries (dramatic triangle reduction + ZERO alpha overdraw beyond 48m!)
-  const buildBroadleafLod1Geo = (scale = 1) => {
-    const g = new THREE.IcosahedronGeometry(2.45 * scale, 0);
-    g.scale(1.08, 0.85, 1.08);
-    g.translate(0, 0.25 * scale, 0);
-    return g;
-  };
-
-  const buildPineTierLod1Geo = (radius: number) => {
-    const g = new THREE.ConeGeometry(radius * 1.16, radius * 1.24, 5, 1, false);
-    g.translate(0, radius * 0.2, 0);
-    return g;
-  };
-
-  const buildPalmCrownLod1Geo = () => {
-    const parts: THREE.BufferGeometry[] = [];
-    for (let k = 0; k < 5; k++) {
-      const g = buildTaperedFrond(0.92, 3.0, 0.8, 1.2);
-      const a = (k / 5) * Math.PI * 2;
-      g.rotateY(-a);
-      g.translate(Math.cos(a) * 0.2, 0, Math.sin(a) * 0.2);
-      parts.push(g);
-    }
-    return mergeSimpleGeoms(parts);
-  };
-
-  const buildBananaCrownLod1Geo = () => {
-    const parts: THREE.BufferGeometry[] = [];
-    for (let k = 0; k < 5; k++) {
-      const g = buildTaperedFrond(0.85, 2.2, 0.72, 0.95);
-      const a = (k / 5) * Math.PI * 2;
-      g.rotateY(-a);
-      g.translate(Math.cos(a) * 0.14, 0, Math.sin(a) * 0.14);
-      parts.push(g);
-    }
-    return mergeSimpleGeoms(parts);
-  };
-
-  const buildWildMatosLod1Geo = () => {
-    const g = new THREE.IcosahedronGeometry(0.76, 0);
-    g.scale(1.15, 0.85, 1.15);
-    g.translate(0, 0.45, 0);
-    return g;
-  };
+  const wildWeedMat = buildUe5GroundFoliageMat(ue5BroadleafMaps, 'wild-bush-ue5', 0.72, 0xf2fce8);
+  const fernFoliageMat = buildUe5GroundFoliageMat(ue5PalmMaps, 'forest-fern-ue5', 0.85, 0xd8f2c2);
+  void leavesTex;
+  void applyCanopyWindShader;
 
   // UE5 Sculpted Bark Trunks (flared buttress roots + organic taper + 4 Y-forked primary branches) + Curved Ringed Palm Trunks!
   const ue5TreeTrunkGeo = buildUe5SculptedTrunkGeo();
   const ue5PalmTrunkGeo = buildUe5PalmTrunkGeo();
-  const unifiedTrunkLod1Geo = new THREE.CylinderGeometry(0.18, 0.38, 1.0, 5, 1, true);
+  const ue5TrunkLod1Geo = buildUe5TrunkLod1Geo();
   const forestTrunks: number[][] = [];
   const palmTrunks: number[][] = [];
   const palmCrowns: number[][] = [];
   for (let i = 0; i < PL.t.length; i++) {
     const a = PL.t[i];
-    palmTrunks.push([a[0], a[1], a[2], a[3] * 0.92, a[4] * 6.4, a[5] * 0.92, a[6], a[7]]);
-    palmCrowns.push([a[0], 6.35 * a[4], a[2], a[3], a[4], a[5], a[6], 0xffffff]);
+    const ry = a[6];
+    const s2 = a[3];
+    palmTrunks.push([a[0], a[1], a[2], s2 * 0.92, a[4] * 6.4, a[5] * 0.92, ry, a[7]]);
+    // Offset crown cleanly onto the gracefully bowed top of the UE5 curved palm trunk
+    const topLeanX = Math.cos(ry) * 0.14 * s2 + Math.sin(ry) * 0.06 * s2;
+    const topLeanZ = -Math.sin(ry) * 0.14 * s2 + Math.cos(ry) * 0.06 * s2;
+    palmCrowns.push([a[0] + topLeanX, 6.32 * a[4], a[2] + topLeanZ, s2, a[4], a[5], ry, 0xffffff]);
   }
   for (let i = 0; i < TL.t.length; i++) {
     const a = TL.t[i];
@@ -7032,20 +6967,21 @@ export function buildWorld(
     unifiedBroadleafCanopy.push([a[0], a[1], a[2], a[3] * 0.46, a[4] * 0.46, a[5] * 0.46, a[6], a[7]]);
   }
 
-  inst(ue5TreeTrunkGeo, forestTrunks, false, barkMat, unifiedTrunkLod1Geo, 56, 295, 'veg', false, true);
-  inst(ue5PalmTrunkGeo, palmTrunks, false, barkMat, unifiedTrunkLod1Geo, 52, 295, 'veg', false, true);
-  inst(buildUe5PalmCrownGeo(), palmCrowns, false, palmFrondMat, buildPalmCrownLod1Geo(), 50, 295, 'veg', false, true, palmFrondLod1Mat);
-  inst(buildUe5PineWhorlGeo(1.0), unifiedPineCanopy, false, pineCanopyMat, buildPineTierLod1Geo(1.0), 50, 295, 'veg', false, true, pineCanopyLod1Mat);
-  inst(buildUe5BroadleafCrownGeo(1.0), unifiedBroadleafCanopy, false, leafCanopyMat, buildBroadleafLod1Geo(1.0), 50, 285, 'veg', false, true, leafCanopyLod1Mat);
+  // 100% UE5 Realistic Trees & Botanical Foliage at EVERY distance (LOD0 full 3D -> LOD1 lightweight botanical crossed-cards, ZERO balls/cones!)
+  inst(ue5TreeTrunkGeo, forestTrunks, false, barkMat, ue5TrunkLod1Geo, 112, 335, 'veg', false, true);
+  inst(ue5PalmTrunkGeo, palmTrunks, false, barkMat, ue5TrunkLod1Geo, 108, 335, 'veg', false, true);
+  inst(buildUe5PalmCrownGeo(), palmCrowns, false, palmFrondMat, buildUe5PalmLod1Geo(), 104, 335, 'veg', false, true, palmFrondMat);
+  inst(buildUe5PineWhorlGeo(1.0), unifiedPineCanopy, false, pineCanopyMat, buildUe5PineLod1Geo(1.0), 104, 335, 'veg', false, true, pineCanopyMat);
+  inst(buildUe5BroadleafCrownGeo(1.0), unifiedBroadleafCanopy, false, leafCanopyMat, buildUe5BroadleafLod1Geo(1.0), 102, 325, 'veg', false, true, leafCanopyMat);
 
   if (bananaCrownTransforms.length > 0) {
-    inst(buildBananaCrownGeo(), bananaCrownTransforms, false, palmFrondLod1Mat, buildBananaCrownLod1Geo(), 44, 240, 'veg', false, true);
+    inst(buildUe5PalmCrownGeo(), bananaCrownTransforms, false, bananaFrondMat, buildUe5PalmLod1Geo(), 72, 260, 'veg', false, true, bananaFrondMat);
   }
 
-  const shrubInstanced = inst(buildWildMatosGeo(), SHRUB, false, wildWeedMat, buildWildMatosLod1Geo(), 32, 84, 'shrub', false, true);
-  // Micro-scatter flowers & ground ferns are automatically skipped on mid-range/entry Android & iOS (-2 draw calls in Vila!)
+  const shrubInstanced = inst(buildUe5BushGeo(), SHRUB, false, wildWeedMat, buildUe5BushLod1Geo(), 48, 108, 'shrub', false, true, wildWeedMat);
+  // Micro-scatter wildflowers & UE5 botanical ferns (automatically skipped on mid-range/entry Android & iOS)
   inst(new THREE.SphereGeometry(0.13, 5, 4), FW, false, sharedFlatNatureMat, null, 34, 34, 'shrub', true);
-  inst(new THREE.ConeGeometry(0.7, 0.5, 6), FN, false, sharedFlatNatureMat, null, 42, 42, 'shrub', true);
+  inst(buildUe5FernGeo(), FN, false, fernFoliageMat, null, 48, 48, 'shrub', true, true);
   inst(new THREE.DodecahedronGeometry(1), TL.ro, false, sharedFlatNatureMat, new THREE.OctahedronGeometry(1, 0), 48, 190, 'veg');
 
   // Register river & lake reeds into the Quadtree + Frustum Culling manager

@@ -1,5 +1,11 @@
 import * as THREE from 'three';
 import type { LobbyCameraMode } from './types';
+import {
+  buildUe5PineWhorlGeo,
+  buildUe5SculptedTrunkGeo,
+  getUe5BarkPbrMaps,
+  getUe5PineBoughMaps,
+} from './ue5Trees';
 
 export interface LobbyHangarOptions {
   backgroundImageUrl?: string | null;
@@ -705,26 +711,41 @@ void main(){
       );
     }
 
-    // 7. Realistic Sculpted Snow-Dusted Pine Trees with Delicate, Low-Glare Warm Fairy Lights
+    // 7. UE5 Photorealistic Sculpted Snow-Dusted Pine Trees with Delicate, Low-Glare Warm Fairy Lights
     {
-      const pineTex = this.createPineBoughTexture();
+      const ue5Bark = getUe5BarkPbrMaps(4);
+      const ue5Pine = getUe5PineBoughMaps(4);
       const starHaloTex = this.createSubtleStarGlowTexture();
-      const trunkMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x3a2415, roughness: 0.94 }));
+      const trunkMat = this.trackMat(
+        new THREE.MeshStandardMaterial({
+          map: ue5Bark.map,
+          normalMap: ue5Bark.normalMap,
+          normalScale: new THREE.Vector2(1.3, 1.3),
+          roughnessMap: ue5Bark.roughnessMap,
+          color: 0xffffff,
+          roughness: 1.0,
+        }),
+      );
       const pineMat = this.trackMat(
         new THREE.MeshStandardMaterial({
-          map: pineTex,
-          color: 0xc2d8c8,
-          alphaTest: 0.28,
+          map: ue5Pine.map,
+          normalMap: ue5Pine.normalMap,
+          normalScale: new THREE.Vector2(0.75, 0.75),
+          color: 0xcde4d4,
+          alphaTest: 0.36,
           side: THREE.DoubleSide,
-          roughness: 0.86,
+          roughness: 0.80,
           metalness: 0.02,
-          envMapIntensity: 0.38,
+          envMapIntensity: 0.42,
         }),
       );
       const snowCushionMat = this.trackMat(
         new THREE.MeshStandardMaterial({
-          color: 0xdbe8f6,
-          roughness: 0.82,
+          map: ue5Pine.map,
+          color: 0xe6f0fa,
+          alphaTest: 0.48,
+          side: THREE.DoubleSide,
+          roughness: 0.76,
           metalness: 0.02,
         }),
       );
@@ -752,19 +773,18 @@ void main(){
         }),
       );
 
-      // 5 balanced organic drooping tiers (lightweight geometry, rich silhouette)
-      const trunkGeo = this.trackGeo(new THREE.CylinderGeometry(0.14, 0.24, 0.95, 8));
+      // 5 balanced UE5 feathered conifer pine-bough whorls (real botanical needles, zero cone silhouettes!)
+      const trunkGeo = this.trackGeo(buildUe5SculptedTrunkGeo());
+      trunkGeo.scale(0.68, 1.15, 0.68);
       const tierSpecs: { r: number; h: number; y: number; lobes: number }[] = [
-        { r: 1.52, h: 1.38, y: 1.04, lobes: 10 },
-        { r: 1.24, h: 1.26, y: 1.78, lobes: 9 },
-        { r: 0.96, h: 1.12, y: 2.48, lobes: 8 },
-        { r: 0.66, h: 0.96, y: 3.10, lobes: 7 },
-        { r: 0.34, h: 0.74, y: 3.64, lobes: 5 },
+        { r: 1.18, h: 1.18, y: 0.92, lobes: 10 },
+        { r: 0.98, h: 1.08, y: 1.66, lobes: 9 },
+        { r: 0.78, h: 0.96, y: 2.38, lobes: 8 },
+        { r: 0.56, h: 0.82, y: 3.02, lobes: 7 },
+        { r: 0.34, h: 0.66, y: 3.56, lobes: 5 },
       ];
-      const tierGeos = tierSpecs.map((s) => this.createRuffledPineTierGeometry(s.r, s.h, s.lobes, 18));
-      const snowCapGeos = tierSpecs.map((s) =>
-        this.createRuffledPineTierGeometry(s.r * 0.74, s.h * 0.30, s.lobes, 14),
-      );
+      const tierGeos = tierSpecs.map((s) => this.trackGeo(buildUe5PineWhorlGeo(s.r)));
+      const snowCapGeos = tierSpecs.map((s) => this.trackGeo(buildUe5PineWhorlGeo(s.r * 0.74)));
       const starGeo = this.trackGeo(new THREE.OctahedronGeometry(0.16, 0));
       const baubleGeo = this.trackGeo(new THREE.SphereGeometry(0.068, 10, 8));
 

@@ -5,6 +5,12 @@ import {
   ChristmasPlazaSpot,
   buildChristmasMapDecor,
 } from './christmasMapDecor';
+import {
+  buildUe5PalmCrownGeo,
+  buildUe5PalmTrunkGeo,
+  getUe5BarkPbrMaps,
+  getUe5PalmFrondMaps,
+} from './ue5Trees';
 
 export interface SpawnIslandJumpPad {
   x: number;
@@ -1208,27 +1214,35 @@ export function buildSpawnIsland(opts: SpawnIslandOptions): SpawnIslandHandle {
   rockInst.instanceMatrix.needsUpdate = true;
   root.add(rockInst);
 
-  // 12. Realistic Multi-Frond Tropical Palm Trees + Coconuts (ONLY 3 Instanced Draw Calls!)
-  const palmBarkTex = getFortniteTexture('bark', opts.maxAnisotropy, 1, 3);
-  const palmLeavesTex = getFortniteTexture('leaves', opts.maxAnisotropy, 1, 2);
-  const palmTrunkGeo = trackGeo(createCurvedPalmTrunkGeometry());
-  const palmFrondGeo = trackGeo(createPalmFrondGeometry());
-  const coconutGeo = trackGeo(new THREE.SphereGeometry(0.22, 6, 6));
+  // 12. UE5 Photorealistic Coastal Coconut Palm Trees + Coconuts (ONLY 3 Instanced Draw Calls!)
+  const ue5BarkPbr = getUe5BarkPbrMaps(opts.maxAnisotropy);
+  const ue5PalmMaps = getUe5PalmFrondMaps(opts.maxAnisotropy);
+  const palmTrunkGeo = trackGeo(buildUe5PalmTrunkGeo());
+  const palmCrownGeo = trackGeo(buildUe5PalmCrownGeo());
+  const coconutGeo = trackGeo(new THREE.SphereGeometry(0.22, 7, 6));
+  void createCurvedPalmTrunkGeometry;
+  void createPalmFrondGeometry;
 
   const trunkMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xe8d9c5,
-      map: palmBarkTex,
-      roughness: 0.88,
+      color: 0xffffff,
+      map: ue5BarkPbr.map,
+      normalMap: ue5BarkPbr.normalMap,
+      normalScale: new THREE.Vector2(1.4, 1.4),
+      roughnessMap: ue5BarkPbr.roughnessMap,
+      roughness: 1.0,
       metalness: 0.0,
     }),
   );
   const frondMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xdff7d4,
-      map: palmLeavesTex,
-      roughness: 0.68,
-      metalness: 0.02,
+      color: 0xffffff,
+      map: ue5PalmMaps.map,
+      normalMap: ue5PalmMaps.normalMap,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      alphaTest: 0.38,
+      roughness: 0.72,
+      metalness: 0.0,
       side: THREE.DoubleSide,
     }),
   );
@@ -1252,37 +1266,32 @@ export function buildSpawnIsland(opts: SpawnIslandOptions): SpawnIslandHandle {
     palmSites.push({ x: px, z: pz, ang, scaleH: 0.86 + (i % 3) * 0.18 });
   }
 
-  const frondsPerPalm = 8;
   const coconutsPerPalm = 3;
   const trunkInst = new THREE.InstancedMesh(palmTrunkGeo, trunkMat, palmSites.length);
-  const frondInst = new THREE.InstancedMesh(palmFrondGeo, frondMat, palmSites.length * frondsPerPalm);
+  const crownInst = new THREE.InstancedMesh(palmCrownGeo, frondMat, palmSites.length);
   const coconutInst = new THREE.InstancedMesh(coconutGeo, coconutMat, palmSites.length * coconutsPerPalm);
 
-  let frondIdx = 0;
   let coconutIdx = 0;
   palmSites.forEach((ps, i) => {
     const yawOut = Math.atan2(ps.x, ps.z); // Curved trunk bows gracefully outward toward the ocean
-    dummy.position.set(ps.x, 0.58 + 3.8 * ps.scaleH, ps.z);
+    const trunkH = 6.9 * ps.scaleH;
+    dummy.position.set(ps.x, 0.56 + trunkH * 0.48, ps.z);
     dummy.rotation.set(0, yawOut, 0);
-    dummy.scale.set(1, ps.scaleH, 1);
+    dummy.scale.set(0.95 * ps.scaleH, trunkH, 0.95 * ps.scaleH);
     dummy.updateMatrix();
     trunkInst.setMatrixAt(i, dummy.matrix);
 
-    // Top of the curved trunk in world space
-    const crownX = ps.x + Math.sin(yawOut) * 1.25;
-    const crownY = 0.58 + 7.55 * ps.scaleH;
-    const crownZ = ps.z + Math.cos(yawOut) * 1.25;
+    // Align full 11-frond UE5 botanical crown dead-center atop the curved ringed palm trunk
+    const crownX = ps.x + (Math.cos(yawOut) * 0.15 + Math.sin(yawOut) * 0.06) * ps.scaleH;
+    const crownY = 0.56 + trunkH * 0.97;
+    const crownZ = ps.z + (-Math.sin(yawOut) * 0.15 + Math.cos(yawOut) * 0.06) * ps.scaleH;
 
-    for (let f = 0; f < frondsPerPalm; f++) {
-      const fAng = (f / frondsPerPalm) * Math.PI * 2 + i * 0.45;
-      const tier = f % 2 === 0 ? 0.14 : -0.18; // Alternating upper & lower frond tiers
-      dummy.position.set(crownX, crownY + (f % 2 === 0 ? 0.14 : -0.08), crownZ);
-      dummy.rotation.set(tier, fAng, 0);
-      const fs = (0.92 + (f % 3) * 0.12) * (0.9 + ps.scaleH * 0.12);
-      dummy.scale.set(fs, fs, fs);
-      dummy.updateMatrix();
-      frondInst.setMatrixAt(frondIdx++, dummy.matrix);
-    }
+    dummy.position.set(crownX, crownY, crownZ);
+    dummy.rotation.set(0, yawOut + i * 0.65, 0);
+    const cScale = 0.96 + ps.scaleH * 0.14;
+    dummy.scale.set(cScale, cScale, cScale);
+    dummy.updateMatrix();
+    crownInst.setMatrixAt(i, dummy.matrix);
 
     for (let c = 0; c < coconutsPerPalm; c++) {
       const cAng = (c / coconutsPerPalm) * Math.PI * 2 + i;
@@ -1294,9 +1303,9 @@ export function buildSpawnIsland(opts: SpawnIslandOptions): SpawnIslandHandle {
     }
   });
   trunkInst.instanceMatrix.needsUpdate = true;
-  frondInst.instanceMatrix.needsUpdate = true;
+  crownInst.instanceMatrix.needsUpdate = true;
   coconutInst.instanceMatrix.needsUpdate = true;
-  root.add(trunkInst, frondInst, coconutInst);
+  root.add(trunkInst, crownInst, coconutInst);
 
   // Fast O(1) analytical ground height for smooth zero-collider walking/jumping
   const surfaceHeight = (x: number, z: number): number => {

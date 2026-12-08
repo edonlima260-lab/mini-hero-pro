@@ -14387,8 +14387,8 @@ export class GameEngine {
     }
     mc.restore();
 
-    // Coastal wooden piers on Bermuda
-    if (!clash) {
+    // Coastal wooden piers on Bermuda (A Ilha renders its 6 real coastal piers & 3-story pier villas above)
+    if (!clash && !isAIlhaMap) {
       mc.fillStyle = '#8b6b4a';
       const pierDefs: [number, number, boolean][] = [
         [110, -half + 10, true],
@@ -14403,42 +14403,49 @@ export class GameEngine {
       }
     }
 
-    // 7. Air Base tarmac, yellow perimeter, runway dashes & 'H' helipads
-    const ab = this.world.airBase;
-    const abX = X(ab.x - ab.w / 2);
-    const abY = Y(ab.z - ab.d / 2);
-    const abW = ab.w * k0;
-    const abD = ab.d * k0;
-    mc.fillStyle = '#273244';
-    mc.fillRect(abX, abY, abW, abD);
-    mc.strokeStyle = '#eab308';
-    mc.lineWidth = Math.max(1.5, 1.8 * k0);
-    mc.strokeRect(abX, abY, abW, abD);
-    mc.save();
-    mc.strokeStyle = 'rgba(248, 250, 252, 0.65)';
-    mc.lineWidth = Math.max(1.5, 2 * k0);
-    mc.setLineDash([8, 7]);
-    mc.beginPath();
-    mc.moveTo(abX + 8, abY + abD * 0.5);
-    mc.lineTo(abX + abW - 8, abY + abD * 0.5);
-    mc.stroke();
-    mc.restore();
-    for (const [hx, hz] of ab.helipads) {
-      const hr = Math.max(5.5, 6.8 * k0);
-      const px = X(hx);
-      const pz = Y(hz);
-      mc.fillStyle = '#141d2b';
+    // 7. Air Base tarmac, yellow perimeter, runway dashes & 'H' helipads (renders BOTH airbases on A Ilha!)
+    const airBaseList =
+      isAIlhaMap && this.world.aIlhaData && this.world.aIlhaData.militaryBases.length > 0
+        ? this.world.aIlhaData.militaryBases
+        : this.world.airBase.w > 0
+          ? [this.world.airBase]
+          : [];
+    for (const ab of airBaseList) {
+      const abX = X(ab.x - ab.w / 2);
+      const abY = Y(ab.z - ab.d / 2);
+      const abW = ab.w * k0;
+      const abD = ab.d * k0;
+      mc.fillStyle = '#273244';
+      mc.fillRect(abX, abY, abW, abD);
+      mc.strokeStyle = '#eab308';
+      mc.lineWidth = Math.max(1.5, 1.8 * k0);
+      mc.strokeRect(abX, abY, abW, abD);
+      mc.save();
+      mc.strokeStyle = 'rgba(248, 250, 252, 0.65)';
+      mc.lineWidth = Math.max(1.5, 2 * k0);
+      mc.setLineDash([8, 7]);
       mc.beginPath();
-      mc.arc(px, pz, hr, 0, Math.PI * 2);
-      mc.fill();
-      mc.strokeStyle = '#facc15';
-      mc.lineWidth = 1.6;
+      mc.moveTo(abX + 8, abY + abD * 0.5);
+      mc.lineTo(abX + abW - 8, abY + abD * 0.5);
       mc.stroke();
-      mc.fillStyle = '#facc15';
-      mc.font = `bold ${Math.max(7, Math.round(hr * 1.15))}px sans-serif`;
-      mc.textAlign = 'center';
-      mc.textBaseline = 'middle';
-      mc.fillText('H', px, pz + 0.5);
+      mc.restore();
+      for (const [hx, hz] of ab.helipads) {
+        const hr = Math.max(5.5, 6.8 * k0);
+        const px = X(hx);
+        const pz = Y(hz);
+        mc.fillStyle = '#141d2b';
+        mc.beginPath();
+        mc.arc(px, pz, hr, 0, Math.PI * 2);
+        mc.fill();
+        mc.strokeStyle = '#facc15';
+        mc.lineWidth = 1.6;
+        mc.stroke();
+        mc.fillStyle = '#facc15';
+        mc.font = `bold ${Math.max(7, Math.round(hr * 1.15))}px sans-serif`;
+        mc.textAlign = 'center';
+        mc.textBaseline = 'middle';
+        mc.fillText('H', px, pz + 0.5);
+      }
     }
 
     // 8. Realistic shadowed architectural buildings (including 2-story houses with laje & sky towers)

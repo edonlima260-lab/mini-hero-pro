@@ -343,8 +343,8 @@ function resolveMobileInstanceBudget(
     return Math.min(totalCount, quality >= 2 ? 135 : 95);
   }
   if (kind === 'veg') {
-    if (mobileTier === 2) return Math.min(totalCount, 135);
-    return Math.min(totalCount, quality >= 2 ? 225 : 170);
+    if (mobileTier === 2) return Math.min(totalCount, 185);
+    return Math.min(totalCount, quality >= 2 ? 290 : 225);
   }
   return totalCount;
 }
@@ -709,12 +709,6 @@ export function cullAndPackQuadtreeLayer(
     return;
   }
 
-  // Hide tiny ground foliage & micro-details while high in the plane/skydive (invisible from altitude, huge GPU win!)
-  if (params.hideGroundFoliage && (layer.kind === 'grass' || layer.kind === 'shrub' || layer.kind === 'detail')) {
-    hideLayerMeshes(layer);
-    return;
-  }
-
   // Skip microscopic decorative scatter (tiny flowers/ferns) on mid-range & entry Android/iOS (-2 draw calls in Vila!)
   if (layer.microScatter && (mobileTier >= 1 || quality <= 1)) {
     hideLayerMeshes(layer);
@@ -747,7 +741,18 @@ export function cullAndPackQuadtreeLayer(
 
   const grassScale = grassDensity <= 0 ? 0 : grassDensity === 1 ? 0.78 : mobileTier === 2 ? 0.76 : mobileTier === 1 ? 0.88 : 1;
   const rangeScale = isDenseGroundFoliage ? lodMult * grassScale : lodMult;
-  const mobileNearBias = mobileTier === 2 ? 0.64 : mobileTier === 1 ? 0.78 : 1.0;
+  const mobileNearBias =
+    layer.kind === 'veg'
+      ? mobileTier === 2
+        ? 0.74
+        : mobileTier === 1
+          ? 0.86
+          : 1.0
+      : mobileTier === 2
+        ? 0.64
+        : mobileTier === 1
+          ? 0.78
+          : 1.0;
   const near = layer.nearDist * rangeScale * mobileNearBias;
   const farCap =
     layer.kind === 'detail'
@@ -858,7 +863,18 @@ export function cullAndPackQuadtreeLayer(
 
     // Density-tier adaptive LOD & Vila overdraw thinning:
     // - Dense Vila tier (2): hand off LOD0->LOD1 earlier on mobile to slash canopy/frond fragment overdraw
-    const denseFactor = mobileTier === 2 ? 0.42 : mobileTier === 1 ? 0.54 : 0.72;
+    const denseFactor =
+      layer.kind === 'veg'
+        ? mobileTier === 2
+          ? 0.68
+          : mobileTier === 1
+            ? 0.78
+            : 0.88
+        : mobileTier === 2
+          ? 0.42
+          : mobileTier === 1
+            ? 0.54
+            : 0.72;
     const leafNearSq = collapseToLod1 ? 0 : node.densityTier === 2 && m1 ? nearSq * denseFactor : nearSq;
 
     let leafStep = baseStep;

@@ -1,4 +1,11 @@
 import * as THREE from 'three';
+import {
+  buildUe5ChristmasTreeCanopyGeo,
+  buildUe5PineLod1Geo,
+  buildUe5SculptedTrunkGeo,
+  getUe5BarkPbrMaps,
+  getUe5PineBoughMaps,
+} from './ue5Trees';
 
 export interface ChristmasLampSpot {
   x: number;
@@ -735,30 +742,28 @@ export function buildChristmasMapDecor(
   // =========================================================================
   const treeCount = plazas.length;
   if (treeCount > 0) {
-    // Trunk + 4 layered snowy spruce pine boughs merged cleanly per material
-    const trunkGeo = new THREE.CylinderGeometry(0.32, 0.52, 2.2, 8);
-    trunkGeo.translate(0, 1.1, 0);
+    // UE5 Sculpted Bark Trunk + 4 Lush Layered Feathered Evergreen Pine-Bough Whorls (ZERO primitive cones!)
+    const trunkGeo = buildUe5SculptedTrunkGeo();
+    trunkGeo.scale(1.15, 2.55, 1.15);
+    trunkGeo.translate(0, 1.25, 0);
 
-    const pineParts: THREE.BufferGeometry[] = [];
+    const pineGeo = buildUe5ChristmasTreeCanopyGeo();
+
+    // Delicate snow-frosted upper needle tips resting organically atop each UE5 conifer bough tier
     const snowCapParts: THREE.BufferGeometry[] = [];
-    const tiers = [
-      { y: 2.8, r: 2.85, h: 2.75 },
-      { y: 4.55, r: 2.25, h: 2.45 },
-      { y: 6.15, r: 1.62, h: 2.15 },
-      { y: 7.55, r: 0.98, h: 1.75 },
+    const frostTiers = [
+      { y: 2.52, r: 1.55, rot: 0.25 },
+      { y: 4.18, r: 1.24, rot: 0.85 },
+      { y: 5.70, r: 0.92, rot: 1.45 },
+      { y: 7.12, r: 0.58, rot: 2.05 },
     ];
-    for (let t = 0; t < tiers.length; t++) {
-      const tr = tiers[t];
-      const cone = new THREE.ConeGeometry(tr.r, tr.h, 11);
-      cone.translate(0, tr.y, 0);
-      pineParts.push(cone);
-
-      // Frosted snow tip layer crowning each spruce tier
-      const cap = new THREE.ConeGeometry(tr.r * 0.62, tr.h * 0.42, 11);
-      cap.translate(0, tr.y + tr.h * 0.30, 0);
-      snowCapParts.push(cap);
+    for (let t = 0; t < frostTiers.length; t++) {
+      const ft = frostTiers[t];
+      const frostWhorl = buildUe5PineLod1Geo(ft.r);
+      frostWhorl.rotateY(ft.rot);
+      frostWhorl.translate(0, ft.y, 0);
+      snowCapParts.push(frostWhorl);
     }
-    const pineGeo = mergePartGeoms(pineParts);
     const snowCapGeo = mergePartGeoms(snowCapParts);
 
     // 3D Star topper (double intersected octahedron)
@@ -774,9 +779,37 @@ export function buildChristmasMapDecor(
     starParts.push(s2);
     const starGeo = mergePartGeoms(starParts);
 
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b2e19, roughness: 0.92, metalness: 0.02 });
-    const pineMat = new THREE.MeshStandardMaterial({ color: 0x0f5132, roughness: 0.84, metalness: 0.04 });
-    const snowMat = new THREE.MeshStandardMaterial({ color: 0xeef6ff, roughness: 0.72, metalness: 0.05 });
+    const ue5Bark = getUe5BarkPbrMaps(4);
+    const ue5Pine = getUe5PineBoughMaps(4);
+    const trunkMat = new THREE.MeshStandardMaterial({
+      map: ue5Bark.map,
+      normalMap: ue5Bark.normalMap,
+      normalScale: new THREE.Vector2(1.35, 1.35),
+      roughnessMap: ue5Bark.roughnessMap,
+      color: 0xffffff,
+      roughness: 1.0,
+      metalness: 0.0,
+    });
+    const pineMat = new THREE.MeshStandardMaterial({
+      map: ue5Pine.map,
+      normalMap: ue5Pine.normalMap,
+      normalScale: new THREE.Vector2(0.78, 0.78),
+      color: 0xdff7e6,
+      alphaTest: 0.38,
+      side: THREE.DoubleSide,
+      roughness: 0.78,
+      metalness: 0.02,
+    });
+    const snowMat = new THREE.MeshStandardMaterial({
+      map: ue5Pine.map,
+      color: 0xf4f9ff,
+      emissive: 0x1e293b,
+      emissiveIntensity: 0.14,
+      alphaTest: 0.48,
+      side: THREE.DoubleSide,
+      roughness: 0.68,
+      metalness: 0.04,
+    });
     const starMat = new THREE.MeshBasicMaterial({ color: 0xffe46b });
 
     disposableGeoms.push(trunkGeo, pineGeo, snowCapGeo, starGeo);

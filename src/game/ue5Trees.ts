@@ -851,6 +851,227 @@ export function buildUe5PalmCrownGeo(): THREE.BufferGeometry {
 }
 
 /**
+ * UE5 Sculpted Bark Trunk LOD1 (flared base + 2 primary fork limbs — lightweight 6-sided silhouette using real UE5 bark PBR!)
+ */
+export function buildUe5TrunkLod1Geo(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const main = new THREE.CylinderGeometry(0.16, 0.36, 1.04, 6, 2, false);
+  const p = main.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const vy = p.getY(i);
+    const t = (vy + 0.52) / 1.04;
+    const flare = Math.pow(Math.max(0, 1 - t * 2.4), 1.8) * 0.42;
+    p.setX(i, p.getX(i) * (1 + flare));
+    p.setZ(i, p.getZ(i) * (1 + flare));
+  }
+  main.computeVertexNormals();
+  parts.push(main);
+
+  for (let b = 0; b < 2; b++) {
+    const ang = b * Math.PI + 0.45;
+    const limb = new THREE.CylinderGeometry(0.06, 0.11, 0.52, 4);
+    limb.translate(0, 0.26, 0);
+    limb.rotateZ(-0.44);
+    limb.rotateY(ang);
+    limb.translate(0, 0.32, 0);
+    parts.push(limb);
+  }
+  return mergeTexturedParts(parts);
+}
+
+/**
+ * UE5 Botanical Broadleaf LOD1 (8 crossed real-leaf botanical cards — ONLY 16 tris, ZERO icosahedron balls!)
+ * Renders real UE5 leaf clusters even at 250m+ distance with negligible GPU cost!
+ */
+export function buildUe5BroadleafLod1Geo(scale = 1.0): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  // 5 angled outer foliage crown cards
+  for (let i = 0; i < 5; i++) {
+    const ang = (i / 5) * Math.PI * 2;
+    const card = new THREE.PlaneGeometry(3.2 * scale, 2.9 * scale);
+    card.rotateX(0.32);
+    card.rotateY(ang);
+    card.translate(Math.cos(ang) * 0.62 * scale, 0.22 * scale, Math.sin(ang) * 0.62 * scale);
+    parts.push(card);
+  }
+  // 3 crossed top/core cards so airborne & hilltop views look full & natural
+  for (let i = 0; i < 3; i++) {
+    const ang = (i / 3) * Math.PI + 0.3;
+    const card = new THREE.PlaneGeometry(3.5 * scale, 2.8 * scale);
+    card.rotateX(i === 0 ? Math.PI * 0.38 : -0.18);
+    card.rotateY(ang);
+    card.translate(0, (i === 0 ? 0.92 : 0.15) * scale, 0);
+    parts.push(card);
+  }
+  return mergeTexturedParts(parts);
+}
+
+/**
+ * UE5 Botanical Conifer Pine Whorl LOD1 (6 radiating real needle-bough fans + crossed spire — ZERO primitive cones!)
+ */
+export function buildUe5PineLod1Geo(radius = 1.0): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * Math.PI * 2;
+    const len = radius * 1.46;
+    const wid = radius * 1.15;
+    const g = new THREE.PlaneGeometry(wid, len);
+    g.translate(0, len * 0.44, 0);
+    g.rotateX(Math.PI * 0.5 + 0.30);
+    g.rotateY(ang);
+    g.translate(0, radius * 0.14, 0);
+    parts.push(g);
+  }
+  for (let s = 0; s < 2; s++) {
+    const spire = new THREE.PlaneGeometry(radius * 1.05, radius * 1.28);
+    spire.rotateY(s * Math.PI * 0.5 + 0.35);
+    spire.translate(0, radius * 0.52, 0);
+    parts.push(spire);
+  }
+  return mergeTexturedParts(parts);
+}
+
+/**
+ * UE5 Botanical Palm Crown LOD1 (6 arched pinnate palm frond blades using real palm leaflet texture!)
+ */
+export function buildUe5PalmLod1Geo(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  for (let k = 0; k < 6; k++) {
+    const segs = 3;
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    const w = 1.44;
+    const len = 3.55;
+    const lift = k % 2 === 0 ? 1.0 : 0.82;
+    const drop = 1.48;
+    for (let s = 0; s <= segs; s++) {
+      const t = s / segs;
+      const halfW = w * 0.5;
+      const z = t * len;
+      const y = Math.sin(t * Math.PI * 0.85) * lift - t * t * drop;
+      pos.push(-halfW, y - 0.12, z, halfW, y - 0.12, z);
+      uv.push(0, t, 1, t);
+      if (s < segs) {
+        const b = s * 2;
+        idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    const a = (k / 6) * Math.PI * 2;
+    g.rotateY(-a);
+    g.translate(Math.cos(a) * 0.15, 0, Math.sin(a) * 0.15);
+    parts.push(g);
+  }
+  return mergeTexturedParts(parts);
+}
+
+/**
+ * UE5 Realistic Multi-Card Botanical Forest Bush ("matos reais UE5" — 10 arched real-leaf sprig cards, ZERO spheres!)
+ */
+export function buildUe5BushGeo(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  // 7 outward-leaning botanical leaf sprig cards
+  for (let i = 0; i < 7; i++) {
+    const ang = (i / 7) * Math.PI * 2 + (i % 2) * 0.18;
+    const r = 0.24 + (i % 3) * 0.10;
+    const card = buildCurvedLeafCard(1.18, 1.06, 0.18);
+    card.rotateX(0.36 + (i % 2) * 0.16);
+    card.rotateY(ang);
+    card.translate(Math.cos(ang) * r, 0.44 + (i % 2) * 0.12, Math.sin(ang) * r);
+    parts.push(card);
+  }
+  // 3 fuller upper crown leaf sprigs
+  for (let i = 0; i < 3; i++) {
+    const ang = (i / 3) * Math.PI * 2 + 0.5;
+    const card = buildCurvedLeafCard(1.08, 0.98, 0.16);
+    card.rotateX(-0.22);
+    card.rotateY(ang);
+    card.translate(Math.cos(ang) * 0.14, 0.68, Math.sin(ang) * 0.14);
+    parts.push(card);
+  }
+  return mergeTexturedParts(parts);
+}
+
+/**
+ * UE5 Lightweight Botanical Bush LOD1 (4 crossed real-leaf cards — ZERO icosahedron spheres!)
+ */
+export function buildUe5BushLod1Geo(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 4; i++) {
+    const ang = (i / 4) * Math.PI;
+    const card = new THREE.PlaneGeometry(1.42, 1.12);
+    card.rotateX(0.18 * (i % 2 === 0 ? 1 : -1));
+    card.rotateY(ang);
+    card.translate(0, 0.52, 0);
+    parts.push(card);
+  }
+  return mergeTexturedParts(parts);
+}
+
+/**
+ * UE5 Botanical Forest Fern (6 arched pinnate fern fronds — replaces primitive ConeGeometry ferns!)
+ */
+export function buildUe5FernGeo(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  for (let k = 0; k < 6; k++) {
+    const ang = (k / 6) * Math.PI * 2 + (k % 2) * 0.12;
+    const segs = 3;
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    const w = 0.52;
+    const len = 1.12 + (k % 2) * 0.16;
+    for (let s = 0; s <= segs; s++) {
+      const t = s / segs;
+      const halfW = w * 0.5 * (1 - t * 0.25);
+      const z = t * len;
+      const y = Math.sin(t * Math.PI * 0.82) * 0.58 - t * t * 0.28 + 0.08;
+      pos.push(-halfW, y, z, halfW, y, z);
+      uv.push(0, t, 1, t);
+      if (s < segs) {
+        const b = s * 2;
+        idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    g.rotateY(-ang);
+    parts.push(g);
+  }
+  return mergeTexturedParts(parts);
+}
+
+/**
+ * UE5 Realistic Layered Evergreen Christmas Tree Canopy (4 lush feathered conifer needle-bough whorls!)
+ * Replaces primitive stacked ConeGeometry Christmas trees in plazas, piers & Spawn Island!
+ */
+export function buildUe5ChristmasTreeCanopyGeo(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const tiers = [
+    { y: 2.25, r: 2.15, rot: 0.0 },
+    { y: 3.95, r: 1.72, rot: 0.55 },
+    { y: 5.50, r: 1.28, rot: 1.1 },
+    { y: 6.95, r: 0.82, rot: 1.65 },
+  ];
+  for (let i = 0; i < tiers.length; i++) {
+    const tr = tiers[i];
+    const whorl = buildUe5PineWhorlGeo(tr.r);
+    whorl.rotateY(tr.rot);
+    whorl.translate(0, tr.y, 0);
+    parts.push(whorl);
+  }
+  return mergeTexturedParts(parts);
+}
+
+/**
  * UE5 Foliage Material with Alpha Cutout, Real Leaf Normal Mapping, Multi-Frequency Wind Flutter,
  * Interior Canopy Ambient Occlusion, and Backlit Subsurface Scattering (SSS) Sun Translucency!
  */

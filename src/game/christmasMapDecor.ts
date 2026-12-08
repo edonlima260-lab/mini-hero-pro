@@ -72,7 +72,7 @@ const FESTIVE_COLORS: readonly [number, number, number][] = [
 const _dummy = new THREE.Object3D();
 const _color = new THREE.Color();
 
-/** Procedural soft radial glow texture for ground light pools beneath each streetlamp */
+/** Procedural physically-plausible UE5 inverse-square radial light pool texture for streetlamp ground spill */
 function createLightPoolTexture(): THREE.CanvasTexture {
   const size = 128;
   const canvas = document.createElement('canvas');
@@ -80,11 +80,12 @@ function createLightPoolTexture(): THREE.CanvasTexture {
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    const g = ctx.createRadialGradient(size * 0.5, size * 0.5, 2, size * 0.5, size * 0.5, size * 0.5);
-    g.addColorStop(0.0, 'rgba(255, 232, 168, 0.95)');
-    g.addColorStop(0.28, 'rgba(255, 198, 108, 0.58)');
-    g.addColorStop(0.62, 'rgba(255, 168, 72, 0.18)');
-    g.addColorStop(1.0, 'rgba(255, 150, 50, 0.0)');
+    const g = ctx.createRadialGradient(size * 0.5, size * 0.5, 1, size * 0.5, size * 0.5, size * 0.5);
+    g.addColorStop(0.0, 'rgba(255, 244, 212, 1.0)');
+    g.addColorStop(0.18, 'rgba(255, 224, 152, 0.78)');
+    g.addColorStop(0.42, 'rgba(255, 194, 108, 0.36)');
+    g.addColorStop(0.72, 'rgba(255, 165, 76, 0.11)');
+    g.addColorStop(1.0, 'rgba(255, 145, 50, 0.0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, size, size);
   }
@@ -135,76 +136,109 @@ function mergePartGeoms(geoms: THREE.BufferGeometry[]): THREE.BufferGeometry {
 }
 
 /**
- * Builds the realistic cast-iron streetlamp post + curved gooseneck arm + decorative lantern hood
- * as a single crisp multi-part Lathe + Tube + Cylinder merged prototype (bottom-center grounded at y=0).
+ * Builds the realistic UE5 urban utility & streetlamp pole (bottom-center grounded at y=0, total height 7.45m):
+ *  - Tapered concrete/steel utility shaft with heavy anchor plinth & collar bands
+ *  - Upper high-voltage crossarm ("cruzeta" along local X so 3 parallel cables run cleanly along the street!)
+ *  - Diagonal galvanized steel V-braces & secondary telecom bracket rack at y=5.15m
+ *  - Curved modern cobra-head streetlamp arm extending +1.68m over the roadway with optical hood housing
  */
 function buildStreetlampMetalProto(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
 
-  // 1. Fluted cast-iron base plinth & tapered tall pole (LatheGeometry, y: 0 -> 6.05m)
+  // 1. Tapered urban utility pole shaft (y: 0 -> 7.38m)
   const profile: THREE.Vector2[] = [
-    new THREE.Vector2(0.30, 0.0),
-    new THREE.Vector2(0.28, 0.14),
-    new THREE.Vector2(0.22, 0.22),
-    new THREE.Vector2(0.20, 0.72),
-    new THREE.Vector2(0.24, 0.78),
-    new THREE.Vector2(0.15, 0.90),
-    new THREE.Vector2(0.13, 3.65),
-    new THREE.Vector2(0.16, 3.74),
-    new THREE.Vector2(0.11, 3.85),
-    new THREE.Vector2(0.095, 5.75),
-    new THREE.Vector2(0.14, 5.84),
-    new THREE.Vector2(0.06, 6.02),
-    new THREE.Vector2(0.005, 6.18),
+    new THREE.Vector2(0.28, 0.0),
+    new THREE.Vector2(0.26, 0.16),
+    new THREE.Vector2(0.21, 0.28),
+    new THREE.Vector2(0.18, 1.05),
+    new THREE.Vector2(0.15, 3.85),
+    new THREE.Vector2(0.17, 3.92),
+    new THREE.Vector2(0.135, 4.02),
+    new THREE.Vector2(0.115, 6.82),
+    new THREE.Vector2(0.14, 6.92),
+    new THREE.Vector2(0.105, 7.32),
+    new THREE.Vector2(0.01, 7.42),
   ];
-  parts.push(new THREE.LatheGeometry(profile, 10));
+  parts.push(new THREE.LatheGeometry(profile, 9));
 
-  // 2. Curved Victorian-modern gooseneck arm extending +X over the street (+1.45m reach)
+  // 2. Upper high-voltage crossarm ("cruzeta" perpendicular to road, along local X: -0.92 -> +0.92)
+  const crossarm = new THREE.BoxGeometry(1.88, 0.11, 0.11);
+  crossarm.translate(0.0, 6.98, 0.0);
+  parts.push(crossarm);
+
+  // Diagonal steel support V-braces under the crossarm
+  for (const sx of [-1, 1]) {
+    const brace = new THREE.BoxGeometry(0.045, 0.78, 0.045);
+    brace.rotateZ(sx * 0.72);
+    brace.translate(sx * 0.32, 6.68, 0.0);
+    parts.push(brace);
+  }
+
+  // 3. Secondary lower telecom / service cable mounting rack + junction box (y: 4.95..5.35m)
+  const rack = new THREE.BoxGeometry(0.32, 0.52, 0.10);
+  rack.translate(-0.16, 5.15, 0.0);
+  parts.push(rack);
+  const jBox = new THREE.BoxGeometry(0.24, 0.34, 0.20);
+  jBox.translate(-0.18, 4.45, 0.0);
+  parts.push(jBox);
+
+  // 4. Curved modern steel streetlamp arm extending +X over the street (+1.68m reach)
   const armCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.0, 5.42, 0.0),
-    new THREE.Vector3(0.45, 5.98, 0.0),
-    new THREE.Vector3(1.08, 6.12, 0.0),
-    new THREE.Vector3(1.42, 5.78, 0.0),
+    new THREE.Vector3(0.0, 5.52, 0.0),
+    new THREE.Vector3(0.55, 6.08, 0.0),
+    new THREE.Vector3(1.22, 6.22, 0.0),
+    new THREE.Vector3(1.68, 6.02, 0.0),
   ]);
-  parts.push(new THREE.TubeGeometry(armCurve, 10, 0.055, 6, false));
+  parts.push(new THREE.TubeGeometry(armCurve, 9, 0.052, 6, false));
 
-  // 3. Diagonal scroll support brace under gooseneck arm
-  const braceCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.08, 4.92, 0.0),
-    new THREE.Vector3(0.42, 5.32, 0.0),
-    new THREE.Vector3(0.82, 5.86, 0.0),
-  ]);
-  parts.push(new THREE.TubeGeometry(braceCurve, 6, 0.032, 5, false));
-
-  // 4. Decorative flared lantern hood cap above the glowing glass diffuser
-  const hood = new THREE.ConeGeometry(0.36, 0.24, 8);
-  hood.translate(1.42, 5.74, 0.0);
+  // 5. Sleek Cobra-Head LED Streetlight Optical Housing + Cooling Fins
+  const hood = new THREE.BoxGeometry(0.76, 0.16, 0.36);
+  hood.rotateZ(-0.08);
+  hood.translate(1.74, 6.02, 0.0);
   parts.push(hood);
-
-  // 5. Lower lantern collar rim
-  const rim = new THREE.CylinderGeometry(0.14, 0.08, 0.08, 8);
-  rim.translate(1.42, 5.20, 0.0);
-  parts.push(rim);
+  const collar = new THREE.BoxGeometry(0.58, 0.06, 0.30);
+  collar.rotateZ(-0.08);
+  collar.translate(1.76, 6.12, 0.0);
+  parts.push(collar);
 
   return mergePartGeoms(parts);
 }
 
 /**
- * Builds the realistic glowing lantern glass diffuser core positioned at the end of the gooseneck arm.
+ * Builds the 3 glazed ceramic high-voltage insulators atop the utility crossarm + 2 lower telecom spools.
+ */
+function buildCeramicInsulatorsProto(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  for (const ix of [-0.78, 0.0, 0.78]) {
+    const ins = new THREE.CylinderGeometry(0.055, 0.075, 0.22, 6);
+    ins.translate(ix, 7.12, 0.0);
+    parts.push(ins);
+  }
+  for (const sy of [5.32, 4.98]) {
+    const spool = new THREE.CylinderGeometry(0.045, 0.045, 0.10, 6);
+    spool.rotateZ(Math.PI * 0.5);
+    spool.translate(-0.30, sy, 0.0);
+    parts.push(spool);
+  }
+  return mergePartGeoms(parts);
+}
+
+/**
+ * Builds the bright recessed UE5 LED optical diffuser lens beneath the cobra-head luminaire.
  */
 function buildLanternGlassProto(): THREE.BufferGeometry {
-  const g = new THREE.CylinderGeometry(0.24, 0.14, 0.42, 8);
-  g.translate(1.42, 5.44, 0.0);
+  const g = new THREE.BoxGeometry(0.62, 0.07, 0.28);
+  g.rotateZ(-0.08);
+  g.translate(1.76, 5.93, 0.0);
   return g;
 }
 
 /**
- * Builds a soft vertex-alpha downward volumetric light cone under the lantern head.
- * Uses open-ended cone (rTop > 0 to avoid NaN normals) with smooth alpha falloff.
+ * Builds a realistic wide atmospheric volumetric light cone under the cobra-head luminaire.
  */
 function buildVolumetricBeamProto(): THREE.BufferGeometry {
-  const g = new THREE.CylinderGeometry(0.24, 2.35, 5.15, 10, 1, true);
-  g.translate(1.42, 2.66, 0.0);
+  const g = new THREE.CylinderGeometry(0.28, 3.65, 5.88, 12, 1, true);
+  g.translate(1.76, 2.98, 0.0);
   return g;
 }
 
@@ -266,18 +300,20 @@ export function buildChristmasMapDecor(
   const lightAnchors: LightAnchor[] = [];
 
   // =========================================================================
-  // 1. REALISTIC COMPOSITE CHRISTMAS STREETLAMPS (INSTANCED MESHES)
+  // 1. UE5 URBAN UTILITY STREETLAMPS + MULTI-STRAND OVERHEAD POWER WIRING & VOLUMETRIC LIGHT
   // =========================================================================
   const lampCount = lamps.length;
   let lanternGlassMat: THREE.MeshBasicMaterial | null = null;
   let beamMat: THREE.ShaderMaterial | null = null;
   let poolMat: THREE.MeshBasicMaterial | null = null;
+  let haloMat: THREE.ShaderMaterial | null = null;
 
   if (lampCount > 0) {
     const metalGeo = buildStreetlampMetalProto();
+    const insulatorGeo = buildCeramicInsulatorsProto();
     const glassGeo = buildLanternGlassProto();
     const beamGeo = buildVolumetricBeamProto();
-    const poolGeo = new THREE.PlaneGeometry(7.2, 7.2);
+    const poolGeo = new THREE.PlaneGeometry(12.4, 12.4);
     poolGeo.rotateX(-Math.PI / 2);
 
     // Festive wreath, red ribbon bow & gold bell prototypes attached to pole at y = 3.85m
@@ -307,15 +343,20 @@ export function buildChristmasMapDecor(
     const bellGeo = new THREE.ConeGeometry(0.09, 0.15, 7);
     bellGeo.translate(0.27, 3.74, 0);
 
-    disposableGeoms.push(metalGeo, glassGeo, beamGeo, poolGeo, wreathGeo, bowGeo, bellGeo);
+    disposableGeoms.push(metalGeo, insulatorGeo, glassGeo, beamGeo, poolGeo, wreathGeo, bowGeo, bellGeo);
 
     const metalMat = new THREE.MeshStandardMaterial({
-      color: 0x1b2330,
-      roughness: 0.34,
-      metalness: 0.80,
+      color: 0x3b4450,
+      roughness: 0.58,
+      metalness: 0.42,
+    });
+    const insulatorMat = new THREE.MeshStandardMaterial({
+      color: 0xdbeafe,
+      roughness: 0.18,
+      metalness: 0.15,
     });
     lanternGlassMat = new THREE.MeshBasicMaterial({
-      color: 0xffe4a3,
+      color: 0xfff0be,
     });
     const wreathMat = new THREE.MeshStandardMaterial({
       color: 0x156534,
@@ -337,32 +378,39 @@ export function buildChristmasMapDecor(
       emissiveIntensity: 0.28,
     });
 
-    // Soft additive volumetric lantern light cone shader with GPU distance culling (zero fill-rate > maxDist)
-    const beamMaxDist = isCoarse ? 135.0 : 215.0;
+    // UE5 Volumetric Fog Streetlight Cone Shader with Fresnel View-Angle Edge Softening + GPU Distance Culling!
+    const beamMaxDist = isCoarse ? 145.0 : 235.0;
     beamMat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       uniforms: {
-        uOpacity: { value: 0.14 },
-        uColor: { value: new THREE.Color(0xffcc70) },
+        uOpacity: { value: 0.18 },
+        uColor: { value: new THREE.Color(0xffd282) },
         uMaxDist: { value: beamMaxDist },
       },
       vertexShader: `
         uniform float uMaxDist;
         varying vec2 vUv;
         varying float vDistFade;
+        varying vec3 vViewNormal;
+        varying vec3 vViewDir;
         void main() {
           vUv = uv;
           vec4 mvPos = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
           float dist = -mvPos.z;
-          if (dist > uMaxDist || dist < 0.2) {
+          if (dist > uMaxDist || dist < 0.25) {
             vDistFade = 0.0;
+            vViewNormal = vec3(0.0, 0.0, 1.0);
+            vViewDir = vec3(0.0, 0.0, 1.0);
             gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
             return;
           }
-          vDistFade = smoothstep(uMaxDist, uMaxDist * 0.68, dist);
+          mat3 instNormMat = mat3(modelViewMatrix * instanceMatrix);
+          vViewNormal = normalize(instNormMat * normal);
+          vViewDir = normalize(-mvPos.xyz);
+          vDistFade = smoothstep(uMaxDist, uMaxDist * 0.65, dist);
           gl_Position = projectionMatrix * mvPos;
         }
       `,
@@ -371,11 +419,18 @@ export function buildChristmasMapDecor(
         uniform vec3 uColor;
         varying vec2 vUv;
         varying float vDistFade;
+        varying vec3 vViewNormal;
+        varying vec3 vViewDir;
         void main() {
-          float fadeY = smoothstep(0.0, 0.82, vUv.y) * smoothstep(1.0, 0.86, vUv.y);
-          float alpha = fadeY * uOpacity * vDistFade;
+          // Physically soft UE5 volumetric edge falloff (Fresnel prevents hard cone silhouette!)
+          float fresnel = pow(abs(dot(normalize(vViewNormal), normalize(vViewDir))), 1.55);
+          // Brighter hot scattering near luminaire, smoothly diffusing down toward the asphalt
+          float verticalFade = smoothstep(0.0, 0.86, vUv.y) * smoothstep(1.0, 0.90, vUv.y);
+          float hotCore = pow(vUv.y, 2.2) * 0.65 + 0.35;
+          float alpha = verticalFade * fresnel * hotCore * uOpacity * vDistFade;
           if (alpha < 0.004) discard;
-          gl_FragColor = vec4(uColor, alpha);
+          vec3 col = mix(uColor, vec3(1.0, 0.97, 0.88), pow(vUv.y, 2.6) * 0.45);
+          gl_FragColor = vec4(col, alpha);
         }
       `,
     });
@@ -385,7 +440,7 @@ export function buildChristmasMapDecor(
     poolMat = new THREE.MeshBasicMaterial({
       map: poolTex,
       transparent: true,
-      opacity: 0.36,
+      opacity: 0.44,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       polygonOffset: true,
@@ -393,9 +448,10 @@ export function buildChristmasMapDecor(
       polygonOffsetUnits: -2,
     });
 
-    disposableMats.push(metalMat, lanternGlassMat, wreathMat, bowMat, bellMat, beamMat, poolMat);
+    disposableMats.push(metalMat, insulatorMat, lanternGlassMat, wreathMat, bowMat, bellMat, beamMat, poolMat);
 
     const metalInst = new THREE.InstancedMesh(metalGeo, metalMat, lampCount);
+    const insulatorInst = new THREE.InstancedMesh(insulatorGeo, insulatorMat, lampCount);
     const glassInst = new THREE.InstancedMesh(glassGeo, lanternGlassMat, lampCount);
     const wreathInst = new THREE.InstancedMesh(wreathGeo, wreathMat, lampCount);
     const bowInst = new THREE.InstancedMesh(bowGeo, bowMat, lampCount);
@@ -405,10 +461,15 @@ export function buildChristmasMapDecor(
 
     metalInst.castShadow = false;
     metalInst.receiveShadow = true;
+    insulatorInst.castShadow = false;
+    insulatorInst.receiveShadow = false;
     wreathInst.castShadow = false;
     wreathInst.receiveShadow = true;
     beamInst.renderOrder = 3;
     poolInst.renderOrder = 2;
+
+    // Collect every streetlamp luminaire head for the UE5 Optical Bloom Halo Sprite pass (1 draw call!)
+    const haloPositions: number[] = [];
 
     for (let i = 0; i < lampCount; i++) {
       const l = lamps[i];
@@ -418,45 +479,50 @@ export function buildChristmasMapDecor(
       _dummy.updateMatrix();
 
       metalInst.setMatrixAt(i, _dummy.matrix);
+      insulatorInst.setMatrixAt(i, _dummy.matrix);
       glassInst.setMatrixAt(i, _dummy.matrix);
       wreathInst.setMatrixAt(i, _dummy.matrix);
       bowInst.setMatrixAt(i, _dummy.matrix);
       bellInst.setMatrixAt(i, _dummy.matrix);
       beamInst.setMatrixAt(i, _dummy.matrix);
 
-      // Ground light pool positioned directly under the lantern head (+1.42 along local +X)
+      // Ground light pool positioned directly under the cobra-head luminaire (+1.76 along local +X)
       const cosY = Math.cos(l.yaw);
       const sinY = Math.sin(l.yaw);
-      const headX = l.x + cosY * 1.42;
-      const headZ = l.z - sinY * 1.42;
+      const headX = l.x + cosY * 1.76;
+      const headZ = l.z - sinY * 1.76;
       _dummy.position.set(headX, l.y + 0.08, headZ);
       _dummy.rotation.set(0, 0, 0);
       _dummy.scale.setScalar(1);
       _dummy.updateMatrix();
       poolInst.setMatrixAt(i, _dummy.matrix);
 
-      // Register real PointLight anchor at the lantern head
+      haloPositions.push(headX, l.y + 5.88, headZ);
+
+      // Register real UE5 PointLight anchor right beneath the luminaire head!
       lightAnchors.push({
         x: headX,
-        y: l.y + 5.15,
+        y: l.y + 5.45,
         z: headZ,
-        colorHex: 0xffc872,
-        baseIntensity: 18,
-        distance: 28,
+        colorHex: 0xffcf82,
+        baseIntensity: 26,
+        distance: 36,
       });
 
-      // Spiral festive twinkling bulbs around the pole & wreath (6 bulbs per lamp)
-      for (let b = 0; b < 6; b++) {
-        const ang = (b / 6) * Math.PI * 2 + i * 0.65;
-        const bh = 3.55 + (b % 3) * 0.24;
-        const br = 0.28 + (b % 2) * 0.10;
-        const bx = l.x + cosY * 0.14 + Math.cos(ang) * br;
-        const bz = l.z - sinY * 0.14 + Math.sin(ang) * br;
-        pushBulb(bx, l.y + bh, bz, i + b, i * 0.7 + b * 1.05, 1.0);
+      // Spiral festive twinkling bulbs around the wreath on every 2nd streetlamp (keeps mobile crisp & lush)
+      if (!isCoarse || i % 2 === 0) {
+        for (let b = 0; b < 5; b++) {
+          const ang = (b / 5) * Math.PI * 2 + i * 0.65;
+          const bh = 3.58 + (b % 3) * 0.22;
+          const br = 0.28 + (b % 2) * 0.09;
+          const bx = l.x + cosY * 0.14 + Math.cos(ang) * br;
+          const bz = l.z - sinY * 0.14 + Math.sin(ang) * br;
+          pushBulb(bx, l.y + bh, bz, i + b, i * 0.7 + b * 1.05, 0.96);
+        }
       }
     }
 
-    for (const im of [metalInst, glassInst, wreathInst, bowInst, bellInst, beamInst, poolInst]) {
+    for (const im of [metalInst, insulatorInst, glassInst, wreathInst, bowInst, bellInst, beamInst, poolInst]) {
       im.instanceMatrix.needsUpdate = true;
       im.computeBoundingSphere();
       im.matrixAutoUpdate = false;
@@ -464,61 +530,204 @@ export function buildChristmasMapDecor(
       group.add(im);
     }
 
-    // Connect nearby streetlamps on the same road chain (or within 14..58m) with festive overhead catenary string lights!
-    const connectedPairs = new Set<string>();
-    const maxFestoonSpans = isCoarse ? 52 : 92;
-    let spanCount = 0;
+    // UE5 Atmospheric Optical Bloom Halo + Subtle Anamorphic Lens Flare at EVERY Streetlamp Luminaire (1 draw call!)
+    if (haloPositions.length > 0) {
+      const haloGeo = new THREE.BufferGeometry();
+      haloGeo.setAttribute('position', new THREE.Float32BufferAttribute(haloPositions, 3));
+      haloGeo.computeBoundingSphere();
+      disposableGeoms.push(haloGeo);
 
-    for (let i = 0; i < lampCount && spanCount < maxFestoonSpans; i++) {
+      const haloMaxDist = isCoarse ? 220.0 : 340.0;
+      haloMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        uniforms: {
+          uIntensity: { value: 0.78 },
+          uMaxDist: { value: haloMaxDist },
+        },
+        vertexShader: `
+          uniform float uMaxDist;
+          varying float vFade;
+          void main() {
+            vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+            float dist = -mvPos.z;
+            if (dist > uMaxDist || dist < 0.35) {
+              vFade = 0.0;
+              gl_PointSize = 0.0;
+              gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+              return;
+            }
+            vFade = smoothstep(uMaxDist, uMaxDist * 0.55, dist);
+            float px = 420.0 / max(2.2, dist);
+            gl_PointSize = clamp(px, 4.0, 68.0);
+            gl_Position = projectionMatrix * mvPos;
+          }
+        `,
+        fragmentShader: `
+          uniform float uIntensity;
+          varying float vFade;
+          void main() {
+            vec2 p = gl_PointCoord - vec2(0.5);
+            float d = length(p);
+            if (d > 0.5) discard;
+            // Hot white-gold LED filament + soft atmospheric bloom + subtle UE5 horizontal anamorphic flare
+            float core = smoothstep(0.16, 0.015, d);
+            float bloom = pow(max(0.0, 1.0 - d * 2.0), 2.5);
+            float streak = exp(-abs(p.y) * 26.0) * smoothstep(0.5, 0.04, abs(p.x)) * 0.34;
+            vec3 warmHalo = vec3(1.0, 0.78, 0.42);
+            vec3 hotCore = vec3(1.0, 0.98, 0.90);
+            vec3 col = mix(warmHalo, hotCore, clamp(core * 0.85 + streak * 0.4, 0.0, 1.0));
+            float alpha = clamp((core * 0.85 + bloom * 0.62 + streak) * uIntensity * vFade, 0.0, 1.0);
+            if (alpha < 0.004) discard;
+            gl_FragColor = vec4(col, alpha);
+          }
+        `,
+      });
+      disposableMats.push(haloMat);
+      const haloPoints = new THREE.Points(haloGeo, haloMat);
+      haloPoints.frustumCulled = false;
+      haloPoints.renderOrder = 4;
+      haloPoints.matrixAutoUpdate = false;
+      haloPoints.updateMatrix();
+      group.add(haloPoints);
+    }
+
+    // =========================================================================
+    // 1B. CONTINUOUS MULTI-STRAND OVERHEAD UTILITY POWER WIRING ("FIAÇÃO") ON EVERY STREET!
+    //     3 parallel high-voltage cables (crossarm insulators) + 2 lower telecom/distribution cables!
+    // =========================================================================
+    const pushUtilityCableSpan = (
+      ax: number,
+      ay: number,
+      az: number,
+      bx: number,
+      by: number,
+      bz: number,
+      sag: number,
+      segs: number,
+    ) => {
+      let prevX = ax;
+      let prevY = ay;
+      let prevZ = az;
+      for (let s = 1; s <= segs; s++) {
+        const t = s / segs;
+        const px = ax + (bx - ax) * t;
+        const pz = az + (bz - az) * t;
+        const py = ay + (by - ay) * t - Math.sin(t * Math.PI) * sag;
+        wireVerts.push(prevX, prevY, prevZ, px, py, pz);
+        prevX = px;
+        prevY = py;
+        prevZ = pz;
+      }
+    };
+
+    const connectUtilityPoles = (a: ChristmasLampSpot, b: ChristmasLampSpot, dist: number, withPisca: boolean, spanIdx: number) => {
+      const cosA = Math.cos(a.yaw);
+      const sinA = Math.sin(a.yaw);
+      const cosB = Math.cos(b.yaw);
+      const sinB = Math.sin(b.yaw);
+      // Align crossarm sides cleanly so parallel high-voltage cables NEVER twist across each other!
+      const dotAlign = cosA * cosB + sinA * sinB;
+      const bSign = dotAlign >= 0 ? 1 : -1;
+      const segs = isCoarse ? 5 : 8;
+      const hvSag = Math.min(1.65, dist * 0.038);
+      const lvSag = Math.min(2.15, dist * 0.052);
+
+      // 3 parallel high-voltage overhead cables strung insulator-to-insulator across the upper crossarm!
+      for (const ix of [-0.78, 0.0, 0.78]) {
+        const ax = a.x + cosA * ix;
+        const az = a.z - sinA * ix;
+        const bx = b.x + cosB * (ix * bSign);
+        const bz = b.z - sinB * (ix * bSign);
+        pushUtilityCableSpan(ax, a.y + 7.18, az, bx, b.y + 7.18, bz, hvSag, segs);
+      }
+
+      // 2 lower thicker telecom & low-voltage distribution cables hanging neatly beneath!
+      const aRackX = a.x - cosA * 0.30;
+      const aRackZ = a.z + sinA * 0.30;
+      const bRackX = b.x - cosB * 0.30;
+      const bRackZ = b.z + sinB * 0.30;
+      pushUtilityCableSpan(aRackX, a.y + 5.32, aRackZ, bRackX, b.y + 5.32, bRackZ, lvSag * 0.88, segs);
+      pushUtilityCableSpan(aRackX, a.y + 4.98, aRackZ, bRackX, b.y + 4.98, bRackZ, lvSag, segs);
+
+      // Festive holiday twinkling pisca-pisca bulbs draped along central/plaza boulevards
+      if (withPisca) {
+        const bulbSegs = Math.max(5, Math.min(10, Math.round(dist / 4.2)));
+        for (let s = 1; s < bulbSegs; s++) {
+          const t = s / bulbSegs;
+          const px = aRackX + (bRackX - aRackX) * t;
+          const pz = aRackZ + (bRackZ - aRackZ) * t;
+          const py = (a.y + 4.98) * (1 - t) + (b.y + 4.98) * t - Math.sin(t * Math.PI) * lvSag;
+          pushBulb(px, py - 0.14, pz, spanIdx * 2 + s, spanIdx * 0.7 + s * 0.52, 1.12);
+        }
+      }
+    };
+
+    // Group poles by street chainId so EVERY consecutive pole on EVERY road is continuously wired!
+    const chainMap = new Map<number, number[]>();
+    const unchained: number[] = [];
+    for (let i = 0; i < lampCount; i++) {
+      const cid = lamps[i].chainId;
+      if (cid !== undefined) {
+        let list = chainMap.get(cid);
+        if (!list) {
+          list = [];
+          chainMap.set(cid, list);
+        }
+        list.push(i);
+      } else {
+        unchained.push(i);
+      }
+    }
+
+    const connectedPairs = new Set<string>();
+    let spanCount = 0;
+    const maxPiscaSpans = isCoarse ? 46 : 86;
+
+    // 1. Sequential pole-to-pole wiring along every road chain
+    chainMap.forEach((indices) => {
+      for (let k = 0; k + 1 < indices.length; k++) {
+        const i = indices[k];
+        const j = indices[k + 1];
+        const a = lamps[i];
+        const b = lamps[j];
+        const dist = Math.hypot(b.x - a.x, b.z - a.z);
+        if (dist < 6 || dist > 68) continue;
+        const key = i < j ? `${i}_${j}` : `${j}_${i}`;
+        if (connectedPairs.has(key)) continue;
+        connectedPairs.add(key);
+        spanCount++;
+        connectUtilityPoles(a, b, dist, spanCount <= maxPiscaSpans, spanCount);
+      }
+    });
+
+    // 2. Also bridge road intersections & unchained poles to their nearest neighbor pole (within 10..44m) so no street corner has dangling dead wires!
+    for (let i = 0; i < lampCount; i++) {
       const a = lamps[i];
       let bestIdx = -1;
-      let bestDistSq = 58 * 58;
+      let bestDistSq = 44 * 44;
       for (let j = i + 1; j < lampCount; j++) {
         const b = lamps[j];
-        if (a.chainId !== undefined && b.chainId !== undefined && a.chainId !== b.chainId) continue;
+        if (a.chainId !== undefined && b.chainId !== undefined && a.chainId === b.chainId) continue;
+        const key = `${i}_${j}`;
+        if (connectedPairs.has(key)) continue;
         const dx = b.x - a.x;
         const dz = b.z - a.z;
         const dSq = dx * dx + dz * dz;
-        if (dSq >= 11 * 11 && dSq < bestDistSq) {
+        if (dSq >= 10 * 10 && dSq < bestDistSq) {
           bestDistSq = dSq;
           bestIdx = j;
         }
       }
       if (bestIdx >= 0) {
         const key = `${i}_${bestIdx}`;
-        if (!connectedPairs.has(key)) {
-          connectedPairs.add(key);
-          spanCount++;
-          const b = lamps[bestIdx];
-          const ax = a.x;
-          const ay = a.y + 5.38;
-          const az = a.z;
-          const bx = b.x;
-          const by = b.y + 5.38;
-          const bz = b.z;
-          const dist = Math.sqrt(bestDistSq);
-          const sag = Math.min(2.1, dist * 0.048);
-          const segs = Math.max(6, Math.min(12, Math.round(dist / 3.8)));
-
-          let prevX = ax;
-          let prevY = ay;
-          let prevZ = az;
-          for (let s = 1; s <= segs; s++) {
-            const t = s / segs;
-            const px = ax + (bx - ax) * t;
-            const pz = az + (bz - az) * t;
-            const py = ay + (by - ay) * t - Math.sin(t * Math.PI) * sag;
-            wireVerts.push(prevX, prevY, prevZ, px, py, pz);
-            if (s < segs) {
-              pushBulb(px, py - 0.14, pz, spanCount * 2 + s, spanCount * 0.8 + s * 0.55, 1.18);
-            }
-            prevX = px;
-            prevY = py;
-            prevZ = pz;
-          }
-        }
+        connectedPairs.add(key);
+        spanCount++;
+        connectUtilityPoles(a, lamps[bestIdx], Math.sqrt(bestDistSq), false, spanCount);
       }
     }
+    void unchained;
   }
 
   // =========================================================================
@@ -982,13 +1191,13 @@ export function buildChristmasMapDecor(
   }
 
   // =========================================================================
-  // 4. ULTRA-LIGHT POOLED POINTLIGHT RIG (1 ON MOBILE / 2 ON DESKTOP -> -50% PBR SHADER ALU!)
+  // 4. UE5 REAL-TIME POOLED POINTLIGHT RIG (3 ON MOBILE / 5 ON DESKTOP — REAL DYNAMIC STREET LIGHTING!)
   // =========================================================================
-  const lightPoolSize = Math.min(lightAnchors.length, isCoarse ? 1 : 2);
+  const lightPoolSize = Math.min(lightAnchors.length, isCoarse ? 3 : 5);
   const pooledLights: THREE.PointLight[] = [];
   const pooledTargets: number[] = [];
   for (let i = 0; i < lightPoolSize; i++) {
-    const pl = new THREE.PointLight(0xffc972, 0, 32, 1.65);
+    const pl = new THREE.PointLight(0xffcf82, 0, 38, 1.5);
     pl.castShadow = false;
     pl.position.set(0, -100, 0);
     group.add(pl);
@@ -1002,33 +1211,36 @@ export function buildChristmasMapDecor(
 
   const update = (elapsed: number, night: number, camX: number, camY: number, camZ: number) => {
     const clampedNight = Math.max(0, Math.min(1, night));
-    // Warm glow is always subtly visible at dusk/day and shines richly at sunset & night
-    const lightPower = 0.34 + clampedNight * 1.05;
+    // Rich UE5 streetlamp illumination: visible warm glow in golden-hour/day AND dramatic volumetric bloom at dusk & night!
+    const lightPower = 0.52 + clampedNight * 1.18;
 
     if (bulbMat) {
       bulbMat.uniforms.uTime.value = elapsed;
       bulbMat.uniforms.uNightBoost.value = clampedNight;
     }
     if (beamMat) {
-      beamMat.uniforms.uOpacity.value = 0.055 + clampedNight * 0.185;
+      beamMat.uniforms.uOpacity.value = 0.095 + clampedNight * 0.245;
+    }
+    if (haloMat) {
+      haloMat.uniforms.uIntensity.value = 0.52 + clampedNight * 0.72;
     }
     if (poolMat) {
-      poolMat.opacity = 0.18 + clampedNight * 0.50;
+      poolMat.opacity = 0.24 + clampedNight * 0.58;
     }
     if (lanternGlassMat) {
       lanternGlassMat.color.setRGB(
         1.0,
-        0.86 + clampedNight * 0.08,
-        0.58 + clampedNight * 0.20,
+        0.90 + clampedNight * 0.08,
+        0.66 + clampedNight * 0.22,
       );
     }
 
-    // Re-assign nearest real PointLights to the camera/player every ~0.16s (zero allocations!)
-    if (lightPoolSize > 0 && lightAnchors.length > 0 && elapsed - lastPoolUpdate >= 0.16) {
+    // Re-assign nearest real PointLights to the camera/player every ~0.12s (zero allocations!)
+    if (lightPoolSize > 0 && lightAnchors.length > 0 && elapsed - lastPoolUpdate >= 0.12) {
       lastPoolUpdate = elapsed;
       for (let k = 0; k < lightPoolSize; k++) {
         bestIndices[k] = -1;
-        bestDists[k] = 78 * 78; // 78m activation radius for real PointLights
+        bestDists[k] = 88 * 88; // 88m activation radius for real UE5 PointLights
       }
 
       for (let i = 0; i < lightAnchors.length; i++) {
@@ -1039,7 +1251,6 @@ export function buildChristmasMapDecor(
         const dSq = dx * dx + dy * dy + dz * dz;
         if (dSq >= bestDists[lightPoolSize - 1]) continue;
 
-        // Insertion sort into tiny 4..6 slot top-K array
         let pos = lightPoolSize - 1;
         while (pos > 0 && dSq < bestDists[pos - 1]) {
           bestDists[pos] = bestDists[pos - 1];
@@ -1058,9 +1269,8 @@ export function buildChristmasMapDecor(
           pl.position.set(a.x, a.y, a.z);
           pl.color.setHex(a.colorHex);
           pl.distance = a.distance;
-          // Gentle warm filament breathing + distance fade near 78m edge
-          const distFade = Math.max(0, Math.min(1, 1 - (Math.sqrt(bestDists[k]) - 48) / 30));
-          pl.intensity = a.baseIntensity * lightPower * distFade * (0.94 + 0.06 * Math.sin(elapsed * 2.4 + idx));
+          const distFade = Math.max(0, Math.min(1, 1 - (Math.sqrt(bestDists[k]) - 54) / 34));
+          pl.intensity = a.baseIntensity * lightPower * distFade * (0.95 + 0.05 * Math.sin(elapsed * 2.2 + idx));
         } else {
           pl.intensity = 0;
         }

@@ -2648,24 +2648,38 @@ export function buildWorld(
           pushGeom('roads', bar, x1 + fx * endD + ux * b, slabTop + 0.035, z1 + fz * endD + uz * b, 0xf8fafc);
         }
       }
-      // Realistic 2027 Christmas streetlamps every 46m along avenues (collected for instanced composite poles + pisca-pisca!)
+    }
+
+    // UE5 Urban Utility Streetlamp Poles + Overhead Multi-Strand Power Wiring along ALL streets & avenues!
+    if (len >= 22) {
       const segChainId = christmasLampChainSeq++;
-      for (let d = 20; d < len - 20; d += 46) {
-        const side = (Math.round(d) % 92) < 46 ? 1 : -1;
+      const side = (segIdx % 2 === 0) ? 1 : -1;
+      const poleSpacing = w >= 11 ? 30 : 34;
+      const startOff = Math.min(14, len * 0.25);
+      for (let d = startOff; d <= len - startOff; d += poleSpacing) {
         const lx = x1 + fx * d + ux * side * (w * 0.5 + 1.85);
         const lz = z1 + fz * d + uz * side * (w * 0.5 + 1.85);
         const ly = groundHeight(lx, lz);
-        if (ly > WATER_LEVEL + 0.45) {
-          const dirX = -ux * side;
-          const dirZ = -uz * side;
-          christmasLampSpots.push({
-            x: lx,
-            y: ly,
-            z: lz,
-            yaw: Math.atan2(-dirZ, dirX),
-            chainId: segChainId,
-          });
+        if (ly <= WATER_LEVEL + 0.45) continue;
+        let tooClose = false;
+        for (let k = 0; k < christmasLampSpots.length; k++) {
+          const dxk = christmasLampSpots[k].x - lx;
+          const dzk = christmasLampSpots[k].z - lz;
+          if (dxk * dxk + dzk * dzk < 16 * 16) {
+            tooClose = true;
+            break;
+          }
         }
+        if (tooClose) continue;
+        const dirX = -ux * side;
+        const dirZ = -uz * side;
+        christmasLampSpots.push({
+          x: lx,
+          y: ly,
+          z: lz,
+          yaw: Math.atan2(-dirZ, dirX),
+          chainId: segChainId,
+        });
       }
     }
   };
@@ -8444,11 +8458,11 @@ void main(){
     typeof window !== 'undefined' &&
     (Boolean(window.matchMedia?.('(pointer:coarse)').matches) ||
       /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
-  const maxMapLamps = isClash ? (isCoarseWorldClient ? 10 : 14) : isCoarseWorldClient ? 84 : 124;
+  const maxMapLamps = isClash ? (isCoarseWorldClient ? 14 : 18) : isCoarseWorldClient ? 260 : 380;
   const maxMapTrees = isClash ? 2 : isAIlha ? (isCoarseWorldClient ? 13 : 16) : isCoarseWorldClient ? 7 : 10;
-  const canPlaceLamp = (lx: number, lz: number, minGap = 21): boolean => {
+  const canPlaceLamp = (lx: number, lz: number, minGap = 18): boolean => {
     if (christmasLampSpots.length >= maxMapLamps) return false;
-    if (Math.abs(lx) > H - 16 || Math.abs(lz) > H - 16) return false;
+    if (Math.abs(lx) > H - 14 || Math.abs(lz) > H - 14) return false;
     const ly = groundHeight(lx, lz);
     if (ly <= WATER_LEVEL + 0.55) return false;
     const minGapSq = minGap * minGap;
@@ -8475,33 +8489,46 @@ void main(){
   };
 
   if (aIlhaData) {
-    // Place realistic illuminated Christmas streetlamps along A Ilha's A* road network
+    // Place continuous aligned UE5 utility poles + 5-strand overhead power wiring along EVERY road on A Ilha!
     for (let r = 0; r < aIlhaData.roads.length && christmasLampSpots.length < maxMapLamps; r++) {
       const rd = aIlhaData.roads[r];
       if (!rd.nodes || rd.nodes.length < 3) continue;
-      const chainId = christmasLampChainSeq++;
-      let accDist = 14;
-      let sideToggle = r % 2 === 0 ? 1 : -1;
+      let chainId = christmasLampChainSeq++;
+      let accDist = 18;
+      const side = r % 2 === 0 ? 1 : -1;
+      const spacing = rd.isMain ? 28 : 32;
+      const roadHalf = rd.width * 0.5 + 1.55;
       for (let ni = 1; ni < rd.nodes.length && christmasLampSpots.length < maxMapLamps; ni++) {
         const prev = rd.nodes[ni - 1];
         const curr = rd.nodes[ni];
+        if (curr.isBridge || curr.isMainBridge) {
+          // Break utility wire chain across open water suspension bridge spans cleanly
+          chainId = christmasLampChainSeq++;
+          accDist = 18;
+          continue;
+        }
         const segLen = Math.hypot(curr.x - prev.x, curr.z - prev.z);
         if (segLen < 0.2) continue;
         accDist += segLen;
-        if (accDist < 42) continue;
+        if (accDist < spacing) continue;
         accDist = 0;
-        sideToggle = -sideToggle;
         const fx = (curr.x - prev.x) / segLen;
         const fz = (curr.z - prev.z) / segLen;
         const ux = -fz;
         const uz = fx;
-        const lx = curr.x + ux * sideToggle * 6.2;
-        const lz = curr.z + uz * sideToggle * 6.2;
-        if (!canPlaceLamp(lx, lz, 24)) continue;
-        if (aIlhaData.isOnRoadMask(lx, lz)) continue;
+        let lx = curr.x + ux * side * roadHalf;
+        let lz = curr.z + uz * side * roadHalf;
+        let useSide = side;
+        if (aIlhaData.isOnRoadMask(lx, lz) || !canPlaceLamp(lx, lz, 19)) {
+          // Try opposite curb if primary side overlaps an intersection/road pad
+          lx = curr.x - ux * side * roadHalf;
+          lz = curr.z - uz * side * roadHalf;
+          useSide = -side;
+          if (aIlhaData.isOnRoadMask(lx, lz) || !canPlaceLamp(lx, lz, 19)) continue;
+        }
         const ly = groundHeight(lx, lz);
-        const dirX = -ux * sideToggle;
-        const dirZ = -uz * sideToggle;
+        const dirX = -ux * useSide;
+        const dirZ = -uz * useSide;
         christmasLampSpots.push({
           x: lx,
           y: ly,
@@ -8512,24 +8539,24 @@ void main(){
       }
     }
   } else if (isTropical) {
-    // Place festive streetlamps along Ilha Tropical village roads & bridges approaches
+    // Place continuous aligned UE5 utility poles + overhead power wiring along EVERY road on Ilha Tropical!
     for (let r = 0; r < roadSegments.length && christmasLampSpots.length < maxMapLamps; r++) {
       const seg = roadSegments[r];
       if (seg.bridge) continue;
       const dx = seg.x2 - seg.x1;
       const dz = seg.z2 - seg.z1;
       const len = Math.hypot(dx, dz);
-      if (len < 30) continue;
+      if (len < 22) continue;
       const fx = dx / len;
       const fz = dz / len;
       const ux = -fz;
       const uz = fx;
       const chainId = christmasLampChainSeq++;
-      for (let d = 18; d < len - 18 && christmasLampSpots.length < maxMapLamps; d += 44) {
-        const side = (Math.round(d) % 88) < 44 ? 1 : -1;
-        const lx = seg.x1 + fx * d + ux * side * (seg.w * 0.5 + 2.0);
-        const lz = seg.z1 + fz * d + uz * side * (seg.w * 0.5 + 2.0);
-        if (!canPlaceLamp(lx, lz, 24)) continue;
+      const side = r % 2 === 0 ? 1 : -1;
+      for (let d = 12; d <= len - 12 && christmasLampSpots.length < maxMapLamps; d += 30) {
+        const lx = seg.x1 + fx * d + ux * side * (seg.w * 0.5 + 1.9);
+        const lz = seg.z1 + fz * d + uz * side * (seg.w * 0.5 + 1.9);
+        if (!canPlaceLamp(lx, lz, 18)) continue;
         const dirX = -ux * side;
         const dirZ = -uz * side;
         christmasLampSpots.push({

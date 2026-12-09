@@ -1,6 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Globe, RefreshCw, Shield, Smartphone, Wifi } from 'lucide-react';
+import { Download, Globe, Maximize2, RefreshCw, Shield, Smartphone, Wifi } from 'lucide-react';
 import { APP_VERSION, TOTAL_MATCH_PLAYERS } from '../game/constants';
+import {
+  enterFullscreen,
+  isFullscreenApiSupported,
+  isTouchOrMobileDevice,
+  subscribeDomFullscreen,
+} from '../game/fullscreen';
 import {
   type AppUpdateState,
   checkForAppUpdate,
@@ -24,11 +30,11 @@ interface LoadScreenProps {
 }
 
 const LOADING_TIPS: string[] = [
-  'Natal 2027: Explore a ilha iluminada com postes realistas, pisca-pisca coloridos e praças decoradas.',
-  'Dica: Pressione [TAB] ou [I] na partida para gerenciar sua mochila, equipar miras e descartar itens.',
-  'Dica: Use Deslize Tático [Shift + C], Flashbang [Y] e Molotov [U] para dominar confrontos.',
-  'Dica: Paredes de gelo bloqueiam disparos inimigos imediatamente durante trocas em campo aberto.',
-  'Prepare-se para a diversão! Entre com sua conta para salvar skins, clã e ranking na nuvem.',
+  'UE5 + GTA 6 · 120 FPS: Shaders pré-compilados e asfalto com reflexos dinâmicos.',
+  'Dica: Pressione [TAB] ou [I] na partida para gerenciar sua mochila e equipar miras.',
+  'Dica: Use Deslize Tático [Shift + C], Flashbang [Y] e Molotov [U] nos confrontos.',
+  'Dica: Paredes de gelo bloqueiam disparos inimigos imediatamente em campo aberto.',
+  'Entre com sua conta para salvar skins, clã, Dimas e patente na nuvem.',
 ];
 
 export const LoadScreen: React.FC<LoadScreenProps> = ({
@@ -46,12 +52,18 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
   const { isInstallable, isInstalled, install } = usePWAInstall();
 
   const [imageReady, setImageReady] = useState(false);
-  const [progress, setProgress] = useState(18);
+  const [progress, setProgress] = useState(() => (engineReady ? 84 : 24));
   const [tipIndex, setTipIndex] = useState(0);
+  const [domFullscreen, setDomFullscreen] = useState(false);
+
+  const showMobileFsBtn =
+    isTouchOrMobileDevice() && isFullscreenApiSupported() && !domFullscreen;
+
+  useEffect(() => subscribeDomFullscreen(setDomFullscreen), []);
 
   // Fallback timer if image decode event is delayed
   useEffect(() => {
-    const fallback = window.setTimeout(() => setImageReady(true), 600);
+    const fallback = window.setTimeout(() => setImageReady(true), 450);
     return () => window.clearTimeout(fallback);
   }, []);
 
@@ -59,11 +71,11 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
   useEffect(() => {
     const iv = window.setInterval(() => {
       setProgress((prev) => {
-        const cap = engineReady && imageReady ? 100 : engineReady ? 96 : 86;
+        const cap = engineReady && imageReady ? 100 : engineReady ? 96 : 88;
         if (prev >= cap) return prev;
-        return Math.min(cap, prev + (engineReady ? 14 : 6));
+        return Math.min(cap, prev + (engineReady ? 16 : 8));
       });
-    }, 45);
+    }, 40);
     return () => window.clearInterval(iv);
   }, [engineReady, imageReady]);
 
@@ -71,20 +83,20 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
   useEffect(() => {
     const iv = window.setInterval(() => {
       setTipIndex((i) => (i + 1) % LOADING_TIPS.length);
-    }, 4500);
+    }, 4200);
     return () => window.clearInterval(iv);
   }, []);
 
   const isReady = progress >= 100 && engineReady;
 
   const statusText =
-    progress < 40
-      ? 'Iluminando ruas, postes natalinos e decoração 2027…'
-      : progress < 78
-        ? 'Preparando heróis 3D, arsenal PBR e arenas festivas…'
+    progress < 45
+      ? 'Carregando estradas, postes natalinos e iluminação UE5…'
+      : progress < 82
+        ? 'Preparando heróis 3D, arsenal PBR e 120 FPS…'
         : progress < 100
-          ? 'Sincronizando esquadrão, clãs e salas personalizadas…'
-          : 'Prepare-se para a diversão!';
+          ? 'Sincronizando esquadrão, clãs e servidores…'
+          : 'Tudo pronto · Toque em Entrar para jogar!';
 
   return (
     <div className="fixed inset-0 z-40 bg-[#050a14] text-white flex flex-col justify-between overflow-hidden select-none">
@@ -92,13 +104,13 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
         intensity="full"
         showStringLights
         showGiftDrops
-        scrimStrength="medium"
+        scrimStrength="light"
         onImageReady={() => setImageReady(true)}
       />
 
-      {/* Compact Top Navigation / Quick Actions Bar (100% silent loading screen) */}
-      <header className="relative z-10 flex items-center justify-between gap-2 mhp-safe-top mhp-safe-x pt-2.5 pb-1 sm:px-6 sm:pt-3">
-        <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-amber-200 font-semibold min-w-0">
+      {/* Compact Top Navigation / Quick Actions Bar */}
+      <header className="relative z-10 flex items-center justify-between gap-2 mhp-safe-top mhp-safe-x pt-2 pb-1 sm:px-6 sm:pt-3">
+        <div className="aaa-glass-hud rounded-lg px-2.5 py-1 flex items-center gap-1.5 text-[11px] sm:text-xs text-amber-200 font-semibold min-w-0">
           <span className="font-display font-bold tracking-wide text-white whitespace-nowrap">
             Mini Hero Pro
           </span>
@@ -107,6 +119,18 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 text-[11px] text-slate-200 font-semibold shrink-0">
+          {showMobileFsBtn && (
+            <button
+              type="button"
+              onClick={() => void enterFullscreen(true)}
+              className="h-7 px-2.5 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/60 text-emerald-100 text-[10.5px] font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
+              title="Ocultar ícones do celular e travar tela na horizontal"
+            >
+              <Maximize2 className="w-3 h-3 text-emerald-300" />
+              <span>Tela Cheia</span>
+            </button>
+          )}
+
           {appUpdateState?.updateAvailable ? (
             <button
               type="button"
@@ -121,7 +145,7 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
             <button
               type="button"
               onClick={() => void checkForAppUpdate({ openPromptIfAvailable: true })}
-              className="h-7 px-2 rounded-lg bg-[#08101f]/88 border border-white/15 hover:border-sky-400/60 text-[11px] font-bold text-slate-200 hover:text-white flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
+              className="h-7 px-2 rounded-lg aaa-glass-hud hover:border-sky-400/60 text-[11px] font-bold text-slate-200 hover:text-white flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
               title="Verificar novas atualizações do jogo"
             >
               <RefreshCw className={`w-3 h-3 text-sky-400 ${appUpdateState?.checking ? 'animate-spin' : ''}`} />
@@ -145,7 +169,7 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
             <button
               type="button"
               onClick={onOpenWebsite}
-              className="h-7 px-2 rounded-lg bg-[#08101f]/88 border border-white/15 hover:border-amber-400/70 text-[11px] font-bold text-slate-200 hover:text-white flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
+              className="h-7 px-2 rounded-lg aaa-glass-hud hover:border-amber-400/70 text-[11px] font-bold text-slate-200 hover:text-white flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
               title="Abrir site oficial e download Beta Android/iOS"
             >
               <Globe className="w-3.5 h-3.5 text-amber-400" />
@@ -168,36 +192,37 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
         </div>
       </header>
 
-      {/* Center Ultra-Compact Entry Auth Card */}
-      <main className="relative z-10 flex-1 flex flex-col items-center justify-end text-center px-3 overflow-y-auto py-1">
-        <div className="max-w-[300px] w-full flex flex-col items-center mt-auto">
-          <EntryAuthCard
-            isReady={isReady}
-            progress={progress}
-            playerName={playerName}
-            playerId={playerId}
-            onApplyNickname={onApplyNickname}
-            onEnterLobby={onEnterLobby}
-          />
-
-          <div className="mt-1 text-[9px] text-slate-200/85 font-medium drop-shadow">
-            BR {TOTAL_MATCH_PLAYERS}P · 5 Arenas 4v4 · Treino · Salas X1
+      {/* Balanced Lower-Docked Entry Auth Card & Progress Bar (zero clipping on short 360px landscape phones!) */}
+      <footer className="relative z-10 mhp-safe-x mhp-safe-bottom pb-2 sm:px-6 sm:pb-3.5 mt-auto">
+        <div className="max-w-3xl mx-auto flex flex-col sm:flex-row items-center sm:items-end justify-center gap-2 sm:gap-3">
+          {/* Entry Auth / Enter Lobby Card */}
+          <div className="w-full max-w-[290px] sm:max-w-[305px] shrink-0">
+            <EntryAuthCard
+              isReady={isReady}
+              progress={progress}
+              playerName={playerName}
+              playerId={playerId}
+              onApplyNickname={onApplyNickname}
+              onEnterLobby={onEnterLobby}
+            />
           </div>
-        </div>
-      </main>
 
-      {/* Bottom Ultra-Compact Loading Bar Dock */}
-      <footer className="relative z-10 mhp-safe-x mhp-safe-bottom pb-2 sm:px-6 sm:pb-3">
-        <div className="max-w-[290px] sm:max-w-sm mx-auto rounded-xl bg-[#070d1a]/92 border border-amber-400/35 px-3 py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.6)]">
-          <ChristmasProgressBar
-            progress={progress}
-            label={isReady ? 'PRONTO PARA BATALHA' : 'CARREGANDO…'}
-            sublabel={statusText}
-            rightText={`${progress}%`}
-            tip={LOADING_TIPS[tipIndex]}
-          />
+          {/* AAA Glassmorphism Progress & Mode Dock */}
+          <div className="aaa-glass-hud w-full max-w-[290px] sm:max-w-[330px] rounded-xl px-3.5 py-2 space-y-1">
+            <ChristmasProgressBar
+              progress={progress}
+              label={isReady ? 'PRONTO PARA BATALHA' : 'CARREGANDO…'}
+              sublabel={statusText}
+              rightText={`${progress}%`}
+              tip={LOADING_TIPS[tipIndex]}
+            />
+            <div className="text-[9px] text-slate-300/80 font-medium text-center tracking-wide">
+              BR {TOTAL_MATCH_PLAYERS}P · 5 Arenas 4v4 · Treino · Salas X1
+            </div>
+          </div>
         </div>
       </footer>
     </div>
   );
 };
+

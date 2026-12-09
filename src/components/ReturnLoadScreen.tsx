@@ -135,9 +135,9 @@ export const ReturnLoadScreen: React.FC<ReturnLoadScreenProps> = ({
         </div>
       </header>
 
-      {/* Bottom Ultra-Compact Unified Progress Dock */}
-      <footer className="relative z-10 mhp-safe-x mhp-safe-bottom pb-2.5 sm:px-6 sm:pb-4">
-        <div className="max-w-sm sm:max-w-md mx-auto rounded-xl bg-[#070d1a]/92 border border-amber-400/40 px-3.5 py-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.68)]">
+      {/* Bottom Ultra-Compact Unified AAA Glassmorphism Progress Dock */}
+      <footer className="relative z-10 mhp-safe-x mhp-safe-bottom pb-2 sm:px-6 sm:pb-4">
+        <div className="aaa-glass-hud max-w-sm sm:max-w-md mx-auto rounded-xl px-3.5 py-2.5">
           <ChristmasProgressBar
             progress={progress}
             label={label}

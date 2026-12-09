@@ -113,7 +113,7 @@ export const ChristmasSunsetBackdrop: React.FC<ChristmasSunsetBackdropProps> = (
     const startPerf = performance.now();
     let prevPerf = startPerf;
     let rafId = 0;
-    const minFrameGapMs = isCoarse ? 30 : 16; // Smooth 33fps mobile / 60fps desktop lightweight overlay
+    const minFrameGapMs = isCoarse ? 33 : 20; // Silky zero-jank decorative layer while 3D WebGL boots
 
     const tick = (now: number) => {
       rafId = window.requestAnimationFrame(tick);
@@ -227,7 +227,7 @@ export const ChristmasSunsetBackdrop: React.FC<ChristmasSunsetBackdropProps> = (
 
   return (
     <>
-      {/* GPU-composited Christmas 2027 Hero Artwork (cropped cleanly above static artwork footer bar) */}
+      {/* GPU-composited Christmas 2027 Hero Artwork (cleanly framed across 16:9, 20:9 & rotated phones) */}
       <div
         aria-hidden="true"
         className="absolute inset-0 overflow-hidden pointer-events-none"
@@ -242,9 +242,9 @@ export const ChristmasSunsetBackdrop: React.FC<ChristmasSunsetBackdropProps> = (
           decoding="async"
           onLoad={() => onImageReadyRef.current?.()}
           onError={() => onImageReadyRef.current?.()}
-          className="w-full h-[122%] object-cover object-top will-change-transform select-none"
+          className="w-full h-full object-cover object-[50%_20%] will-change-transform select-none"
           style={{
-            transform: 'translate3d(0, -1%, 0) scale(1.015)',
+            transform: 'translate3d(0, 0, 0) scale(1.03)',
           }}
         />
       </div>
@@ -298,11 +298,11 @@ export const ChristmasProgressBar: React.FC<ChristmasProgressBarProps> = ({
         </span>
       </div>
 
-      {/* Festive 2027 Gold & Crimson Framed Progress Track */}
-      <div className="relative h-2.5 sm:h-3 rounded-full bg-[#060c1a]/95 border border-amber-400/65 shadow-[0_0_16px_rgba(239,68,68,0.28),0_0_24px_rgba(251,191,36,0.18)] overflow-hidden p-[2px]">
+      {/* AAA Minimalist Translucent Progress Track */}
+      <div className="relative h-2 sm:h-2.5 rounded-full bg-slate-950/85 border border-white/15 shadow-[0_0_14px_rgba(251,191,36,0.22)] overflow-hidden p-[1.5px]">
         <div
           aria-hidden="true"
-          className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-sky-100/80 to-transparent pointer-events-none"
+          className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/40 to-transparent pointer-events-none"
         />
 
         <div
@@ -313,7 +313,7 @@ export const ChristmasProgressBar: React.FC<ChristmasProgressBarProps> = ({
         >
           <span
             aria-hidden="true"
-            className="absolute right-0 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-white shadow-[0_0_10px_#fde047,0_0_16px_#ef4444]"
+            className="absolute right-0 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-white shadow-[0_0_8px_#fde047,0_0_14px_#ef4444]"
           />
         </div>
       </div>

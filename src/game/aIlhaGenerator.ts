@@ -948,10 +948,10 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
     const rawPath = runAStar(Math.round(A.gx), Math.round(A.gy), Math.round(B.gx), Math.round(B.gy));
     if (rawPath.length < 4) continue;
 
-    // 3 iterations of Laplacian path smoothing
+    // 10 iterations of Laplacian path smoothing turn 8-way A* grid paths into silky-smooth GTA/UE5 highway curves
     const pts: [number, number][] = rawPath.map(([x, y]) => [x, y]);
     const L = pts.length;
-    for (let it = 0; it < 3; it++) {
+    for (let it = 0; it < 10; it++) {
       for (let i = 1; i < L - 1; i++) {
         pts[i] = [
           (pts[i - 1][0] + 2 * pts[i][0] + pts[i + 1][0]) * 0.25,
@@ -1405,16 +1405,16 @@ export function getAIlhaMapData(seed = 2026): AIlhaMapData {
   // =========================================================================
   for (const rd of roads) {
     const nodes = rd.nodes;
-    const flatHalf = rd.width * 0.5 + 2.6;
-    const skirtW = 5.4;
-    // First sample current terrain along non-bridge nodes & softly smooth longitudinal bumps
+    const flatHalf = rd.width * 0.5 + 3.4;
+    const skirtW = 6.2;
+    // Sample current terrain along non-bridge nodes & softly smooth longitudinal bumps (5 passes for zero ripples)
     const targetYs = nodes.map((nd) =>
-      nd.isBridge ? nd.y : Math.max(WATER_LEVEL + 0.34, groundHeight(nd.x, nd.z)),
+      nd.isBridge ? nd.y : Math.max(WATER_LEVEL + 0.36, groundHeight(nd.x, nd.z)),
     );
-    for (let pass = 0; pass < 2; pass++) {
+    for (let pass = 0; pass < 5; pass++) {
       for (let i = 1; i < nodes.length - 1; i++) {
         if (nodes[i].isBridge || nodes[i - 1].isBridge || nodes[i + 1].isBridge) continue;
-        targetYs[i] = targetYs[i - 1] * 0.22 + targetYs[i] * 0.56 + targetYs[i + 1] * 0.22;
+        targetYs[i] = targetYs[i - 1] * 0.25 + targetYs[i] * 0.50 + targetYs[i + 1] * 0.25;
       }
     }
     // Grade roadbed cross-sections smoothly on unlocked cells only (never disturbs house/favela/airbase pads!)

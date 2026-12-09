@@ -33,15 +33,18 @@ export function isIosDevice(): boolean {
 export function getViewportSize(): ViewportSize {
   if (typeof window === 'undefined') return { width: 1280, height: 720 };
   const vv = window.visualViewport;
-  const w = Math.max(
+  const rawW = Math.max(
     1,
     Math.round(vv?.width || document.documentElement?.clientWidth || window.innerWidth || 1280),
   );
-  const h = Math.max(
+  const rawH = Math.max(
     1,
     Math.round(vv?.height || document.documentElement?.clientHeight || window.innerHeight || 720),
   );
-  return { width: w, height: h };
+  if (typeof document !== 'undefined' && document.documentElement?.dataset.landscapeRotated === '1') {
+    return { width: rawH, height: rawW };
+  }
+  return { width: rawW, height: rawH };
 }
 
 /**

@@ -2632,8 +2632,8 @@ export function buildWorld(
     const segIdx = roadSegments.length;
     const cx = (x1 + x2) * 0.5;
     const cz = (z1 + z2) * 0.5;
-    const sy = y + 0.04 + (segIdx % 9) * 0.014;
-    const slabH = 0.14;
+    const sy = y + 0.09 + (segIdx % 9) * 0.016;
+    const slabH = 0.16;
     const slabTop = sy + slabH * 0.5;
     const slab = new THREE.BoxGeometry(w, slabH, len + w * 0.36);
     scaleRoadBoxUvs(slab, len + w * 0.36, 10);
@@ -4704,11 +4704,12 @@ export function buildWorld(
       clearcoatRoughness: 0.62,
       envMapIntensity: 0.96,
       polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
     },
     maxAniso,
   );
+  let activeRoadMaterial: THREE.MeshPhysicalMaterial = roadBucketMat;
 
   const brickBucketMat = createUe5PhysicalMaterial(
     'brick',
@@ -5957,67 +5958,121 @@ export function buildWorld(
         arrIdx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
       };
 
-      const pushTerrainRoadSeg = (
+      /**
+       * Continuous mitered multi-station terrain road strip builder:
+       * Shares vertices seamlessly between adjacent segments along curves (eliminating triangular wedge gaps,
+       * jagged white edge lines, and overlapping Z-fighting triangles on bends), samples 5 cross-road terrain heights
+       * plus mid-segment ground peaks, and buries sloped -0.90m asphalt curb skirts cleanly into the terrain.
+       */
+      const pushContinuousTerrainRun = (
         arrPos: number[],
         arrUv: number[],
         arrIdx: number[],
-        ax: number,
-        ay: number,
-        az: number,
-        bx: number,
-        by: number,
-        bz: number,
+        runNodes: { x: number; y: number; z: number }[],
         halfW: number,
-        v0: number,
-        v1: number,
-      ) => {
-        const dx = bx - ax;
-        const dz = bz - az;
-        const len = Math.hypot(dx, dz) || 1;
-        const nx = (-dz / len) * halfW;
-        const nz = (dx / len) * halfW;
+        vStart: number,
+      ): number => {
+        const count = runNodes.length;
+        if (count < 2) return vStart;
 
-        // Sample actual terrain under Left, Center, Right of both segment ends so asphalt hugs slopes
-        // with a slight +0.17m center crown and ZERO terrain triangles poking through or floating gaps!
-        const aLx = ax + nx, aLz = az + nz;
-        const aRx = ax - nx, aRz = az - nz;
-        const bLx = bx + nx, bLz = bz + nz;
-        const bRx = bx - nx, bRz = bz - nz;
-
-        const aCy = Math.max(ay, groundHeight(ax, az)) + 0.17;
-        const bCy = Math.max(by, groundHeight(bx, bz)) + 0.17;
-        const aLy = Math.max(groundHeight(aLx, aLz) + 0.13, aCy - 0.16);
-        const aRy = Math.max(groundHeight(aRx, aRz) + 0.13, aCy - 0.16);
-        const bLy = Math.max(groundHeight(bLx, bLz) + 0.13, bCy - 0.16);
-        const bRy = Math.max(groundHeight(bRx, bRz) + 0.13, bCy - 0.16);
-
-        const skirtDrop = 0.62;
-        const base = arrPos.length / 3;
-        // 5-vertex cross-section per end: [0] L-skirt, [1] L-edge, [2] Center crown, [3] R-edge, [4] R-skirt
-        arrPos.push(
-          aLx, aLy - skirtDrop, aLz,
-          aLx, aLy, aLz,
-          ax, aCy, az,
-          aRx, aRy, aRz,
-          aRx, aRy - skirtDrop, aRz,
-          bLx, bLy - skirtDrop, bLz,
-          bLx, bLy, bLz,
-          bx, bCy, bz,
-          bRx, bRy, bRz,
-          bRx, bRy - skirtDrop, bRz,
-        );
-        arrUv.push(
-          0, v0, 0.04, v0, 0.5, v0, 0.96, v0, 1, v0,
-          0, v1, 0.04, v1, 0.5, v1, 0.96, v1, 1, v1,
-        );
-        // 4 contiguous strips: left curb skirt, left lane, right lane, right curb skirt
-        for (let s = 0; s < 4; s++) {
-          const a0 = base + s;
-          const a1 = base + s + 1;
-          const b0 = base + 5 + s;
-          const b1 = base + 5 + s + 1;
-          arrIdx.push(a0, b0, a1, a1, b0, b1);
+        // Subdivide long segments (> 5.5m) so curved slopes follow terrain with sub-decimeter fidelity
+        const dense: { x: number; y: number; z: number }[] = [runNodes[0]];
+        for (let i = 0; i < count - 1; i++) {
+          const a = runNodes[i];
+          const b = runNodes[i + 1];
+          const segLen = Math.hypot(b.x - a.x, b.z - a.z);
+          if (segLen < 0.35) continue;
+          const steps = Math.max(1, Math.min(4, Math.ceil(segLen / 5.5)));
+          for (let s = 1; s <= steps; s++) {
+            const t = s / steps;
+            const px = a.x + (b.x - a.x) * t;
+            const pz = a.z + (b.z - a.z) * t;
+            const py = Math.max(a.y + (b.y - a.y) * t, groundHeight(px, pz) + 0.12);
+            dense.push({ x: px, y: py, z: pz });
+          }
         }
+        if (dense.length < 2) return vStart;
+
+        const baseStart = arrPos.length / 3;
+        let vCur = vStart;
+        const skirtDrop = 0.92;
+
+        for (let i = 0; i < dense.length; i++) {
+          const cur = dense[i];
+          const prev = dense[Math.max(0, i - 1)];
+          const next = dense[Math.min(dense.length - 1, i + 1)];
+
+          if (i > 0) {
+            vCur += Math.hypot(cur.x - prev.x, cur.z - prev.z) * 0.08;
+          }
+
+          // Smooth mitered tangent & clamped normal across bends
+          let tx = next.x - prev.x;
+          let tz = next.z - prev.z;
+          const tLen = Math.hypot(tx, tz);
+          if (tLen > 0.001) {
+            tx /= tLen;
+            tz /= tLen;
+          } else {
+            tx = 1;
+            tz = 0;
+          }
+          let miterScale = 1.0;
+          if (i > 0 && i < dense.length - 1) {
+            const d1x = cur.x - prev.x, d1z = cur.z - prev.z;
+            const d2x = next.x - cur.x, d2z = next.z - cur.z;
+            const l1 = Math.hypot(d1x, d1z) || 1;
+            const l2 = Math.hypot(d2x, d2z) || 1;
+            const dot = Math.max(-0.5, Math.min(1, (d1x / l1) * (d2x / l2) + (d1z / l1) * (d2z / l2)));
+            const cosHalf = Math.sqrt(Math.max(0.55, (1 + dot) * 0.5));
+            miterScale = Math.min(1.22, 1 / cosHalf);
+          }
+
+          const nx = -tz * halfW * miterScale;
+          const nz = tx * halfW * miterScale;
+
+          const lx = cur.x + nx, lz = cur.z + nz;
+          const rx = cur.x - nx, rz = cur.z - nz;
+          const mlx = cur.x + nx * 0.5, mlz = cur.z + nz * 0.5;
+          const mrx = cur.x - nx * 0.5, mrz = cur.z - nz * 0.5;
+
+          // Sample 5 terrain heights across road width so ZERO hillocks or grass triangles ever poke through asphalt
+          const ghL = groundHeight(lx, lz);
+          const ghML = groundHeight(mlx, mlz);
+          const ghC = groundHeight(cur.x, cur.z);
+          const ghMR = groundHeight(mrx, mrz);
+          const ghR = groundHeight(rx, rz);
+
+          const maxCrossH = Math.max(cur.y - 0.08, ghL, ghML, ghC, ghMR, ghR);
+          const cY = maxCrossH + 0.28;
+          const lY = Math.max(ghL + 0.22, cY - 0.08);
+          const rY = Math.max(ghR + 0.22, cY - 0.08);
+
+          // 5-vertex cross-section: [0] L-skirt, [1] L-edge, [2] Center crown, [3] R-edge, [4] R-skirt
+          arrPos.push(
+            lx, lY - skirtDrop, lz,
+            lx, lY, lz,
+            cur.x, cY, cur.z,
+            rx, rY, rz,
+            rx, rY - skirtDrop, rz,
+          );
+          arrUv.push(
+            0, vCur, 0.04, vCur, 0.5, vCur, 0.96, vCur, 1, vCur,
+          );
+
+          if (i > 0) {
+            const rowA = baseStart + (i - 1) * 5;
+            const rowB = baseStart + i * 5;
+            for (let s = 0; s < 4; s++) {
+              const a0 = rowA + s;
+              const a1 = rowA + s + 1;
+              const b0 = rowB + s;
+              const b1 = rowB + s + 1;
+              arrIdx.push(a0, b0, a1, a1, b0, b1);
+            }
+          }
+        }
+        return vCur;
       };
 
       const bridgePiers: [number, number, number][] = [];
@@ -6025,15 +6080,25 @@ export function buildWorld(
       for (const rd of aIlhaData.roads) {
         const nodes = rd.nodes;
         const halfW = rd.width * 0.5;
+        let terrainRun: { x: number; y: number; z: number }[] = [];
+
+        const flushTerrainRun = () => {
+          if (terrainRun.length >= 2) {
+            vRun = pushContinuousTerrainRun(roadPos, roadUv, roadIdx, terrainRun, halfW, vRun);
+          }
+          terrainRun = [];
+        };
+
         for (let i = 0; i < nodes.length - 1; i++) {
           const a = nodes[i];
           const b = nodes[i + 1];
           const segLen = Math.hypot(b.x - a.x, b.z - a.z);
           if (segLen < 0.4) continue;
           const isBr = a.isBridge || b.isBridge;
-          const vNext = vRun + segLen * 0.08;
           if (isBr) {
-            pushRibbonSeg(bridgePos, bridgeUv, bridgeIdx, a.x, a.y, a.z, b.x, b.y, b.z, halfW + 0.55, vRun, vNext);
+            flushTerrainRun();
+            const vNext = vRun + segLen * 0.08;
+            pushRibbonSeg(bridgePos, bridgeUv, bridgeIdx, a.x, a.y + 0.14, a.z, b.x, b.y + 0.14, b.z, halfW + 0.55, vRun, vNext);
             // Make EVERY bridge segment 100% walkable & driveable via oriented stairRamps / roofs!
             const mx = (a.x + b.x) * 0.5;
             const mz = (a.z + b.z) * 0.5;
@@ -6061,15 +6126,19 @@ export function buildWorld(
             if (i % 2 === 0 && a.y > groundHeight(a.x, a.z) + 0.8) {
               bridgePiers.push([a.x, a.y, a.z]);
             }
+            vRun = vNext;
           } else {
-            pushTerrainRoadSeg(roadPos, roadUv, roadIdx, a.x, a.y, a.z, b.x, b.y, b.z, halfW, vRun, vNext);
+            if (terrainRun.length === 0) {
+              terrainRun.push(a);
+            }
+            terrainRun.push(b);
           }
           // Register segments for minimap rendering (sample every 2nd segment for ultra-clean curves)
           if (i % 2 === 0 || isBr) {
             roadSegments.push({ x1: a.x, z1: a.z, x2: b.x, z2: b.z, w: rd.width, bridge: isBr });
           }
-          vRun = vNext;
         }
+        flushTerrainRun();
       }
 
       if (roadPos.length > 0) {
@@ -6078,18 +6147,30 @@ export function buildWorld(
         rg.setAttribute('uv', new THREE.Float32BufferAttribute(roadUv, 2));
         rg.setIndex(roadIdx);
         rg.computeVertexNormals();
-        const roadMat = new THREE.MeshStandardMaterial({
-          map: asphaltTex,
-          color: 0xffffff,
-          roughness: 0.88,
-          metalness: 0.04,
-          polygonOffset: true,
-          polygonOffsetFactor: -2,
-          polygonOffsetUnits: -2,
-          side: THREE.DoubleSide,
-        });
-        const roadMesh = new THREE.Mesh(rg, roadMat);
+        const aIlhaRoadMat = createUe5PhysicalMaterial(
+          'asphalt',
+          {
+            map: asphaltTex,
+            roughnessMap: canvasAsphalt.roughnessMap,
+            bumpMap: canvasAsphalt.bumpMap,
+            bumpScale: 0.052,
+            color: 0xffffff,
+            roughness: 0.92,
+            metalness: 0.06,
+            clearcoat: 0.14,
+            clearcoatRoughness: 0.62,
+            envMapIntensity: 0.96,
+            polygonOffset: true,
+            polygonOffsetFactor: -4,
+            polygonOffsetUnits: -4,
+            side: THREE.FrontSide,
+          },
+          maxAniso,
+        );
+        activeRoadMaterial = aIlhaRoadMat;
+        const roadMesh = new THREE.Mesh(rg, aIlhaRoadMat);
         roadMesh.receiveShadow = true;
+        roadMesh.renderOrder = 1;
         worldGroup.add(roadMesh);
       }
 
@@ -6099,13 +6180,23 @@ export function buildWorld(
         bg.setAttribute('uv', new THREE.Float32BufferAttribute(bridgeUv, 2));
         bg.setIndex(bridgeIdx);
         bg.computeVertexNormals();
-        const bridgeMat = new THREE.MeshStandardMaterial({
-          map: asphaltTex,
-          color: 0xffffff,
-          roughness: 0.82,
-          metalness: 0.06,
-          side: THREE.DoubleSide,
-        });
+        const bridgeMat = createUe5PhysicalMaterial(
+          'asphalt',
+          {
+            map: asphaltTex,
+            roughnessMap: canvasAsphalt.roughnessMap,
+            bumpMap: canvasAsphalt.bumpMap,
+            bumpScale: 0.045,
+            color: 0xffffff,
+            roughness: 0.84,
+            metalness: 0.08,
+            clearcoat: 0.16,
+            clearcoatRoughness: 0.55,
+            envMapIntensity: 1.0,
+            side: THREE.DoubleSide,
+          },
+          maxAniso,
+        );
         const bridgeMesh = new THREE.Mesh(bg, bridgeMat);
         bridgeMesh.receiveShadow = true;
         worldGroup.add(bridgeMesh);
@@ -8785,7 +8876,7 @@ void main(){
     buyBarrierGroup: clashArena?.buyBarrierGroup,
     towerMaterials,
     towerLod1Materials,
-    roadMaterial: roadBucketMat,
+    roadMaterial: activeRoadMaterial,
     skyUniforms,
     skyDome,
     weatherUniforms,

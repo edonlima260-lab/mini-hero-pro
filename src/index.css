@@ -1603,12 +1603,25 @@ html[data-landscape-rotated="1"] #mhp-landscape-stage {
   overflow: hidden !important;
 }
 
+/* When portrait phone is rotated 90deg CW via CSS fallback, physical TOP (status bar/notch) maps to logical RIGHT
+   and physical BOTTOM (gesture pill) maps to logical LEFT — remap safe-area helpers so nothing ever collides! */
+html[data-landscape-rotated="1"] .mhp-safe-top {
+  padding-top: max(0.5rem, var(--sal));
+}
+html[data-landscape-rotated="1"] .mhp-safe-bottom {
+  padding-bottom: max(0.55rem, var(--sar));
+}
+html[data-landscape-rotated="1"] .mhp-safe-x {
+  padding-left: max(1.25rem, var(--sab));
+  padding-right: max(2.25rem, calc(var(--sat) + 0.75rem));
+}
+
 html[data-landscape-rotated="1"] .match-hud-grid {
   gap: 0.2rem 0.4rem;
   padding-top: max(0.25rem, var(--sal));
-  padding-right: max(0.45rem, var(--sat));
+  padding-right: max(1.5rem, var(--sat));
   padding-bottom: max(0.25rem, var(--sar));
-  padding-left: max(0.45rem, var(--sab));
+  padding-left: max(1rem, var(--sab));
   grid-template-columns: minmax(140px, 210px) minmax(0, 1fr) minmax(170px, 236px);
   grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-areas:

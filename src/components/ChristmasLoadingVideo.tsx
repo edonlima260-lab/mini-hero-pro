@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FastForward } from 'lucide-react';
 import { APP_VERSION } from '../game/constants';
+import { enterFullscreen } from '../game/fullscreen';
 import { ChristmasProgressBar, ChristmasSunsetBackdrop } from './ChristmasSunsetBackdrop';
 
 interface ChristmasLoadingVideoProps {
@@ -9,7 +10,7 @@ interface ChristmasLoadingVideoProps {
   onComplete: () => void;
 }
 
-const INTRO_DURATION_SEC = 2.0;
+const INTRO_DURATION_SEC = 1.2;
 
 const STAGE_MESSAGES = [
   'Acendendo postes natalinos e iluminação realista 2027…',
@@ -103,7 +104,10 @@ export const ChristmasLoadingVideo: React.FC<ChristmasLoadingVideoProps> = ({
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={finishIntro}
+            onClick={() => {
+              void enterFullscreen(true);
+              finishIntro();
+            }}
             disabled={paused}
             className="h-7 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-display text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors shadow-[0_0_16px_rgba(251,191,36,0.3)]"
           >
@@ -113,12 +117,12 @@ export const ChristmasLoadingVideo: React.FC<ChristmasLoadingVideoProps> = ({
         </div>
       </header>
 
-      {/* Bottom Ultra-Compact Loading Bar Dock */}
-      <footer className="relative z-10 mhp-safe-x mhp-safe-bottom pb-2.5 sm:px-6 sm:pb-4">
-        <div className="max-w-[290px] sm:max-w-sm mx-auto rounded-xl bg-[#070d1a]/92 border border-amber-400/35 px-3 py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.6)]">
+      {/* Bottom Ultra-Compact AAA Glassmorphism Loading Bar Dock */}
+      <footer className="relative z-10 mhp-safe-x mhp-safe-bottom pb-2 sm:px-6 sm:pb-3.5">
+        <div className="aaa-glass-hud max-w-[300px] sm:max-w-sm mx-auto rounded-xl px-3.5 py-2">
           <ChristmasProgressBar
             progress={progress}
-            label={paused ? 'ATUALIZAÇÃO DISPONÍVEL' : 'CARREGANDO…'}
+            label={paused ? 'ATUALIZAÇÃO DISPONÍVEL' : 'INICIANDO ENGINE UE5…'}
             sublabel={paused ? 'Aguardando permissão para atualizar…' : STAGE_MESSAGES[stageIdx]}
             rightText={`${progress}%`}
           />

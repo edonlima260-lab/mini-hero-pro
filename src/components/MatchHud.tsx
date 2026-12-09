@@ -577,11 +577,11 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
         : 'rounded-full';
 
   const plateStyle = (accented = false): React.CSSProperties => ({
-    background: hudCustom.panelStyle === 'minimal' ? 'rgba(8, 13, 20, 0.56)' : themeCfg.plateBg,
-    border: `1px solid ${accented ? `${accent}aa` : `${accent}52`}`,
+    background: hudCustom.panelStyle === 'minimal' ? 'rgba(8, 13, 22, 0.36)' : themeCfg.plateBg,
+    border: `1px solid ${accented ? `${accent}3d` : 'rgba(255, 255, 255, 0.09)'}`,
     boxShadow: accented
-      ? `0 10px 26px rgba(0,0,0,0.58), inset 0 1px 0 ${accent}33`
-      : '0 8px 22px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,255,255,0.06)',
+      ? `0 10px 28px rgba(0, 0, 0, 0.32), inset 0 1px 0 ${accent}2e, inset 0 0 0 0.5px rgba(255,255,255,0.06)`
+      : '0 8px 24px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.12)',
   });
 
   const isCustomPositioned = (id: HudModuleId): boolean => {
@@ -1448,8 +1448,8 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                 className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} inline-flex items-center gap-1 hud-contain`}
                 style={mod.style}
               >
-                <div className={`grid grid-flow-col auto-cols-max items-center gap-1 px-1.5 py-1 ${panelShapeClass}`} style={plateStyle(true)}>
-                  <div className="hidden xl:block w-5 h-5 rounded-sm overflow-hidden border shrink-0" style={{ borderColor: `${accent}88` }}>
+                <div className={`aaa-glass-hud grid grid-flow-col auto-cols-max items-center gap-1 px-1.5 py-1 ${panelShapeClass}`} style={plateStyle(true)}>
+                  <div className="hidden xl:block w-5 h-5 rounded-sm overflow-hidden border border-white/10 shrink-0">
                     {!crestBroken ? (
                       <img
                         src={HUD_SHIELD_EMBLEM_URL}
@@ -1459,7 +1459,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                         className="w-full h-full object-cover scale-110"
                       />
                     ) : (
-                      <div className="w-full h-full bg-slate-900 flex items-center justify-center">
+                      <div className="w-full h-full bg-slate-900/60 flex items-center justify-center">
                         <Shield className="w-3.5 h-3.5 text-amber-400" />
                       </div>
                     )}
@@ -1467,7 +1467,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                   <button
                     data-hud-interactive="true"
                     onClick={onTogglePause}
-                    className="pointer-events-auto w-7 h-7 sm:w-8 sm:h-8 rounded bg-slate-900/90 border border-white/15 text-white flex items-center justify-center hover:border-amber-400/70 transition-colors cursor-pointer"
+                    className="pointer-events-auto w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] text-white flex items-center justify-center transition-colors cursor-pointer"
                     title="Pausar e Personalizar HUD (Esc)"
                   >
                     <Pause className="w-3.5 h-3.5" />
@@ -1475,7 +1475,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                   <button
                     data-hud-interactive="true"
                     onClick={onCycleCamera}
-                    className="pointer-events-auto w-7 h-7 sm:w-8 sm:h-8 rounded bg-slate-900/90 border border-white/15 text-white flex items-center justify-center hover:border-amber-400/70 transition-colors cursor-pointer"
+                    className="pointer-events-auto w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] text-white flex items-center justify-center transition-colors cursor-pointer"
                     title={`Trocar câmera (${formatKeyLabel(loadout.keybinds.camera)})`}
                   >
                     <Camera className="w-3.5 h-3.5" />
@@ -1483,7 +1483,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                   <button
                     data-hud-interactive="true"
                     onClick={onPingEnemy}
-                    className="pointer-events-auto h-7 sm:h-8 px-1.5 sm:px-2 rounded bg-slate-900/90 border border-white/15 flex items-center gap-1 hover:border-amber-400/70 transition-colors cursor-pointer text-[10px] font-bold"
+                    className="pointer-events-auto h-7 sm:h-8 px-1.5 sm:px-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] flex items-center gap-1 transition-colors cursor-pointer text-[10px] font-bold"
                     style={{ color: accent }}
                     title={`Marcar inimigo / perigo (${formatKeyLabel(loadout.keybinds.ping)})`}
                   >
@@ -1733,7 +1733,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                 style={mod.style}
               >
                 <div
-                  className={`relative overflow-hidden grid grid-flow-col auto-cols-max items-center gap-1.5 sm:gap-2.5 px-2.5 sm:px-3 py-1 sm:py-1.5 max-w-full ${panelShapeClass}`}
+                  className={`aaa-glass-hud relative overflow-hidden grid grid-flow-col auto-cols-max items-center gap-1.5 sm:gap-2.5 px-2.5 sm:px-3 py-1 sm:py-1.5 max-w-full ${panelShapeClass}`}
                   style={plateStyle(true)}
                 >
                   {!bannerBroken && (
@@ -1742,13 +1742,13 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                       alt="Painel Tático"
                       referrerPolicy="no-referrer"
                       onError={() => setBannerBroken(true)}
-                      className="absolute inset-0 w-full h-full object-cover opacity-35 pointer-events-none"
+                      className="absolute inset-0 w-full h-full object-cover opacity-20 pointer-events-none"
                     />
                   )}
                   <div
                     className="absolute inset-0 pointer-events-none"
                     style={{
-                      background: 'linear-gradient(90deg, rgba(6,10,18,0.82), rgba(6,10,18,0.45), rgba(6,10,18,0.82))',
+                      background: 'linear-gradient(90deg, rgba(6,10,18,0.42), rgba(6,10,18,0.18), rgba(6,10,18,0.42))',
                     }}
                   />
 

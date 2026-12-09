@@ -13,6 +13,7 @@ import {
   initWebGLFloatTextureSupport,
   unityCharacterWeatherUniforms,
 } from './unityHdrpRig';
+import { AtmosphericParticleMood, Ue5AtmosphericParticles } from './ue5Atmosphere';
 import {
   FramePacingGovernor,
   StormLightningState,
@@ -711,6 +712,7 @@ export class GameEngine {
   private bloomPass: UnrealBloomPass | null = null;
   private tacticalPostPass: ShaderPass | null = null;
   private unityPbrEnv: THREE.Texture | null = null;
+  private atmosphericParticles: Ue5AtmosphericParticles | null = null;
   private sunDir = new THREE.Vector3(50, 90, 30);
   private camShake = 0;
   private chromaImpulse = 0;
@@ -1149,7 +1151,7 @@ export class GameEngine {
     this.floatCaps = initWebGLFloatTextureSupport(this.renderer, isMobileInit);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.10;
+    this.renderer.toneMappingExposure = 1.2;
     const initShadows = !this.isSoftwareGl && this.loadout.sh && (isMobileInit ? this.loadout.q >= 2 : this.loadout.q >= 1);
     this.renderer.shadowMap.enabled = initShadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1162,7 +1164,7 @@ export class GameEngine {
     try {
       this.unityPbrEnv = buildUnityHdrpReflectionEnv(this.renderer, this.floatCaps);
       this.scene.environment = this.unityPbrEnv;
-      this.scene.environmentIntensity = 1.24;
+      this.scene.environmentIntensity = 1.32;
     } catch (envErr) {
       console.warn('[MiniHeroPro] PMREM env fallback:', envErr);
       this.unityPbrEnv = null;
@@ -1172,13 +1174,13 @@ export class GameEngine {
     this.scene.add(this.camera);
 
     // UE5 Photorealistic Hemisphere Sky + Warm Earth Bounce Light
-    this.hemiLight = new THREE.HemisphereLight(0xd4ecff, 0x5b5845, 0.86);
+    this.hemiLight = new THREE.HemisphereLight(0xd4ecff, 0x5b5845, 0.88);
     this.scene.add(this.hemiLight);
 
-    // UE5 Warm Golden Directional Sunlight with High-Res PCFSoftShadowMap
-    this.sunLight = new THREE.DirectionalLight(0xfff0d2, 1.56);
+    // UE5 Warm Golden Directional Sunlight with High-Definition 2048x2048 PCFSoftShadowMap
+    this.sunLight = new THREE.DirectionalLight(0xfff0d2, 1.62);
     this.sunLight.castShadow = initShadows;
-    const initShadowSize = isMobileInit ? (this.loadout.q >= 3 ? 2048 : 1024) : this.loadout.q >= 2 ? 2048 : 1024;
+    const initShadowSize = isMobileInit ? (this.loadout.q >= 3 ? 2048 : 1024) : 2048;
     this.sunLight.shadow.mapSize.set(initShadowSize, initShadowSize);
     Object.assign(this.sunLight.shadow.camera, { left: -62, right: 62, top: 62, bottom: -62, near: 8, far: 280 });
     this.sunLight.shadow.bias = -0.00028;
@@ -1187,7 +1189,7 @@ export class GameEngine {
     this.scene.add(this.sunLight, this.sunLight.target);
 
     // UE5 Cool Sky-Rim Backlight for crisp hero & architectural silhouette separation
-    this.rimLight = new THREE.DirectionalLight(0x96d4ff, 0.52);
+    this.rimLight = new THREE.DirectionalLight(0x96d4ff, 0.56);
     this.rimLight.position.set(-48, 28, -54);
     this.rimLight.castShadow = false;
     this.scene.add(this.rimLight);
@@ -1200,6 +1202,7 @@ export class GameEngine {
     this.vehicleSpotLight.target = this.vehicleSpotTarget;
     this.scene.add(this.vehicleSpotLight, this.vehicleSpotTarget);
     this.particleSystem = new ParticleSystem(this.scene);
+    this.atmosphericParticles = new Ue5AtmosphericParticles(this.scene, isMobileInit);
     this.realismFx = new RealismEffectsSystem(this.scene, this.isCoarse);
     this.combatUpgrades = new CombatUpgradesManager(this.scene);
     this.worldEvents2027 = new WorldEvent2027Manager(this.scene, {
@@ -1291,9 +1294,9 @@ export class GameEngine {
       bindInputs: false,
     });
 
-    // UE5 Cinematic Post-Processing Pipeline (Bloom + FXAA + RCAS Sharpening + Cavity Micro-AO + AgX Grading + Sun Shafts)
-    // Desktop-only allocation: mobile/iOS GPUs use direct zero-copy hardware ACESFilmic rendering, saving 40-80MB VRAM and startup stalls!
-    if (!this.isSoftwareGl && !isMobileInit) {
+    // UE5 Cinematic Post-Processing Pipeline (EffectComposer + RenderPass + UnrealBloomPass + TacticalPostShader + OutputPass)
+    // Enabled on Desktop and capable non-entry Mobile GPUs; auto-bypassed cleanly on software WebGL or frame spikes
+    if (!this.isSoftwareGl && !this.isEntryMobile) {
       try {
         const initW = Math.max(1, container.clientWidth || window.innerWidth || 1280);
         const initH = Math.max(1, container.clientHeight || window.innerHeight || 720);
@@ -1326,12 +1329,12 @@ export class GameEngine {
           this.ssaoPass = new DepthSSAOPass(this.camera, initW, initH);
           this.composer.addPass(this.ssaoPass);
         }
-        const bloomScale = isMobileInit ? 0.35 : 0.5;
+        const bloomScale = isMobileInit ? 0.28 : 0.5;
         this.bloomPass = new UnrealBloomPass(
           new THREE.Vector2(Math.max(1, Math.floor(initW * bloomScale)), Math.max(1, Math.floor(initH * bloomScale))),
-          0.32,
-          0.46,
-          0.88,
+          0.38,
+          0.48,
+          0.84,
         );
         this.composer.addPass(this.bloomPass);
         this.tacticalPostPass = new ShaderPass(TacticalPostShader);
@@ -1692,11 +1695,10 @@ export class GameEngine {
     const h = this.viewportH || this.container.clientHeight || window.innerHeight;
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
-    // On mobile GPUs, keep zero-copy direct ACESFilmic render for locked Free Fire FPS (only use composer for thermal scope)
-    const qualityAllowsPost = !isMobileGpu && this.loadout.q >= 2;
+    // Enable UE5 EffectComposer + UnrealBloomPass on Desktop (q >= 1) and capable Mobile Ultra (q >= 3)
+    const qualityAllowsPost = isMobileGpu ? !this.isEntryMobile && this.loadout.q >= 3 : this.loadout.q >= 1;
     const composerActive =
       !this.isSoftwareGl &&
-      !this.lobbyHangar?.isActive &&
       Boolean(this.composer) &&
       (this.thermalBlend > 0.01 ||
         (this.perfAutoTier === 0 &&
@@ -1759,10 +1761,13 @@ export class GameEngine {
             : 0.94
       : 0;
     this.baseRimIntensity = wantReflections ? (q >= 3 ? 0.72 : q >= 2 ? 0.58 : 0.46) : 0.32;
-    // UE5 Cinematic ACESFilmic Tone Mapping across all tiers
+    // UE5 Cinematic ACESFilmic Tone Mapping (calibrated 1.2 exposure on High/Ultra)
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = q === 3 ? 1.14 : q === 2 ? 1.09 : 1.04;
-    const allowPost = !this.isSoftwareGl && this.perfAutoTier === 0 && !isMobileGpu && q >= 2;
+    this.renderer.toneMappingExposure = q >= 2 ? 1.2 : 1.15;
+    const allowPost =
+      !this.isSoftwareGl &&
+      this.perfAutoTier === 0 &&
+      (isMobileGpu ? !this.isEntryMobile && q >= 3 : q >= 1);
     if (this.ssaoPass) {
       this.ssaoPass.enabled =
         allowPost &&
@@ -1777,13 +1782,10 @@ export class GameEngine {
       this.ssaoPass.maxDistance = 140;
     }
     if (this.bloomPass) {
-      this.bloomPass.enabled =
-        allowPost &&
-        !this.lobbyHangar?.isActive &&
-        Boolean(this.loadout.unityBloom ?? true);
-      this.bloomPass.threshold = 0.88;
-      this.bloomPass.strength = q === 3 ? 0.32 : 0.24;
-      this.bloomPass.radius = q === 3 ? 0.44 : 0.36;
+      this.bloomPass.enabled = allowPost && Boolean(this.loadout.unityBloom ?? true);
+      this.bloomPass.threshold = 0.84;
+      this.bloomPass.strength = this.lobbyHangar?.isActive ? 0.34 : q >= 3 ? 0.40 : 0.32;
+      this.bloomPass.radius = q >= 3 ? 0.50 : 0.42;
     }
     if (this.tacticalPostPass) {
       this.tacticalPostPass.enabled =
@@ -1801,8 +1803,8 @@ export class GameEngine {
     this.sunLight.shadow.camera.top = sBound;
     this.sunLight.shadow.camera.bottom = -sBound;
     this.sunLight.shadow.camera.updateProjectionMatrix();
-    // Lightweight shadow map budget on mobile (512 High / 1024 Ultra) for locked 60-120 FPS without blur
-    const ms = isMobileGpu ? (q >= 3 ? 1024 : 512) : q >= 3 ? 2048 : 1024;
+    // High-Definition 2048x2048 directional shadow map on Desktop High/Ultra and Mobile Ultra
+    const ms = isMobileGpu ? (q >= 3 ? 2048 : 1024) : q >= 2 ? 2048 : 1024;
     if (this.sunLight.shadow.mapSize.x !== ms) {
       this.sunLight.shadow.mapSize.set(ms, ms);
       if (this.sunLight.shadow.map) {
@@ -2016,9 +2018,9 @@ export class GameEngine {
     const envScale = (0.34 + 0.84 * dayLum) * (0.55 + 0.45 * hemiMult) * (maxGfxOn ? 1.16 : 1.02);
     this.scene.environmentIntensity = this.baseEnvIntensity * envScale;
     this.rimLight.intensity = this.baseRimIntensity * (0.44 + 0.72 * dayLum) * (maxGfxOn ? 1.32 : 1.10) * (1 + lateCircleTension * 0.22);
-    const baseExp = (this.loadout.q === 3 ? 1.13 : this.loadout.q === 2 ? 1.08 : 1.04) * (maxGfxOn ? 1.03 : 1.0);
-    const weatherExposureBoost = 1.0 + (1.0 - sunMult) * 0.12 + Math.max(0, 1 - dayLum) * 0.10;
-    this.renderer.toneMappingExposure = baseExp * weatherExposureBoost;
+    const baseExp = (this.loadout.q >= 2 ? 1.2 : 1.14) * (maxGfxOn ? 1.02 : 1.0);
+    const weatherExposureBoost = 1.0 + (1.0 - sunMult) * 0.10 + Math.max(0, 1 - dayLum) * 0.08;
+    this.renderer.toneMappingExposure = Math.min(1.34, baseExp * weatherExposureBoost);
     _c1.setHex(0x9cb8f0).lerp(_c2.setHex(0xffedd0), Math.min(1, day * 1.6));
     if (sunsetWarmth > 0.02) {
       _c1.lerp(_c2.setHex(0xff8e47), sunsetWarmth * 0.84);
@@ -17517,11 +17519,36 @@ export class GameEngine {
         }
       }
 
-      // Free Fire + UE5 Post-Processing runtime gate: zero-copy direct ACESFilmic on mobile GPUs for locked 60-120 FPS; full composer on Desktop High/Ultra
+      // Update cinematic airborne atmospheric particles (sun dust motes / sunset embers / rain mist / snow drift)
+      if (this.atmosphericParticles) {
+        const showAtmo = this.inMatch && !this.introDropActive && !(this.player && this.player.air === 1);
+        this.atmosphericParticles.setVisible(showAtmo);
+        if (showAtmo) {
+          const activeWxNow = this.weatherBlend >= 0.5 ? this.weatherTo : this.weatherFrom;
+          const mood: AtmosphericParticleMood =
+            this.currentRainAlpha > 0.25
+              ? 'rain_mist'
+              : activeWxNow === 4
+                ? 'snow_drift'
+                : activeWxNow === 1 || this.lateZoneTension > 0.35
+                  ? 'sunset_embers'
+                  : 'sun_dust';
+          this.atmosphericParticles.update(
+            dt,
+            this.camera.position.x,
+            this.camera.position.y,
+            this.camera.position.z,
+            mood,
+            this.loadout.q >= 2 ? 1.0 : 0.72,
+          );
+        }
+      }
+
+      // UE5 Post-Processing runtime gate: EffectComposer + RenderPass + UnrealBloomPass across Desktop & Ultra Mobile
       const is120Now = (this.loadout.targetFps ?? 120) >= 120;
       const isMobileNow = this.isCoarse || this.isAndroid || this.isIos;
       const inLobbyNow = Boolean(this.lobbyHangar?.isActive && !this.inMatch && !this.introDropActive);
-      const desktopPostReady = !isMobileNow && this.loadout.q >= 2;
+      const postReady = isMobileNow ? !this.isEntryMobile && this.loadout.q >= 3 : this.loadout.q >= 1;
       if (this.ssaoPass) {
         const wantSsao =
           !inLobbyNow &&
@@ -17537,10 +17564,10 @@ export class GameEngine {
       }
       if (this.bloomPass) {
         const wantBloom =
-          !inLobbyNow &&
           !this.isSoftwareGl &&
           this.perfAutoTier === 0 &&
-          desktopPostReady &&
+          postReady &&
+          (!inLobbyNow || (!isMobileNow && this.loadout.q >= 2)) &&
           Boolean(this.loadout.unityBloom ?? true);
         if (this.bloomPass.enabled !== wantBloom) {
           this.bloomPass.enabled = wantBloom;
@@ -17551,24 +17578,23 @@ export class GameEngine {
           !inLobbyNow &&
           !this.isSoftwareGl &&
           this.perfAutoTier === 0 &&
-          desktopPostReady &&
+          postReady &&
           Boolean(this.loadout.unityPostProcess ?? true);
         if (this.tacticalPostPass.enabled !== wantPost) {
           this.tacticalPostPass.enabled = wantPost;
         }
       }
 
-      // Unified UE5 Render Pipeline: zero-copy hardware ACESFilmic on mobile/lobby (+35 FPS!) & full EffectComposer on Desktop High/Ultra
+      // Unified UE5 Render Pipeline: EffectComposer + UnrealBloomPass on Desktop & Ultra Mobile with instant auto-tier safeguard
       const thermalNeedsComposer = this.thermalBlend > 0.01;
       const anyPostPassEnabled = Boolean(
         this.ssaoPass?.enabled || this.bloomPass?.enabled || this.tacticalPostPass?.enabled,
       );
       const useUnityComposer =
-        !inLobbyNow &&
         !this.isSoftwareGl &&
         Boolean(this.composer) &&
         (thermalNeedsComposer || (this.perfAutoTier === 0 && anyPostPassEnabled));
-      const targetCanvasFilter = useUnityComposer ? '' : 'saturate(1.30) contrast(1.05)';
+      const targetCanvasFilter = useUnityComposer ? '' : 'saturate(1.24) contrast(1.04)';
       if (this.renderer.domElement.style.filter !== targetCanvasFilter) {
         this.renderer.domElement.style.filter = targetCanvasFilter;
       }
@@ -17652,6 +17678,10 @@ export class GameEngine {
     }
     this.lobbyHangar?.dispose(this.scene);
     this.particleSystem.dispose();
+    if (this.atmosphericParticles) {
+      this.atmosphericParticles.dispose(this.scene);
+      this.atmosphericParticles = null;
+    }
     this.realismFx?.dispose();
     this.combatUpgrades?.dispose();
     this.worldEvents2027?.dispose();

@@ -19,6 +19,7 @@ import {
 } from './vegetationQuadtree';
 import { buildUnifiedSplatTerrain } from './terrainSplatting';
 import { getArchitecturalPbrMaps, getBrushedSteelPbrMaps, getFortniteTexture } from './fortniteTextures';
+import { createUe5PhysicalMaterial, getUe5ProceduralCanvasMaps } from './ue5PhysicalMaterials';
 import {
   ChristmasDecorSystem,
   ChristmasLampSpot,
@@ -4651,7 +4652,7 @@ export function buildWorld(
     }
   };
 
-  // UE5 Photorealistic Architectural PBR Suite (procedural normalMap + roughnessMap + metalnessMap + MeshPhysicalMaterial glass)
+  // UE5 Photorealistic Architectural MeshPhysicalMaterial Suite (Procedural <canvas> Diffuse + Roughness + Bump + Normal + Clearcoat/IOR)
   const windowPbr = getArchitecturalPbrMaps('window', maxAniso);
   const streetPbr = getArchitecturalPbrMaps('street', maxAniso);
   const brickPbr = getArchitecturalPbrMaps('brick', maxAniso);
@@ -4659,92 +4660,159 @@ export function buildWorld(
   const roofPbr = getArchitecturalPbrMaps('roof', maxAniso);
   const steelPbr = getBrushedSteelPbrMaps(maxAniso);
 
-  const glassBucketMat = new THREE.MeshStandardMaterial({
-    map: windowTex,
-    normalMap: windowPbr.normalMap,
-    normalScale: new THREE.Vector2(0.75, 0.75),
-    roughnessMap: windowPbr.roughnessMap,
-    metalnessMap: windowPbr.metalnessMap,
-    vertexColors: true,
-    roughness: 0.24,
-    metalness: 0.88,
-    envMapIntensity: 1.45,
-    emissive: 0x9c8149,
-    emissiveIntensity: 0,
-  });
+  const canvasGlass = getUe5ProceduralCanvasMaps('architectural_glass', maxAniso);
+  const canvasAsphalt = getUe5ProceduralCanvasMaps('asphalt', maxAniso);
+  const canvasBrick = getUe5ProceduralCanvasMaps('brick', maxAniso);
+  const canvasFavela = getUe5ProceduralCanvasMaps('favela_brick', maxAniso);
+  const canvasConcrete = getUe5ProceduralCanvasMaps('concrete', maxAniso);
+  const canvasRoof = getUe5ProceduralCanvasMaps('roof', maxAniso);
+  const canvasSteel = getUe5ProceduralCanvasMaps('brushed_metal', maxAniso);
+
+  const glassBucketMat = createUe5PhysicalMaterial(
+    'architectural_glass',
+    {
+      map: windowTex,
+      normalMap: windowPbr.normalMap,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: canvasGlass.roughnessMap,
+      bumpMap: canvasGlass.bumpMap,
+      bumpScale: 0.02,
+      metalnessMap: windowPbr.metalnessMap,
+      vertexColors: true,
+      roughness: 0.2,
+      metalness: 0.88,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.08,
+      ior: 1.52,
+      reflectivity: 0.96,
+      envMapIntensity: 1.65,
+      emissive: 0x9c8149,
+      emissiveIntensity: 0,
+    },
+    maxAniso,
+  );
   towerLod1Materials.push(glassBucketMat);
 
-  const roadBucketMat = new THREE.MeshStandardMaterial({
-    map: asphaltTex,
-    normalMap: streetPbr.normalMap,
-    normalScale: new THREE.Vector2(1.15, 1.15),
-    roughnessMap: streetPbr.roughnessMap,
-    vertexColors: true,
-    roughness: 1.0,
-    metalness: 0.06,
-    envMapIntensity: 0.85,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
+  const roadBucketMat = createUe5PhysicalMaterial(
+    'asphalt',
+    {
+      map: asphaltTex,
+      normalMap: streetPbr.normalMap,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: canvasAsphalt.roughnessMap,
+      bumpMap: canvasAsphalt.bumpMap,
+      bumpScale: 0.045,
+      vertexColors: true,
+      roughness: 0.94,
+      metalness: 0.06,
+      clearcoat: 0.14,
+      clearcoatRoughness: 0.64,
+      envMapIntensity: 0.96,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    },
+    maxAniso,
+  );
 
-  const brickBucketMat = new THREE.MeshStandardMaterial({
-    map: brickTex,
-    normalMap: brickPbr.normalMap,
-    normalScale: new THREE.Vector2(1.35, 1.35),
-    roughnessMap: brickPbr.roughnessMap,
-    vertexColors: true,
-    roughness: 1.0,
-    metalness: 0.03,
-    envMapIntensity: 0.68,
-  });
+  const brickBucketMat = createUe5PhysicalMaterial(
+    'brick',
+    {
+      map: brickTex,
+      normalMap: brickPbr.normalMap,
+      normalScale: new THREE.Vector2(1.35, 1.35),
+      roughnessMap: canvasBrick.roughnessMap,
+      bumpMap: canvasBrick.bumpMap,
+      bumpScale: 0.058,
+      vertexColors: true,
+      roughness: 0.92,
+      metalness: 0.03,
+      sheen: 0.1,
+      sheenRoughness: 0.84,
+      envMapIntensity: 0.78,
+    },
+    maxAniso,
+  );
 
-  const favelaBucketMat = new THREE.MeshStandardMaterial({
-    map: favelaBrickTex,
-    normalMap: brickPbr.normalMap,
-    normalScale: new THREE.Vector2(1.45, 1.45),
-    roughnessMap: brickPbr.roughnessMap,
-    vertexColors: true,
-    roughness: 1.0,
-    metalness: 0.03,
-    envMapIntensity: 0.64,
-  });
+  const favelaBucketMat = createUe5PhysicalMaterial(
+    'favela_brick',
+    {
+      map: favelaBrickTex,
+      normalMap: brickPbr.normalMap,
+      normalScale: new THREE.Vector2(1.45, 1.45),
+      roughnessMap: canvasFavela.roughnessMap,
+      bumpMap: canvasFavela.bumpMap,
+      bumpScale: 0.064,
+      vertexColors: true,
+      roughness: 0.94,
+      metalness: 0.03,
+      sheen: 0.12,
+      sheenRoughness: 0.86,
+      envMapIntensity: 0.74,
+    },
+    maxAniso,
+  );
 
-  const cementBucketMat = new THREE.MeshStandardMaterial({
-    map: cementTex,
-    normalMap: cementPbr.normalMap,
-    normalScale: new THREE.Vector2(1.12, 1.12),
-    roughnessMap: cementPbr.roughnessMap,
-    vertexColors: true,
-    roughness: 1.0,
-    metalness: 0.05,
-    envMapIntensity: 0.72,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  });
+  const cementBucketMat = createUe5PhysicalMaterial(
+    'concrete',
+    {
+      map: cementTex,
+      normalMap: cementPbr.normalMap,
+      normalScale: new THREE.Vector2(1.12, 1.12),
+      roughnessMap: canvasConcrete.roughnessMap,
+      bumpMap: canvasConcrete.bumpMap,
+      bumpScale: 0.038,
+      vertexColors: true,
+      roughness: 0.92,
+      metalness: 0.05,
+      sheen: 0.08,
+      sheenRoughness: 0.85,
+      envMapIntensity: 0.82,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    },
+    maxAniso,
+  );
 
-  const roofBucketMat = new THREE.MeshStandardMaterial({
-    map: roofTex,
-    normalMap: roofPbr.normalMap,
-    normalScale: new THREE.Vector2(1.32, 1.32),
-    roughnessMap: roofPbr.roughnessMap,
-    vertexColors: true,
-    roughness: 1.0,
-    metalness: 0.05,
-    envMapIntensity: 0.76,
-  });
+  const roofBucketMat = createUe5PhysicalMaterial(
+    'roof',
+    {
+      map: roofTex,
+      normalMap: roofPbr.normalMap,
+      normalScale: new THREE.Vector2(1.32, 1.32),
+      roughnessMap: canvasRoof.roughnessMap,
+      bumpMap: canvasRoof.bumpMap,
+      bumpScale: 0.054,
+      vertexColors: true,
+      roughness: 0.88,
+      metalness: 0.06,
+      clearcoat: 0.1,
+      clearcoatRoughness: 0.7,
+      envMapIntensity: 0.86,
+    },
+    maxAniso,
+  );
 
-  const ironBucketMat = new THREE.MeshStandardMaterial({
-    normalMap: steelPbr.normalMap,
-    normalScale: new THREE.Vector2(1.08, 1.08),
-    roughnessMap: steelPbr.roughnessMap,
-    metalnessMap: steelPbr.metalnessMap,
-    vertexColors: true,
-    roughness: 1.0,
-    metalness: 0.94,
-    envMapIntensity: 1.45,
-  });
+  const ironBucketMat = createUe5PhysicalMaterial(
+    'brushed_metal',
+    {
+      map: canvasSteel.map,
+      normalMap: steelPbr.normalMap,
+      normalScale: new THREE.Vector2(1.08, 1.08),
+      roughnessMap: canvasSteel.roughnessMap,
+      bumpMap: canvasSteel.bumpMap,
+      bumpScale: 0.032,
+      metalnessMap: steelPbr.metalnessMap,
+      vertexColors: true,
+      roughness: 0.74,
+      metalness: 0.94,
+      clearcoat: 0.34,
+      clearcoatRoughness: 0.24,
+      envMapIntensity: 1.56,
+    },
+    maxAniso,
+  );
 
   flushBucket('roads', roadBucketMat, false);
   flushBucket('brick', brickBucketMat);

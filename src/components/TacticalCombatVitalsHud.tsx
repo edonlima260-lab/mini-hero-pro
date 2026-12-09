@@ -155,15 +155,13 @@ export const TacticalCombatVitalsHud: React.FC<TacticalCombatVitalsHudProps> = (
 
   return (
     <div
-      className={`relative rounded bg-[#070d19]/95 border transition-colors ${
+      className={`aaa-glass-hud relative rounded-xl transition-colors ${
         isLowHp
-          ? 'border-rose-500/80 shadow-[0_0_16px_rgba(244,63,94,0.28)]'
+          ? 'ring-1 ring-rose-500/55 shadow-[0_0_20px_rgba(244,63,94,0.22)]'
           : armorHitFlash
-            ? 'border-sky-400/85 shadow-[0_0_14px_rgba(56,189,248,0.3)]'
-            : isFirstPerson
-              ? 'border-sky-400/35'
-              : 'border-amber-400/25'
-      } ${compact ? 'p-1.5 space-y-1' : 'p-2 space-y-1.5'}`}
+            ? 'ring-1 ring-sky-400/60 shadow-[0_0_16px_rgba(56,189,248,0.24)]'
+            : ''
+      } ${compact ? 'p-1.5 space-y-1' : 'p-2.5 space-y-1.5'}`}
     >
       {/* FPP Tactical Helmet Visor Corner Reticle Accents */}
       {isFirstPerson && (

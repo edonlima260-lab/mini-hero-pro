@@ -6,6 +6,7 @@ import {
   getUe5BarkPbrMaps,
   getUe5PineBoughMaps,
 } from './ue5Trees';
+import { createUe5PhysicalMaterial, getUe5ProceduralCanvasMaps } from './ue5PhysicalMaterials';
 
 export interface LobbyHangarOptions {
   backgroundImageUrl?: string | null;
@@ -459,31 +460,40 @@ void main(){
       signGroup.rotation.y = 0.03;
 
       const postMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0x263140,
-          roughness: 0.58,
-          metalness: 0.65,
+        createUe5PhysicalMaterial('brushed_metal', {
+          color: 0x324156,
+          roughness: 0.46,
+          metalness: 0.78,
+          clearcoat: 0.28,
+          clearcoatRoughness: 0.3,
+          envMapIntensity: 1.35,
         }),
       );
       const frameMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0x1a2230,
-          roughness: 0.46,
-          metalness: 0.72,
+        createUe5PhysicalMaterial('brushed_metal', {
+          color: 0x1f2a3b,
+          roughness: 0.38,
+          metalness: 0.82,
+          clearcoat: 0.36,
+          clearcoatRoughness: 0.22,
+          envMapIntensity: 1.45,
         }),
       );
       const concreteMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0x526072,
+        createUe5PhysicalMaterial('concrete', {
+          color: 0x627285,
           roughness: 0.88,
           metalness: 0.06,
+          bumpScale: 0.04,
         }),
       );
       const snowTopMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
+        createUe5PhysicalMaterial('alpine_snow', {
           color: 0xe6f0fa,
           roughness: 0.76,
           metalness: 0.02,
+          clearcoat: 0.24,
+          clearcoatRoughness: 0.4,
         }),
       );
       const lampBulbMat = this.trackMat(
@@ -627,15 +637,23 @@ void main(){
       floorGeo.computeVertexNormals();
     }
 
+    const snowPbr = getUe5ProceduralCanvasMaps('alpine_snow', 6, 9, 9);
     const floorMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshPhysicalMaterial({
         map: snowGroundTex.map,
+        roughnessMap: snowPbr.roughnessMap,
         bumpMap: snowGroundTex.bumpMap,
-        bumpScale: 0.08,
+        bumpScale: 0.085,
         color: 0xd8e6f5,
         roughness: 0.78,
-        metalness: 0.04,
-        envMapIntensity: 0.55,
+        metalness: 0.03,
+        clearcoat: 0.22,
+        clearcoatRoughness: 0.44,
+        sheen: 0.3,
+        sheenColor: new THREE.Color(0xdbeafe),
+        sheenRoughness: 0.58,
+        ior: 1.31,
+        envMapIntensity: 0.92,
       }),
     );
 
@@ -644,15 +662,18 @@ void main(){
     floor.receiveShadow = true;
     this.group.add(floor);
 
-    // 6. Grounded Dark Slate Hero Stone Pad + Refined Subtle Ring + Soft Contact Shadow (no blinding white circle!)
+    // 6. Grounded Dark Slate Hero Stone Pad + Refined Subtle Ring + Soft Contact Shadow (MeshPhysicalMaterial)
     {
       const padGeo = this.trackGeo(new THREE.CylinderGeometry(1.32, 1.44, 0.045, 36));
       const padMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0x1c2738,
-          roughness: 0.52,
-          metalness: 0.28,
-          envMapIntensity: 0.7,
+        createUe5PhysicalMaterial('concrete', {
+          color: 0x243145,
+          roughness: 0.44,
+          metalness: 0.34,
+          clearcoat: 0.42,
+          clearcoatRoughness: 0.28,
+          bumpScale: 0.032,
+          envMapIntensity: 1.15,
         }),
       );
       const pad = new THREE.Mesh(padGeo, padMat);

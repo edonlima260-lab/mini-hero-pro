@@ -1434,7 +1434,7 @@
    HUD LAYOUT & PAINT CONTAINMENT
    ========================================================= */
 .hud-contain {
-  contain: layout style;
+  contain: layout style paint;
 }
 
 /* =========================================================

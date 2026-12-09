@@ -52,8 +52,47 @@ export const GraphicsSettings: React.FC<GraphicsSettingsProps> = ({
     onUpdateLoadout(merged);
   };
 
+  const applyUe5Gta6ZeroStutter = () => {
+    const isTouchDevice =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer:coarse)').matches || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent));
+    applyCustomPatch({
+      q: isTouchDevice ? 2 : 3,
+      vd: isTouchDevice ? 1 : 2,
+      particleDensity: isTouchDevice ? 1 : 2,
+      sh: true,
+      targetFps: 120,
+      grassDensity: isTouchDevice ? 1 : 2,
+      unityPostProcess: true,
+      unityBloom: true,
+      unityReflections: true,
+      dynamicRes: true,
+      maxGraphics: true,
+    });
+  };
+
   return (
     <div className="space-y-4">
+      {/* One-Tap UE5 + GTA 6 · 120 FPS Zero-Stutter Master Profile */}
+      <div className="aaa-glass-hud rounded-lg p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-xs font-display font-bold tracking-wide text-white flex items-center gap-1.5">
+            <Zap className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span>UE5 + GTA 6 · 120 FPS Zero Travamentos</span>
+          </div>
+          <p className="text-[11px] text-slate-300/90 mt-0.5 leading-snug">
+            Configuração otimizada automaticamente para o seu aparelho: asfalto molhado com reflexo físico, vida costeira, shaders pré-compilados e 120 FPS liso sem quedas.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={applyUe5Gta6ZeroStutter}
+          className="h-10 px-4 rounded-md bg-gradient-to-r from-emerald-500/25 via-cyan-500/25 to-amber-500/25 hover:from-emerald-500/35 hover:to-amber-500/35 border border-emerald-400/50 text-xs font-bold text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+        >
+          Ativar 120 FPS Ultra Leve
+        </button>
+      </div>
+
       {/* Presets */}
       <div>
         <div className="flex items-center justify-between gap-2 mb-2">
@@ -290,16 +329,16 @@ export const GraphicsSettings: React.FC<GraphicsSettingsProps> = ({
           </button>
         </div>
 
-        {/* Engine 7.0 Ultra-Realismo — HDRP 17 · Balística · Clima & Áudio 3D */}
+        {/* Unreal Engine 5 + GTA 6 Ultra-Realismo — PBR · Reflexo Molhado · 120 FPS */}
         <div className="sm:col-span-2 bg-slate-950/80 border border-cyan-400/35 rounded-lg p-3 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-xs font-semibold text-white flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                <span>Engine 7.0 Ultra-Realismo (HDRP 17 · Lobby + Partida)</span>
+                <span>Unreal Engine 5 Avançada (PBR Físico · Reflexos · 120 FPS)</span>
               </div>
               <div className="text-[10px] font-mono-num text-cyan-300/90 mt-0.5">
-                Balística Real · Água &amp; Folhagem Física · Chuva na Lente · Áudio 3D · Auto-FPS
+                ACES Filmic · Asfalto Molhado · Vida Costeira · Shaders Pré-Compilados · Auto-FPS
               </div>
             </div>
             <button

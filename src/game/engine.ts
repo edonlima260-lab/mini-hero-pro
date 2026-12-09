@@ -13,7 +13,7 @@ import {
   initWebGLFloatTextureSupport,
   unityCharacterWeatherUniforms,
 } from './unityHdrpRig';
-import { AtmosphericParticleMood, Ue5AtmosphericParticles } from './ue5Atmosphere';
+import { AtmosphericParticleMood, Ue5AtmosphericParticles, Ue5CoastalWildlife } from './ue5Atmosphere';
 import {
   FramePacingGovernor,
   StormLightningState,
@@ -713,6 +713,14 @@ export class GameEngine {
   private tacticalPostPass: ShaderPass | null = null;
   private unityPbrEnv: THREE.Texture | null = null;
   private atmosphericParticles: Ue5AtmosphericParticles | null = null;
+  private coastalWildlife: Ue5CoastalWildlife | null = null;
+  private matchShadersPrewarmed = false;
+  private lodUpdateAccum = 0;
+  private decorUpdateAccum = 0;
+  private lastLodCamX = 1e9;
+  private lastLodCamZ = 1e9;
+  private lastLodCamYaw = 1e9;
+  private lastRoadWetness = -1;
   private sunDir = new THREE.Vector3(50, 90, 30);
   private camShake = 0;
   private chromaImpulse = 0;
@@ -1180,7 +1188,7 @@ export class GameEngine {
     // UE5 Warm Golden Directional Sunlight with High-Definition 2048x2048 PCFSoftShadowMap
     this.sunLight = new THREE.DirectionalLight(0xfff0d2, 1.62);
     this.sunLight.castShadow = initShadows;
-    const initShadowSize = isMobileInit ? (this.loadout.q >= 3 ? 2048 : 1024) : 2048;
+    const initShadowSize = isMobileInit ? (this.loadout.q >= 3 ? 1024 : 512) : 2048;
     this.sunLight.shadow.mapSize.set(initShadowSize, initShadowSize);
     Object.assign(this.sunLight.shadow.camera, { left: -62, right: 62, top: 62, bottom: -62, near: 8, far: 280 });
     this.sunLight.shadow.bias = -0.00028;
@@ -1203,6 +1211,7 @@ export class GameEngine {
     this.scene.add(this.vehicleSpotLight, this.vehicleSpotTarget);
     this.particleSystem = new ParticleSystem(this.scene);
     this.atmosphericParticles = new Ue5AtmosphericParticles(this.scene, isMobileInit);
+    this.coastalWildlife = new Ue5CoastalWildlife(this.scene, isMobileInit);
     this.realismFx = new RealismEffectsSystem(this.scene, this.isCoarse);
     this.combatUpgrades = new CombatUpgradesManager(this.scene);
     this.worldEvents2027 = new WorldEvent2027Manager(this.scene, {
@@ -1295,8 +1304,8 @@ export class GameEngine {
     });
 
     // UE5 Cinematic Post-Processing Pipeline (EffectComposer + RenderPass + UnrealBloomPass + TacticalPostShader + OutputPass)
-    // Enabled on Desktop and capable non-entry Mobile GPUs; auto-bypassed cleanly on software WebGL or frame spikes
-    if (!this.isSoftwareGl && !this.isEntryMobile) {
+    // Desktop runs full multi-pass UnrealBloomPass at efficient 0.36x bloom scale; Mobile stays on zero-copy hardware ACESFilmic for locked 120 FPS!
+    if (!this.isSoftwareGl && !isMobileInit) {
       try {
         const initW = Math.max(1, container.clientWidth || window.innerWidth || 1280);
         const initH = Math.max(1, container.clientHeight || window.innerHeight || 720);
@@ -1305,8 +1314,7 @@ export class GameEngine {
             ? THREE.HalfFloatType
             : THREE.UnsignedByteType;
         const canUseDepthTex =
-          !isMobileInit &&
-          (this.floatCaps.isWebGL2 || Boolean(this.renderer.extensions.get('WEBGL_depth_texture')));
+          this.floatCaps.isWebGL2 || Boolean(this.renderer.extensions.get('WEBGL_depth_texture'));
         const depthTex = canUseDepthTex
           ? new THREE.DepthTexture(initW, initH, THREE.UnsignedIntType)
           : null;
@@ -1329,7 +1337,7 @@ export class GameEngine {
           this.ssaoPass = new DepthSSAOPass(this.camera, initW, initH);
           this.composer.addPass(this.ssaoPass);
         }
-        const bloomScale = isMobileInit ? 0.28 : 0.5;
+        const bloomScale = 0.36;
         this.bloomPass = new UnrealBloomPass(
           new THREE.Vector2(Math.max(1, Math.floor(initW * bloomScale)), Math.max(1, Math.floor(initH * bloomScale))),
           0.38,
@@ -1407,6 +1415,8 @@ export class GameEngine {
       disposeWorld(this.scene, this.world);
     }
     this.world = buildWorld(this.scene, this.floatCaps.maxAnisotropy, mapId, this.floatCaps.isWebGL2);
+    this.matchShadersPrewarmed = false;
+    this.lastRoadWetness = -1;
     this.originalBg = this.world.skyTexture;
     this.buildStaticMinimapCanvas();
     this.applyQuality();
@@ -1414,6 +1424,17 @@ export class GameEngine {
     if (!this.inMatch) {
       this.world.worldGroup.userData._lv = true;
       this.world.worldGroup.visible = false;
+    }
+  }
+
+  /** Pre-compile active scene WebGL programs once per world before combat begins to eliminate mid-match shader stutter. */
+  private prewarmMatchShaders(): void {
+    if (this.isSoftwareGl || this.matchShadersPrewarmed) return;
+    this.matchShadersPrewarmed = true;
+    try {
+      this.renderer.compile(this.scene, this.camera);
+    } catch {
+      // Non-fatal on restricted WebGL drivers
     }
   }
 
@@ -1695,8 +1716,8 @@ export class GameEngine {
     const h = this.viewportH || this.container.clientHeight || window.innerHeight;
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
-    // Enable UE5 EffectComposer + UnrealBloomPass on Desktop (q >= 1) and capable Mobile Ultra (q >= 3)
-    const qualityAllowsPost = isMobileGpu ? !this.isEntryMobile && this.loadout.q >= 3 : this.loadout.q >= 1;
+    // Zero-copy hardware ACESFilmic on Mobile for locked 120 FPS; full EffectComposer + UnrealBloomPass on Desktop (q >= 1)
+    const qualityAllowsPost = !isMobileGpu && this.loadout.q >= 1;
     const composerActive =
       !this.isSoftwareGl &&
       Boolean(this.composer) &&
@@ -1714,7 +1735,7 @@ export class GameEngine {
         this.composer.setPixelRatio(pr);
         this.composer.setSize(w, h);
         if (this.bloomPass) {
-          const bloomScale = isMobileGpu ? 0.25 : 0.35;
+          const bloomScale = 0.36;
           this.bloomPass.resolution.set(Math.max(1, Math.floor(w * bloomScale)), Math.max(1, Math.floor(h * bloomScale)));
         }
       }
@@ -1767,7 +1788,8 @@ export class GameEngine {
     const allowPost =
       !this.isSoftwareGl &&
       this.perfAutoTier === 0 &&
-      (isMobileGpu ? !this.isEntryMobile && q >= 3 : q >= 1);
+      !isMobileGpu &&
+      q >= 1;
     if (this.ssaoPass) {
       this.ssaoPass.enabled =
         allowPost &&
@@ -1803,8 +1825,8 @@ export class GameEngine {
     this.sunLight.shadow.camera.top = sBound;
     this.sunLight.shadow.camera.bottom = -sBound;
     this.sunLight.shadow.camera.updateProjectionMatrix();
-    // High-Definition 2048x2048 directional shadow map on Desktop High/Ultra and Mobile Ultra
-    const ms = isMobileGpu ? (q >= 3 ? 2048 : 1024) : q >= 2 ? 2048 : 1024;
+    // High-Definition 2048x2048 directional shadow map on Desktop High/Ultra; 1024/512 on Mobile for locked 120 FPS
+    const ms = isMobileGpu ? (q >= 3 ? 1024 : 512) : q >= 2 ? 2048 : 1024;
     if (this.sunLight.shadow.mapSize.x !== ms) {
       this.sunLight.shadow.mapSize.set(ms, ms);
       if (this.sunLight.shadow.map) {
@@ -3281,6 +3303,7 @@ export class GameEngine {
       this.zoneRadius = half * 2;
       this.combatUpgrades.setupTrainingRange(px0, pz0, (tx, tz) => this.world.groundHeight(tx, tz));
       this.inMatch = true;
+      this.prewarmMatchShaders();
       this.setBanner('🎯 Ilha de Treinamento Livre — Troque de arma a qualquer momento e treine seu capa!');
       this.emitHud();
       return true;
@@ -3678,6 +3701,7 @@ export class GameEngine {
       this.camera.fov = 70;
       this.camera.updateProjectionMatrix();
       this.inMatch = true;
+      this.prewarmMatchShaders();
       try {
         this.voice.joinMatch(
           this.activeRoomId || `clash-${activeMapId}`,
@@ -4204,6 +4228,7 @@ export class GameEngine {
       this.camera.updateProjectionMatrix();
       this.spawnMatchZombies(false);
       this.inMatch = true;
+      this.prewarmMatchShaders();
       this.updateSky(this.currentHour, true);
       try {
         this.voice.joinMatch(
@@ -17161,13 +17186,17 @@ export class GameEngine {
         if (this.player) {
           this.world.foliageUniforms.uPlayerPos.value.set(this.player.x, this.player.y, this.player.z);
         }
-        this.world.christmasDecor.update(
-          this.world.foliageUniforms.uFoliageTime.value,
-          this.currentNight,
-          this.camera.position.x,
-          this.camera.position.y,
-          this.camera.position.z,
-        );
+        this.decorUpdateAccum += dt;
+        if (this.decorUpdateAccum >= 0.033) {
+          this.decorUpdateAccum = 0;
+          this.world.christmasDecor.update(
+            this.world.foliageUniforms.uFoliageTime.value,
+            this.currentNight,
+            this.camera.position.x,
+            this.camera.position.y,
+            this.camera.position.z,
+          );
+        }
         this.world.skyUniforms.tm.value += dt;
         if (this.introDropActive) {
           const dropFog = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog : null;
@@ -17256,17 +17285,32 @@ export class GameEngine {
               const pLod = this.player;
               const lodOriginX = this.spectating || !pLod || pLod.air > 0 || this.droneState ? this.camera.position.x : pLod.x;
               const lodOriginZ = this.spectating || !pLod || pLod.air > 0 || this.droneState ? this.camera.position.z : pLod.z;
-              this.world.updateLod(
-                lodOriginX,
-                lodOriginZ,
-                this.getEffectiveWorldLodScale(),
-                this.getEffectiveWorldVisDist(),
-                this.loadout.grassDensity ?? 2,
-                this.loadout.q,
-                this.forceWorldLod,
-                this.camera,
-                this.getMobileCullTier(),
-              );
+              this.lodUpdateAccum += dt;
+              const lodDx = lodOriginX - this.lastLodCamX;
+              const lodDz = lodOriginZ - this.lastLodCamZ;
+              const lodYawDelta = Math.abs(this.camera.rotation.y - this.lastLodCamYaw);
+              if (
+                this.forceWorldLod ||
+                this.lodUpdateAccum >= 0.032 ||
+                lodDx * lodDx + lodDz * lodDz > 1.25 ||
+                lodYawDelta > 0.085
+              ) {
+                this.lodUpdateAccum = 0;
+                this.lastLodCamX = lodOriginX;
+                this.lastLodCamZ = lodOriginZ;
+                this.lastLodCamYaw = this.camera.rotation.y;
+                this.world.updateLod(
+                  lodOriginX,
+                  lodOriginZ,
+                  this.getEffectiveWorldLodScale(),
+                  this.getEffectiveWorldVisDist(),
+                  this.loadout.grassDensity ?? 2,
+                  this.loadout.q,
+                  this.forceWorldLod,
+                  this.camera,
+                  this.getMobileCullTier(),
+                );
+              }
               const matchFog = this.scene.fog instanceof THREE.FogExp2 ? this.scene.fog : null;
               // Skip rendering invisible sub-pixel ground grass while high up in the airplane / skydive (+15 FPS in flight!)
               const highAirborne =
@@ -17544,11 +17588,33 @@ export class GameEngine {
         }
       }
 
-      // UE5 Post-Processing runtime gate: EffectComposer + RenderPass + UnrealBloomPass across Desktop & Ultra Mobile
+      // GTA 6 Vice-Coast living wildlife (single-draw-call soaring seagulls over island & pier)
+      if (this.coastalWildlife) {
+        const showWildlife = (this.inMatch || this.introDropActive) && !this.prematchActive;
+        this.coastalWildlife.setVisible(showWildlife);
+        if (showWildlife) {
+          this.coastalWildlife.update(dt);
+        }
+      }
+
+      // GTA 6 Dynamic Rain-Slick Wet Asphalt Specular Reflections (zero-overhead thresholded update)
+      if (this.inMatch && this.world?.roadMaterial) {
+        const wetness = Math.max(0, Math.min(1, this.currentRainAlpha));
+        if (Math.abs(wetness - this.lastRoadWetness) > 0.02) {
+          this.lastRoadWetness = wetness;
+          const roadMat = this.world.roadMaterial;
+          roadMat.roughness = THREE.MathUtils.lerp(0.92, 0.22, wetness);
+          roadMat.clearcoat = THREE.MathUtils.lerp(0.14, 0.84, wetness);
+          roadMat.clearcoatRoughness = THREE.MathUtils.lerp(0.62, 0.10, wetness);
+          roadMat.envMapIntensity = THREE.MathUtils.lerp(0.96, 1.78, wetness);
+        }
+      }
+
+      // UE5 Post-Processing runtime gate: EffectComposer + RenderPass + UnrealBloomPass on Desktop; zero-copy hardware ACES on Mobile
       const is120Now = (this.loadout.targetFps ?? 120) >= 120;
       const isMobileNow = this.isCoarse || this.isAndroid || this.isIos;
       const inLobbyNow = Boolean(this.lobbyHangar?.isActive && !this.inMatch && !this.introDropActive);
-      const postReady = isMobileNow ? !this.isEntryMobile && this.loadout.q >= 3 : this.loadout.q >= 1;
+      const postReady = !isMobileNow && this.loadout.q >= 1;
       if (this.ssaoPass) {
         const wantSsao =
           !inLobbyNow &&
@@ -17681,6 +17747,10 @@ export class GameEngine {
     if (this.atmosphericParticles) {
       this.atmosphericParticles.dispose(this.scene);
       this.atmosphericParticles = null;
+    }
+    if (this.coastalWildlife) {
+      this.coastalWildlife.dispose(this.scene);
+      this.coastalWildlife = null;
     }
     this.realismFx?.dispose();
     this.combatUpgrades?.dispose();

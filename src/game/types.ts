@@ -97,7 +97,7 @@ export type HudModuleId =
 
 export type HudPresetId = 'stark' | 'freefire' | 'claw4' | 'minimal';
 
-export type HudThemeId = 'stark_crimson' | 'shield_cyber' | 'wakanda_vibranium' | 'stealth_obsidian';
+export type HudThemeId = 'stark_crimson' | 'shield_cyber' | 'wakanda_vibranium' | 'stealth_obsidian' | 'codm_ops';
 export type HudPanelStyle = 'chamfer' | 'rounded' | 'minimal';
 export type CrosshairStyle = 'classic' | 'tactical' | 'dot' | 'circle';
 export type TouchButtonShape = 'round' | 'hex' | 'square';
@@ -935,13 +935,14 @@ export interface HudSnapshot {
   canInteract: boolean;
   cameraMode: CameraMode;
   crosshairSpread: number;
-  hitMarker: 'none' | 'body' | 'head';
+  hitMarker: 'none' | 'body' | 'armor' | 'head' | 'kill';
   damageFlash: number;
   damageDirectionRad: number | null;
   nearbyThreats: NearbyThreatCue[];
   nearestThreatDistM: number | null;
   bannerMessage: string;
   streakMessage: string;
+  codmMedal?: { title: string; sub: string; accent: 'gold' | 'crimson' | 'cyan'; id: number } | null;
   killBannerActive?: boolean;
   killBannerGoldenSkull?: boolean;
   killBannerSkinName?: string;

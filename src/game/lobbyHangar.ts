@@ -601,20 +601,20 @@ void main(){
     this.snowPoints.frustumCulled = false;
     this.group.add(this.snowPoints);
 
-    // 4. UE5 3-Point Studio Portrait Lighting (complements live sunLight PCFSoftShadowMap with warm key + cool rim edge)
-    this.spotKey = new THREE.DirectionalLight(0xffecd0, 1.38);
-    this.spotKey.position.set(3.8, 4.8, 4.4);
-    this.spotKey.target.position.set(0.8, 1.25, 0);
+    // 4. CODM / UE5 3-Point Military Studio Portrait Lighting (warm tungsten key + razor steel-blue rim + clean portrait fill)
+    this.spotKey = new THREE.DirectionalLight(0xffe4b5, 1.56);
+    this.spotKey.position.set(3.6, 4.9, 4.2);
+    this.spotKey.target.position.set(0.8, 1.26, 0);
     this.spotKey.castShadow = false;
 
-    this.spotRim = new THREE.DirectionalLight(0x7cc8ff, 1.15);
-    this.spotRim.position.set(-4.2, 4.2, -3.4);
-    this.spotRim.target.position.set(0.8, 1.3, 0);
+    this.spotRim = new THREE.DirectionalLight(0x6ec3ff, 1.42);
+    this.spotRim.position.set(-4.0, 4.1, -3.2);
+    this.spotRim.target.position.set(0.8, 1.32, 0);
     this.spotRim.castShadow = false;
 
-    this.portraitFill = new THREE.DirectionalLight(0xdcebff, 0.46);
+    this.portraitFill = new THREE.DirectionalLight(0xd8e8ff, 0.5);
     this.portraitFill.position.set(-3.4, 2.2, 4.6);
-    this.portraitFill.target.position.set(0.8, 1.2, 0);
+    this.portraitFill.target.position.set(0.8, 1.22, 0);
     this.portraitFill.castShadow = false;
 
     this.group.add(this.spotKey, this.spotKey.target, this.spotRim, this.spotRim.target, this.portraitFill, this.portraitFill.target);
@@ -667,13 +667,13 @@ void main(){
       const padGeo = this.trackGeo(new THREE.CylinderGeometry(1.32, 1.44, 0.045, 36));
       const padMat = this.trackMat(
         createUe5PhysicalMaterial('concrete', {
-          color: 0x243145,
-          roughness: 0.44,
-          metalness: 0.34,
-          clearcoat: 0.42,
-          clearcoatRoughness: 0.28,
-          bumpScale: 0.032,
-          envMapIntensity: 1.15,
+          color: 0x1b2535,
+          roughness: 0.34,
+          metalness: 0.42,
+          clearcoat: 0.56,
+          clearcoatRoughness: 0.22,
+          bumpScale: 0.026,
+          envMapIntensity: 1.38,
         }),
       );
       const pad = new THREE.Mesh(padGeo, padMat);
@@ -1103,17 +1103,17 @@ void main(){
       this.spotKey.intensity = 1.08 * boost;
       this.portraitFill.intensity = 0.44 * boost;
     } else {
-      // Crisp realistic studio-lit moonlit winter stage
+      // Crisp CODM studio-lit moonlit winter stage (high-contrast rim & warm key sculpting PBR armor/weapons)
       this.backgroundColor.setHex(0x091324);
       this.fog.color.setHex(0x0d1b30);
-      this.fog.density = 0.0155;
+      this.fog.density = 0.0145;
       this.lobbyClimateTintUniform.value.setRGB(1.0, 1.02, 1.06);
       this.lobbyClimateGlowUniform.value.setRGB(0.26, 0.62, 0.92);
-      this.spotRim.color.setHex(0x8ec5ff);
-      this.spotRim.intensity = 0.92 * boost;
-      this.spotKey.color.setHex(0xffe8c6);
-      this.spotKey.intensity = 1.18 * boost;
-      this.portraitFill.intensity = 0.44 * boost;
+      this.spotRim.color.setHex(0x74c6ff);
+      this.spotRim.intensity = 1.28 * boost;
+      this.spotKey.color.setHex(0xffe4b8);
+      this.spotKey.intensity = 1.44 * boost;
+      this.portraitFill.intensity = 0.48 * boost;
     }
 
     const showSnow = this.christmasEnabled || this.climateWxIndex === 4;
@@ -1200,12 +1200,13 @@ void main(){
       targetLookX = 0.8 + sideShift;
       targetLookY = 1.18;
     } else if (this.cameraLayoutMode === 'armory_weapon') {
-      const sideShift = isDesktopWide ? 0.62 : 0.04;
-      targetCamX = 0.82 + sideShift * 0.52 + driftX * 0.06;
-      targetCamY = 1.44 + driftY * 0.05;
-      targetCamZ = isDesktopWide ? 2.28 : 2.68;
+      // CODM Gunsmith close-up framing to showcase anodized gunmetal, EOTech reflex optic & AN/PEQ-15 module
+      const sideShift = isDesktopWide ? 0.56 : 0.04;
+      targetCamX = 0.82 + sideShift * 0.48 + driftX * 0.05;
+      targetCamY = 1.42 + driftY * 0.04;
+      targetCamZ = isDesktopWide ? 1.98 : 2.36;
       targetLookX = 0.82 + sideShift;
-      targetLookY = 1.26;
+      targetLookY = 1.28;
     }
 
     if (!this.cameraInitialized) {

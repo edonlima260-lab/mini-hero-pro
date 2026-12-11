@@ -1019,8 +1019,13 @@ export class GameEngine {
   private muzzleFlashTimer = 0;
   private weaponVfxTimer = 0;
   private lobbyVfxTimer = 0;
-  private hitMarker: 'none' | 'body' | 'head' = 'none';
+  private hitMarker: 'none' | 'body' | 'armor' | 'head' | 'kill' = 'none';
   private hitMarkerTimer = 0;
+  private codmMedal: { title: string; sub: string; accent: 'gold' | 'crimson' | 'cyan'; id: number } | null = null;
+  private codmMedalTimer = 0;
+  private codmMedalSeq = 1;
+  private codmMultiKillCount = 0;
+  private codmMultiKillWindow = 0;
   private damageFlash = 0;
   private damageDirRad: number | null = null;
   private damageDirTimer = 0;
@@ -1298,8 +1303,8 @@ export class GameEngine {
     this.viewModel = buildViewModel();
     this.camera.add(this.viewModel);
     this.weaponController = new RealisticWeaponController(this.camera, this.viewModel, {
-      hipPosition: new THREE.Vector3(0.2, -0.22, -0.6),
-      adsPosition: new THREE.Vector3(0.0, -0.2, -0.52),
+      hipPosition: new THREE.Vector3(0.21, -0.215, -0.58),
+      adsPosition: new THREE.Vector3(0.0, -0.148, -0.44),
       bindInputs: false,
     });
 
@@ -6663,6 +6668,22 @@ export class GameEngine {
           _v2.set(e.x, (e.y || 0) + (isHead ? 1.85 : 1.35), e.z);
           this.spawnFloatingDamage(_v2, dmg, isHead, hitOpts);
         }
+        if (hitOpts.isLethal) {
+          this.hitMarker = 'kill';
+          this.hitMarkerTimer = 0.28;
+          this.sound.hitMarker(isHead, armorAbsorbed, true, willBreakArmor);
+          this.triggerCodmKillMedal(isHead);
+        } else if (isHead) {
+          this.hitMarker = 'head';
+          this.hitMarkerTimer = 0.22;
+        } else if (willBreakArmor || armorAbsorbed) {
+          this.hitMarker = 'armor';
+          this.hitMarkerTimer = willBreakArmor ? 0.22 : 0.16;
+          if (willBreakArmor) {
+            this.sound.hitMarker(false, true, false, true);
+            this.setCodmMedal('COLETE QUEBRADO', 'ARMADURA ROMPIDA', 'cyan');
+          }
+        }
         if (isHead || hitOpts.isLethal) {
           this.impactPulse = Math.min(1, this.impactPulse + (isHead ? 0.65 : 0.48));
           this.haptics.enabled = Boolean(this.loadout.vb);
@@ -6716,6 +6737,22 @@ export class GameEngine {
       } else {
         _v2.set(e.x, (e.y || 0) + (isHead ? 1.85 : 1.35), e.z);
         this.spawnFloatingDamage(_v2, dmg, isHead, hitOpts);
+      }
+      if (isLethal) {
+        this.hitMarker = 'kill';
+        this.hitMarkerTimer = 0.28;
+        this.sound.hitMarker(isHead, enemyHadArmor, true, enemyArmorBroken);
+        this.triggerCodmKillMedal(isHead);
+      } else if (isHead) {
+        this.hitMarker = 'head';
+        this.hitMarkerTimer = 0.22;
+      } else if (enemyArmorBroken || enemyHadArmor) {
+        this.hitMarker = 'armor';
+        this.hitMarkerTimer = enemyArmorBroken ? 0.22 : 0.16;
+        if (enemyArmorBroken) {
+          this.sound.hitMarker(false, true, false, true);
+          this.setCodmMedal('COLETE QUEBRADO', 'ARMADURA ROMPIDA', 'cyan');
+        }
       }
       if (isHead || isLethal) {
         this.impactPulse = Math.min(1, this.impactPulse + (isHead ? 0.65 : 0.48));
@@ -7364,8 +7401,8 @@ export class GameEngine {
       if (res.e) {
         const targetArmored = res.e.ar > 0 && !res.hs;
         this.sound.hitMarker(Boolean(res.hs), targetArmored);
-        this.hitMarker = res.hs ? 'head' : 'body';
-        this.hitMarkerTimer = 0.16;
+        this.hitMarker = res.hs ? 'head' : targetArmored ? 'armor' : 'body';
+        this.hitMarkerTimer = res.hs ? 0.2 : 0.16;
         this.particleSystem.spawnImpactBurst(res.p, true, Boolean(res.hs), this.loadout.particleDensity);
         this.hurtActor(res.e, w.dmg * dmgScale * (res.hs ? 1.85 : 1), p, res.p);
       } else if (res.z) {
@@ -9408,6 +9445,14 @@ export class GameEngine {
     if (this.hitMarkerTimer > 0) {
       this.hitMarkerTimer -= dt;
       if (this.hitMarkerTimer <= 0) this.hitMarker = 'none';
+    }
+    if (this.codmMedalTimer > 0) {
+      this.codmMedalTimer = Math.max(0, this.codmMedalTimer - dt);
+      if (this.codmMedalTimer <= 0) this.codmMedal = null;
+    }
+    if (this.codmMultiKillWindow > 0) {
+      this.codmMultiKillWindow = Math.max(0, this.codmMultiKillWindow - dt);
+      if (this.codmMultiKillWindow <= 0) this.codmMultiKillCount = 0;
     }
     if (this.damageFlash > 0) this.damageFlash = Math.max(0, this.damageFlash - dt * 2.5);
     if (this.damageDirTimer > 0) {
@@ -13868,8 +13913,10 @@ export class GameEngine {
     }
     const strafeVel = p.air === 0 && !p.veh ? this.playerVelX * r.x + this.playerVelZ * r.z : 0;
     const fpSprintRoll = m === 0 && this.fpSprintWeight > 0.005 ? Math.cos(this.fpBobPhase) * 0.022 * this.fpSprintWeight : 0;
+    const slideIntensity = this.slideTimer > 0 ? Math.min(1, this.slideTimer / 0.42) : 0;
+    const slideCamRoll = slideIntensity > 0 ? -0.056 * slideIntensity : 0;
     const targetBodyRoll =
-      -this.peekBlend * 0.135 - Math.max(-0.026, Math.min(0.026, strafeVel * 0.0028)) + fpSprintRoll;
+      -this.peekBlend * 0.135 - Math.max(-0.026, Math.min(0.026, strafeVel * 0.0028)) + fpSprintRoll + slideCamRoll;
     this.bodycamRoll = THREE.MathUtils.damp(this.bodycamRoll, targetBodyRoll, 11, dt);
     if (Math.abs(this.bodycamRoll) > 0.0004 || traumaSq > 0.0005) {
       this.camera.rotation.z +=
@@ -13898,9 +13945,11 @@ export class GameEngine {
               ? 74
               : p.veh && Math.abs(p.veh.sp) > 12
                 ? 75 + Math.min(7, (Math.abs(p.veh.sp) - 12) * 0.25)
-                : isSprinting
-                  ? 74.5
-                  : 70;
+                : slideIntensity > 0.02
+                  ? 70 + slideIntensity * 8.2
+                  : isSprinting
+                    ? 74.8
+                    : 70;
 
     const targetNear =
       p.air && this.camera.position.y > 22
@@ -13970,6 +14019,15 @@ export class GameEngine {
           ? Math.max(-0.06, Math.min(0.06, -p.vy * 0.006))
           : 0;
 
+      if (this.viewModel.gun.parts.laserBeam) {
+        const showLaser =
+          Boolean(this.viewModel.gun.parts.peqBox?.visible) &&
+          reloadProgress <= 0.01 &&
+          !isSprintingOnFoot &&
+          slideIntensity < 0.1;
+        this.viewModel.gun.parts.laserBeam.visible = showLaser;
+      }
+
       this.weaponController.isAiming = Boolean(p.ads);
       this.weaponController.isMoving = Boolean(p.L);
       this.weaponController.isSprinting = isSprintingOnFoot;
@@ -13977,12 +14035,18 @@ export class GameEngine {
         dYaw,
         dPitch,
         reloadProgress,
+        sliding: slideIntensity,
+        crouching: Boolean(p.cr),
+        boltKick: p.kick,
         airOffset,
         landDip: (p.landSquash || 0) * 0.17,
         lootDip: (p.lootAnim || 0) * 0.23,
         equipDrop: (p.equipAnim || 0) * 0.38,
       });
     } else {
+      if (this.viewModel.gun.parts.laserBeam) {
+        this.viewModel.gun.parts.laserBeam.visible = false;
+      }
       // Keep recoil recovery decaying smoothly even in 3rd-person view
       this.weaponController.isAiming = Boolean(p.ads);
       this.weaponController.isMoving = Boolean(p.L);
@@ -13990,6 +14054,27 @@ export class GameEngine {
       this.weaponController.update(dt);
       this.vmPrevYaw = p.yaw;
       this.vmPrevPitch = p.pitch;
+    }
+  }
+
+  private setCodmMedal(title: string, sub: string, accent: 'gold' | 'crimson' | 'cyan'): void {
+    this.codmMedal = { title, sub, accent, id: this.codmMedalSeq++ };
+    this.codmMedalTimer = 2.15;
+  }
+
+  private triggerCodmKillMedal(isHeadshot: boolean): void {
+    this.codmMultiKillCount = this.codmMultiKillWindow > 0 ? this.codmMultiKillCount + 1 : 1;
+    this.codmMultiKillWindow = 4.8;
+    if (this.codmMultiKillCount >= 4) {
+      this.setCodmMedal('IMPLACÁVEL', `${this.codmMultiKillCount}X SEQUÊNCIA LETAL`, 'crimson');
+    } else if (this.codmMultiKillCount === 3) {
+      this.setCodmMedal('TRIPLO ABATE', 'DOMÍNIO TÁTICO +300', 'crimson');
+    } else if (this.codmMultiKillCount === 2) {
+      this.setCodmMedal('DUPLO ABATE', 'ELIMINAÇÃO DUPLA +200', 'gold');
+    } else if (isHeadshot) {
+      this.setCodmMedal('TIRO NA CABEÇA', 'PRECISÃO CIRÚRGICA +150', 'gold');
+    } else {
+      this.setCodmMedal('ELIMINAÇÃO', 'ALVO NEUTRALIZADO +100', 'crimson');
     }
   }
 
@@ -16235,6 +16320,7 @@ export class GameEngine {
       nearestThreatDistM: this.nearbyThreatsScratch.length > 0 ? this.nearbyThreatsScratch[0].distM : null,
       bannerMessage: this.bannerMessage,
       streakMessage: this.streakMessage,
+      codmMedal: this.codmMedalTimer > 0 ? this.codmMedal : null,
       killBannerActive: this.killBannerTimer > 0,
       killBannerGoldenSkull: this.killBannerTimer > 0 && this.killBannerGoldenSkull,
       killBannerSkinName: this.killBannerTimer > 0 ? this.killBannerSkinName : '',

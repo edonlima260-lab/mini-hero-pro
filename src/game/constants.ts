@@ -2113,6 +2113,13 @@ export const HUD_THEMES: Record<
     plateBg: 'linear-gradient(155deg, rgba(10, 14, 20, 0.52), rgba(14, 18, 26, 0.42))',
     border: 'rgba(255, 255, 255, 0.09)',
   },
+  codm_ops: {
+    label: 'Operações Táticas (CODM)',
+    accent: '#f59e0b',
+    secondary: '#fcd34d',
+    plateBg: 'linear-gradient(160deg, rgba(10, 13, 18, 0.72), rgba(16, 20, 28, 0.58))',
+    border: 'rgba(245, 158, 11, 0.28)',
+  },
 };
 
 export const DEFAULT_HUD_CUSTOM: HudCustomStyle = {
@@ -2239,8 +2246,8 @@ export const HUD_PRESET_LAYOUTS: Record<HudPresetId, { label: string; subtitle: 
     },
   },
   claw4: {
-    label: '4 Dedos Claw (Competitivo)',
-    subtitle: 'Pular, agachar e mirar altos para 4 dedos simultâneos',
+    label: '4 Dedos Claw (CODM Pro)',
+    subtitle: 'Pular, deslizar e mirar altos para 4 dedos simultâneos estilo Call of Duty Mobile',
     layout: {
       actions: { xPct: 10, yPct: 6, scale: 0.9, opacity: 0.95, visible: true },
       voice: { xPct: 10, yPct: 16, scale: 0.88, opacity: 0.9, visible: true },

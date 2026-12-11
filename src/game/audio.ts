@@ -1067,23 +1067,38 @@ export class SoundEngine {
       const buf = this.getNoiseBuffer();
       if (!c || !dest || !buf) return;
       const t = c.currentTime;
+
+      // Layer 1: High-texture boot/gravel fabric slide friction sweep
       const src = c.createBufferSource();
       src.buffer = buf;
       src.loop = true;
       const flt = c.createBiquadFilter();
       flt.type = 'bandpass';
-      flt.Q.value = 0.9;
-      flt.frequency.setValueAtTime(1450, t);
-      flt.frequency.exponentialRampToValueAtTime(340, t + 0.42);
+      flt.Q.value = 1.15;
+      flt.frequency.setValueAtTime(1950, t);
+      flt.frequency.exponentialRampToValueAtTime(380, t + 0.46);
       const g = c.createGain();
       g.gain.setValueAtTime(0.01, t);
-      g.gain.linearRampToValueAtTime(0.24, t + 0.05);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.46);
+      g.gain.linearRampToValueAtTime(0.26, t + 0.045);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
       src.connect(flt);
       flt.connect(g);
       g.connect(dest);
       src.start(t);
-      src.stop(t + 0.48);
+      src.stop(t + 0.52);
+
+      // Layer 2: Kinetic knee-pad drop impact thump + wind rush
+      const sub = c.createOscillator();
+      const subG = c.createGain();
+      sub.type = 'triangle';
+      sub.frequency.setValueAtTime(132, t);
+      sub.frequency.exponentialRampToValueAtTime(48, t + 0.14);
+      subG.gain.setValueAtTime(0.22, t);
+      subG.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      sub.connect(subG);
+      subG.connect(dest);
+      sub.start(t);
+      sub.stop(t + 0.17);
     } catch {
       // ignore
     }
@@ -2361,7 +2376,7 @@ export class SoundEngine {
     this.tone(86, 0.28, 'sine', 0.28);
   }
 
-  public hitMarker(headshot: boolean, armored = false): void {
+  public hitMarker(headshot: boolean, armored = false, killed = false, armorBroke = false): void {
     if (!this.enabled) return;
     try {
       const c = this.getCtx();
@@ -2369,58 +2384,76 @@ export class SoundEngine {
       const buf = this.getNoiseBuffer();
       if (c && dest && buf) {
         const t = c.currentTime;
+
+        // Signature CODM crisp short transient click ("tck-crack")
         const src = c.createBufferSource();
         src.buffer = buf;
-        src.playbackRate.value = headshot ? 1.82 : armored ? 1.42 : 1.16;
+        src.playbackRate.value = headshot ? 2.05 : killed ? 1.72 : armored ? 1.48 : 1.24;
         const bp = c.createBiquadFilter();
         bp.type = 'bandpass';
-        bp.Q.value = headshot ? 3.8 : armored ? 3.0 : 1.7;
-        bp.frequency.setValueAtTime(headshot ? 3250 : armored ? 2050 : 1380, t);
+        bp.Q.value = headshot ? 4.2 : killed ? 3.4 : armored ? 3.1 : 2.2;
+        bp.frequency.setValueAtTime(headshot ? 3650 : killed ? 2850 : armored ? 2250 : 1780, t);
         const g = c.createGain();
-        g.gain.setValueAtTime(headshot ? 0.34 : armored ? 0.22 : 0.16, t);
-        g.gain.exponentialRampToValueAtTime(0.001, t + (headshot ? 0.095 : 0.058));
+        g.gain.setValueAtTime(headshot ? 0.36 : killed ? 0.32 : armored ? 0.24 : 0.2, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + (headshot || killed ? 0.088 : 0.048));
         src.connect(bp);
         bp.connect(g);
         g.connect(dest);
-        src.start(t, 0, 0.1);
+        src.start(t, 0, 0.095);
 
-        // Distinct metallic helmet dink (headshot) or ceramic/kevlar vest thump (armored body)
+        // Distinct metallic helmet dink (headshot)
         if (headshot) {
           const ping = c.createOscillator();
           const pg = c.createGain();
           ping.type = 'triangle';
-          ping.frequency.setValueAtTime(2680, t);
-          ping.frequency.exponentialRampToValueAtTime(1820, t + 0.085);
-          pg.gain.setValueAtTime(0.16, t);
-          pg.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
+          ping.frequency.setValueAtTime(2860, t);
+          ping.frequency.exponentialRampToValueAtTime(1920, t + 0.082);
+          pg.gain.setValueAtTime(0.18, t);
+          pg.gain.exponentialRampToValueAtTime(0.001, t + 0.092);
           ping.connect(pg);
           pg.connect(dest);
           ping.start(t);
-          ping.stop(t + 0.1);
-        } else if (armored) {
+          ping.stop(t + 0.098);
+        } else if (armored || armorBroke) {
+          // Ceramic/kevlar ballistic plate hit or shatter crackle
           const plate = c.createOscillator();
           const pg = c.createGain();
           plate.type = 'square';
-          plate.frequency.setValueAtTime(640, t);
-          plate.frequency.exponentialRampToValueAtTime(260, t + 0.048);
+          plate.frequency.setValueAtTime(armorBroke ? 980 : 680, t);
+          plate.frequency.exponentialRampToValueAtTime(armorBroke ? 210 : 280, t + (armorBroke ? 0.095 : 0.048));
           const lp = c.createBiquadFilter();
           lp.type = 'lowpass';
-          lp.frequency.value = 1400;
-          pg.gain.setValueAtTime(0.12, t);
-          pg.gain.exponentialRampToValueAtTime(0.001, t + 0.052);
+          lp.frequency.value = armorBroke ? 2600 : 1480;
+          pg.gain.setValueAtTime(armorBroke ? 0.19 : 0.12, t);
+          pg.gain.exponentialRampToValueAtTime(0.001, t + (armorBroke ? 0.105 : 0.052));
           plate.connect(lp);
           lp.connect(pg);
           pg.connect(dest);
           plate.start(t);
-          plate.stop(t + 0.06);
+          plate.stop(t + (armorBroke ? 0.11 : 0.06));
+        }
+
+        // Visceral CODM kill-confirm low-end punch + crisp high double-tick
+        if (killed) {
+          const thump = c.createOscillator();
+          const tg = c.createGain();
+          thump.type = 'sine';
+          thump.frequency.setValueAtTime(145, t);
+          thump.frequency.exponentialRampToValueAtTime(52, t + 0.14);
+          tg.gain.setValueAtTime(0.28, t);
+          tg.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+          thump.connect(tg);
+          tg.connect(dest);
+          thump.start(t);
+          thump.stop(t + 0.17);
         }
       }
     } catch {
       // ignore
     }
-    this.tone(headshot ? 1640 : armored ? 1120 : 920, 0.052, 'triangle', headshot ? 0.14 : 0.08);
-    if (headshot) {
-      setTimeout(() => this.tone(2460, 0.052, 'sine', 0.11), 22);
+    this.tone(headshot ? 1740 : killed ? 1420 : armored ? 1160 : 960, 0.046, 'triangle', headshot || killed ? 0.15 : 0.085);
+    if (headshot || killed) {
+      setTimeout(() => this.tone(headshot ? 2620 : 2120, 0.056, 'sine', 0.12), 20);
     }
   }
 

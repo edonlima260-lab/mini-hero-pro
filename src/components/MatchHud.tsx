@@ -645,15 +645,94 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
   const progVal = hud.reloading > 0 ? hud.reloading : hud.healing > 0 ? hud.healing : 0;
   const visibleNotifications = notifications.slice(-1);
 
+  const renderCodmHitmarker = () => {
+    if (hud.hitMarker === 'none') return null;
+    const isKill = hud.hitMarker === 'kill';
+    const isHead = hud.hitMarker === 'head';
+    const isArmor = hud.hitMarker === 'armor';
+    const col = isKill ? '#ff2a3c' : isHead ? '#fbbf24' : isArmor ? '#38bdf8' : '#ffffff';
+    const shadow = isKill
+      ? '0 0 8px rgba(255,42,60,0.95), 0 0 2px #000'
+      : isHead
+        ? '0 0 8px rgba(251,191,36,0.95), 0 0 2px #000'
+        : isArmor
+          ? '0 0 6px rgba(56,189,248,0.9), 0 0 2px #000'
+          : '0 0 3px rgba(0,0,0,0.95)';
+    const offset = isKill ? 10 : isHead ? 9 : 8;
+    const len = isKill ? 11 : isHead ? 10 : 8;
+    const thick = isKill || isHead ? 2.5 : 2;
+    const angles = [45, 135, 225, 315];
+
+    return (
+      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+        {angles.map((deg) => (
+          <div
+            key={deg}
+            className="absolute"
+            style={{
+              transform: `rotate(${deg}deg) translateX(${offset}px)`,
+              width: `${len}px`,
+              height: `${thick}px`,
+              backgroundColor: col,
+              boxShadow: shadow,
+              borderRadius: '1px',
+            }}
+          />
+        ))}
+        {(isKill || isHead) &&
+          angles.map((deg) => (
+            <div
+              key={`outer_${deg}`}
+              className="absolute"
+              style={{
+                transform: `rotate(${deg}deg) translateX(${offset + 8}px)`,
+                width: '5px',
+                height: '2px',
+                backgroundColor: isKill ? '#ff2a3c' : '#fde68a',
+                boxShadow: shadow,
+                opacity: 0.92,
+                borderRadius: '1px',
+              }}
+            />
+          ))}
+      </div>
+    );
+  };
+
   const renderCustomCrosshair = () => {
     const gap = Math.max(4, Math.round((7 + hud.crosshairSpread) * hudCustom.crosshairSize));
     const barLen = Math.max(7, Math.round(10 * hudCustom.crosshairSize));
+    const isFpReflexAds = hud.ads && !hud.scoped && hud.cameraMode === 0 && hud.weaponIndex >= 0;
     const baseCol =
-      hud.hitMarker === 'head'
-        ? '#fbbf24'
-        : hud.hitMarker === 'body'
-          ? '#ef4444'
-          : hudCustom.crosshairColor;
+      hud.hitMarker === 'kill'
+        ? '#ff2a3c'
+        : hud.hitMarker === 'head'
+          ? '#fbbf24'
+          : hud.hitMarker === 'armor'
+            ? '#38bdf8'
+            : hud.hitMarker === 'body'
+              ? '#ef4444'
+              : hudCustom.crosshairColor;
+
+    if (isFpReflexAds) {
+      return (
+        <div className="relative w-16 h-16 flex items-center justify-center">
+          {/* Crisp CODM 1st-Person Red Dot / EOTech Holographic Center Reticle */}
+          <div
+            className="w-1.5 h-1.5 rounded-full"
+            style={{
+              backgroundColor: '#ff2e43',
+              boxShadow: '0 0 8px rgba(255,46,67,0.98), 0 0 2px #fff',
+            }}
+          />
+          <div
+            className="absolute w-7 h-7 rounded-full border border-rose-500/55"
+            style={{ boxShadow: '0 0 8px rgba(255,46,67,0.35)' }}
+          />
+          {renderCodmHitmarker()}
+        </div>
+      );
+    }
 
     return (
       <div className="relative w-16 h-16 flex items-center justify-center">
@@ -718,18 +797,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
           </>
         )}
 
-        {hud.hitMarker !== 'none' && (
-          <>
-            <div
-              className="absolute w-4 h-0.5 rotate-45"
-              style={{ backgroundColor: hud.hitMarker === 'head' ? '#fbbf24' : '#ffffff' }}
-            />
-            <div
-              className="absolute w-4 h-0.5 -rotate-45"
-              style={{ backgroundColor: hud.hitMarker === 'head' ? '#fbbf24' : '#ffffff' }}
-            />
-          </>
-        )}
+        {renderCodmHitmarker()}
       </div>
     );
   };
@@ -909,17 +977,52 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
             </>
           )}
 
-          {/* Precision Stadia Crosshair */}
+          {/* Precision CODM Calibrated Mil-Dot Sniper Stadia & Optical Bezel */}
+          {!hud.thermalActive && (
+            <div
+              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-slate-700/75"
+              style={{
+                width: 'min(58vw, 58vh)',
+                height: 'min(58vw, 58vh)',
+                boxShadow: 'inset 0 0 42px rgba(2,6,14,0.68), 0 0 0 6px rgba(8,12,20,0.85)',
+              }}
+            />
+          )}
           <div
             className="absolute left-1/2 top-0 bottom-0 w-px -translate-x-1/2"
-            style={{ backgroundColor: hud.thermalActive ? 'rgba(253, 224, 71, 0.58)' : 'rgba(0, 0, 0, 0.75)' }}
+            style={{ backgroundColor: hud.thermalActive ? 'rgba(253, 224, 71, 0.58)' : 'rgba(6, 10, 16, 0.84)' }}
           />
           <div
             className="absolute top-1/2 left-0 right-0 h-px -translate-y-1/2"
-            style={{ backgroundColor: hud.thermalActive ? 'rgba(253, 224, 71, 0.58)' : 'rgba(0, 0, 0, 0.75)' }}
+            style={{ backgroundColor: hud.thermalActive ? 'rgba(253, 224, 71, 0.58)' : 'rgba(6, 10, 16, 0.84)' }}
           />
+          {/* Calibrated Mil-Dot Elevation & Windage Hash Ticks */}
+          {[-96, -64, -32, 32, 64, 96].map((px) => (
+            <div
+              key={`v_${px}`}
+              className="absolute left-1/2 top-1/2 -translate-x-1/2"
+              style={{
+                transform: `translate(-50%, ${px}px)`,
+                width: px > 0 ? `${Math.max(8, 22 - px * 0.12)}px` : '10px',
+                height: '1.5px',
+                backgroundColor: hud.thermalActive ? 'rgba(253, 224, 71, 0.72)' : 'rgba(10, 14, 22, 0.88)',
+              }}
+            />
+          ))}
+          {[-96, -64, -32, 32, 64, 96].map((px) => (
+            <div
+              key={`h_${px}`}
+              className="absolute left-1/2 top-1/2 -translate-y-1/2"
+              style={{
+                transform: `translate(${px}px, -50%)`,
+                width: '1.5px',
+                height: '9px',
+                backgroundColor: hud.thermalActive ? 'rgba(253, 224, 71, 0.72)' : 'rgba(10, 14, 22, 0.88)',
+              }}
+            />
+          ))}
           <div
-            className="absolute left-1/2 top-1/2 w-2.5 h-2.5 -ml-[5px] -mt-[5px] rounded-full shadow-[0_0_10px_currentColor]"
+            className="absolute left-1/2 top-1/2 w-2 h-2 -ml-1 -mt-1 rounded-full shadow-[0_0_10px_currentColor]"
             style={{
               backgroundColor:
                 hud.scopeVariant === 5 ? '#ff1744' : hud.scopeVariant === 4 ? '#fb923c' : '#ef4444',
@@ -927,6 +1030,9 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                 hud.scopeVariant === 5 ? '#ff1744' : hud.scopeVariant === 4 ? '#fb923c' : '#ef4444',
             }}
           />
+          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-16 flex items-center justify-center">
+            {renderCodmHitmarker()}
+          </div>
 
           {/* Scope Magnification & FLIR Telemetry Readout */}
           {hud.thermalActive && (
@@ -1104,6 +1210,9 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                   </>
                 )}
               </svg>
+              <div className="absolute inset-0 flex items-center justify-center">
+                {renderCodmHitmarker()}
+              </div>
               <span
                 className="absolute -bottom-5 px-2 py-0.5 rounded bg-slate-950/90 border border-white/15 font-mono-num text-[10px] font-bold"
                 style={{ color: holoCol }}
@@ -2432,6 +2541,40 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
               </div>
             )}
 
+            {hud.codmMedal && !hud.killBannerActive && !isSpectating && (
+              <div
+                key={hud.codmMedal.id}
+                className="pointer-events-none flex flex-col items-center px-5 py-1.5 border-y"
+                style={{
+                  borderColor:
+                    hud.codmMedal.accent === 'gold'
+                      ? 'rgba(251, 191, 36, 0.72)'
+                      : hud.codmMedal.accent === 'cyan'
+                        ? 'rgba(56, 189, 248, 0.72)'
+                        : 'rgba(239, 68, 68, 0.78)',
+                  background:
+                    'linear-gradient(90deg, transparent, rgba(8, 12, 19, 0.9) 22%, rgba(8, 12, 19, 0.92) 78%, transparent)',
+                }}
+              >
+                <span
+                  className="font-display text-sm sm:text-base font-extrabold tracking-[0.22em] uppercase leading-tight"
+                  style={{
+                    color:
+                      hud.codmMedal.accent === 'gold'
+                        ? '#fde047'
+                        : hud.codmMedal.accent === 'cyan'
+                          ? '#7dd3fc'
+                          : '#f87171',
+                  }}
+                >
+                  {hud.codmMedal.title}
+                </span>
+                <span className="font-mono-num text-[9.5px] font-bold tracking-[0.18em] text-slate-300 uppercase">
+                  {hud.codmMedal.sub}
+                </span>
+              </div>
+            )}
+
             {hud.killBannerActive && !isSpectating && (
               <div
                 className={`px-7 py-1.5 font-display text-xl sm:text-3xl font-black tracking-widest uppercase whitespace-nowrap pointer-events-none flex flex-col items-center gap-0.5 ${
@@ -3506,6 +3649,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
 
               {hudLayout.btnCrouch.visible ? (() => {
                 const mod = getGridModStyle('btnCrouch', 'bottom right', 26, 26);
+                const slideReady = hud.sprinting && !hud.crouching && !hud.sliding;
                 return (
                   <button
                     type="button"
@@ -3515,14 +3659,23 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                       e.stopPropagation();
                       onToggleCrouch();
                     }}
-                    className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} pointer-events-auto w-11 h-11 border-2 flex items-center justify-center shadow-lg active:scale-95 ${touchBtnShapeClass} ${
-                      hud.crouching
-                        ? 'bg-amber-400 border-white text-slate-950'
-                        : 'bg-slate-950/88 border-white/80 text-white'
+                    className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} pointer-events-auto w-11 h-11 border-2 flex flex-col items-center justify-center shadow-lg active:scale-95 ${touchBtnShapeClass} ${
+                      hud.sliding
+                        ? 'bg-cyan-400 border-white text-slate-950'
+                        : slideReady
+                          ? 'bg-amber-500/90 border-amber-200 text-slate-950'
+                          : hud.crouching
+                            ? 'bg-amber-400 border-white text-slate-950'
+                            : 'bg-slate-950/88 border-white/80 text-white'
                     }`}
-                    title="Agachar"
+                    title={slideReady ? 'Deslizar (Slide Tático)' : 'Agachar'}
                   >
-                    <HudActionIcon kind="crouch" pack={hudCustom.iconPack} className="w-5 h-5" />
+                    <HudActionIcon kind="crouch" pack={hudCustom.iconPack} className="w-4 h-4" />
+                    {(slideReady || hud.sliding) && (
+                      <span className="font-mono-num text-[7px] font-black leading-none tracking-tighter uppercase mt-0.5">
+                        SLIDE
+                      </span>
+                    )}
                   </button>
                 );
               })() : <div className="w-11 h-11 pointer-events-none" />}

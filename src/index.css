@@ -336,31 +336,22 @@
   -webkit-text-fill-color: transparent;
 }
 
-/* Minimalist AAA Modern Glassmorphism HUD Surfaces (zero heavy borders, crisp specular top edge) */
+/* Minimalist CODM / AAA Obsidian-Steel HUD Surfaces (high contrast, zero backdrop-filter stalls over WebGL) */
 .tactical-hud-plate,
 .aaa-glass-hud {
-  background: linear-gradient(155deg, rgba(10, 15, 25, 0.54), rgba(14, 20, 32, 0.42));
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: linear-gradient(160deg, rgba(8, 12, 18, 0.78), rgba(13, 18, 28, 0.64));
+  border: 1px solid rgba(255, 255, 255, 0.11);
   box-shadow:
-    0 12px 32px rgba(0, 0, 0, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    0 10px 28px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
 .tactical-hud-plate-red {
-  background: linear-gradient(155deg, rgba(28, 12, 16, 0.56), rgba(12, 16, 26, 0.44));
-  border: 1px solid rgba(248, 113, 113, 0.22);
+  background: linear-gradient(160deg, rgba(30, 11, 15, 0.8), rgba(11, 15, 24, 0.66));
+  border: 1px solid rgba(248, 113, 113, 0.28);
   box-shadow:
-    0 12px 32px rgba(0, 0, 0, 0.36),
-    inset 0 1px 0 rgba(254, 202, 202, 0.16);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .tactical-hud-plate,
-  .tactical-hud-plate-red,
-  .aaa-glass-hud {
-    -webkit-backdrop-filter: blur(12px) saturate(135%);
-    backdrop-filter: blur(12px) saturate(135%);
-  }
+    0 10px 28px rgba(0, 0, 0, 0.44),
+    inset 0 1px 0 rgba(254, 202, 202, 0.18);
 }
 
 /* HUD V2 Customizable Aerospace Plates */

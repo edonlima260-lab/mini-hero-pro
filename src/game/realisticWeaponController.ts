@@ -15,6 +15,12 @@ export interface RealisticWeaponFrameContext {
   dPitch?: number;
   /** Normalized reload progress [0..1] when reloading, or 0 when not reloading */
   reloadProgress?: number;
+  /** Tactical slide intensity [0..1] for CODM dramatic sideways weapon cant */
+  sliding?: number;
+  /** Crouched stance stabilization */
+  crouching?: boolean;
+  /** Reciprocating bolt-carrier impulse [0..1] on gunfire */
+  boltKick?: number;
   airOffset?: number;
   landDip?: number;
   lootDip?: number;
@@ -24,13 +30,13 @@ export interface RealisticWeaponFrameContext {
 export type ProceduralWeaponAnimName = 'reload' | 'inspect' | 'draw';
 
 /**
- * Realistic FPS/TPS Weapon Animation Controller (Call of Duty / Battlefield style):
- * - Smooth Hip <-> ADS aiming transition
- * - Breathing idle sway (tightened while aiming)
+ * Realistic FPS/TPS Weapon Animation Controller (Call of Duty Mobile / Modern Warfare style):
+ * - Razor-crisp Hip <-> ADS reflex optic alignment
+ * - Breathing idle sway (tightened while aiming or crouched)
  * - Camera look inertia sway
- * - Walk / Sprint figure-8 bobbing + diagonal tactical sprint cant
+ * - Walk / Sprint figure-8 bobbing + diagonal tactical sprint cant + dramatic CODM slide cant
  * - Spring-damped gunfire recoil (kickback Z, rise Y, barrel pitch X, horizontal roll/yaw jitter)
- * - GLTF/GLB skeletal animation support (AnimationMixer) + rich procedural fallbacks for 'reload', 'inspect', and 'draw'
+ * - Reciprocating bolt-carrier & multi-stage tactical magazine swap choreography
  * - Zero per-frame heap allocations (no GC spikes)
  */
 export class RealisticWeaponController {
@@ -65,6 +71,12 @@ export class RealisticWeaponController {
   private lookSwayY = 0;
   private adsBlend = 0;
   private sprintBlend = 0;
+  private slideBlend = 0;
+  private crouchBlend = 0;
+  private internalBoltPulse = 0;
+  private baseMagY = -0.155;
+  private baseBoltZ = -0.03;
+  private baseChargeZ = 0.22;
 
   // Procedural one-shot animation state (for procedural weapons without GLB clips)
   private inspectTimer = 0;
@@ -85,8 +97,8 @@ export class RealisticWeaponController {
     this.camera = camera;
     this.weapon = weaponMesh;
 
-    this.hipPosition = (options.hipPosition ?? new THREE.Vector3(0.25, -0.22, -0.45)).clone();
-    this.adsPosition = (options.adsPosition ?? new THREE.Vector3(0.0, -0.14, -0.32)).clone();
+    this.hipPosition = (options.hipPosition ?? new THREE.Vector3(0.24, -0.215, -0.46)).clone();
+    this.adsPosition = (options.adsPosition ?? new THREE.Vector3(0.0, -0.148, -0.34)).clone();
 
     this.currentPosition = this.hipPosition.clone();
     this.weapon.position.copy(this.hipPosition);
@@ -151,18 +163,19 @@ export class RealisticWeaponController {
   }
 
   /**
-   * Triggers physical gunfire kickback (Z push, Y rise, X barrel climb, subtle horizontal roll/yaw jitter).
+   * Triggers physical gunfire kickback (Z push, Y rise, X barrel climb, subtle horizontal roll/yaw jitter + bolt blowback).
    */
   public triggerFireRecoil(intensity = 1): void {
     const k = THREE.MathUtils.clamp(intensity, 0.35, 2.2);
     this.inspectTimer = 0;
-    this.recoilOffset.z = Math.min(0.12, this.recoilOffset.z + 0.052 * k);
-    this.recoilOffset.y = Math.min(0.036, this.recoilOffset.y + 0.014 * k);
-    this.recoilRotation.x = Math.min(0.2, this.recoilRotation.x + 0.072 * k);
+    this.internalBoltPulse = 1.0;
+    this.recoilOffset.z = Math.min(0.125, this.recoilOffset.z + 0.054 * k);
+    this.recoilOffset.y = Math.min(0.038, this.recoilOffset.y + 0.015 * k);
+    this.recoilRotation.x = Math.min(0.21, this.recoilRotation.x + 0.074 * k);
     this.recoilRotation.z = THREE.MathUtils.clamp(
-      this.recoilRotation.z + (Math.random() - 0.5) * 0.055 * k,
-      -0.09,
-      0.09,
+      this.recoilRotation.z + (Math.random() - 0.5) * 0.056 * k,
+      -0.095,
+      0.095,
     );
     this.recoilRotation.y = THREE.MathUtils.clamp(
       this.recoilRotation.y + (Math.random() - 0.5) * 0.032 * k,
@@ -178,47 +191,55 @@ export class RealisticWeaponController {
     const dt = Math.min(0.05, Math.max(0.0001, deltaTime));
     if (this.mixer) this.mixer.update(dt);
 
-    // Cancel inspection immediately if player aims, sprints, or reloads
+    // Cancel inspection immediately if player aims, sprints, slides, or reloads
     const extReload = ctx?.reloadProgress ?? 0;
-    if (this.isAiming || this.isSprinting || extReload > 0.001) {
+    const targetSlide = THREE.MathUtils.clamp(ctx?.sliding ?? 0, 0, 1);
+    if (this.isAiming || this.isSprinting || targetSlide > 0.05 || extReload > 0.001) {
       this.inspectTimer = 0;
     }
 
-    // Frame-rate independent smoothing factors
-    const posLerp = 1 - Math.exp(-13 * dt);
-    const recoilLerp = 1 - Math.exp(-16 * dt);
-    const rotLerp = 1 - Math.exp(-14 * dt);
+    // Frame-rate independent CODM-crisp smoothing factors
+    const posLerp = 1 - Math.exp(-16 * dt);
+    const recoilLerp = 1 - Math.exp(-18 * dt);
+    const rotLerp = 1 - Math.exp(-15 * dt);
 
-    // 1. Smooth Hip <-> ADS transition
-    this.adsBlend = THREE.MathUtils.damp(this.adsBlend, this.isAiming ? 1 : 0, 15, dt);
+    // 1. Smooth Hip <-> ADS, Sprint, Crouch, and CODM Tactical Slide blends
+    this.adsBlend = THREE.MathUtils.damp(this.adsBlend, this.isAiming ? 1 : 0, 18, dt);
+    this.slideBlend = THREE.MathUtils.damp(this.slideBlend, targetSlide, 14, dt);
+    this.crouchBlend = THREE.MathUtils.damp(
+      this.crouchBlend,
+      ctx?.crouching && !this.isAiming && targetSlide < 0.05 ? 1 : 0,
+      10,
+      dt,
+    );
     this.sprintBlend = THREE.MathUtils.damp(
       this.sprintBlend,
-      this.isMoving && this.isSprinting && !this.isAiming ? 1 : 0,
-      11,
+      this.isMoving && this.isSprinting && !this.isAiming && targetSlide < 0.05 ? 1 : 0,
+      12,
       dt,
     );
     const targetPos = this.isAiming ? this.adsPosition : this.hipPosition;
     this.currentPosition.lerp(targetPos, posLerp);
 
-    // 2. Breathing Idle Sway (firmer when aiming down sights)
+    // 2. Breathing Idle Sway (firmer when aiming down sights or crouched)
     this.swayTimer += dt * 1.5;
-    const swayFactor = THREE.MathUtils.lerp(0.004, 0.001, this.adsBlend);
+    const swayFactor = THREE.MathUtils.lerp(0.0038, 0.0008, this.adsBlend) * (1 - this.crouchBlend * 0.25);
     const idleX = Math.cos(this.swayTimer) * swayFactor;
     const idleY = Math.sin(this.swayTimer * 2) * swayFactor;
 
     // 2b. Camera rotation inertia sway
-    const lookScale = 1 - this.adsBlend * 0.74;
-    const targetLookX = THREE.MathUtils.clamp((ctx?.dYaw ?? 0) * 1.1, -0.038, 0.038) * lookScale;
-    const targetLookY = THREE.MathUtils.clamp((ctx?.dPitch ?? 0) * 0.9, -0.03, 0.03) * lookScale;
-    this.lookSwayX = THREE.MathUtils.damp(this.lookSwayX, targetLookX, 12, dt);
-    this.lookSwayY = THREE.MathUtils.damp(this.lookSwayY, targetLookY, 12, dt);
+    const lookScale = 1 - this.adsBlend * 0.78;
+    const targetLookX = THREE.MathUtils.clamp((ctx?.dYaw ?? 0) * 1.12, -0.038, 0.038) * lookScale;
+    const targetLookY = THREE.MathUtils.clamp((ctx?.dPitch ?? 0) * 0.92, -0.03, 0.03) * lookScale;
+    this.lookSwayX = THREE.MathUtils.damp(this.lookSwayX, targetLookX, 13, dt);
+    this.lookSwayY = THREE.MathUtils.damp(this.lookSwayY, targetLookY, 13, dt);
 
-    // 3. Walk / Sprint Weapon Bobbing + Diagonal Sprint Cant (Call of Duty / Battlefield style)
+    // 3. Walk / Sprint Weapon Bobbing + Diagonal Sprint Cant + CODM Tactical Slide Cant
     let bobX = 0;
     let bobY = 0;
-    if (this.isMoving) {
-      const speed = this.isSprinting ? 13.5 : 9.2;
-      const intensity = this.isAiming ? 0.003 : this.isSprinting ? 0.024 : 0.012;
+    if (this.isMoving && this.slideBlend < 0.15) {
+      const speed = this.isSprinting ? 13.8 : 9.2;
+      const intensity = this.isAiming ? 0.0024 : this.isSprinting ? 0.024 : 0.011;
       this.bobTimer += dt * speed;
       bobX = Math.cos(this.bobTimer * 0.5) * intensity;
       bobY = Math.abs(Math.sin(this.bobTimer)) * intensity;
@@ -231,10 +252,25 @@ export class RealisticWeaponController {
     const sprintRotY = 0.34 * this.sprintBlend;
     const sprintPushZ = 0.05 * this.sprintBlend;
 
-    // 4. Reload animation curve (synced to live GameEngine reloadProgress or standalone timer)
+    // CODM Dramatic Tactical Slide Stance (canted ~32° sideways, pulled inward & slightly low)
+    const slideOffX = -0.068 * this.slideBlend * (1 - this.adsBlend * 0.7);
+    const slideOffY = -0.048 * this.slideBlend * (1 - this.adsBlend * 0.75);
+    const slideOffZ = 0.038 * this.slideBlend;
+    const slideRotZ = 0.56 * this.slideBlend * (1 - this.adsBlend * 0.65);
+    const slideRotX = 0.08 * this.slideBlend;
+    const slideRotY = -0.14 * this.slideBlend * (1 - this.adsBlend * 0.7);
+
+    // Subtle Crouched Tactical Ready Cant
+    const crouchRotZ = 0.075 * this.crouchBlend;
+    const crouchOffY = -0.012 * this.crouchBlend;
+
+    // 4. Multi-Stage Tactical Reload Animation (Mag Drop -> Insert Slap -> Bolt Rack)
     let reloadDrop = 0;
     let reloadTiltZ = 0;
     let reloadPitchX = 0;
+    let reloadYawY = 0;
+    let magDropOffset = 0;
+    let reloadBoltPull = 0;
     let rp = extReload;
     if (rp <= 0 && this.standaloneReloadTimer > 0) {
       this.standaloneReloadTimer = Math.max(0, this.standaloneReloadTimer - dt);
@@ -244,9 +280,25 @@ export class RealisticWeaponController {
     }
     if (rp > 0.001 && rp < 0.999) {
       const rWave = Math.sin(rp * Math.PI);
-      reloadDrop = rWave * 0.16;
-      reloadTiltZ = -rWave * 0.44;
-      reloadPitchX = -Math.sin(rp * Math.PI * 2) * 0.22;
+      reloadDrop = rWave * 0.135;
+      reloadTiltZ = -rWave * 0.52;
+      reloadYawY = rWave * 0.24;
+      // Phase 1 (0.12..0.46): magazine drops out; Phase 2 (0.46..0.76): fresh mag slams home
+      if (rp > 0.12 && rp < 0.76) {
+        const magPhase = (rp - 0.12) / 0.64;
+        magDropOffset = Math.sin(magPhase * Math.PI) * 0.24;
+      }
+      // Phase 2 slap impulse at rp ~0.72..0.82
+      if (rp > 0.68 && rp < 0.82) {
+        const slap = Math.sin(((rp - 0.68) / 0.14) * Math.PI);
+        reloadPitchX += slap * 0.12;
+        reloadDrop -= slap * 0.025;
+      }
+      // Phase 3 (0.80..0.96): bolt carrier rack & settle
+      if (rp > 0.80 && rp < 0.96) {
+        reloadBoltPull = Math.sin(((rp - 0.80) / 0.16) * Math.PI);
+        reloadPitchX -= reloadBoltPull * 0.09;
+      }
     }
 
     // 5. Cinematic Weapon Inspect animation (smooth 2-sided showcase tilt & return)
@@ -277,11 +329,36 @@ export class RealisticWeaponController {
       drawDrop = Math.max(drawDrop, dp * dp * 0.28);
     }
 
-    // 7. Spring-damped recoil recovery (zero GC allocation)
+    // 7. Spring-damped recoil recovery + reciprocating bolt carrier decay (zero GC allocation)
+    this.internalBoltPulse = Math.max(0, this.internalBoltPulse - dt * 15);
+    const boltKick = Math.max(this.internalBoltPulse, ctx?.boltKick ?? 0, reloadBoltPull);
+
     this.recoilOffset.lerp(this.zeroVec, recoilLerp);
     this.recoilRotation.x = THREE.MathUtils.lerp(this.recoilRotation.x, 0, recoilLerp);
     this.recoilRotation.y = THREE.MathUtils.lerp(this.recoilRotation.y, 0, recoilLerp);
     this.recoilRotation.z = THREE.MathUtils.lerp(this.recoilRotation.z, 0, recoilLerp);
+
+    // Animate internal gun sub-parts (bolt carrier reciprocation & detachable mag drop) if present
+    const gunRef = (this.weapon as { gun?: { parts?: Record<string, THREE.Mesh> } }).gun;
+    if (gunRef?.parts) {
+      const { boltPlate, chargingHandle, mag, umpMag } = gunRef.parts;
+      if (boltPlate) {
+        boltPlate.position.z = this.baseBoltZ + boltKick * 0.075;
+      }
+      if (chargingHandle) {
+        chargingHandle.position.z = this.baseChargeZ + reloadBoltPull * 0.072;
+      }
+      if (mag && mag.visible && rp > 0.001 && rp < 0.999) {
+        mag.position.y = this.baseMagY - magDropOffset;
+      } else if (mag && mag.visible && Math.abs(mag.position.y - this.baseMagY) > 0.002 && mag.scale.y > 0.4) {
+        mag.position.y = THREE.MathUtils.damp(mag.position.y, this.baseMagY, 18, dt);
+      }
+      if (umpMag && umpMag.visible && rp > 0.001 && rp < 0.999) {
+        umpMag.position.y = this.baseMagY - magDropOffset;
+      } else if (umpMag && umpMag.visible && Math.abs(umpMag.position.y - this.baseMagY) > 0.002) {
+        umpMag.position.y = THREE.MathUtils.damp(umpMag.position.y, this.baseMagY, 18, dt);
+      }
+    }
 
     const airOffset = ctx?.airOffset ?? 0;
     const landDip = ctx?.landDip ?? 0;
@@ -289,10 +366,12 @@ export class RealisticWeaponController {
 
     // 8. Apply final position and damped rotation to the 3D weapon object
     this.weapon.position.set(
-      this.currentPosition.x + idleX + bobX - this.lookSwayX * 0.85 + inspectX + this.recoilOffset.x,
+      this.currentPosition.x + idleX + bobX + slideOffX - this.lookSwayX * 0.85 + inspectX + this.recoilOffset.x,
       this.currentPosition.y +
         idleY -
         bobY +
+        slideOffY +
+        crouchOffY +
         this.lookSwayY * 0.75 +
         inspectY +
         airOffset -
@@ -301,19 +380,21 @@ export class RealisticWeaponController {
         reloadDrop -
         drawDrop +
         this.recoilOffset.y,
-      this.currentPosition.z + sprintPushZ + inspectZ + this.recoilOffset.z,
+      this.currentPosition.z + sprintPushZ + slideOffZ + inspectZ + this.recoilOffset.z,
     );
 
     const targetRotX =
       sprintRotX +
+      slideRotX +
       this.recoilRotation.x +
       reloadPitchX +
       inspectRx -
       drawDrop * 2.2 -
       lootDip * 2.1 -
       this.lookSwayY * 1.35;
-    const targetRotY = sprintRotY + this.recoilRotation.y + inspectRy + this.lookSwayX * 1.75;
-    const targetRotZ = sprintRotZ + this.recoilRotation.z + reloadTiltZ + inspectRz - this.lookSwayX * 0.85;
+    const targetRotY = sprintRotY + slideRotY + reloadYawY + this.recoilRotation.y + inspectRy + this.lookSwayX * 1.75;
+    const targetRotZ =
+      sprintRotZ + slideRotZ + crouchRotZ + this.recoilRotation.z + reloadTiltZ + inspectRz - this.lookSwayX * 0.85;
 
     this.weapon.rotation.x = THREE.MathUtils.lerp(this.weapon.rotation.x, targetRotX, rotLerp);
     this.weapon.rotation.y = THREE.MathUtils.lerp(this.weapon.rotation.y, targetRotY, rotLerp);

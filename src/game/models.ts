@@ -18,6 +18,7 @@ import {
 } from './constants';
 import { AttachmentTier, BackpackLevel, CharacterLook, HoloScopeType, WeaponSkinFinish } from './types';
 import { getCharacterPBRBundle, getWeaponPBRMaps } from './pbrTextures';
+import { getUe5ProceduralCanvasMaps } from './ue5PhysicalMaterials';
 import {
   attachGlbHeroController,
   getCachedHeroGlb,
@@ -401,6 +402,9 @@ interface SharedGunAssets {
   scopeLens: THREE.CylinderGeometry;
   holoHood: THREE.BoxGeometry;
   holoDot: THREE.SphereGeometry;
+  holoRing: THREE.TorusGeometry;
+  peqBox: THREE.BufferGeometry;
+  laserBeam: THREE.CylinderGeometry;
   hand: THREE.BufferGeometry;
   rail: THREE.BufferGeometry;
   grip: THREE.BufferGeometry;
@@ -420,11 +424,13 @@ interface SharedGunAssets {
   energyStrip: THREE.BoxGeometry;
   energyCore: THREE.BoxGeometry;
   energyRail: THREE.BoxGeometry;
-  darkMetal: THREE.MeshStandardMaterial;
-  steelMetal: THREE.MeshStandardMaterial;
-  polymerMat: THREE.MeshStandardMaterial;
-  lensMat: THREE.MeshStandardMaterial;
+  darkMetal: THREE.MeshPhysicalMaterial;
+  steelMetal: THREE.MeshPhysicalMaterial;
+  polymerMat: THREE.MeshPhysicalMaterial;
+  lensMat: THREE.MeshPhysicalMaterial;
+  holoGlassMat: THREE.MeshPhysicalMaterial;
   reticleMat: THREE.MeshBasicMaterial;
+  laserBeamMat: THREE.MeshBasicMaterial;
   flashMat: THREE.MeshBasicMaterial;
   flashCoreMat: THREE.MeshBasicMaterial;
 }
@@ -737,6 +743,22 @@ function getGunAssets(): SharedGunAssets {
   const holoTop = new THREE.BoxGeometry(0.052, 0.008, 0.052);
   holoTop.translate(0, 0.032, 0.016);
   const holoHood = mergeSimpleGeos([holoBase, holoBattery, holoSideL, holoSideR, holoTop]) as THREE.BoxGeometry;
+  const holoRing = new THREE.TorusGeometry(0.011, 0.0014, 6, 20);
+
+  // AN/PEQ-15 Tactical Aiming Laser & IR Illuminator Module (side rail mount)
+  const peqMain = new THREE.BoxGeometry(0.026, 0.024, 0.088);
+  const peqCap = new THREE.CylinderGeometry(0.007, 0.007, 0.016, 10);
+  peqCap.rotateX(Math.PI / 2);
+  peqCap.translate(0.005, 0.002, -0.048);
+  const peqDial = new THREE.CylinderGeometry(0.006, 0.006, 0.008, 8);
+  peqDial.translate(0, 0.014, 0.012);
+  const peqBox = mergeSimpleGeos([peqMain, peqCap, peqDial]);
+
+  const laserBeam = new THREE.CylinderGeometry(0.0014, 0.0024, 14, 6, 1, true);
+  laserBeam.rotateX(Math.PI / 2);
+  laserBeam.translate(0, 0, -7.0);
+
+  const brushedMetalMaps = getUe5ProceduralCanvasMaps('brushed_metal', 4, 2, 2);
 
   _gunAssets = {
     body,
@@ -756,7 +778,10 @@ function getGunAssets(): SharedGunAssets {
     scopeMount: new THREE.BoxGeometry(0.046, 0.036, 0.032),
     scopeLens,
     holoHood,
-    holoDot: new THREE.SphereGeometry(0.0052, 8, 6),
+    holoDot: new THREE.SphereGeometry(0.0026, 8, 6),
+    holoRing,
+    peqBox,
+    laserBeam,
     hand,
     rail,
     grip,
@@ -776,45 +801,78 @@ function getGunAssets(): SharedGunAssets {
     energyStrip: new THREE.BoxGeometry(0.086, 0.016, 0.38),
     energyCore: new THREE.BoxGeometry(0.09, 0.04, 0.12),
     energyRail: new THREE.BoxGeometry(0.036, 0.009, 0.32),
-    darkMetal: new THREE.MeshStandardMaterial({
-      color: 0x1a1e24,
+    darkMetal: new THREE.MeshPhysicalMaterial({
+      color: 0x181c22,
       normalMap: pbr.darkMetal.normalMap,
-      normalScale: new THREE.Vector2(0.75, 0.75),
-      roughness: 0.3,
-      metalness: 0.8,
-      envMapIntensity: 1.32,
+      normalScale: new THREE.Vector2(0.82, 0.82),
+      roughnessMap: brushedMetalMaps.roughnessMap,
+      bumpMap: brushedMetalMaps.bumpMap,
+      bumpScale: 0.006,
+      roughness: 0.34,
+      metalness: 0.86,
+      clearcoat: 0.36,
+      clearcoatRoughness: 0.26,
+      envMapIntensity: 1.48,
     }),
-    steelMetal: new THREE.MeshStandardMaterial({
+    steelMetal: new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       map: pbr.steelMetal.map,
       normalMap: pbr.steelMetal.normalMap,
-      normalScale: new THREE.Vector2(0.88, 0.88),
+      normalScale: new THREE.Vector2(0.92, 0.92),
       roughnessMap: pbr.steelMetal.roughnessMap,
       metalnessMap: pbr.steelMetal.metalnessMap,
-      roughness: 0.54,
-      metalness: 0.98,
-      envMapIntensity: 1.32,
+      roughness: 0.44,
+      metalness: 0.96,
+      clearcoat: 0.48,
+      clearcoatRoughness: 0.18,
+      envMapIntensity: 1.55,
     }),
-    polymerMat: new THREE.MeshStandardMaterial({
+    polymerMat: new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       map: pbr.polymerKnurl.map,
       normalMap: pbr.polymerKnurl.normalMap,
-      normalScale: new THREE.Vector2(1.16, 1.16),
+      normalScale: new THREE.Vector2(1.22, 1.22),
       roughnessMap: pbr.polymerKnurl.roughnessMap,
       metalnessMap: pbr.polymerKnurl.metalnessMap,
-      roughness: 0.96,
-      metalness: 0.08,
-      envMapIntensity: 0.48,
+      roughness: 0.88,
+      metalness: 0.06,
+      sheen: 0.16,
+      sheenRoughness: 0.72,
+      envMapIntensity: 0.54,
     }),
-    lensMat: new THREE.MeshStandardMaterial({
+    lensMat: new THREE.MeshPhysicalMaterial({
       color: 0x38bdf8,
-      roughness: 0.06,
-      metalness: 0.94,
+      roughness: 0.05,
+      metalness: 0.92,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
       emissive: 0x0284c7,
-      emissiveIntensity: 0.34,
-      envMapIntensity: 1.45,
+      emissiveIntensity: 0.36,
+      envMapIntensity: 1.85,
     }),
-    reticleMat: new THREE.MeshBasicMaterial({ color: 0xff2e43 }),
+    holoGlassMat: new THREE.MeshPhysicalMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.18,
+      roughness: 0.04,
+      metalness: 0.12,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
+      envMapIntensity: 1.9,
+      depthWrite: false,
+    }),
+    reticleMat: new THREE.MeshBasicMaterial({
+      color: 0xff2e43,
+      toneMapped: false,
+    }),
+    laserBeamMat: new THREE.MeshBasicMaterial({
+      color: 0x34f599,
+      transparent: true,
+      opacity: 0.24,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    }),
     flashMat: new THREE.MeshBasicMaterial({
       color: 0xffd54f,
       transparent: true,
@@ -1006,52 +1064,64 @@ export function setVehicleLod(v: VehicleObject, level: 0 | 1): void {
 type PbrBucket = 'cloth' | 'skin' | 'armor' | 'leather' | 'goggle';
 type PartEntry = [THREE.BufferGeometry, number, PbrBucket?];
 
-let _charBucketMats: Record<PbrBucket, THREE.MeshStandardMaterial> | null = null;
-function getCharBucketMats(): Record<PbrBucket, THREE.MeshStandardMaterial> {
+let _charBucketMats: Record<PbrBucket, THREE.MeshPhysicalMaterial> | null = null;
+function getCharBucketMats(): Record<PbrBucket, THREE.MeshPhysicalMaterial> {
   if (_charBucketMats) return _charBucketMats;
   const pbr = getCharacterPBRBundle();
   _charBucketMats = {
-    // Matte Tactical Ripstop / Cordura Uniform & Balaclava (roughness 0.82)
-    cloth: new THREE.MeshStandardMaterial({
+    // Matte Tactical Ripstop / Cordura Uniform & Balaclava with micro-fiber fabric sheen
+    cloth: new THREE.MeshPhysicalMaterial({
       vertexColors: true,
       normalMap: pbr.cloth.normalMap,
-      normalScale: new THREE.Vector2(0.82, 0.82),
-      roughness: 0.82,
-      metalness: 0.05,
-      envMapIntensity: 0.55,
+      normalScale: new THREE.Vector2(0.88, 0.88),
+      roughness: 0.84,
+      metalness: 0.04,
+      sheen: 0.34,
+      sheenRoughness: 0.78,
+      sheenColor: new THREE.Color(0xcbd5e1),
+      envMapIntensity: 0.58,
     }),
-    skin: new THREE.MeshStandardMaterial({
+    skin: new THREE.MeshPhysicalMaterial({
       vertexColors: true,
       normalMap: pbr.skin.normalMap,
-      normalScale: new THREE.Vector2(0.38, 0.38),
-      roughness: 0.72,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughness: 0.64,
       metalness: 0.0,
-      envMapIntensity: 0.35,
+      sheen: 0.22,
+      sheenRoughness: 0.65,
+      sheenColor: new THREE.Color(0xfdba74),
+      envMapIntensity: 0.4,
     }),
-    // Matte Ballistic Composite Polymer / Helmet Shell / Hard Pads (roughness 0.62)
-    armor: new THREE.MeshStandardMaterial({
+    // Ballistic Composite Polymer / Carbon Knuckle Armor / Helmet Shell with subtle clearcoat
+    armor: new THREE.MeshPhysicalMaterial({
       vertexColors: true,
       normalMap: pbr.armor.normalMap,
-      normalScale: new THREE.Vector2(0.74, 0.74),
-      roughness: 0.62,
-      metalness: 0.18,
-      envMapIntensity: 0.85,
+      normalScale: new THREE.Vector2(0.78, 0.78),
+      roughness: 0.5,
+      metalness: 0.26,
+      clearcoat: 0.42,
+      clearcoatRoughness: 0.28,
+      envMapIntensity: 1.05,
     }),
-    // Matte Tactical Gloves, Battle Belt & Lugged Combat Boots (roughness 0.74)
-    leather: new THREE.MeshStandardMaterial({
+    // Grained Tactical Combat Gloves, Battle Belt & Lugged Boots
+    leather: new THREE.MeshPhysicalMaterial({
       vertexColors: true,
       normalMap: pbr.leather.normalMap,
-      normalScale: new THREE.Vector2(0.76, 0.76),
-      roughness: 0.74,
+      normalScale: new THREE.Vector2(0.84, 0.84),
+      roughness: 0.68,
       metalness: 0.08,
-      envMapIntensity: 0.62,
+      clearcoat: 0.16,
+      clearcoatRoughness: 0.52,
+      envMapIntensity: 0.72,
     }),
-    // Dark Reflective Ballistic Goggle Visor Lens (metalness: 0.9, roughness: 0.1)
-    goggle: new THREE.MeshStandardMaterial({
+    // Dark Reflective Ballistic Goggle Visor Lens
+    goggle: new THREE.MeshPhysicalMaterial({
       vertexColors: true,
-      roughness: 0.1,
-      metalness: 0.9,
-      envMapIntensity: 1.9,
+      roughness: 0.08,
+      metalness: 0.92,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.05,
+      envMapIntensity: 2.1,
     }),
   };
   return _charBucketMats;
@@ -1190,22 +1260,30 @@ export function buildWeapon(): GunGroup {
   const A = getGunAssets();
   const basePbr = getWeaponPBRMaps('matte', 0x1a1e24);
   const furnPbr = getWeaponPBRMaps('matte', 0x22272f);
-  // Metallic Black M4/AR-15 Finish (metalness: 0.8, roughness: 0.3)
-  const mat = new THREE.MeshStandardMaterial({
+  const brushedMaps = getUe5ProceduralCanvasMaps('brushed_metal', 4, 2, 2);
+  // Anodized Gunmetal M4/AR-15 Receiver (MeshPhysicalMaterial with machined roughness/bump & clearcoat)
+  const mat = new THREE.MeshPhysicalMaterial({
     color: 0x1a1f26,
     normalMap: basePbr.normalMap,
-    normalScale: new THREE.Vector2(0.75, 0.75),
-    roughness: 0.3,
-    metalness: 0.8,
-    envMapIntensity: 1.35,
+    normalScale: new THREE.Vector2(0.84, 0.84),
+    roughnessMap: brushedMaps.roughnessMap,
+    bumpMap: brushedMaps.bumpMap,
+    bumpScale: 0.006,
+    roughness: 0.28,
+    metalness: 0.86,
+    clearcoat: 0.38,
+    clearcoatRoughness: 0.24,
+    envMapIntensity: 1.52,
   });
-  const furnitureMat = new THREE.MeshStandardMaterial({
+  const furnitureMat = new THREE.MeshPhysicalMaterial({
     color: 0x22272f,
     normalMap: furnPbr.normalMap,
-    normalScale: new THREE.Vector2(0.85, 0.85),
-    roughness: 0.38,
-    metalness: 0.65,
-    envMapIntensity: 1.12,
+    normalScale: new THREE.Vector2(0.92, 0.92),
+    roughness: 0.56,
+    metalness: 0.32,
+    sheen: 0.14,
+    sheenRoughness: 0.7,
+    envMapIntensity: 1.15,
   });
   const glowMat = new THREE.MeshStandardMaterial({
     color: 0x38bdf8,
@@ -1271,17 +1349,28 @@ export function buildWeapon(): GunGroup {
   lensRear.position.set(0, 0, 0.152);
   scope.add(lensRear);
 
-  // Holographic EOTech reflex optic mounted on top Picatinny rail (visible by default on M4/AR-15!)
+  // Holographic EOTech reflex optic mounted on top Picatinny rail with anti-reflective glass + glowing reticle ring & dot
   const holo = ad('holo', A.holoHood, 0, 0.116, -0.02, A.darkMetal);
-  const holoGlass = new THREE.Mesh(A.scopeLens, A.lensMat);
-  holoGlass.scale.set(0.68, 0.62, 0.25);
-  holoGlass.position.set(0, 0.010, 0.014);
+  const holoGlass = new THREE.Mesh(A.scopeLens, A.holoGlassMat);
+  holoGlass.scale.set(0.68, 0.62, 0.18);
+  holoGlass.position.set(0, 0.011, 0.014);
   holo.add(holoGlass);
   const holoDotMat = A.reticleMat.clone();
   const holoDot = new THREE.Mesh(A.holoDot, holoDotMat);
-  holoDot.position.set(0, 0.010, 0.016);
+  holoDot.position.set(0, 0.011, 0.016);
   holo.add(holoDot);
+  const holoRing = new THREE.Mesh(A.holoRing, holoDotMat);
+  holoRing.position.set(0, 0.011, 0.016);
+  holo.add(holoRing);
   G.holoDotMat = holoDotMat;
+
+  // Side-mounted AN/PEQ-15 Tactical Laser Module + toggleable emerald aiming beam
+  const peqBox = ad('peqBox', A.peqBox, 0.042, 0.038, -0.34, A.polymerMat);
+  peqBox.castShadow = false;
+  const laserBeam = ad('laserBeam', A.laserBeam, 0.047, 0.040, -0.39, A.laserBeamMat);
+  laserBeam.castShadow = false;
+  laserBeam.receiveShadow = false;
+  laserBeam.visible = false;
 
   ad('hand', A.hand, 0, -0.005, -0.32, furnitureMat);
   ad('rail', A.rail, 0, 0.084, -0.05, A.darkMetal);
@@ -1601,6 +1690,13 @@ export function setGunDimensions(G: GunGroup, w: number): void {
   q.grip.material = prof.gripUsesFurniture ? G.furnitureMat : A.polymerMat;
   if (q.foregrip) {
     q.foregrip.visible = usesForegrip;
+  }
+  if (q.peqBox) {
+    q.peqBox.visible = !isSidearm && !isRevolver && !isDoubleBarrel;
+    q.peqBox.position.set(0.042, 0.038, isSniper ? -0.38 : -0.32);
+  }
+  if (q.laserBeam) {
+    q.laserBeam.visible = false;
   }
 
   // Rails, gas system, sights, shotgun lever & sniper bipod legs
@@ -3451,23 +3547,41 @@ export function buildViewModel(): ViewModelGroup {
   vg.gun = gun;
 
   const L: PartEntry[] = [];
-  // Right sculpted tactical sleeve ('cloth'), watch bezel ('armor'), fingerless leather glove + exposed gripping fingers ('skin')
-  addLimb(L, [0.16, -0.45, 0.55], [0.04, -0.2, 0.18], 0.046, 0.036, 0x2b3624, 'cloth');
-  addPart(L, new THREE.CylinderGeometry(0.038, 0.040, 0.038, 12), 0.04, -0.19, 0.17, 0x1b2118, undefined, undefined, undefined, 'cloth');
-  addPart(L, new THREE.SphereGeometry(0.036, 12, 10), 0.026, -0.145, 0.118, 0x1a1e24, 0.90, 0.82, 1.08, 'leather');
-  addPart(L, new THREE.BoxGeometry(0.052, 0.019, 0.044), 0.024, -0.124, 0.098, 0x2a313b, undefined, undefined, undefined, 'armor');
-  // Exposed right-hand fingers wrapping grip
-  for (let fi = 0; fi < 3; fi++) {
-    addPart(L, new THREE.CapsuleGeometry(0.0068, 0.022, 4, 6), 0.022, -0.136 - fi * 0.015, 0.080 + fi * 0.005, 0xc79574, 1, 1, 1, 'skin');
+  // Right CODM Operator Forearm: rolled multicam/charcoal sleeve, velcro cuff, carbon-knuckle combat glove + trigger finger
+  addLimb(L, [0.165, -0.46, 0.56], [0.042, -0.195, 0.185], 0.049, 0.037, 0x263022, 'cloth');
+  addPart(L, new THREE.CylinderGeometry(0.040, 0.042, 0.044, 14), 0.042, -0.195, 0.175, 0x161a1f, undefined, undefined, undefined, 'cloth');
+  addPart(L, new THREE.BoxGeometry(0.044, 0.012, 0.024), 0.044, -0.174, 0.168, 0x3b4437, undefined, undefined, undefined, 'armor');
+  addPart(L, new THREE.SphereGeometry(0.037, 14, 10), 0.026, -0.145, 0.118, 0x191d23, 0.92, 0.82, 1.12, 'leather');
+  // Molded carbon-kevlar knuckle armor shell + segmented knuckle pods
+  addPart(L, new THREE.BoxGeometry(0.054, 0.018, 0.046), 0.024, -0.123, 0.098, 0x2c343f, undefined, undefined, undefined, 'armor');
+  for (let ki = 0; ki < 3; ki++) {
+    addPart(L, new THREE.SphereGeometry(0.0085, 8, 6), 0.034, -0.126 - ki * 0.013, 0.088 + ki * 0.004, 0x3a4452, 0.9, 0.8, 1.0, 'armor');
   }
-  // Left sculpted tactical sleeve, wrist watch ('armor'), leather tactical glove & gripping fingers ('skin')
-  addLimb(L, [-0.21, -0.42, 0.4], [0, -0.075, -0.24], 0.046, 0.036, 0x2b3624, 'cloth');
-  addPart(L, new THREE.CylinderGeometry(0.037, 0.039, 0.036, 12), -0.02, -0.09, -0.2, 0x181c22, undefined, undefined, undefined, 'leather');
-  addPart(L, new THREE.CylinderGeometry(0.015, 0.015, 0.008, 12), -0.042, -0.072, -0.205, 0x64748b, 1, 1, 1, 'armor');
-  addPart(L, new THREE.SphereGeometry(0.037, 12, 10), 0, -0.052, -0.295, 0x191d23, 1.0, 0.82, 1.08, 'leather');
-  addPart(L, new THREE.BoxGeometry(0.052, 0.018, 0.048), -0.012, -0.044, -0.31, 0x2c343e, undefined, undefined, undefined, 'armor');
-  addPart(L, new THREE.CapsuleGeometry(0.0072, 0.028, 4, 6), -0.028, -0.028, -0.32, 0xc79574, 1, 1, 1, 'skin');
+  // Gripping right fingers + trigger finger index resting near guard
+  for (let fi = 0; fi < 3; fi++) {
+    addPart(L, new THREE.CapsuleGeometry(0.0072, 0.024, 4, 8), 0.021, -0.138 - fi * 0.015, 0.080 + fi * 0.005, 0x1d2229, 1, 1, 1, 'leather');
+  }
+  addPart(L, new THREE.CapsuleGeometry(0.0066, 0.028, 4, 8), 0.022, -0.098, 0.082, 0xc79574, 1, 1, 1, 'skin');
+
+  // Left CODM Operator Support Arm: rolled tactical sleeve, G-Shock style military wristwatch, molded glove + C-clamp thumb wrap
+  addLimb(L, [-0.215, -0.43, 0.41], [-0.006, -0.078, -0.235], 0.048, 0.037, 0x263022, 'cloth');
+  addPart(L, new THREE.CylinderGeometry(0.038, 0.041, 0.042, 14), -0.022, -0.092, -0.195, 0x161a1f, undefined, undefined, undefined, 'leather');
+  // Tactical wristwatch housing & rugged strap bezel
+  addPart(L, new THREE.CylinderGeometry(0.018, 0.019, 0.011, 14), -0.044, -0.071, -0.202, 0x252c36, 1, 1, 1, 'armor');
+  addPart(L, new THREE.CylinderGeometry(0.013, 0.013, 0.013, 12), -0.045, -0.070, -0.202, 0x0b121c, 1, 1, 1, 'goggle');
+  // Support hand palm, carbon knuckle plate & ergonomic thumb/finger clamp on handguard
+  addPart(L, new THREE.SphereGeometry(0.038, 14, 10), -0.004, -0.052, -0.295, 0x191d23, 1.02, 0.84, 1.12, 'leather');
+  addPart(L, new THREE.BoxGeometry(0.054, 0.019, 0.050), -0.014, -0.042, -0.312, 0x2e3744, undefined, undefined, undefined, 'armor');
+  addPart(L, new THREE.CapsuleGeometry(0.0078, 0.032, 4, 8), -0.030, -0.024, -0.322, 0x1d2229, 1, 1, 1, 'leather');
+  addPart(L, new THREE.CapsuleGeometry(0.0070, 0.026, 4, 8), -0.026, -0.014, -0.334, 0xc79574, 1, 1, 1, 'skin');
   vg.add(mergeBucketedParts(L, false));
+
+  // Subtle glowing tritium/digital watch indicator dot on the tactical wristwatch
+  const watchGlowMat = new THREE.MeshBasicMaterial({ color: 0x38f29e, toneMapped: false });
+  const watchDot = new THREE.Mesh(new THREE.CircleGeometry(0.0065, 10), watchGlowMat);
+  watchDot.position.set(-0.049, -0.063, -0.202);
+  watchDot.rotation.set(-Math.PI / 2, 0, 0.32);
+  vg.add(watchDot);
 
   vg.scale.set(1.16, 1.16, 1.16);
   vg.position.set(0.21, -0.21, -0.54);

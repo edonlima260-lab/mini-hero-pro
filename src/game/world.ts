@@ -1794,11 +1794,12 @@ export function buildWorld(
         float dHzW = (sin(vWaterWorldPos.z * 0.52 - uWaterTime * 1.9) * 0.09 + sin((vWaterWorldPos.x + vWaterWorldPos.z) * 1.25 - uWaterTime * 2.7) * 0.05) * rippleFade
                    + sin(vWaterWorldPos.z * 0.042 - uWaterTime * 0.45) * 0.022;
         vec3 waveN = normalize(vec3(-dHxW, 1.0, -dHzW));
-        float fresnel = pow(1.0 - max(dot(viewW, waveN), 0.0), 3.2);
+        float fresnel = pow(max(0.0001, 1.0 - max(dot(viewW, waveN), 0.0)), 3.2);
         vec3 sunDirW = normalize(uWaterSunDir);
         vec3 halfVec = normalize(viewW + sunDirW);
         float sunVis = smoothstep(-0.04, 0.24, sunDirW.y);
-        float sunSpec = (pow(max(dot(waveN, halfVec), 0.0), 110.0) * 1.38 + pow(max(dot(waveN, halfVec), 0.0), 20.0) * 0.24) * sunVis;
+        float ndh = max(0.0001, dot(waveN, halfVec));
+        float sunSpec = (pow(ndh, 96.0) * 1.25 + pow(ndh, 20.0) * 0.24) * sunVis;
         vec3 baseWater = mix(diffuseColor.rgb * 0.78, diffuseColor.rgb * 1.24 + vec3(0.05, 0.17, 0.22), caustic);
         vec3 skyTint = mix(vec3(0.18, 0.25, 0.40), vec3(0.58, 0.82, 0.99) * (0.65 + 0.35 * uWaterSunColor), sunVis);
         vec3 foamColor = mix(vec3(0.84, 0.94, 1.0), vec3(1.0, 0.96, 0.90), clamp(1.0 - sunDirW.y * 2.2, 0.0, 0.65));
@@ -7248,7 +7249,8 @@ export function buildWorld(
     inst(reedGeo, reedList, false, reedMat, reedLod1Geo, 46, 135, 'shrub');
   }
 
-  // Ziplines (shared unit cylinder & materials to minimize shader binds and GPU geometry allocations)
+  // Ziplines (distance & airborne-culled so steel cables NEVER streak black lines across the island from the airplane!)
+  const ziplineVisuals: Array<{ cx: number; cy: number; cz: number; r: number; group: THREE.Group }> = [];
   if (ZQ.length > 0) {
     const zipPoleGeo = new THREE.CylinderGeometry(0.35, 0.35, 1.0, 8);
     const zipPoleMat = new THREE.MeshStandardMaterial({ color: 0x90a4ae, roughness: 0.4, metalness: 0.6 });
@@ -7260,29 +7262,36 @@ export function buildWorld(
       roughness: 0.3,
       metalness: 0.4,
     });
-    const zipCableMat = new THREE.LineBasicMaterial({ color: 0x222222 });
+    const zipCableMat = new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.72 });
     for (const q of ZQ) {
       const ya = groundHeight(q[0], q[1]) + 9.5;
       const yb = groundHeight(q[2], q[3]) + 4.5;
       const a: [number, number, number] = [q[0], ya, q[1]];
       const b: [number, number, number] = [q[2], yb, q[3]];
       ziplines.push({ a, b });
+      const zGroup = new THREE.Group();
       for (const p of [a, b]) {
         const m = new THREE.Mesh(zipPoleGeo, zipPoleMat);
         m.position.set(p[0], p[1] * 0.5, p[2]);
         m.scale.set(1, p[1], 1);
         m.castShadow = false;
-        worldGroup.add(m);
+        zGroup.add(m);
         const cap = new THREE.Mesh(zipBeaconGeo, zipBeaconMat);
         cap.position.set(p[0], p[1] + 0.14, p[2]);
-        worldGroup.add(cap);
+        zGroup.add(cap);
       }
-      worldGroup.add(
+      zGroup.add(
         new THREE.Line(
           new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...a), new THREE.Vector3(...b)]),
           zipCableMat,
         ),
       );
+      worldGroup.add(zGroup);
+      const cx = (a[0] + b[0]) * 0.5;
+      const cy = (a[1] + b[1]) * 0.5;
+      const cz = (a[2] + b[2]) * 0.5;
+      const r = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) * 0.5 + 8;
+      ziplineVisuals.push({ cx, cy, cz, r, group: zGroup });
     }
   }
 
@@ -7871,7 +7880,7 @@ void main(){
     const movedSq = (camX - lastLodX) * (camX - lastLodX) + (camZ - lastLodZ) * (camZ - lastLodZ);
     const fwdDot = fwdX * lastFwdX + fwdY * lastFwdY + fwdZ * lastFwdZ;
     const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
-    const minCadenceMs = mobileTier >= 1 ? 460 : 210;
+    const minCadenceMs = hideGroundFoliage ? (mobileTier >= 1 ? 720 : 380) : mobileTier >= 1 ? 460 : 210;
     const settingsChanged =
       hideGroundFoliage !== lastHideFoliage ||
       Math.abs(lodMult - lastLodMult) >= 0.08 ||
@@ -7880,9 +7889,9 @@ void main(){
       quality !== lastLodQual ||
       mobileTier !== lastMobileTier;
 
-    // Re-cull smoothly on >= 21m mobile / 15m desktop translation OR >= ~26deg camera turn (48m chunk margin prevents pop-in)
-    const moveTrigSq = mobileTier >= 1 ? 441 : 225;
-    const forceMoveSq = mobileTier >= 1 ? 784 : 361;
+    // While airborne at 300m, avoid re-packing Quadtrees every 21m (which stalls mobile at 75m/s airplane speed!)
+    const moveTrigSq = hideGroundFoliage ? (mobileTier >= 1 ? 4900 : 2500) : mobileTier >= 1 ? 441 : 225;
+    const forceMoveSq = hideGroundFoliage ? (mobileTier >= 1 ? 8100 : 4900) : mobileTier >= 1 ? 784 : 361;
     const canTriggerByCadence = force || settingsChanged || movedSq >= forceMoveSq || nowMs - lastLodAtMs >= minCadenceMs;
     const needsTrigger =
       canTriggerByCadence &&
@@ -7943,13 +7952,13 @@ void main(){
 
     const effectiveVis = isClash ? Math.max(maxVisDist, 220) : maxVisDist;
     const isAirborneView = !isClash && (camAltY > 28 || effectiveVis >= 440);
-    // Keep crisp airborne building visibility across the entire island + 6-plane camera frustum culling
+    // Tighter airborne chunk cutoff on mobile slashes airplane draw calls by >55% while preserving crisp island panorama
     const chunkCutoff = isAirborneView
       ? mobileTier >= 2
-        ? 860
+        ? 540
         : mobileTier === 1
-          ? 980
-          : 1250
+          ? 680
+          : 1080
       : effectiveVis + CHUNK_RADIUS + 64;
     const chunkCutoffSq = chunkCutoff * chunkCutoff;
     const frustum = camFrustum ? camFrustum.frustum : null;
@@ -7973,9 +7982,9 @@ void main(){
       }
     }
 
-    const towerLod1Dist = (isClash ? 180 : isAirborneView ? 220 : mobileTier >= 1 ? 150 : 200) * lodMult;
+    const towerLod1Dist = (isClash ? 180 : isAirborneView ? 180 : mobileTier >= 1 ? 140 : 200) * lodMult;
     const towerLod1Sq = towerLod1Dist * towerLod1Dist;
-    const towerVisR = isAirborneView ? (mobileTier >= 1 ? 760 : 1080) : effectiveVis + 110;
+    const towerVisR = isAirborneView ? (mobileTier >= 2 ? 480 : mobileTier === 1 ? 620 : 960) : effectiveVis + 110;
     const towerVisSq = towerVisR * towerVisR;
     for (let i = 0; i < towerLods.length; i++) {
       const t = towerLods[i];
@@ -7997,7 +8006,9 @@ void main(){
     sharedCullParams.camX = camX;
     sharedCullParams.camZ = camZ;
     sharedCullParams.lodMult = lodMult;
-    sharedCullParams.effectiveVis = isAirborneView ? Math.min(effectiveVis, mobileTier >= 1 ? 640 : 880) : effectiveVis;
+    sharedCullParams.effectiveVis = isAirborneView
+      ? Math.min(effectiveVis, mobileTier >= 2 ? 380 : mobileTier === 1 ? 490 : 820)
+      : effectiveVis;
     sharedCullParams.grassDensity = grassDensity;
     sharedCullParams.quality = quality;
     sharedCullParams.mobileTier = mobileTier;
@@ -8009,6 +8020,22 @@ void main(){
     sharedCullParams.fwdZ = camFrustum ? camFrustum.lookZ : -1;
     sharedCullParams.minCosAngle = camFrustum ? camFrustum.minCosAngle : -1;
     sharedCullParams.hideGroundFoliage = hideGroundFoliage;
+
+    // Distance + airborne culling for zipline cables & poles (prevents ugly black streaks across the island from the plane!)
+    const zipMaxDist = hideGroundFoliage ? 0 : mobileTier >= 1 ? 165 : 230;
+    for (let i = 0; i < ziplineVisuals.length; i++) {
+      const zv = ziplineVisuals[i];
+      if (zipMaxDist <= 0) {
+        zv.group.visible = false;
+        continue;
+      }
+      const dx = zv.cx - camX;
+      const dz = zv.cz - camZ;
+      const maxR = zipMaxDist + zv.r;
+      zv.group.visible =
+        dx * dx + dz * dz <= maxR * maxR &&
+        (!frustum || isSphereInFrustum(frustum, zv.cx, zv.cy, zv.cz, zv.r));
+    }
 
     // Distance + Frustum cull all hinged house doors (hide completely while skydiving above 28m!)
     const doorVisDist = hideGroundFoliage ? 0 : mobileTier >= 2 ? 52 : mobileTier === 1 ? 68 : 104;

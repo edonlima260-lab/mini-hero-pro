@@ -385,10 +385,40 @@ export default function App() {
       if (cloudSave) {
         const currentLoadout = loadoutRef.current;
         const cloudLoadout = cloudSave.loadout || {};
+        const isMobileClient =
+          typeof window !== 'undefined' &&
+          (Boolean(window.matchMedia?.('(pointer:coarse)').matches) ||
+            /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
         const mergedLoadout: LoadoutConfig = {
           ...currentLoadout,
           ...cloudLoadout,
-          hudLayout: mergeHudLayout(cloudLoadout.hudLayout ?? currentLoadout.hudLayout),
+          // Keep device-specific graphics & touch controls local to this device so a PC Ultra cloud save never forces Ultra on mobile!
+          ...(isMobileClient
+            ? {
+                q: currentLoadout.q,
+                vd: currentLoadout.vd,
+                sh: currentLoadout.sh,
+                particleDensity: currentLoadout.particleDensity,
+                grassDensity: currentLoadout.grassDensity,
+                targetFps: currentLoadout.targetFps,
+                dynamicRes: currentLoadout.dynamicRes,
+                autoFpsOptimize: currentLoadout.autoFpsOptimize,
+                unityPostProcess: currentLoadout.unityPostProcess,
+                unityBloom: currentLoadout.unityBloom,
+                unityReflections: currentLoadout.unityReflections,
+                maxGraphics: currentLoadout.maxGraphics,
+                gfxPreset: currentLoadout.gfxPreset,
+                touchHud: currentLoadout.touchHud,
+              }
+            : {}),
+          hudLayout:
+            cloudLoadout.hudCustom?.theme === 'codm_ops' && cloudLoadout.hudLayout
+              ? mergeHudLayout(cloudLoadout.hudLayout)
+              : currentLoadout.hudLayout,
+          hudCustom:
+            cloudLoadout.hudCustom?.theme === 'codm_ops'
+              ? cloudLoadout.hudCustom
+              : currentLoadout.hudCustom,
           savedHudSlots: cloudLoadout.savedHudSlots ?? currentLoadout.savedHudSlots,
           keybinds: { ...currentLoadout.keybinds, ...(cloudLoadout.keybinds || {}) },
           nick:

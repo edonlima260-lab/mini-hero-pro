@@ -2150,27 +2150,27 @@ export const HUD_THEMES: Record<
     border: 'rgba(255, 255, 255, 0.09)',
   },
   codm_ops: {
-    label: 'Operações Táticas (CODM)',
-    accent: '#f59e0b',
-    secondary: '#fcd34d',
-    plateBg: 'linear-gradient(160deg, rgba(10, 13, 18, 0.72), rgba(16, 20, 28, 0.58))',
-    border: 'rgba(245, 158, 11, 0.28)',
+    label: 'Call of Duty Tático (Padrão)',
+    accent: '#facc15',
+    secondary: '#fde047',
+    plateBg: 'linear-gradient(180deg, rgba(10, 13, 19, 0.72), rgba(7, 10, 15, 0.56))',
+    border: 'rgba(255, 255, 255, 0.14)',
   },
 };
 
 export const DEFAULT_HUD_CUSTOM: HudCustomStyle = {
-  theme: 'stark_crimson',
-  accentColor: '#ef4444',
-  panelStyle: 'rounded',
+  theme: 'codm_ops',
+  accentColor: '#facc15',
+  panelStyle: 'minimal',
   globalScale: 1,
-  globalOpacity: 1,
-  crosshairStyle: 'tactical',
+  globalOpacity: 0.96,
+  crosshairStyle: 'classic',
   crosshairColor: '#ffffff',
   crosshairSize: 1,
   minimapShape: 'square',
   joystickMode: 'floating',
   buttonShape: 'round',
-  iconPack: 'vanguard',
+  iconPack: 'minimal_pro',
   showWeaponSlotsMobile: true,
 };
 
@@ -2221,34 +2221,34 @@ export function mergeHudCustom(saved?: Partial<HudCustomStyle>): HudCustomStyle 
 }
 
 export const DEFAULT_HUD_LAYOUT: HudLayoutMap = {
-  actions: { xPct: 7, yPct: 5, scale: 0.94, opacity: 1, visible: true },
-  voice: { xPct: 11, yPct: 15, scale: 0.95, opacity: 1, visible: true },
-  killFeed: { xPct: 11, yPct: 27, scale: 0.95, opacity: 1, visible: true },
-  topBar: { xPct: 50, yPct: 5, scale: 0.96, opacity: 1, visible: true },
-  minimap: { xPct: 91, yPct: 15, scale: 1, opacity: 1, visible: true },
-  squad: { xPct: 12, yPct: 41, scale: 1, opacity: 1, visible: true },
-  status: { xPct: 50, yPct: 75, scale: 1, opacity: 1, visible: true },
+  actions: { xPct: 74, yPct: 7, scale: 0.96, opacity: 1, visible: true },
+  voice: { xPct: 74, yPct: 16, scale: 0.94, opacity: 1, visible: true },
+  killFeed: { xPct: 11, yPct: 24, scale: 0.94, opacity: 1, visible: true },
+  topBar: { xPct: 50, yPct: 5, scale: 1, opacity: 1, visible: true },
+  minimap: { xPct: 91, yPct: 16, scale: 1, opacity: 1, visible: true },
+  squad: { xPct: 11, yPct: 11, scale: 0.96, opacity: 1, visible: true },
+  status: { xPct: 50, yPct: 79, scale: 1, opacity: 1, visible: true },
   prompt: { xPct: 50, yPct: 62, scale: 1, opacity: 1, visible: true },
-  weapons: { xPct: 50, yPct: 90, scale: 1, opacity: 1, visible: true },
+  weapons: { xPct: 50, yPct: 91, scale: 1, opacity: 1, visible: true },
   joystick: { xPct: 12, yPct: 78, scale: 1, opacity: 0.95, visible: true },
-  touchRight: { xPct: 90, yPct: 81, scale: 1.05, opacity: 1, visible: true },
-  touchFireLeft: { xPct: 24, yPct: 58, scale: 1, opacity: 1, visible: true },
-  touchUtils: { xPct: 80, yPct: 48, scale: 0.95, opacity: 1, visible: true },
-  btnJump: { xPct: 92, yPct: 61, scale: 1, opacity: 1, visible: true },
-  btnCrouch: { xPct: 82, yPct: 88, scale: 1, opacity: 1, visible: true },
-  btnAds: { xPct: 92, yPct: 47, scale: 1, opacity: 1, visible: true },
-  btnReload: { xPct: 75, yPct: 77, scale: 0.95, opacity: 1, visible: true },
-  btnSwitch: { xPct: 74, yPct: 65, scale: 0.95, opacity: 1, visible: true },
-  btnIceWall: { xPct: 82, yPct: 64, scale: 1, opacity: 1, visible: true },
-  btnMedkit: { xPct: 67, yPct: 88, scale: 1, opacity: 1, visible: true },
-  btnGrenade: { xPct: 67, yPct: 75, scale: 0.95, opacity: 1, visible: true },
-  btnSmoke: { xPct: 67, yPct: 63, scale: 0.95, opacity: 1, visible: true },
+  touchRight: { xPct: 89, yPct: 80, scale: 1.06, opacity: 1, visible: true },
+  touchFireLeft: { xPct: 22, yPct: 58, scale: 1, opacity: 1, visible: true },
+  touchUtils: { xPct: 82, yPct: 48, scale: 0.95, opacity: 1, visible: true },
+  btnJump: { xPct: 93, yPct: 58, scale: 1, opacity: 1, visible: true },
+  btnCrouch: { xPct: 83, yPct: 89, scale: 1, opacity: 1, visible: true },
+  btnAds: { xPct: 93, yPct: 44, scale: 1, opacity: 1, visible: true },
+  btnReload: { xPct: 75, yPct: 80, scale: 0.95, opacity: 1, visible: true },
+  btnSwitch: { xPct: 75, yPct: 67, scale: 0.95, opacity: 1, visible: true },
+  btnIceWall: { xPct: 83, yPct: 65, scale: 1, opacity: 1, visible: true },
+  btnMedkit: { xPct: 30, yPct: 88, scale: 1, opacity: 1, visible: true },
+  btnGrenade: { xPct: 68, yPct: 88, scale: 0.95, opacity: 1, visible: true },
+  btnSmoke: { xPct: 68, yPct: 75, scale: 0.95, opacity: 1, visible: true },
 };
 
 export const HUD_PRESET_LAYOUTS: Record<HudPresetId, { label: string; subtitle: string; layout: HudLayoutMap }> = {
   stark: {
-    label: 'Vanguarda Tático (Padrão)',
-    subtitle: 'Botões livres sem colisão e arco ergonômico ao redor do disparo',
+    label: 'Call of Duty Tático (Padrão)',
+    subtitle: 'Bússola no topo, mapa quadrado, barra branca/azul e arco de combate CODM',
     layout: {
       ...DEFAULT_HUD_LAYOUT,
     },
@@ -2635,6 +2635,10 @@ export function mergeHudLayout(saved?: Partial<HudLayoutMap>): HudLayoutMap {
       };
     }
   });
+  // Auto-heal legacy/misplaced status cards positioned near the top edge where they clip & collide with the top bar
+  if (base.status.yPct < 42) {
+    base.status = { ...DEFAULT_HUD_LAYOUT.status };
+  }
   return base;
 }
 
@@ -2786,7 +2790,7 @@ export function loadSavedLoadout(): LoadoutConfig {
             ? parsed.grassDensity
             : DEFAULT_LOADOUT.grassDensity,
         unityPostProcess:
-          isCoarsePointer && !localStorage.getItem('mhp_mobile_perf_v400')
+          isCoarsePointer && !localStorage.getItem('mhp_mobile_perf_v401')
             ? false
             : !parsed.unityHdrV2
               ? !isCoarsePointer
@@ -2794,7 +2798,7 @@ export function loadSavedLoadout(): LoadoutConfig {
                 ? parsed.unityPostProcess
                 : DEFAULT_LOADOUT.unityPostProcess,
         unityBloom:
-          isCoarsePointer && !localStorage.getItem('mhp_mobile_perf_v400')
+          isCoarsePointer && !localStorage.getItem('mhp_mobile_perf_v401')
             ? false
             : !parsed.unityHdrV2
               ? !isCoarsePointer
@@ -2826,8 +2830,8 @@ export function loadSavedLoadout(): LoadoutConfig {
         customGlbId: typeof parsed.customGlbId === 'string' && parsed.customGlbId.length > 0 ? parsed.customGlbId : null,
         customGlbName: typeof parsed.customGlbName === 'string' ? parsed.customGlbName : undefined,
       };
-      // One-time ultra-light rescue for mobile devices previously stuck in heavy Ultra/Shadow presets
-      if (isCoarsePointer && !localStorage.getItem('mhp_mobile_perf_v400')) {
+      // One-time ultra-light rescue for mobile devices previously stuck in heavy Ultra/Shadow presets (incl. PC cloud sync)
+      if (isCoarsePointer && !localStorage.getItem('mhp_mobile_perf_v401')) {
         const memGb = ((navigator as unknown as { deviceMemory?: number }).deviceMemory || 4);
         const cores = navigator.hardwareConcurrency || 4;
         if (merged.q >= 2 || merged.sh || memGb <= 4 || cores <= 6) {
@@ -2842,6 +2846,11 @@ export function loadSavedLoadout(): LoadoutConfig {
           merged.autoFpsOptimize = true;
         }
       }
+      // One-time upgrade to the new Call of Duty Mobile HUD layout & crisp tactical theme
+      if (!localStorage.getItem('mhp_codm_hud_v1')) {
+        merged.hudLayout = cloneDefaultHudLayout();
+        merged.hudCustom = { ...DEFAULT_HUD_CUSTOM };
+      }
       if (merged.gameFormat === 'br' && !isLargeIslandMapId(merged.mapId)) {
         merged.mapId = 'a_ilha';
       }
@@ -2849,7 +2858,9 @@ export function loadSavedLoadout(): LoadoutConfig {
         if (isCoarsePointer) {
           localStorage.setItem('mhp_mobile_perf_v301', '1');
           localStorage.setItem('mhp_mobile_perf_v400', '1');
+          localStorage.setItem('mhp_mobile_perf_v401', '1');
         }
+        localStorage.setItem('mhp_codm_hud_v1', '1');
         localStorage.setItem('mhp_perf_v352', '1');
         localStorage.setItem('mhp_perf_v400', '1');
       } catch {

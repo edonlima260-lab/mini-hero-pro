@@ -103,6 +103,7 @@ import { HudCustomizer } from './HudCustomizer';
 import { HudActionIcon } from './HudIcons';
 import { LootItemSvg } from './LootIcons';
 import { MatchInventoryModal } from './MatchInventoryModal';
+import { CodmCompassStrip } from './CodmCompassStrip';
 import { TacticalCombatVitalsHud } from './TacticalCombatVitalsHud';
 import { WeaponSvg } from './WeaponIcons';
 import weaponHk416AsvalUrl from '../assets/images/weapon_hk416_asval_1797022613015.jpg';
@@ -334,6 +335,8 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
   const [inventoryOpen, setInventoryOpen] = useState(false);
   const [customizerOpen, setCustomizerOpen] = useState(false);
   const [emoteWheelOpen, setEmoteWheelOpen] = useState(false);
+  const [voicePopoverOpen, setVoicePopoverOpen] = useState(false);
+  const [throwableTrayOpen, setThrowableTrayOpen] = useState(false);
   const [brokenEmoteImgs, setBrokenEmoteImgs] = useState<Record<string, boolean>>({});
   const [clashFeedback, setClashFeedback] = useState<string | null>(null);
   const [clashCategory, setClashCategory] = useState<'all' | 'weapon' | 'armor' | 'gear'>('all');
@@ -1566,88 +1569,508 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
       )}
 
       {/* ========================================================================
-          PRIMARY RESPONSIVE CSS GRID HUD OVERLAY
-          Adapts seamlessly across Mobile Portrait, Mobile Landscape, Tablet & Desktop
+          COMPLETE CALL OF DUTY: MOBILE TACTICAL HUD OVERLAY
+          Clean perimeter layout: Top-Left Stats/Squad, Top-Center Live Compass,
+          Top-Right Utilities + Square Minimap/Zone, Bottom-Center Armor/HP +
+          Weapon Cards, Bottom-Left Joystick/Sprint/FPP, Bottom-Right Combat Arc.
           ======================================================================== */}
       <div className="match-hud-grid fixed inset-0 z-10 pointer-events-none">
-        {/* GRID AREA: TOP-LEFT — Tactical Actions + Live FPS & Ping */}
-        <div className="match-hud-area-top-left">
-          {hudLayout.actions.visible && (() => {
-            const mod = getGridModStyle('actions', 'top left', 84, 24);
-            return (
-              <div
-                className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} inline-flex items-center gap-1 hud-contain`}
-                style={mod.style}
-              >
-                <div className={`aaa-glass-hud grid grid-flow-col auto-cols-max items-center gap-1 px-1.5 py-1 ${panelShapeClass}`} style={plateStyle(true)}>
-                  <div className="hidden xl:block w-5 h-5 rounded-sm overflow-hidden border border-white/10 shrink-0">
-                    {!crestBroken ? (
-                      <img
-                        src={HUD_SHIELD_EMBLEM_URL}
-                        alt="Emblema HUD"
-                        referrerPolicy="no-referrer"
-                        onError={() => setCrestBroken(true)}
-                        className="w-full h-full object-cover scale-110"
+        {/* GRID AREA: TOP-LEFT — CODM Match Counters (Alive / Kills), Subtle FPS·Ping & Squad */}
+        <div className="match-hud-area-top-left flex flex-col items-start gap-1.5 min-w-0">
+          {/* CODM Alive & Kills Counter Block */}
+          {!isPrematch && hudLayout.topBar.visible && (
+            <div className="flex flex-col items-start gap-1 hud-contain">
+              <div className="codm-plate inline-flex items-stretch rounded-sm overflow-hidden">
+                {/* Alive / Clash Live Count */}
+                <div className="flex items-center gap-1.5 px-2.5 py-1 border-r border-white/12">
+                  <span className="text-[9px] font-display font-bold uppercase tracking-wider text-slate-300">
+                    {hud.clash?.active ? (hud.clash.modeLabel || '4v4') : 'Vivos'}
+                  </span>
+                  <span className="font-display text-sm sm:text-base font-black text-amber-300 leading-none tabular-nums">
+                    {hud.clash?.active ? `${hud.clash.aliveA}x${hud.clash.aliveB}` : hud.alive}
+                  </span>
+                </div>
+
+                {/* Eliminations */}
+                <div className="flex items-center gap-1.5 px-2.5 py-1" title="Eliminações">
+                  <Skull className="w-3.5 h-3.5 text-white/85 shrink-0" />
+                  <span className="font-display text-sm sm:text-base font-black text-white leading-none tabular-nums">
+                    {hud.kills}
+                  </span>
+                </div>
+
+                {/* Mode / Rank Mini Crest on wider viewports */}
+                <div className="hidden md:flex items-center gap-1 px-2 py-1 border-l border-white/12 bg-white/[0.04]">
+                  {!modeEmblemBroken ? (
+                    <img
+                      src={modeEmblemUrl}
+                      alt={isRanked ? rankInfo.fullLabel : 'Clássica'}
+                      referrerPolicy="no-referrer"
+                      onError={() => setModeEmblemBroken(true)}
+                      className="w-4 h-4 rounded-xs object-cover shrink-0"
+                    />
+                  ) : (
+                    <Shield className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  )}
+                  <span className="text-[9px] font-display font-bold uppercase tracking-wider text-slate-200 whitespace-nowrap">
+                    {isRanked ? rankInfo.fullLabel : 'BR'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Clean Unboxed Micro FPS & Ping Line (CODM style, zero pill clutter) */}
+              {(() => {
+                const targetGoal = hud.fpsTarget ?? loadout.targetFps ?? 120;
+                const hasPing = typeof hud.pingMs === 'number';
+                const isConnectedNet = Boolean(hud.netConnected || hasPing);
+                const fpsTone =
+                  hud.fps >= (targetGoal >= 120 ? 85 : 55)
+                    ? 'text-emerald-300'
+                    : hud.fps >= 40
+                      ? 'text-amber-300'
+                      : 'text-rose-300';
+                const pingTone = !isConnectedNet
+                  ? 'text-slate-300/80'
+                  : hasPing && hud.pingMs! <= 60
+                    ? 'text-emerald-300'
+                    : hasPing && hud.pingMs! <= 120
+                      ? 'text-amber-300'
+                      : 'text-rose-300';
+                return (
+                  <div className="flex items-center gap-2 px-1 text-[10px] font-mono-num font-bold leading-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
+                    <span className={`${fpsTone} tabular-nums`}>{hud.fps} FPS</span>
+                    <span className="text-white/30">·</span>
+                    <span className={`inline-flex items-center gap-1 tabular-nums ${pingTone}`}>
+                      <NetworkSignalBarsSvg
+                        pingMs={hasPing ? hud.pingMs! : null}
+                        connected={isConnectedNet}
+                        className="w-3 h-2.5 shrink-0"
                       />
-                    ) : (
-                      <div className="w-full h-full bg-slate-900/60 flex items-center justify-center">
-                        <Shield className="w-3.5 h-3.5 text-amber-400" />
-                      </div>
+                      <span>{hasPing ? `${hud.pingMs}ms` : 'LOCAL'}</span>
+                    </span>
+                    {!hud.clash?.active && typeof hud.matchTokens === 'number' && hud.matchTokens > 0 && (
+                      <>
+                        <span className="text-white/30">·</span>
+                        <span className="inline-flex items-center gap-0.5 text-amber-300 tabular-nums" title="Créditos Táticos">
+                          <Coins className="w-2.5 h-2.5 shrink-0" />
+                          {hud.matchTokens}
+                        </span>
+                      </>
+                    )}
+                    {hud.spectatorsCount > 0 && (
+                      <>
+                        <span className="text-white/30">·</span>
+                        <span className="inline-flex items-center gap-0.5 text-sky-300 tabular-nums" title="Espectadores">
+                          <Eye className="w-2.5 h-2.5 shrink-0" />
+                          {hud.spectatorsCount}
+                        </span>
+                      </>
                     )}
                   </div>
+                );
+              })()}
+            </div>
+          )}
+
+          {/* CODM BR Squad Roster (Compact Slim Translucent Strips) */}
+          {hudLayout.squad.visible && hud.squadTeammates.length > 0 && (() => {
+            const mod = getGridModStyle('squad', 'top left', 108, 36);
+            return (
+              <div
+                className={`${mod.isFreeform ? 'fixed z-20 w-44 sm:w-52' : 'relative w-full max-w-[205px] sm:max-w-[228px]'} space-y-1 hud-contain`}
+                style={mod.style}
+              >
+                {hud.squadTeammates.map((ally) => {
+                  const hpCol = !ally.alive ? '#475569' : ally.hp < 35 ? '#ef4444' : '#f8fafc';
+                  return (
+                    <div
+                      key={ally.id}
+                      className="codm-plate rounded-xs px-1.5 py-1 flex items-center gap-1.5"
+                    >
+                      <span
+                        className="w-4 h-4 rounded-xs font-mono-num text-[10px] font-black text-slate-950 flex items-center justify-center shrink-0 leading-none"
+                        style={{ backgroundColor: ally.alive ? ally.colorHex : '#475569' }}
+                      >
+                        {ally.slotNumber}
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-1 leading-none">
+                          <span
+                            className={`text-[10px] font-bold truncate ${
+                              !ally.alive
+                                ? 'text-slate-500 line-through'
+                                : ally.hasElitePass
+                                  ? 'elite-pass-name'
+                                  : ally.speaking && !ally.muted
+                                    ? 'text-emerald-300'
+                                    : 'text-white'
+                            }`}
+                          >
+                            {ally.nick}
+                          </span>
+                          <span className="font-mono-num text-[9px] text-slate-300 shrink-0 tabular-nums">
+                            {ally.alive ? `${ally.distanceM}m` : 'KO'}
+                          </span>
+                        </div>
+                        <div className="mt-1 h-[3.5px] w-full bg-black/70 overflow-hidden">
+                          <div
+                            className="h-full transition-all duration-150"
+                            style={{ width: `${Math.max(0, Math.min(100, ally.hp))}%`, backgroundColor: hpCol }}
+                          />
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        data-hud-interactive="true"
+                        onClick={() => onToggleMutePeer(ally.id)}
+                        className={`pointer-events-auto p-1 rounded-xs cursor-pointer shrink-0 ${
+                          ally.muted
+                            ? 'text-rose-400'
+                            : ally.speaking
+                              ? 'text-emerald-400'
+                              : 'text-slate-400 hover:text-white'
+                        }`}
+                        title={ally.muted ? `Reativar voz de ${ally.nick}` : `Silenciar ${ally.nick}`}
+                      >
+                        {ally.muted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
+        </div>
+
+        {/* GRID AREA: TOP-CENTER — Pre-Match Banner OR CODM Live Horizontal Compass + Clash Scoreboard */}
+        <div className="match-hud-area-top-center flex flex-col items-center gap-1">
+          {isPrematch && prematchData && !prematchData.boarding && (
+            <div
+              data-hud-interactive="true"
+              className="pointer-events-auto flex items-center gap-2.5 px-3 py-1.5 codm-plate-active rounded-sm"
+            >
+              <div className="flex flex-col leading-tight">
+                <span className="text-[9px] font-display font-bold uppercase tracking-[0.14em] text-amber-300">
+                  {prematchData.mapName} · {prematchData.modeLabel}
+                </span>
+                <span className="text-[11px] font-mono-num font-bold text-white inline-flex items-center gap-1">
+                  <Users className="w-3 h-3 text-amber-300" />
+                  {prematchData.playersReady}/{prematchData.totalPlayers} Operadores
+                </span>
+              </div>
+              <div
+                className={`px-2 py-0.5 rounded-xs font-mono-num font-black text-sm tabular-nums ${
+                  prematchData.secondsLeft <= 5
+                    ? 'bg-rose-500/30 text-rose-200 border border-rose-400/60'
+                    : 'bg-amber-400/20 text-amber-300 border border-amber-400/50'
+                }`}
+              >
+                {`${String(Math.floor(Math.max(0, prematchData.secondsLeft) / 60)).padStart(2, '0')}:${String(Math.max(0, prematchData.secondsLeft) % 60).padStart(2, '0')}`}
+              </div>
+              {onSkipPrematchWait && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    onUiClick?.();
+                    onSkipPrematchWait();
+                  }}
+                  className="h-7 px-2.5 rounded-xs bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-extrabold text-[11px] uppercase tracking-wider flex items-center gap-0.5 whitespace-nowrap cursor-pointer"
+                >
+                  <span>Embarcar</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {!isPrematch && hudLayout.topBar.visible && (() => {
+            const mod = getGridModStyle('topBar', 'top center', 148, 26);
+            return (
+              <div
+                className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} flex flex-col items-center gap-1 hud-contain`}
+                style={mod.style}
+              >
+                {/* Signature CODM Live Horizontal Compass Ruler */}
+                <CodmCompassStrip
+                  bearingDeg={hud.bearingDeg}
+                  compassDir={hud.compassDir}
+                  locationName={hud.currentLocationName}
+                />
+
+                {/* CODM Multiplayer / Clash 4v4 Scoreboard */}
+                {hud.clash?.active && (
+                  <div
+                    data-hud-interactive="true"
+                    className="pointer-events-auto codm-plate rounded-sm flex items-center gap-2 px-2.5 py-1"
+                  >
+                    <div className="flex items-center gap-1 font-display text-xs font-black">
+                      <span className="text-sky-300">AZUL</span>
+                      <span className="px-1.5 py-0.5 bg-sky-500/25 border border-sky-400/60 text-white font-mono-num">
+                        {hud.clash.winsA}
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-mono-num font-bold text-amber-300 tabular-nums">
+                      R{hud.clash.round}/{hud.clash.maxRounds} ·{' '}
+                      {hud.clash.phase === 'buy'
+                        ? `COMPRA ${hud.clash.phaseSecondsLeft}s`
+                        : hud.clash.phase === 'round_end'
+                          ? `FIM ${hud.clash.phaseSecondsLeft}s`
+                          : `${hud.clash.phaseSecondsLeft}s`}
+                    </span>
+                    <div className="flex items-center gap-1 font-display text-xs font-black">
+                      <span className="px-1.5 py-0.5 bg-rose-500/25 border border-rose-400/60 text-white font-mono-num">
+                        {hud.clash.winsB}
+                      </span>
+                      <span className="text-rose-300">RIVAL</span>
+                    </div>
+                    <span className="text-white/20">|</span>
+                    <span className="font-mono-num text-[11px] font-bold text-amber-300 tabular-nums">
+                      ${hud.clash.cash}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={onToggleClashShop}
+                      className="h-7 px-2 rounded-xs bg-amber-400 hover:bg-amber-300 text-slate-950 text-[10px] font-display font-extrabold uppercase tracking-wider flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                    >
+                      <ShoppingBag className="w-3 h-3" />
+                      <span>{loadout.touchHud ? 'Loja' : 'Loja [B]'}</span>
+                    </button>
+                    {hud.clash.phase === 'buy' && (
+                      <button
+                        type="button"
+                        onClick={onSkipClashBuy}
+                        className="h-7 px-2 rounded-xs bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-400/60 text-emerald-200 text-[10px] font-bold uppercase cursor-pointer whitespace-nowrap"
+                      >
+                        Iniciar
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Compact Danger Zone or Nearby Threat Alert Strip */}
+                {hud.dangerZone?.enabled && (hud.dangerZone.warning || hud.dangerZone.active) ? (
+                  <div
+                    className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-xs border text-[10px] font-display font-bold uppercase tracking-wider ${
+                      hud.dangerZone.insidePlayer && !hud.dangerZone.sheltered
+                        ? 'bg-rose-950/90 border-rose-400 text-rose-200'
+                        : hud.dangerZone.insidePlayer && hud.dangerZone.sheltered
+                          ? 'bg-emerald-950/90 border-emerald-400 text-emerald-200'
+                          : 'bg-amber-950/90 border-amber-400 text-amber-200'
+                    }`}
+                  >
+                    <AlertTriangle className="w-3 h-3 shrink-0" />
+                    <span>
+                      {hud.dangerZone.warning
+                        ? `Bombardeio em ${hud.dangerZone.secondsLeft}s`
+                        : hud.dangerZone.insidePlayer
+                          ? hud.dangerZone.sheltered
+                            ? `Abrigado · ${hud.dangerZone.secondsLeft}s`
+                            : `Zona de Perigo · Busque abrigo (${hud.dangerZone.secondsLeft}s)`
+                          : `Danger Ativa · ${hud.dangerZone.secondsLeft}s`}
+                    </span>
+                  </div>
+                ) : (
+                  !isSpectating &&
+                  hud.airState === 0 &&
+                  hud.nearestThreatDistM !== null &&
+                  hud.nearestThreatDistM <= 42 && (
+                    <div
+                      className={`px-2 py-0.5 rounded-xs border text-[9.5px] font-mono-num font-bold uppercase tracking-wider ${
+                        hud.nearestThreatDistM <= 18
+                          ? 'bg-rose-950/90 border-rose-400/80 text-rose-200'
+                          : 'bg-black/70 border-amber-400/60 text-amber-300'
+                      }`}
+                    >
+                      Inimigo próximo · {hud.nearestThreatDistM}m
+                    </div>
+                  )
+                )}
+              </div>
+            );
+          })()}
+        </div>
+
+        {/* GRID AREA: TOP-RIGHT — CODM Utility Icons (Pause, Voice, Ping, Emotes) + Square Tactical Minimap + Safe Zone */}
+        <div className="match-hud-area-top-right flex items-start gap-2">
+          {/* CODM Top-Right Compact Utility Icons (directly left of Minimap) */}
+          {hudLayout.actions.visible && (() => {
+            const mod = getGridModStyle('actions', 'top right', 72, 24);
+            return (
+              <div
+                className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} flex flex-col items-end gap-1.5 hud-contain`}
+                style={mod.style}
+              >
+                <div className="flex items-center gap-1">
+                  {/* Pause / Settings Gear */}
                   <button
+                    type="button"
                     data-hud-interactive="true"
                     onClick={onTogglePause}
-                    className="pointer-events-auto w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] text-white flex items-center justify-center transition-colors cursor-pointer"
-                    title="Pausar e Personalizar HUD (Esc)"
+                    className="pointer-events-auto codm-plate w-8 h-8 rounded-sm hover:border-amber-300/70 text-white flex items-center justify-center transition-colors cursor-pointer"
+                    title="Configurações / Pausar (Esc)"
                   >
                     <Pause className="w-3.5 h-3.5" />
                   </button>
+
+                  {/* Mic / Voice Toggle + Popover Trigger */}
+                  {hudLayout.voice.visible && (
+                    <div className="relative">
+                      <button
+                        type="button"
+                        data-hud-interactive="true"
+                        onClick={() => {
+                          onUiClick?.();
+                          setVoicePopoverOpen((prev) => !prev);
+                          setEmoteWheelOpen(false);
+                        }}
+                        className={`pointer-events-auto w-8 h-8 rounded-sm border flex items-center justify-center transition-colors cursor-pointer ${
+                          hud.voice.micEnabled
+                            ? hud.voice.speaking
+                              ? 'bg-emerald-500/30 border-emerald-400 text-emerald-200'
+                              : 'bg-amber-400/20 border-amber-300/70 text-amber-200'
+                            : 'codm-plate text-slate-300 hover:text-white'
+                        }`}
+                        title="Chat de Voz & Microfone"
+                      >
+                        {hud.voice.micEnabled ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+                      </button>
+
+                      {voicePopoverOpen && (
+                        <div
+                          data-hud-interactive="true"
+                          className="pointer-events-auto absolute top-9 right-0 z-50 w-[216px] rounded-sm codm-plate-active p-2.5 space-y-2 shadow-2xl"
+                        >
+                          <div className="flex items-center justify-between border-b border-white/10 pb-1">
+                            <span className="font-display text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                              Áudio Tático
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setVoicePopoverOpen(false)}
+                              className="text-slate-400 hover:text-white cursor-pointer"
+                              aria-label="Fechar voz"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1">
+                            <button
+                              type="button"
+                              onClick={onToggleMic}
+                              onPointerDown={() => {
+                                if (hud.voice.micMode === 'ptt') onPushToTalk(true);
+                              }}
+                              onPointerUp={() => {
+                                if (hud.voice.micMode === 'ptt') onPushToTalk(false);
+                              }}
+                              className={`h-7 px-1.5 rounded-xs border text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer ${
+                                hud.voice.micEnabled
+                                  ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+                                  : 'bg-slate-900 border-white/15 text-slate-300'
+                              }`}
+                            >
+                              {hud.voice.micEnabled ? <Mic className="w-3 h-3" /> : <MicOff className="w-3 h-3" />}
+                              <span>{hud.voice.micMode === 'off' ? 'Off' : hud.voice.micMode === 'ptt' ? 'PTT' : 'On'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={onCycleVoiceMode}
+                              className="h-7 px-1.5 rounded-xs bg-slate-900 border border-white/15 text-[10px] font-semibold text-slate-200 cursor-pointer"
+                            >
+                              Modo
+                            </button>
+                            <button
+                              type="button"
+                              onClick={onToggleVoiceChannel}
+                              className={`h-7 px-1.5 rounded-xs border text-[10px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
+                                hud.voice.voiceChannel === 'proximity'
+                                  ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                                  : 'bg-sky-500/20 border-sky-400/60 text-sky-200'
+                              }`}
+                            >
+                              <Radio className="w-3 h-3" />
+                              <span>{hud.voice.voiceChannel === 'proximity' ? 'Prox' : 'Squad'}</span>
+                            </button>
+                          </div>
+                          <div className="flex items-center gap-2 text-[9.5px] text-slate-300">
+                            <div className="flex-1 h-1.5 bg-black/70 overflow-hidden">
+                              <div
+                                className={`h-full transition-all duration-75 ${hud.voice.speaking ? 'bg-emerald-400' : 'bg-amber-300'}`}
+                                style={{ width: `${Math.round(hud.voice.micLevel * 100)}%` }}
+                              />
+                            </div>
+                            <span className="font-mono-num shrink-0">
+                              {hud.voice.micPermission === 'denied'
+                                ? 'Sem mic'
+                                : hud.voice.wsConnected
+                                  ? `${hud.voice.connectedPeersCount} online`
+                                  : 'Offline'}
+                            </span>
+                          </div>
+                          {hud.voice.nearbySpeakers.length > 0 && (
+                            <div className="pt-1 border-t border-white/10 space-y-1">
+                              {hud.voice.nearbySpeakers.map((sp) => (
+                                <div key={sp.peerId} className="flex items-center justify-between gap-2 text-[10px]">
+                                  <span className={`truncate font-semibold ${sp.muted ? 'text-slate-500 line-through' : sp.speaking ? 'text-emerald-300' : 'text-slate-200'}`}>
+                                    {sp.nick}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => onToggleMutePeer(sp.peerId)}
+                                    className="p-0.5 text-slate-300 hover:text-white cursor-pointer"
+                                  >
+                                    {sp.muted ? <VolumeX className="w-3 h-3 text-rose-400" /> : <Volume2 className="w-3 h-3" />}
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Quick Enemy Ping Marker */}
                   <button
-                    data-hud-interactive="true"
-                    onClick={onCycleCamera}
-                    className="pointer-events-auto w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] text-white flex items-center justify-center transition-colors cursor-pointer"
-                    title={`Trocar câmera (${formatKeyLabel(loadout.keybinds.camera)})`}
-                  >
-                    <Camera className="w-3.5 h-3.5" />
-                  </button>
-                  <button
+                    type="button"
                     data-hud-interactive="true"
                     onClick={onPingEnemy}
-                    className="pointer-events-auto h-7 sm:h-8 px-1.5 sm:px-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] flex items-center gap-1 transition-colors cursor-pointer text-[10px] font-bold"
-                    style={{ color: accent }}
-                    title={`Marcar inimigo / perigo (${formatKeyLabel(loadout.keybinds.ping)})`}
+                    className="pointer-events-auto codm-plate w-8 h-8 rounded-sm hover:border-amber-300/70 text-amber-300 flex items-center justify-center transition-colors cursor-pointer"
+                    title={`Marcar inimigo (${formatKeyLabel(loadout.keybinds.ping)})`}
                   >
                     <MapPin className="w-3.5 h-3.5" />
-                    <span className="font-mono-num hidden 2xl:inline">[{formatKeyLabel(loadout.keybinds.ping)}]</span>
                   </button>
+
+                  {/* Quick Emote Wheel */}
                   {!isSpectating && hud.airState === 0 && !hud.inVehicle && (
                     <div className="relative">
                       <button
+                        type="button"
                         data-hud-interactive="true"
                         onClick={() => {
                           onUiClick?.();
                           setEmoteWheelOpen((prev) => !prev);
+                          setVoicePopoverOpen(false);
                         }}
-                        className={`pointer-events-auto h-7 sm:h-8 px-1.5 sm:px-2 rounded border flex items-center gap-1 transition-colors cursor-pointer text-[10px] font-bold ${
+                        className={`pointer-events-auto w-8 h-8 rounded-sm border flex items-center justify-center transition-colors cursor-pointer ${
                           emoteWheelOpen || hud.activeEmoteId
-                            ? 'bg-amber-400 border-amber-200 text-slate-950'
-                            : 'bg-slate-900/92 border-fuchsia-400/50 text-fuchsia-200 hover:border-amber-400'
+                            ? 'bg-amber-400 border-white text-slate-950'
+                            : 'codm-plate text-slate-200 hover:text-amber-300'
                         }`}
-                        title="Emotes & Danças 3D [B]"
+                        title="Emotes"
                       >
                         <Smile className="w-3.5 h-3.5" />
-                        <span className="font-mono-num hidden sm:inline">[B]</span>
                       </button>
 
                       {emoteWheelOpen && (
                         <div
                           data-hud-interactive="true"
-                          className="absolute top-10 left-0 z-50 w-[260px] sm:w-[290px] rounded-xl bg-[#090f1d]/96 border border-fuchsia-400/55 p-2 shadow-2xl pointer-events-auto"
+                          className="absolute top-9 right-0 z-50 w-[250px] sm:w-[280px] rounded-sm codm-plate-active p-2 shadow-2xl pointer-events-auto"
                         >
                           <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-white/10">
-                            <span className="font-display text-[11px] font-extrabold uppercase tracking-wider text-fuchsia-200">
-                              Emotes 3D · Teclas 1-{ownedEmotes.length}
+                            <span className="font-display text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
+                              Emotes Táticos
                             </span>
                             <button
                               type="button"
@@ -1668,7 +2091,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                                   onPlayEmote?.(em.id);
                                   setEmoteWheelOpen(false);
                                 }}
-                                className={`relative rounded-lg overflow-hidden border text-left transition-all cursor-pointer group ${
+                                className={`relative rounded-xs overflow-hidden border text-left transition-all cursor-pointer group ${
                                   hud.activeEmoteId === em.id
                                     ? 'border-amber-400 bg-amber-500/20'
                                     : 'border-white/15 hover:border-amber-400 bg-slate-900'
@@ -1690,12 +2113,12 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                                       <Smile className="w-4 h-4 text-amber-300" />
                                     </div>
                                   )}
-                                  <span className="absolute top-1 left-1 px-1 rounded bg-black/75 text-[9px] font-mono-num font-bold text-amber-300">
+                                  <span className="absolute top-0.5 left-0.5 px-1 bg-black/75 text-[8.5px] font-mono-num font-bold text-amber-300">
                                     {idx + 1}
                                   </span>
                                 </div>
-                                <div className="px-1 py-0.5 bg-[#0b1220]">
-                                  <div className="text-[9px] font-extrabold text-white truncate">
+                                <div className="px-1 py-0.5 bg-[#0a0f18]">
+                                  <div className="text-[9px] font-bold text-white truncate">
                                     {em.shortName}
                                   </div>
                                 </div>
@@ -1706,426 +2129,16 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                       )}
                     </div>
                   )}
-                  {(() => {
-                    const targetGoal = hud.fpsTarget ?? loadout.targetFps ?? 120;
-                    const gfxTag = hud.graphicsTierLabel ?? (['BAIXO', 'MÉDIO', 'ALTO', 'ULTRA'][loadout.q] ?? 'ALTO');
-                    const hasPing = typeof hud.pingMs === 'number';
-                    const isConnectedNet = Boolean(hud.netConnected || hasPing);
-                    const jitterVal = hud.pingJitterMs ?? 0;
-                    const netStab = hud.netStabilityPct ?? 100;
-                    const fpsStab = hud.fpsStabilityPct ?? 98;
-                    const frameMsVal =
-                      typeof hud.frameTimeMs === 'number' && Number.isFinite(hud.frameTimeMs)
-                        ? hud.frameTimeMs.toFixed(1)
-                        : (1000 / Math.max(1, hud.fps)).toFixed(1);
-                    const fpsTone =
-                      hud.fps >= (targetGoal >= 120 ? 85 : 55)
-                        ? 'text-emerald-300'
-                        : hud.fps >= (targetGoal >= 120 ? 55 : 44)
-                          ? 'text-sky-300'
-                          : hud.fps >= 34
-                            ? 'text-amber-300'
-                            : 'text-rose-300';
-                    const pingTone = !isConnectedNet
-                      ? 'text-amber-300'
-                      : hasPing
-                        ? hud.pingMs! <= 55
-                          ? 'text-emerald-300'
-                          : hud.pingMs! <= 110
-                            ? 'text-sky-300'
-                            : hud.pingMs! <= 175
-                              ? 'text-amber-300'
-                              : 'text-rose-300'
-                        : 'text-emerald-300';
-                    const pingTierTag = !isConnectedNet
-                      ? 'RECON'
-                      : hasPing
-                        ? hud.pingMs! <= 55
-                          ? 'ULTRA'
-                          : hud.pingMs! <= 110
-                            ? 'PRO'
-                            : hud.pingMs! <= 175
-                              ? 'BOM'
-                              : 'ALTO'
-                        : 'PRO';
-
-                    return (
-                      <div
-                        title={`UE5 Stat Unit · ${hud.fps} FPS (${frameMsVal}ms · Média ${hud.fpsAvg ?? hud.fps} · ${fpsStab}% estável · ${gfxTag} · ${hud.renderResLabel})${
-                          hasPing
-                            ? ` · Ping ${hud.pingMs}ms (±${jitterVal}ms · ${netStab}% · ${pingTierTag})`
-                            : ' · Sincronizando rede...'
-                        }`}
-                        className="px-2 py-0.5 rounded bg-[#080e1a]/95 border border-white/15 text-[10px] font-mono-num font-bold whitespace-nowrap flex items-center gap-1.5 shadow-sm"
-                      >
-                        <span className={`inline-flex items-center gap-1 ${fpsTone}`}>
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                              hud.fpsQuality === 'ultra'
-                                ? 'bg-emerald-400'
-                                : hud.fpsQuality === 'pro'
-                                  ? 'bg-sky-400'
-                                  : hud.fpsQuality === 'boost'
-                                    ? 'bg-amber-400 animate-pulse'
-                                    : 'bg-amber-300'
-                            }`}
-                          />
-                          <span>{hud.fps}</span>
-                          <span className="text-[8.5px] opacity-80">FPS</span>
-                          <span className="hidden sm:inline text-[8.5px] text-slate-300/80">{frameMsVal}ms</span>
-                          <span className="hidden md:inline text-[8px] px-1 rounded bg-white/8 text-slate-200/90 tracking-wider">
-                            {gfxTag}
-                          </span>
-                        </span>
-                        <span className={`border-l border-white/15 pl-1.5 inline-flex items-center gap-1 ${pingTone}`}>
-                          <NetworkSignalBarsSvg
-                            pingMs={hasPing ? hud.pingMs! : null}
-                            connected={isConnectedNet}
-                            className="w-3.5 h-3 shrink-0"
-                          />
-                          <span>{hasPing ? `${hud.pingMs}ms` : 'RECON'}</span>
-                          {hasPing && (
-                            <span className="hidden xl:inline text-[8.5px] opacity-75">±{jitterVal}</span>
-                          )}
-                          {hasPing && (
-                            <span className="hidden lg:inline text-[8.5px] uppercase tracking-wider opacity-85">
-                              {pingTierTag}
-                            </span>
-                          )}
-                        </span>
-                      </div>
-                    );
-                  })()}
                 </div>
               </div>
             );
           })()}
-        </div>
 
-        {/* GRID AREA: TOP-CENTER — Pre-Match EDON Countdown Banner OR Tactical Combat Plate */}
-        <div className="match-hud-area-top-center">
-          {isPrematch && prematchData && !prematchData.boarding && (
-            <div
-              data-hud-interactive="true"
-              className="pointer-events-auto flex flex-col items-center gap-1"
-            >
-              <div
-                className={`flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-1.5 border border-amber-400/55 bg-[#070d1a]/92 shadow-[0_10px_28px_rgba(0,0,0,0.62)] ${panelShapeClass}`}
-              >
-                <div className="flex flex-col leading-tight">
-                  <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-[0.14em] text-amber-300">
-                    MINI HERO PRO · EM DESENVOLVIMENTO POR EDON
-                  </span>
-                  <div className="flex items-center gap-2 text-[10px] sm:text-[11px] text-slate-200 font-semibold">
-                    <span className="inline-flex items-center gap-1 text-sky-300 font-mono-num">
-                      <Users className="w-3 h-3" />
-                      {prematchData.playersReady}/{prematchData.totalPlayers}
-                    </span>
-                    <span className="text-white/30" aria-hidden="true">·</span>
-                    <span className="truncate max-w-[140px] sm:max-w-[200px]">
-                      {prematchData.mapName} ({prematchData.modeLabel})
-                    </span>
-                  </div>
-                </div>
-
-                <div
-                  className={`px-2.5 py-1 rounded-md border font-mono-num font-bold text-sm sm:text-base tabular-nums tracking-wider ${
-                    prematchData.secondsLeft <= 5
-                      ? 'bg-red-500/25 border-red-400 text-red-200'
-                      : 'bg-amber-400/15 border-amber-400/60 text-amber-300'
-                  }`}
-                >
-                  {`${String(Math.floor(Math.max(0, prematchData.secondsLeft) / 60)).padStart(2, '0')}:${String(Math.max(0, prematchData.secondsLeft) % 60).padStart(2, '0')}`}
-                </div>
-
-                {onSkipPrematchWait && (
-                  <button
-                    type="button"
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      onUiClick?.();
-                      onSkipPrematchWait();
-                    }}
-                    className="h-7 sm:h-8 px-2.5 sm:px-3 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-bold text-[10px] sm:text-[11px] uppercase tracking-wide flex items-center gap-1 whitespace-nowrap cursor-pointer shadow-[0_0_14px_rgba(251,191,36,0.3)]"
-                  >
-                    <span>Embarcar</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {!isPrematch && hudLayout.topBar.visible && (() => {
-            const mod = getGridModStyle('topBar', 'top center', 162, 32);
-            return (
-              <div
-                className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} grid grid-flow-row auto-rows-max justify-items-start sm:justify-items-center gap-1 hud-contain`}
-                style={mod.style}
-              >
-                <div
-                  className={`aaa-glass-hud relative overflow-hidden grid grid-flow-col auto-cols-max items-center gap-1.5 sm:gap-2.5 px-2.5 sm:px-3 py-1 sm:py-1.5 max-w-full ${panelShapeClass}`}
-                  style={plateStyle(true)}
-                >
-                  {!bannerBroken && (
-                    <img
-                      src={HUD_BANNER_PLATE_URL}
-                      alt="Painel Tático"
-                      referrerPolicy="no-referrer"
-                      onError={() => setBannerBroken(true)}
-                      className="absolute inset-0 w-full h-full object-cover opacity-20 pointer-events-none"
-                    />
-                  )}
-                  <div
-                    className="absolute inset-0 pointer-events-none"
-                    style={{
-                      background: 'linear-gradient(90deg, rgba(6,10,18,0.42), rgba(6,10,18,0.18), rgba(6,10,18,0.42))',
-                    }}
-                  />
-
-                  <div className="relative z-10 flex items-center gap-1.5 pr-1.5 sm:pr-2 border-r border-white/15">
-                    {!modeEmblemBroken ? (
-                      <img
-                        src={modeEmblemUrl}
-                        alt={isRanked ? rankInfo.fullLabel : 'Modo Clássico'}
-                        referrerPolicy="no-referrer"
-                        onError={() => setModeEmblemBroken(true)}
-                        className="w-6 h-6 sm:w-7 sm:h-7 rounded-sm object-cover border shrink-0"
-                        style={{ borderColor: accent }}
-                      />
-                    ) : (
-                      <Shield className="w-5 h-5 text-amber-400 shrink-0" />
-                    )}
-                    <div className="leading-tight hidden md:block">
-                      <div className="text-[9px] font-bold uppercase tracking-wider" style={{ color: accent }}>
-                        {isRanked ? 'Rankeada' : 'Clássica'}
-                      </div>
-                      <div className="text-[11px] font-display font-bold uppercase" style={{ color: isRanked ? rankInfo.color : '#38bdf8' }}>
-                        {isRanked ? rankInfo.fullLabel : 'TÁTICA'}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="relative z-10 flex flex-col gap-0.5 w-20 sm:w-32">
-                    <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-mono-num font-bold text-white">
-                      <span className="truncate">
-                        {hud.clash?.active
-                          ? `${(hud.clash.modeLabel || '4v4').toUpperCase()} ${hud.clash.aliveA}x${hud.clash.aliveB}`
-                          : `VIVOS ${hud.alive}/${hud.total}`}
-                      </span>
-                      <span className="text-slate-300 hidden sm:inline">{alivePct}%</span>
-                    </div>
-                    <div className="h-1.5 rounded-sm bg-slate-950/90 overflow-hidden border border-white/15">
-                      <div
-                        className="h-full transition-all duration-300"
-                        style={{
-                          width: `${alivePct}%`,
-                          background: `linear-gradient(90deg, ${accent}, ${themeCfg.secondary})`,
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="relative z-10 h-4 w-px bg-white/15" />
-
-                  <div className="relative z-10 flex items-center gap-1 font-mono-num text-xs sm:text-sm font-bold text-amber-300" title="Abates">
-                    <div className="w-4 h-4 sm:w-5 sm:h-5 rounded-sm overflow-hidden border border-amber-400/40 shrink-0">
-                      {!killBadgeBroken ? (
-                        <img
-                          src={HUD_KILL_BADGE_URL}
-                          alt="Abates"
-                          referrerPolicy="no-referrer"
-                          onError={() => setKillBadgeBroken(true)}
-                          className="w-full h-full object-cover scale-[1.18]"
-                        />
-                      ) : (
-                        <Skull className="w-3.5 h-3.5 text-amber-400" />
-                      )}
-                    </div>
-                    <span>{hud.kills}</span>
-                  </div>
-
-                  <div className="relative z-10 h-4 w-px bg-white/15 hidden sm:block" />
-
-                  <div className="relative z-10 hidden sm:flex items-center gap-1 font-mono-num text-xs font-bold text-sky-300" title="Espectadores">
-                    <Eye className="w-3.5 h-3.5 text-sky-400" />
-                    <span>{hud.spectatorsCount}</span>
-                  </div>
-
-                  <div className="relative z-10 hidden sm:flex items-center gap-1 font-mono-num text-xs font-bold text-rose-300" title="Likes na partida">
-                    <ThumbsUp className="w-3.5 h-3.5 text-rose-400" />
-                    <span>{hud.matchLikes}</span>
-                  </div>
-                </div>
-
-                <div
-                  className={`flex flex-wrap items-center justify-start sm:justify-center gap-x-1.5 gap-y-0.5 text-[10px] sm:text-[11px] font-mono-num font-semibold px-2 sm:px-3 py-0.5 text-slate-200 max-w-full ${panelShapeClass}`}
-                  style={plateStyle(false)}
-                >
-                  <span className="text-emerald-300 font-bold flex items-center gap-1 truncate max-w-[110px] sm:max-w-none">
-                    <MapPin className="w-3 h-3 shrink-0" />
-                    <span className="truncate">{hud.currentLocationName}</span>
-                  </span>
-                  <span className="text-white/20">|</span>
-                  <span className="font-bold whitespace-nowrap" style={{ color: themeCfg.secondary }}>
-                    {hud.compassDir} {hud.bearingDeg}°
-                  </span>
-                  <span className="text-white/20 hidden md:inline">|</span>
-                  <span className="hidden md:inline">{hud.hourText}</span>
-                  <span className="text-white/20 hidden sm:inline">|</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onUiClick?.();
-                      const nextWx = ((loadout.wx ?? 0) + 1) % WEATHER_PRESETS.length;
-                      onUpdateLoadout({ ...loadout, wx: nextWx });
-                    }}
-                    className="hidden sm:inline-flex items-center gap-1 text-sky-200 hover:text-amber-300 transition-colors cursor-pointer whitespace-nowrap"
-                    title="Toque para trocar o clima ao vivo na partida"
-                  >
-                    <span>
-                      {loadout.wx === 1 ? '🌅' : loadout.wx === 2 ? '⛈' : loadout.wx === 3 ? '🌫' : loadout.wx === 4 ? '❄' : '☀'}
-                    </span>
-                    <span>
-                      {hud.weatherLabel}
-                      {hud.visibilityPct < 95 ? ` · ${hud.visibilityPct}%` : ''}
-                    </span>
-                  </button>
-                  {!hud.clash?.active && typeof hud.matchTokens === 'number' && (
-                    <>
-                      <span className="text-white/20">|</span>
-                      <span className="inline-flex items-center gap-1 text-amber-300 font-bold whitespace-nowrap" title="Moedas FF para Máquina de Venda">
-                        <Coins className="w-3 h-3 shrink-0" />
-                        {hud.matchTokens}
-                      </span>
-                    </>
-                  )}
-                  <span className="text-white/20">|</span>
-                  <span className={`whitespace-nowrap ${hud.outsideZone ? 'text-red-400 font-bold' : 'text-emerald-300'}`}>
-                    {hud.outsideZone
-                      ? 'FORA DA ZONA!'
-                      : `Zona ${String(Math.floor(hud.zoneSecondsLeft / 60)).padStart(2, '0')}:${String(hud.zoneSecondsLeft % 60).padStart(2, '0')} · ${hud.zoneDistance}m`}
-                  </span>
-                  {hud.dangerZone?.enabled && (
-                    <>
-                      <span className="text-white/20">|</span>
-                      <span
-                        className={`whitespace-nowrap ${
-                          hud.dangerZone.active || hud.dangerZone.warning
-                            ? 'text-red-400 font-bold'
-                            : 'text-amber-300 font-semibold'
-                        }`}
-                      >
-                        {hud.dangerZone.active || hud.dangerZone.warning
-                          ? `DANGER ${hud.dangerZone.secondsLeft}s`
-                          : `Danger ${String(Math.floor(hud.dangerZone.secondsToNext / 60)).padStart(2, '0')}:${String(hud.dangerZone.secondsToNext % 60).padStart(2, '0')}`}
-                      </span>
-                    </>
-                  )}
-                  {hud.roomId && (
-                    <>
-                      <span className="text-white/20 hidden lg:inline">|</span>
-                      <span className="text-sky-300 font-bold whitespace-nowrap hidden lg:inline">
-                        {hud.roomId} · {hud.realPlayersCount ?? 1} real
-                      </span>
-                    </>
-                  )}
-                </div>
-
-                {!isSpectating && hud.airState === 0 && hud.nearestThreatDistM !== null && hud.nearestThreatDistM <= 48 && (
-                  <div
-                    className={`px-2.5 py-0.5 rounded border text-[10px] sm:text-[11px] font-mono-num font-bold tracking-wide uppercase ${
-                      hud.nearestThreatDistM <= 18
-                        ? 'bg-red-950/90 border-red-400 text-red-200'
-                        : 'bg-amber-950/85 border-amber-400/80 text-amber-200'
-                    }`}
-                  >
-                    ⚠ Inimigo por perto · {hud.nearestThreatDistM}m
-                  </div>
-                )}
-
-                {hud.clash?.active && (
-                  <div
-                    data-hud-interactive="true"
-                    className={`pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 px-2.5 py-1 border ${panelShapeClass}`}
-                    style={plateStyle(true)}
-                  >
-                    <div className="flex items-center gap-1 font-display text-xs sm:text-sm font-black">
-                      <span className="text-cyan-300">AZUL</span>
-                      <span className="px-1.5 py-0.5 rounded bg-cyan-500/25 border border-cyan-400/60 text-white font-mono-num">
-                        {hud.clash.winsA}
-                      </span>
-                    </div>
-                    <span className="text-[10px] sm:text-[11px] font-mono-num font-bold text-amber-300 px-0.5">
-                      R{hud.clash.round}/{hud.clash.maxRounds} ·{' '}
-                      {hud.clash.phase === 'buy'
-                        ? `COMPRA ${hud.clash.phaseSecondsLeft}s`
-                        : hud.clash.phase === 'round_end'
-                          ? `FIM ${hud.clash.phaseSecondsLeft}s`
-                          : `COMBATE ${hud.clash.phaseSecondsLeft}s`}
-                    </span>
-                    <div className="flex items-center gap-1 font-display text-xs sm:text-sm font-black">
-                      <span className="px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/60 text-white font-mono-num">
-                        {hud.clash.winsB}
-                      </span>
-                      <span className="text-rose-300">RIVAL</span>
-                    </div>
-                    <div className="h-4 w-px bg-white/15 hidden sm:block" />
-                    <div className="flex items-center gap-1 text-xs font-mono-num font-bold text-amber-300">
-                      <Coins className="w-3.5 h-3.5" />
-                      <span>${hud.clash.cash}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={onToggleClashShop}
-                      className="min-h-[34px] sm:min-h-[40px] px-2.5 py-1 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] sm:text-xs font-display font-bold uppercase tracking-wide flex items-center gap-1 cursor-pointer"
-                    >
-                      <ShoppingBag className="w-3.5 h-3.5" />
-                      <span>Loja [B]</span>
-                    </button>
-                    {hud.clash.phase === 'buy' && (
-                      <button
-                        type="button"
-                        onClick={onSkipClashBuy}
-                        className="min-h-[34px] sm:min-h-[40px] px-2 py-1 rounded bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-400/60 text-emerald-200 text-[10px] sm:text-[11px] font-bold uppercase cursor-pointer"
-                      >
-                        Iniciar Já
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {hud.dangerZone?.enabled && (hud.dangerZone.warning || hud.dangerZone.active) && (
-                  <div
-                    className={`flex items-center gap-1.5 px-2.5 py-1 text-[10px] sm:text-[11px] font-display font-bold uppercase tracking-wide border ${panelShapeClass} ${
-                      hud.dangerZone.insidePlayer && !hud.dangerZone.sheltered
-                        ? 'bg-red-950/92 border-red-400 text-red-200'
-                        : hud.dangerZone.insidePlayer && hud.dangerZone.sheltered
-                          ? 'bg-emerald-950/90 border-emerald-400 text-emerald-200'
-                          : 'bg-amber-950/90 border-amber-400 text-amber-200'
-                    }`}
-                  >
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                    <span>
-                      {hud.dangerZone.warning
-                        ? `ALERTA DANGER · Bombardeio em ${hud.dangerZone.secondsLeft}s`
-                        : hud.dangerZone.insidePlayer
-                          ? hud.dangerZone.sheltered
-                            ? `ABRIGADO SOB LAJE/CASA · Danger ${hud.dangerZone.secondsLeft}s`
-                            : `PERIGO NA ZONA DANGER · Entre numa casa! (${hud.dangerZone.secondsLeft}s)`
-                          : `DANGER BERMUDA ATIVA · ${hud.dangerZone.secondsLeft}s`}
-                    </span>
-                  </div>
-                )}
-              </div>
-            );
-          })()}
-        </div>
-
-        {/* GRID AREA: TOP-RIGHT — Tactical Minimap (Expands to Centered Overlay on Tap/M; hidden in Pre-Match Lobby) */}
-        <div className="match-hud-area-top-right">
+          {/* CODM Crisp Square Tactical Minimap + Safe Zone Timer Directly Below */}
           {!isPrematch && (hudLayout.minimap.visible || mapExpanded) && (() => {
-            const mod = getGridModStyle('minimap', 'top right', 66, 66);
+            const mod = getGridModStyle('minimap', 'top right', 62, 62);
+            const zoneMin = String(Math.floor(hud.zoneSecondsLeft / 60)).padStart(2, '0');
+            const zoneSec = String(hud.zoneSecondsLeft % 60).padStart(2, '0');
             return (
               <div
                 className={
@@ -2135,451 +2148,195 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                 }
                 style={mapExpanded ? undefined : mod.style}
               >
-                <canvas
-                  ref={bindMinimapCanvas}
-                  width={480}
-                  height={480}
-                  data-hud-interactive="true"
-                  onClick={(e) => {
-                    if (!mapExpanded) {
-                      setMapExpanded(true);
-                      return;
+                <div className="relative">
+                  <canvas
+                    ref={bindMinimapCanvas}
+                    width={480}
+                    height={480}
+                    data-hud-interactive="true"
+                    onClick={(e) => {
+                      if (!mapExpanded) {
+                        setMapExpanded(true);
+                        return;
+                      }
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const { nx, ny: nz } = clientToElementNormalized(e.clientX, e.clientY, rect);
+                      const half = hud.mapHalfSize || 700;
+                      const pad = isClashMapId(hud.mapId) ? 10 : 20;
+                      const span = 2 * half + pad * 2;
+                      const worldX = nx * span - (half + pad);
+                      const worldZ = nz * span - (half + pad);
+                      onPingMapPoint(worldX, worldZ);
+                    }}
+                    title={
+                      mapExpanded
+                        ? 'Toque no mapa para marcar posição'
+                        : 'Toque para expandir o mapa tático'
                     }
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    const { nx, ny: nz } = clientToElementNormalized(e.clientX, e.clientY, rect);
-                    const half = hud.mapHalfSize || 700;
-                    const pad = isClashMapId(hud.mapId) ? 10 : 20;
-                    const span = 2 * half + pad * 2;
-                    const worldX = nx * span - (half + pad);
-                    const worldZ = nz * span - (half + pad);
-                    onPingMapPoint(worldX, worldZ);
-                  }}
-                  title={
-                    mapExpanded
-                      ? 'Clique no mapa para marcar inimigo com ping sonoro'
-                      : `Clique ou pressione ${formatKeyLabel(loadout.keybinds.map)} para expandir`
-                  }
-                  style={{ borderColor: accent }}
-                  className={`pointer-events-auto cursor-pointer border-2 shadow-2xl transition-all bg-[#0b325c] ${
-                    mapExpanded
-                      ? 'w-[min(78dvh,420px)] h-[min(78dvh,420px)] rounded-xl'
-                      : hudCustom.minimapShape === 'circle'
-                        ? 'w-20 h-20 sm:w-28 sm:h-28 lg:w-32 lg:h-32 rounded-full'
-                        : 'w-20 h-20 sm:w-28 sm:h-28 lg:w-32 lg:h-32 rounded-xl'
-                  }`}
-                />
-                <div className="flex flex-wrap items-center justify-end sm:justify-center gap-1">
-                  {mapExpanded && (
-                    <button
-                      data-hud-interactive="true"
-                      onClick={() => setMapExpanded(false)}
-                      className="pointer-events-auto text-[10px] font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 px-2.5 py-0.5 rounded cursor-pointer"
-                    >
-                      Reduzir
-                    </button>
+                    className={`pointer-events-auto cursor-pointer border shadow-2xl transition-all bg-[#0b2a4a] ${
+                      mapExpanded
+                        ? 'w-[min(78dvh,420px)] h-[min(78dvh,420px)] rounded-sm border-amber-300/80'
+                        : hudCustom.minimapShape === 'circle'
+                          ? 'w-[86px] h-[86px] sm:w-[112px] sm:h-[112px] lg:w-[126px] lg:h-[126px] rounded-full border-white/35'
+                          : 'w-[86px] h-[86px] sm:w-[112px] sm:h-[112px] lg:w-[126px] lg:h-[126px] rounded-xs border-white/35'
+                    }`}
+                  />
+                  {!mapExpanded && (
+                    <span className="pointer-events-none absolute top-1 left-1 px-1 bg-black/65 font-mono-num text-[8px] font-bold uppercase text-amber-300 leading-tight">
+                      N
+                    </span>
                   )}
-                  <span className="text-[9px] sm:text-[10px] font-mono-num text-slate-200 bg-[#090e16]/90 border border-white/15 px-1.5 py-0.5 rounded max-w-[118px] sm:max-w-none truncate">
-                    {mapExpanded
-                      ? `${getMapMeta(hud.mapId).name} · Clique para marcar`
-                      : `[${formatKeyLabel(loadout.keybinds.map)}] ${getMapMeta(hud.mapId).name}`}
-                  </span>
                 </div>
-                {mapExpanded && (
-                  <div className="flex flex-wrap items-center justify-center gap-2.5 px-2.5 py-1 rounded bg-[#090e16]/90 border border-white/15 text-[9px] font-semibold text-slate-300">
-                    <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-white inline-block" /> Zona Segura</span>
-                    <span className="flex items-center gap-1"><span className="w-2 h-2 bg-amber-400 inline-block" /> Drop Tático</span>
-                    <span className="flex items-center gap-1"><span className="w-2 h-2 bg-yellow-300 inline-block" /> Veículo</span>
-                    <span className="flex items-center gap-1"><span className="w-3 h-0.5 bg-sky-400 inline-block" /> Tirolesa</span>
+
+                {/* Safe Zone Timer Bar directly beneath Minimap (exact CODM placement) */}
+                {!mapExpanded ? (
+                  <div
+                    className={`w-[86px] sm:w-[112px] lg:w-[126px] px-1.5 py-0.5 rounded-xs flex items-center justify-between gap-1 font-mono-num text-[9px] font-bold leading-none ${
+                      hud.outsideZone
+                        ? 'bg-rose-950/90 border border-rose-400/80 text-rose-200'
+                        : 'codm-plate text-slate-100'
+                    }`}
+                  >
+                    <span className="truncate">{hud.outsideZone ? 'ZONA!' : `${zoneMin}:${zoneSec}`}</span>
+                    <span className={hud.outsideZone ? 'text-rose-200 shrink-0' : 'text-amber-300 shrink-0'}>
+                      {hud.zoneDistance}m
+                    </span>
                   </div>
+                ) : (
+                  <>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        data-hud-interactive="true"
+                        onClick={() => setMapExpanded(false)}
+                        className="pointer-events-auto text-[10px] font-display font-extrabold uppercase tracking-wider text-slate-950 bg-amber-400 hover:bg-amber-300 px-3 py-1 rounded-xs cursor-pointer"
+                      >
+                        Fechar Mapa
+                      </button>
+                      <span className="text-[10px] font-mono-num text-slate-200 codm-plate px-2 py-1 rounded-xs">
+                        {getMapMeta(hud.mapId).name} · Toque para marcar
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-3 px-3 py-1 rounded-xs codm-plate text-[9.5px] font-semibold text-slate-200">
+                      <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-white inline-block" /> Zona Segura</span>
+                      <span className="flex items-center gap-1"><span className="w-2 h-2 bg-amber-400 inline-block" /> Drop Aéreo</span>
+                      <span className="flex items-center gap-1"><span className="w-2 h-2 bg-yellow-300 inline-block" /> Veículo</span>
+                      <span className="flex items-center gap-1"><span className="w-3 h-0.5 bg-sky-400 inline-block" /> Tirolesa</span>
+                    </div>
+                  </>
                 )}
               </div>
             );
           })()}
         </div>
 
-        {/* GRID AREA: MID-LEFT — Voice Chat, Kill Feed & Squad Roster (Stacked via CSS Grid, Never Collides) */}
-        <div className="match-hud-area-mid-left grid grid-flow-row auto-rows-max gap-1.5 max-w-[215px] sm:max-w-[270px]">
-          {/* MODULE 2: Proximity Voice Chat Controls */}
-          {hudLayout.voice.visible && (() => {
-            const mod = getGridModStyle('voice', 'top left', 120, 38);
-            return (
-              <div
-                className={`${mod.isFreeform ? 'fixed z-20 w-[232px]' : 'relative w-full max-w-[232px] match-hud-hide-short'} pointer-events-auto flex flex-col gap-1.5 p-2 hud-contain ${panelShapeClass}`}
-                style={{ ...mod.style, ...plateStyle(false) }}
-              >
-                <div className="flex items-center gap-1">
-                  <button
-                    data-hud-interactive="true"
-                    onClick={onToggleMic}
-                    onPointerDown={() => {
-                      if (hud.voice.micMode === 'ptt') onPushToTalk(true);
-                    }}
-                    onPointerUp={() => {
-                      if (hud.voice.micMode === 'ptt') onPushToTalk(false);
-                    }}
-                    className={`h-7 px-2 rounded border text-[10px] sm:text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
-                      hud.voice.micEnabled
-                        ? hud.voice.speaking
-                          ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
-                          : 'bg-sky-500/20 border-sky-400 text-sky-200'
-                        : 'bg-slate-900 border-white/10 text-slate-400 hover:text-white'
-                    }`}
-                    title={`Microfone (${formatKeyLabel(loadout.keybinds.voicePtt)} no modo PTT)`}
-                  >
-                    {hud.voice.micEnabled ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
-                    <span className="truncate">
-                      {hud.voice.micMode === 'off'
-                        ? 'Mic Off'
-                        : hud.voice.micMode === 'ptt'
-                          ? `PTT [${formatKeyLabel(loadout.keybinds.voicePtt)}]`
-                          : 'Aberto'}
-                    </span>
-                  </button>
-
-                  <button
-                    data-hud-interactive="true"
-                    onClick={onCycleVoiceMode}
-                    className="h-7 px-1.5 sm:px-2 rounded bg-slate-900 border border-white/10 hover:border-white/25 text-[10px] font-semibold text-slate-300 cursor-pointer"
-                    title="Alternar modo: PTT / Aberto / Desligado"
-                  >
-                    Modo
-                  </button>
-
-                  <button
-                    data-hud-interactive="true"
-                    onClick={onToggleVoiceChannel}
-                    className={`h-7 px-1.5 sm:px-2 rounded border text-[10px] font-semibold flex items-center gap-1 cursor-pointer ${
-                      hud.voice.voiceChannel === 'proximity'
-                        ? 'bg-amber-500/15 border-amber-400/50 text-amber-200'
-                        : 'bg-sky-500/15 border-sky-400/50 text-sky-200'
-                    }`}
-                    title="Alternar canal: Proximidade (48m) ou Esquadrão"
-                  >
-                    <Radio className="w-3 h-3" />
-                    <span>{hud.voice.voiceChannel === 'proximity' ? 'Prox' : 'Squad'}</span>
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-2 text-[10px] text-slate-400">
-                  <div className="flex-1 h-1.5 rounded-sm bg-slate-950 overflow-hidden">
-                    <div
-                      className={`h-full transition-all duration-75 ${
-                        hud.voice.speaking ? 'bg-emerald-400' : 'bg-sky-400'
-                      }`}
-                      style={{ width: `${Math.round(hud.voice.micLevel * 100)}%` }}
-                    />
-                  </div>
-                  <span className="font-mono-num shrink-0">
-                    {hud.voice.micPermission === 'denied'
-                      ? 'Sem mic'
-                      : hud.voice.wsConnected
-                        ? `${hud.voice.connectedPeersCount} online`
-                        : 'Reconectando'}
-                  </span>
-                </div>
-
-                {hud.voice.nearbySpeakers.length > 0 && (
-                  <div className="pt-1 border-t border-white/10 space-y-1">
-                    {hud.voice.nearbySpeakers.map((sp) => (
-                      <div key={sp.peerId} className="flex items-center justify-between gap-2 text-[11px]">
-                        <span
-                          className={`truncate font-semibold ${
-                            sp.muted
-                              ? 'text-slate-500 line-through'
-                              : sp.speaking
-                                ? 'text-emerald-300'
-                                : sp.isSquad
-                                  ? 'text-sky-200'
-                                  : 'text-slate-200'
-                          }`}
-                        >
-                          {sp.nick}
-                        </span>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <span className="font-mono-num text-[10px] text-slate-400">{sp.distanceM}m</span>
-                          <button
-                            data-hud-interactive="true"
-                            onClick={() => onToggleMutePeer(sp.peerId)}
-                            className={`p-1 rounded border cursor-pointer ${
-                              sp.muted
-                                ? 'bg-rose-500/20 border-rose-400/50 text-rose-300'
-                                : 'bg-slate-900 border-white/10 text-slate-300 hover:text-white'
-                            }`}
-                            title={sp.muted ? `Reativar voz de ${sp.nick}` : `Silenciar ${sp.nick}`}
-                          >
-                            {sp.muted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })()}
-
-          {/* MODULE 3: Kill Feed with Verified Badge & Elite Pass Emblem */}
+        {/* GRID AREA: MID-LEFT — Slim CODM Kill Feed (Zero Bulky Boxes) */}
+        <div className="match-hud-area-mid-left flex flex-col items-start gap-1 max-w-[205px] sm:max-w-[250px]">
           {hudLayout.killFeed.visible && killFeed.length > 0 && (() => {
-            const mod = getGridModStyle('killFeed', 'top left', 148, 28);
+            const mod = getGridModStyle('killFeed', 'top left', 132, 28);
             return (
               <div
-                className={`${mod.isFreeform ? 'fixed z-20 w-[296px]' : 'relative w-full'} flex flex-col gap-1 hud-contain`}
+                className={`${mod.isFreeform ? 'fixed z-20 w-[260px]' : 'relative w-full'} flex flex-col gap-0.5 hud-contain`}
                 style={mod.style}
               >
-                {killFeed.map((item) => (
+                {killFeed.slice(-4).map((item) => (
                   <div
                     key={item.id}
-                    className={`flex items-center gap-1 sm:gap-1.5 px-2 py-0.5 sm:py-1 text-[10px] sm:text-xs font-semibold ${panelShapeClass} ${
+                    className={`flex items-center gap-1 px-2 py-0.5 rounded-xs text-[9.5px] sm:text-[10.5px] font-semibold leading-tight ${
                       item.killerGoldenSkull
-                        ? 'text-amber-100 ring-1 ring-amber-400/75 shadow-[0_0_16px_rgba(245,158,11,0.45)]'
+                        ? 'bg-amber-950/85 border border-amber-400/75 text-amber-100'
                         : item.isMe
-                          ? 'text-white'
-                          : 'text-slate-200'
+                          ? 'bg-black/70 border border-amber-400/55 text-white'
+                          : 'bg-black/50 border border-white/10 text-slate-200'
                     }`}
-                    style={
-                      item.killerGoldenSkull
-                        ? {
-                            background:
-                              'linear-gradient(90deg, rgba(69,26,3,0.94) 0%, rgba(120,53,15,0.88) 42%, rgba(15,23,42,0.92) 100%)',
-                            border: '1px solid rgba(251, 191, 36, 0.72)',
-                          }
-                        : plateStyle(item.isMe)
-                    }
                   >
-                    {item.killerGoldenSkull ? (
-                      <GoldenSkullBadgeSvg className="w-4 h-4 sm:w-5 sm:h-5 shrink-0 golden-skull-glow" />
-                    ) : (
-                      <div className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-sm overflow-hidden shrink-0 border border-white/15">
-                        {!killBadgeBroken ? (
-                          <img
-                            src={HUD_KILL_BADGE_URL}
-                            alt="Abate"
-                            referrerPolicy="no-referrer"
-                            onError={() => setKillBadgeBroken(true)}
-                            className="w-full h-full object-cover scale-[1.18]"
-                          />
-                        ) : (
-                          <Skull className="w-3 h-3 text-red-400" />
-                        )}
-                      </div>
-                    )}
-                    <span className="inline-flex items-center gap-0.5 min-w-0 max-w-[92px] sm:max-w-[126px]">
+                    <span className="inline-flex items-center gap-0.5 min-w-0 max-w-[78px] sm:max-w-[100px]">
                       {item.killerVerified && <VerifiedVBadge size="xs" />}
-                      {item.killerElitePass && <ElitePassEmblemSvg className="w-3.5 h-3.5 shrink-0" />}
+                      {item.killerGoldenSkull && <GoldenSkullBadgeSvg className="w-3.5 h-3.5 shrink-0" />}
                       <span
                         className={`truncate ${
                           item.killerGoldenSkull
                             ? 'royale-gold-nick'
                             : item.killerElitePass
                               ? 'elite-pass-name font-bold'
-                              : ''
+                              : item.isMe
+                                ? 'text-amber-300 font-bold'
+                                : ''
                         }`}
                       >
                         {item.killer}
                       </span>
-                      {item.killerGoldenSkull && (
-                        <GoldenSkullBadgeSvg className="w-3.5 h-3.5 shrink-0 golden-skull-glow" />
-                      )}
                     </span>
                     {item.weaponIndex !== null ? (
-                      <WeaponSvg weaponIndex={item.weaponIndex} className="w-6 sm:w-8 h-3 sm:h-3.5 text-amber-200 shrink-0" />
+                      <WeaponSvg weaponIndex={item.weaponIndex} className="w-6 sm:w-7 h-3 text-white/90 shrink-0" />
                     ) : (
-                      <Skull className="w-3 h-3 text-red-400 shrink-0" />
+                      <Skull className="w-3 h-3 text-rose-400 shrink-0" />
                     )}
-                    <span className="inline-flex items-center gap-0.5 min-w-0 max-w-[72px] sm:max-w-[96px]">
+                    <span className="inline-flex items-center gap-0.5 min-w-0 max-w-[68px] sm:max-w-[88px]">
                       {item.victimVerified && <VerifiedVBadge size="xs" />}
-                      <span className={`truncate ${item.victimElitePass ? 'elite-pass-name font-bold' : ''}`}>
+                      <span className={`truncate ${item.victimElitePass ? 'elite-pass-name font-bold' : 'text-slate-300'}`}>
                         {item.victim}
                       </span>
                     </span>
-                    {item.isHeadshot && <Crosshair className="w-3 h-3 text-amber-400 shrink-0" />}
+                    {item.isHeadshot && <Crosshair className="w-2.5 h-2.5 text-amber-300 shrink-0" />}
                   </div>
                 ))}
               </div>
             );
           })()}
-
-          {/* MODULE 6: Squad Teammates (Color-Coded with Live Map Location & Compass) */}
-          {hudLayout.squad.visible && hud.squadTeammates.length > 0 && (() => {
-            const mod = getGridModStyle('squad', 'top left', 112, 42);
-            return (
-              <div
-                className={`${mod.isFreeform ? 'fixed z-20 w-48 sm:w-60' : 'relative w-full max-w-[244px]'} p-2 space-y-2 hud-contain ${panelShapeClass}`}
-                style={{ ...mod.style, ...plateStyle(false) }}
-              >
-                <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-sky-300 border-b border-white/10 pb-1">
-                  <span className="flex items-center gap-1">
-                    <Users className="w-3.5 h-3.5" /> Esquadrão
-                  </span>
-                  <span className="font-mono-num text-slate-300">
-                    {hud.squadTeammates.filter((t) => t.alive).length + (hud.hp > 0 ? 1 : 0)}/{hud.squadTeammates.length + 1}
-                  </span>
-                </div>
-                {hud.squadTeammates.map((ally) => {
-                  const barColor = !ally.alive
-                    ? '#475569'
-                    : ally.hp < 35
-                      ? '#f87171'
-                      : ally.hp < 65
-                        ? '#fbbf24'
-                        : ally.colorHex;
-                  return (
-                    <div key={ally.id} className="space-y-1">
-                      <div className="flex items-center justify-between gap-1.5 text-[10px] sm:text-[11px]">
-                        <span className="inline-flex items-center gap-1.5 min-w-0">
-                          <span
-                            className="w-4 h-4 rounded-[3px] font-mono-num text-[10px] font-black text-[#06101d] flex items-center justify-center shrink-0 leading-none"
-                            style={{ backgroundColor: ally.alive ? ally.colorHex : '#475569' }}
-                          >
-                            {ally.slotNumber}
-                          </span>
-                          {ally.verified && <VerifiedVBadge size="xs" />}
-                          <span
-                            className={`font-bold truncate ${
-                              !ally.alive
-                                ? 'text-slate-500 line-through'
-                                : ally.hasElitePass
-                                  ? 'elite-pass-name'
-                                  : ally.speaking && !ally.muted
-                                    ? 'text-emerald-300'
-                                    : 'text-white'
-                            }`}
-                          >
-                            {ally.nick}
-                          </span>
-                        </span>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {ally.alive && (
-                            <span
-                              className="font-mono-num text-[10px] font-bold"
-                              style={{ color: ally.colorHex }}
-                            >
-                              {ally.distanceM}m
-                            </span>
-                          )}
-                          <button
-                            data-hud-interactive="true"
-                            onClick={() => onToggleMutePeer(ally.id)}
-                            className={`pointer-events-auto p-1 rounded border transition-colors cursor-pointer ${
-                              ally.muted
-                                ? 'bg-rose-500/20 border-rose-400/50 text-rose-300'
-                                : ally.speaking
-                                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
-                                  : 'bg-slate-900/90 border-white/10 text-slate-300 hover:text-white'
-                            }`}
-                            title={ally.muted ? `Reativar voz de ${ally.nick}` : `Silenciar ${ally.nick}`}
-                          >
-                            {ally.muted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-1.5 text-[9.5px] leading-none text-slate-300">
-                        <span className="inline-flex items-center gap-1 min-w-0 truncate">
-                          <MapPin className="w-2.5 h-2.5 shrink-0" style={{ color: ally.alive ? ally.colorHex : '#64748b' }} />
-                          <span className="truncate">{ally.alive ? ally.locationName : 'Eliminado'}</span>
-                        </span>
-                        <span className="font-mono-num text-[9px] font-semibold text-slate-400 shrink-0">
-                          {ally.alive
-                            ? ally.statusLabel
-                              ? `${ally.compassDir} · ${ally.statusLabel}`
-                              : ally.compassDir
-                            : `${ally.kills}K`}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        <div className="h-1.5 flex-1 rounded-sm bg-slate-900 overflow-hidden">
-                          <div
-                            className="h-full transition-all duration-150"
-                            style={{ width: `${Math.max(0, Math.min(100, ally.hp))}%`, backgroundColor: barColor }}
-                          />
-                        </div>
-                        <span className="font-mono-num text-[9px] text-slate-400 w-5 text-right leading-none">
-                          {ally.alive ? ally.hp : 0}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })()}
         </div>
 
-        {/* GRID AREA: MID-CENTER — Unobstructed Sightline + Stacked Alerts (Top) + Interact Prompt (Bottom) */}
+        {/* GRID AREA: MID-CENTER — Clean Sightline + Medals/Kill Banners (Top) + CODM Action Prompt (Bottom) */}
         <div className="match-hud-area-mid-center grid grid-rows-[auto_minmax(0,1fr)_auto] items-center justify-items-center w-full h-full pointer-events-none">
-          {/* Upper Center Stack: Spectator Badge, Notifications, Kill & Streak Banners */}
-          <div className="flex flex-col items-center gap-1.5 pt-1 max-w-[92vw]">
+          {/* Upper Center Stack: Spectator Tag, Toast, CODM Medals & Elimination Banner */}
+          <div className="flex flex-col items-center gap-1 pt-0.5 max-w-[90vw]">
             {isSpectating && spec && !hud.paused && (
-              <div
-                className={`flex items-center gap-2 px-3 py-1 ${panelShapeClass}`}
-                style={plateStyle(true)}
-              >
-                <span className="px-2 py-0.5 rounded bg-red-600 text-white text-[10px] font-bold uppercase tracking-wider whitespace-nowrap">
-                  Assistindo ao Vivo
+              <div className="codm-plate-active rounded-xs flex items-center gap-2 px-3 py-1">
+                <span className="text-[10px] font-display font-black uppercase tracking-widest text-rose-400">
+                  AO VIVO
                 </span>
-                <span className="text-xs font-mono-num text-slate-200 whitespace-nowrap">
-                  Jogador {spec.spectatorIndex + 1}/{Math.max(1, spec.totalTargets)}
+                <span className="text-[10px] font-mono-num text-white tabular-nums">
+                  {spec.spectatorIndex + 1}/{Math.max(1, spec.totalTargets)}
                 </span>
               </div>
             )}
 
             {visibleNotifications.length > 0 && (
               <div className="flex flex-col items-center">
-                {visibleNotifications.map((n) => {
-                  const accentColor =
-                    n.kind === 'kill'
-                      ? '#f87171'
-                      : n.kind === 'zone'
-                        ? '#fb923c'
-                        : n.kind === 'drop' || n.kind === 'loot' || n.kind === 'squad'
-                          ? '#38bdf8'
-                          : n.kind === 'friend'
-                            ? '#34d399'
-                            : n.kind === 'like'
-                              ? '#f472b6'
-                              : accent;
-                  return (
-                    <div
-                      key={n.id}
-                      className={`relative overflow-hidden px-2.5 py-0.5 max-w-[min(82vw,310px)] flex items-center gap-1.5 animate-notif-in text-white bg-[#080e1a]/88 shadow-[0_4px_14px_rgba(0,0,0,0.5)] ${panelShapeClass}`}
-                      style={{
-                        border: `1px solid ${accentColor}66`,
-                      }}
-                    >
-                      <GameNotificationEmblem kind={n.kind} className="w-3.5 h-3.5 shrink-0" />
-                      <span className="text-[10.5px] font-semibold tracking-tight truncate leading-snug">
-                        {n.title}
+                {visibleNotifications.map((n) => (
+                  <div
+                    key={n.id}
+                    className="codm-plate rounded-xs px-2.5 py-0.5 max-w-[min(80vw,300px)] flex items-center gap-1.5 animate-notif-in text-white"
+                  >
+                    <GameNotificationEmblem kind={n.kind} className="w-3.5 h-3.5 shrink-0" />
+                    <span className="text-[10px] font-semibold truncate">{n.title}</span>
+                    {n.detail && (
+                      <span className="text-[9.5px] text-slate-300 truncate max-w-[100px] shrink-0">
+                        · {n.detail}
                       </span>
-                      {n.detail && (
-                        <span className="text-[10px] text-slate-300 truncate max-w-[110px] shrink-0">
-                          · {n.detail}
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
+                    )}
+                  </div>
+                ))}
               </div>
             )}
 
             {hud.codmMedal && !hud.killBannerActive && !isSpectating && (
               <div
                 key={hud.codmMedal.id}
-                className="pointer-events-none flex flex-col items-center px-5 py-1.5 border-y"
+                className="pointer-events-none flex flex-col items-center px-5 py-1 border-y"
                 style={{
                   borderColor:
                     hud.codmMedal.accent === 'gold'
-                      ? 'rgba(251, 191, 36, 0.72)'
+                      ? 'rgba(250, 204, 21, 0.78)'
                       : hud.codmMedal.accent === 'cyan'
                         ? 'rgba(56, 189, 248, 0.72)'
                         : 'rgba(239, 68, 68, 0.78)',
                   background:
-                    'linear-gradient(90deg, transparent, rgba(8, 12, 19, 0.9) 22%, rgba(8, 12, 19, 0.92) 78%, transparent)',
+                    'linear-gradient(90deg, transparent, rgba(8, 12, 19, 0.88) 22%, rgba(8, 12, 19, 0.9) 78%, transparent)',
                 }}
               >
                 <span
-                  className="font-display text-sm sm:text-base font-extrabold tracking-[0.22em] uppercase leading-tight"
+                  className="font-display text-sm sm:text-base font-black tracking-[0.2em] uppercase leading-tight"
                   style={{
                     color:
                       hud.codmMedal.accent === 'gold'
@@ -2591,7 +2348,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                 >
                   {hud.codmMedal.title}
                 </span>
-                <span className="font-mono-num text-[9.5px] font-bold tracking-[0.18em] text-slate-300 uppercase">
+                <span className="font-mono-num text-[9px] font-bold tracking-[0.16em] text-slate-300 uppercase">
                   {hud.codmMedal.sub}
                 </span>
               </div>
@@ -2599,32 +2356,27 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
 
             {hud.killBannerActive && !isSpectating && (
               <div
-                className={`px-7 py-1.5 font-display text-xl sm:text-3xl font-black tracking-widest uppercase whitespace-nowrap pointer-events-none flex flex-col items-center gap-0.5 ${
-                  hud.killBannerGoldenSkull
-                    ? 'text-amber-100 drop-shadow-[0_2px_18px_rgba(245,158,11,0.95)]'
-                    : 'text-white drop-shadow-[0_2px_12px_rgba(220,38,38,0.9)]'
+                className={`px-7 py-1 font-display text-lg sm:text-2xl font-black tracking-widest uppercase whitespace-nowrap pointer-events-none flex flex-col items-center gap-0.5 ${
+                  hud.killBannerGoldenSkull ? 'text-amber-100' : 'text-white'
                 }`}
                 style={{
                   background: hud.killBannerGoldenSkull
-                    ? 'linear-gradient(90deg, transparent, rgba(180, 83, 9, 0.94) 18%, rgba(234, 88, 12, 0.95) 50%, rgba(180, 83, 9, 0.94) 82%, transparent)'
-                    : 'linear-gradient(90deg, transparent, rgba(185, 28, 28, 0.92) 20%, rgba(185, 28, 28, 0.92) 80%, transparent)',
+                    ? 'linear-gradient(90deg, transparent, rgba(180, 83, 9, 0.9) 20%, rgba(234, 88, 12, 0.92) 50%, rgba(180, 83, 9, 0.9) 80%, transparent)'
+                    : 'linear-gradient(90deg, transparent, rgba(185, 28, 28, 0.88) 22%, rgba(185, 28, 28, 0.88) 78%, transparent)',
                 }}
               >
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2">
                   {hud.killBannerGoldenSkull ? (
-                    <GoldenSkullBadgeSvg className="w-8 h-8 sm:w-10 sm:h-10 shrink-0 golden-skull-glow" />
+                    <GoldenSkullBadgeSvg className="w-7 h-7 sm:w-9 sm:h-9 shrink-0 golden-skull-glow" />
                   ) : (
-                    <GameNotificationEmblem kind="kill" className="w-7 h-7 sm:w-8 sm:h-8 shrink-0" />
+                    <Skull className="w-5 h-5 text-amber-300 shrink-0" />
                   )}
                   <span className={hud.killBannerGoldenSkull ? 'royale-gold-nick' : ''}>
-                    {hud.killBannerGoldenSkull ? `${hud.playerName} · ELIMINADO!` : 'ELIMINADO!'}
+                    {hud.killBannerGoldenSkull ? `${hud.playerName} · ELIMINADO` : 'ELIMINADO'}
                   </span>
-                  {hud.killBannerGoldenSkull && (
-                    <GoldenSkullBadgeSvg className="w-8 h-8 sm:w-10 sm:h-10 shrink-0 golden-skull-glow" />
-                  )}
                 </div>
                 {hud.killBannerGoldenSkull && hud.killBannerSkinName && (
-                  <span className="text-[10px] sm:text-xs font-bold tracking-[0.2em] text-amber-200">
+                  <span className="text-[9.5px] font-bold tracking-[0.2em] text-amber-200">
                     {hud.killBannerSkinName}
                   </span>
                 )}
@@ -2632,25 +2384,14 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
             )}
 
             {!isSpectating && hud.bannerMessage && visibleNotifications.length === 0 && (
-              <div
-                className={`relative overflow-hidden px-2.5 py-0.5 max-w-[min(82vw,310px)] text-[10.5px] font-semibold text-white flex items-center gap-1.5 bg-[#080e1a]/88 ${panelShapeClass}`}
-                style={plateStyle(true)}
-              >
+              <div className="codm-plate rounded-xs px-2.5 py-0.5 max-w-[min(80vw,300px)] text-[10px] font-semibold text-white flex items-center gap-1.5">
                 <MiniHeroProOfficialLogo className="w-3.5 h-3.5 shrink-0" />
-                {hud.verified && hud.bannerMessage.includes('☠') && (
-                  <span className="inline-flex items-center gap-1 shrink-0">
-                    <VerifiedVBadge size="xs" />
-                    <span className="text-[10px] font-bold tracking-wider uppercase text-amber-200">
-                      {hud.playerName}
-                    </span>
-                  </span>
-                )}
                 <span className="truncate">{hud.bannerMessage}</span>
               </div>
             )}
 
             {hud.streakMessage && (
-              <div className="font-display text-xl sm:text-3xl font-bold text-amber-300 drop-shadow-[0_2px_10px_rgba(245,158,11,0.85)] whitespace-nowrap">
+              <div className="font-display text-lg sm:text-2xl font-black text-amber-300 drop-shadow-[0_2px_10px_rgba(245,158,11,0.85)] whitespace-nowrap">
                 {hud.streakMessage}
               </div>
             )}
@@ -2659,11 +2400,11 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
           {/* Open Center Aiming Sightline Spacer */}
           <div className="pointer-events-none" aria-hidden="true" />
 
-          {/* Lower Center Stack: Gloo Preview Hint + MODULE 8 Contextual Interact Prompt & Progress */}
+          {/* Lower Center Stack: Gloo Preview + CODM Tactical Yellow Context Action Button + Progress Bar */}
           <div className="flex flex-col items-center gap-1.5 pb-1">
             {hud.glooPreviewActive && !isSpectating && (
-              <div className="px-3 py-1 rounded bg-slate-950/90 border border-cyan-400/70 text-cyan-200 text-xs font-bold whitespace-nowrap pointer-events-none">
-                Prévia do Gelo ativa · Solte para posicionar
+              <div className="px-3 py-1 rounded-xs bg-black/80 border border-sky-400/75 text-sky-200 text-[11px] font-bold whitespace-nowrap pointer-events-none">
+                Solte para posicionar a Parede de Gelo
               </div>
             )}
 
@@ -2676,10 +2417,10 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                 >
                   {hud.promptText && (
                     <button
+                      type="button"
                       data-hud-interactive="true"
                       onClick={onInteract}
-                      style={{ backgroundColor: accent, color: '#ffffff' }}
-                      className={`pointer-events-auto min-h-[38px] sm:min-h-[42px] flex items-center gap-2 px-3.5 py-1.5 font-bold text-xs shadow-lg cursor-pointer whitespace-nowrap border border-white/30 ${panelShapeClass}`}
+                      className="pointer-events-auto min-h-[38px] sm:min-h-[40px] flex items-center gap-2 px-4 py-1.5 rounded-xs bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-display font-black text-xs uppercase tracking-wider shadow-[0_6px_20px_rgba(0,0,0,0.55)] cursor-pointer whitespace-nowrap border border-amber-100/80 transition-transform"
                     >
                       {hud.promptText.includes('Porta') ? (
                         <DoorOpen className="w-3.5 h-3.5" />
@@ -2692,8 +2433,11 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                     </button>
                   )}
                   {progVal > 0 && (
-                    <div className="w-40 sm:w-44 h-2 rounded-sm bg-slate-950/90 border border-white/15 overflow-hidden">
-                      <div className="h-full transition-all duration-75" style={{ width: `${progVal * 100}%`, backgroundColor: accent }} />
+                    <div className="w-40 sm:w-48 h-1.5 bg-black/80 border border-white/20 overflow-hidden">
+                      <div
+                        className="h-full bg-amber-400 transition-all duration-75"
+                        style={{ width: `${progVal * 100}%` }}
+                      />
                     </div>
                   )}
                 </div>
@@ -2702,7 +2446,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
           </div>
         </div>
 
-        {/* FREE FIRE VERTICAL ALTITUDE & SPEED DROP GAUGE */}
+        {/* CODM VERTICAL SKYDIVE / PARACHUTE ALTIMETER */}
         {!isSpectating && !hud.paused && (hud.airState === 2 || hud.airState === 3) && (() => {
           const groundAlt = Math.max(0, hud.groundAltitude ?? hud.altitude);
           const speedKmh = Math.max(0, hud.dropSpeedKmh ?? 0);
@@ -2712,227 +2456,162 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
           const autoOpenPct = Math.min(100, (52 / 320) * 100);
           return (
             <div className="fixed right-3 sm:right-5 top-1/2 -translate-y-1/2 z-20 pointer-events-none flex flex-col items-end gap-2">
-              <div className="flex items-stretch gap-2.5 px-2.5 py-2.5 rounded-lg bg-[#090f1d]/92 border border-white/15 shadow-xl">
-                <div className="flex flex-col justify-between items-end text-right min-w-[66px]">
+              <div className="codm-plate rounded-xs flex items-stretch gap-2.5 px-2.5 py-2">
+                <div className="flex flex-col justify-between items-end text-right min-w-[60px]">
                   <div>
-                    <div className="text-[9px] font-bold uppercase tracking-wider text-slate-400">
-                      {isParachute ? 'Paraquedas' : isFastDive ? 'Mergulho' : 'Queda Livre'}
+                    <div className="text-[8.5px] font-display font-bold uppercase tracking-wider text-slate-400">
+                      {isParachute ? 'Paraquedas' : isFastDive ? 'Mergulho' : 'Queda'}
                     </div>
-                    <div className={`font-mono text-lg font-extrabold leading-none mt-0.5 tabular-nums ${
+                    <div className={`font-mono-num text-base font-black leading-none mt-0.5 tabular-nums ${
                       isFastDive ? 'text-sky-300' : isParachute ? 'text-amber-300' : 'text-white'
                     }`}>
                       {speedKmh}
                     </div>
-                    <div className="text-[9px] font-bold text-slate-400">KM/H</div>
+                    <div className="text-[8px] font-bold text-slate-400">KM/H</div>
                   </div>
-                  <div className="pt-2 border-t border-white/10 w-full">
-                    <div className="font-mono text-sm font-extrabold text-white leading-none tabular-nums">
+                  <div className="pt-1.5 border-t border-white/10 w-full">
+                    <div className="font-mono-num text-xs font-extrabold text-white leading-none tabular-nums">
                       {groundAlt}m
                     </div>
-                    <div className="text-[8px] font-bold uppercase tracking-wider text-slate-400 mt-0.5">
-                      Altitude
+                    <div className="text-[7.5px] font-bold uppercase tracking-wider text-slate-400 mt-0.5">
+                      ALT
                     </div>
                   </div>
                 </div>
-                <div className="relative w-3 h-36 rounded-full bg-slate-900 border border-white/15 overflow-hidden">
+                <div className="relative w-2.5 h-32 bg-black/75 border border-white/20 overflow-hidden">
                   <div
-                    className="absolute inset-x-0 bottom-0 bg-amber-500/35 border-t border-amber-400"
+                    className="absolute inset-x-0 bottom-0 bg-amber-400/30 border-t border-amber-300"
                     style={{ height: `${autoOpenPct}%` }}
                   />
                   <div
                     className={`absolute inset-x-0 bottom-0 transition-all duration-75 ${
-                      isParachute ? 'bg-amber-400/75' : isFastDive ? 'bg-sky-400/80' : 'bg-white/60'
+                      isParachute ? 'bg-amber-400' : isFastDive ? 'bg-sky-400' : 'bg-white/75'
                     }`}
                     style={{ height: `${altPct}%` }}
-                  />
-                  <div
-                    className="absolute left-0 right-0 h-1.5 -mb-0.5 bg-white shadow-[0_0_8px_#fff] transition-all duration-75"
-                    style={{ bottom: `${altPct}%` }}
                   />
                 </div>
               </div>
               {!isParachute && (
                 <button
+                  type="button"
                   data-hud-interactive="true"
                   onClick={onInteract}
-                  className="pointer-events-auto px-3 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-extrabold text-[11px] uppercase tracking-wider shadow-lg border border-amber-200/70 cursor-pointer transition"
+                  className="pointer-events-auto px-3 py-1.5 rounded-xs bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-display font-black text-[11px] uppercase tracking-wider shadow-lg border border-amber-100/80 cursor-pointer"
                 >
-                  Abrir Paraquedas [Espaço]
+                  {loadout.touchHud ? 'Abrir Paraquedas' : 'Abrir Paraquedas [Espaço]'}
                 </button>
               )}
-              <div className="px-2 py-1 rounded bg-[#090f1d]/90 border border-white/10 text-[10px] font-semibold text-slate-300 whitespace-nowrap">
-                {isParachute ? 'W/S: Planar · A/D: Curva' : 'W: Mergulhar · A/D: Virar'}
-              </div>
             </div>
           );
         })()}
 
-        {/* GRID AREA: MID-RIGHT — MODULE 22 Tactical Utilities (On-Foot Only — auto-hidden in vehicles) */}
+        {/* GRID AREA: MID-RIGHT — Drone Elevation Controls (only when piloting Recon Drone) */}
         <div className="match-hud-area-mid-right">
-          {!isPrematch && !isSpectating && loadout.touchHud && !hud.paused && !hud.inVehicle && hudLayout.touchUtils.visible && (() => {
-            const mod = getGridModStyle('touchUtils', 'right center', 68, 28);
-            return (
-              <div
-                data-hud-interactive="true"
-                className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} pointer-events-auto flex flex-col items-end gap-1.5`}
-                style={mod.style}
+          {!isPrematch && !isSpectating && loadout.touchHud && !hud.paused && !hud.inVehicle && hud.droneActive && (
+            <div data-hud-interactive="true" className="pointer-events-auto flex flex-col gap-1.5">
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onDroneVertical(1);
+                }}
+                onPointerUp={() => onDroneVertical(0)}
+                onPointerCancel={() => onDroneVertical(0)}
+                className={`w-10 h-10 codm-touch-btn text-sky-300 flex items-center justify-center ${touchBtnShapeClass}`}
+                title="Subir drone"
               >
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                  <button
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      onToggleDrone();
-                    }}
-                    className={`w-10 h-10 border-2 flex items-center justify-center relative ${touchBtnShapeClass} ${
-                      hud.droneActive
-                        ? 'bg-cyan-500 text-slate-950 border-cyan-200'
-                        : hud.drones > 0
-                          ? 'bg-slate-950/88 border-cyan-400 text-cyan-300'
-                          : 'bg-slate-950/60 border-white/25 text-slate-500'
-                    }`}
-                    title="Drone de Reconhecimento"
-                  >
-                    <HudActionIcon kind="drone" pack={hudCustom.iconPack} className="w-4 h-4" />
-                    <span className="absolute -bottom-1 -right-1 text-[8px] font-bold bg-cyan-400 text-slate-950 px-1 rounded-full">
-                      {hud.droneActive ? `${Math.ceil(hud.droneTimeLeft)}s` : hud.drones}
-                    </span>
-                  </button>
-                  <button
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      onPingEnemy();
-                    }}
-                    className={`w-10 h-10 bg-slate-950/88 border-2 border-amber-400 text-amber-300 flex items-center justify-center ${touchBtnShapeClass}`}
-                    title="Marcar inimigo (Ping)"
-                  >
-                    <HudActionIcon kind="ping" pack={hudCustom.iconPack} className="w-4 h-4" />
-                  </button>
-                  <button
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      onToggleMic();
-                    }}
-                    className={`w-10 h-10 border-2 flex items-center justify-center ${touchBtnShapeClass} ${
-                      hud.voice.micEnabled
-                        ? 'bg-emerald-900/80 border-emerald-400 text-emerald-300'
-                        : 'bg-slate-950/88 border-white/60 text-slate-300'
-                    }`}
-                    title="Alternar Microfone"
-                  >
-                    <HudActionIcon
-                      kind={hud.voice.micEnabled ? 'mic' : 'mic_off'}
-                      pack={hudCustom.iconPack}
-                      className="w-4 h-4"
-                    />
-                  </button>
-                  <button
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      onToggleSilencer();
-                    }}
-                    className={`w-10 h-10 border-2 flex items-center justify-center text-[9px] font-bold ${touchBtnShapeClass} ${
-                      !hud.hasSilencer
-                        ? 'bg-slate-950/60 border-white/25 text-slate-500'
-                        : hud.silencer
-                          ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
-                          : 'bg-slate-950/88 border-white/70 text-slate-200'
-                    }`}
-                    title="Supressor SOCOM QDC"
-                  >
-                    QDC
-                  </button>
-                </div>
-                {hud.droneActive && (
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        onDroneVertical(-1);
-                      }}
-                      onPointerUp={() => onDroneVertical(0)}
-                      onPointerCancel={() => onDroneVertical(0)}
-                      className={`w-10 h-10 bg-slate-900/88 border-2 border-cyan-400 text-cyan-300 flex items-center justify-center ${touchBtnShapeClass}`}
-                      title="Descer drone"
-                    >
-                      <ArrowDown className="w-4 h-4" />
-                    </button>
-                    <button
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        onDroneVertical(1);
-                      }}
-                      onPointerUp={() => onDroneVertical(0)}
-                      onPointerCancel={() => onDroneVertical(0)}
-                      className={`w-10 h-10 bg-slate-900/88 border-2 border-cyan-400 text-cyan-300 flex items-center justify-center ${touchBtnShapeClass}`}
-                      title="Subir drone"
-                    >
-                      <ArrowUp className="w-4 h-4" />
-                    </button>
-                  </div>
-                )}
-              </div>
-            );
-          })()}
+                <ArrowUp className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onDroneVertical(-1);
+                }}
+                onPointerUp={() => onDroneVertical(0)}
+                onPointerCancel={() => onDroneVertical(0)}
+                className={`w-10 h-10 codm-touch-btn text-sky-300 flex items-center justify-center ${touchBtnShapeClass}`}
+                title="Descer drone"
+              >
+                <ArrowDown className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* GRID AREA: BOT-LEFT — Left Thumb Zone (Sprint Toggle, Left Fire Trigger & Idle Joystick Anchor) */}
-        <div className="match-hud-area-bot-left grid grid-flow-row auto-rows-max justify-items-start gap-2">
-          {/* SPRINT ("CORRER") TOGGLE BUTTON (On Foot) */}
+        {/* GRID AREA: BOT-LEFT — CODM Left Thumb Zone (FPP/TPP Switch, Auto-Sprint, Virtual Joystick & Left Hip-Fire) */}
+        <div className="match-hud-area-bot-left flex flex-col items-start gap-2">
+          {/* Iconic CODM Bottom-Left FPP/TPP + Sprint Lock Row */}
           {!isSpectating && !hud.paused && !hud.inVehicle && !hud.droneActive && hud.airState === 0 && (
-            <button
-              type="button"
-              data-hud-interactive="true"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                onToggleSprint?.();
-              }}
-              className={`pointer-events-auto min-h-[40px] sm:min-h-[44px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl border-2 font-display font-bold text-xs uppercase tracking-wider shadow-lg active:scale-95 transition-colors cursor-pointer ${
-                hud.sprinting || hud.autoSprint
-                  ? 'bg-amber-400 border-white text-slate-950 shadow-[0_0_16px_rgba(251,191,36,0.55)]'
-                  : 'bg-slate-950/88 border-white/55 text-slate-100 hover:border-amber-300'
-              }`}
-              title="Correr / Corrida Automática [SHIFT ou CAPS]"
-            >
-              <Footprints className="w-4 h-4 shrink-0" />
-              <span>{hud.autoSprint ? 'Correndo' : hud.sprinting ? 'Sprint' : 'Correr'}</span>
-              <span className="hidden md:inline font-mono-num text-[10px] opacity-75">[SHIFT]</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                data-hud-interactive="true"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onCycleCamera();
+                }}
+                className="pointer-events-auto h-8 px-2.5 rounded-xs codm-plate hover:border-amber-300/70 text-[10px] font-display font-extrabold uppercase tracking-wider text-white flex items-center gap-1 cursor-pointer active:scale-95 transition-transform"
+                title={`Alternar 1ª / 3ª Pessoa (${formatKeyLabel(loadout.keybinds.camera)})`}
+              >
+                <Camera className="w-3 h-3 text-amber-300" />
+                <span>{hud.cameraMode === 0 ? 'FPP' : 'TPP'}</span>
+              </button>
+
+              <button
+                type="button"
+                data-hud-interactive="true"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onToggleSprint?.();
+                }}
+                className={`pointer-events-auto h-8 px-2.5 rounded-xs border text-[10px] font-display font-extrabold uppercase tracking-wider flex items-center gap-1 cursor-pointer active:scale-95 transition-colors ${
+                  hud.sprinting || hud.autoSprint
+                    ? 'bg-amber-400 border-white text-slate-950'
+                    : 'codm-plate text-slate-100 hover:border-amber-300/60'
+                }`}
+                title="Corrida Tática"
+              >
+                <Footprints className="w-3.5 h-3.5 shrink-0" />
+                <span>{hud.autoSprint ? 'Auto' : 'Correr'}</span>
+              </button>
+            </div>
           )}
 
           {!isSpectating && loadout.touchHud && !hud.paused && !hud.inVehicle && (
-            <div className="grid grid-flow-col auto-cols-max items-end gap-2.5">
-              {/* Idle Virtual Joystick Guide (opacity toggled via ref with zero React re-renders) */}
+            <div className="flex items-end gap-2.5">
+              {/* CODM Translucent Virtual Joystick Guide */}
               {hudLayout.joystick.visible && (() => {
-                const mod = getGridModStyle('joystick', 'bottom left', 56, 56);
+                const mod = getGridModStyle('joystick', 'bottom left', 54, 54);
                 return (
                   <div
                     ref={joyIdleGuideRef}
-                    className={`${mod.isFreeform ? 'fixed z-10' : 'relative'} w-22 h-22 sm:w-24 sm:h-24 rounded-full border-2 border-dashed bg-black/20 pointer-events-none flex items-center justify-center`}
-                    style={{ ...mod.style, borderColor: `${accent}88` }}
+                    className={`${mod.isFreeform ? 'fixed z-10' : 'relative'} w-22 h-22 sm:w-24 sm:h-24 rounded-full border border-white/30 bg-black/20 pointer-events-none flex items-center justify-center`}
+                    style={mod.style}
                   >
-                    <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/35 border border-white/60" />
+                    <div className="w-8 h-8 rounded-full bg-white/25 border border-white/50" />
                   </div>
                 );
               })()}
 
-              {/* MODULE 12: Left Secondary Fire Button (hidden during Pre-Match Lobby) */}
+              {/* CODM Left Hip-Fire Button */}
               {!isPrematch && hudLayout.touchFireLeft.visible && (() => {
-                const mod = getGridModStyle('touchFireLeft', 'bottom left', 36, 36);
+                const mod = getGridModStyle('touchFireLeft', 'bottom left', 34, 34);
                 return (
                   <button
                     type="button"
                     data-hud-interactive="true"
-                    style={{ ...mod.style, backgroundColor: accent }}
+                    style={mod.style}
                     onPointerDown={(e) => {
                       e.stopPropagation();
                       onTouchFire(true);
                     }}
                     onPointerUp={() => onTouchFire(false)}
                     onPointerCancel={() => onTouchFire(false)}
-                    className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} pointer-events-auto w-13 h-13 sm:w-14 sm:h-14 border-2 border-amber-300 text-white shadow-xl flex items-center justify-center active:scale-95 transition-transform ${touchBtnShapeClass}`}
+                    className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} pointer-events-auto codm-fire-btn w-12 h-12 sm:w-14 sm:h-14 text-amber-200 flex items-center justify-center active:scale-95 transition-transform ${touchBtnShapeClass}`}
                     title="Atirar (Esquerdo)"
                   >
-                    <HudActionIcon kind="fire" pack={hudCustom.iconPack} className="w-6 h-6 sm:w-7 sm:h-7" />
+                    <HudActionIcon kind="fire" pack={hudCustom.iconPack} className="w-6 h-6" />
                   </button>
                 );
               })()}
@@ -2940,120 +2619,94 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
           )}
         </div>
 
-        {/* GRID AREA: BOT-CENTER — Vitals + Weapon Hotbar OR Vehicle Cockpit OR Live Spectator Dock */}
+        {/* GRID AREA: BOT-CENTER — Iconic CODM Kinetic Armor/HP + Weapon Loadout Cards + Quick Gear Flanking */}
         <div className="match-hud-area-bot-center flex flex-col items-center justify-end w-full">
           {/* LIVE SPECTATOR DOCK */}
           {isSpectating && spec && !hud.paused && (
             <div
               data-hud-interactive="true"
-              className={`pointer-events-auto w-full max-w-[540px] p-3 sm:p-3.5 space-y-2.5 ${panelShapeClass}`}
-              style={plateStyle(true)}
+              className="pointer-events-auto codm-plate-active rounded-sm w-full max-w-[520px] p-3 space-y-2"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <Eye className="w-4 h-4 text-sky-400 shrink-0" />
-                    <span
-                      className={`font-display text-base sm:text-lg font-bold truncate ${
-                        spec.targetElitePass ? 'elite-pass-name' : 'text-white'
-                      }`}
-                    >
+                  <div className="flex items-center gap-1.5">
+                    <Eye className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span className={`font-display text-sm sm:text-base font-bold truncate ${spec.targetElitePass ? 'elite-pass-name' : 'text-white'}`}>
                       {spec.targetNick}
                     </span>
-                    {spec.targetIsReal && (
-                      <span className="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 shrink-0">
-                        REAL
-                      </span>
-                    )}
                   </div>
-                  <div className="text-xs text-slate-300 flex items-center gap-2 mt-0.5">
+                  <div className="text-[11px] text-slate-300 flex items-center gap-1.5">
                     <span className="text-amber-300 font-semibold">{spec.targetHero}</span>
                     <span>·</span>
-                    <span>
-                      {spec.targetWeaponIndex >= 0 && WEAPONS[spec.targetWeaponIndex]
-                        ? WEAPONS[spec.targetWeaponIndex].n
-                        : 'Desarmado'}
-                    </span>
+                    <span>{spec.targetWeaponIndex >= 0 && WEAPONS[spec.targetWeaponIndex] ? WEAPONS[spec.targetWeaponIndex].n : 'Desarmado'}</span>
                     <span>·</span>
-                    <span className="font-mono-num text-rose-300 font-bold">{spec.targetKills} abates</span>
+                    <span className="font-mono-num text-white font-bold">{spec.targetKills} abates</span>
                   </div>
                 </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
                     onClick={onSpectatePrev}
-                    className="h-9 px-2.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-white/15 text-xs font-bold text-slate-200 flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                    className="h-8 px-2 rounded-xs bg-white/10 hover:bg-white/20 text-xs font-bold text-white flex items-center gap-0.5 cursor-pointer"
                   >
-                    <ChevronLeft className="w-4 h-4" />
+                    <ChevronLeft className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">Anterior</span>
                   </button>
                   <button
                     type="button"
                     onClick={onSpectateNext}
-                    className="h-9 px-2.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-white/15 text-xs font-bold text-slate-200 flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                    className="h-8 px-2 rounded-xs bg-white/10 hover:bg-white/20 text-xs font-bold text-white flex items-center gap-0.5 cursor-pointer"
                   >
                     <span className="hidden sm:inline">Próximo</span>
-                    <ChevronRight className="w-4 h-4" />
+                    <ChevronRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-bold text-rose-400">HP</span>
-                  <div className="flex-1 h-2 rounded-sm bg-slate-950 border border-white/10 overflow-hidden">
-                    <div
-                      className="h-full bg-emerald-500 transition-all duration-150"
-                      style={{ width: `${Math.max(0, Math.min(100, spec.targetHp))}%` }}
-                    />
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[9.5px] font-bold text-white">HP</span>
+                  <div className="flex-1 h-1.5 bg-black/75 overflow-hidden">
+                    <div className="h-full bg-white transition-all duration-150" style={{ width: `${Math.max(0, Math.min(100, spec.targetHp))}%` }} />
                   </div>
-                  <span className="font-mono-num text-xs font-bold text-white w-7 text-right">
-                    {Math.round(spec.targetHp)}
-                  </span>
+                  <span className="font-mono-num text-[10px] font-bold text-white w-6 text-right">{Math.round(spec.targetHp)}</span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Shield className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                  <div className="flex-1 h-2 rounded-sm bg-slate-950 border border-white/10 overflow-hidden">
-                    <div
-                      className="h-full bg-cyan-400 transition-all duration-150"
-                      style={{ width: `${Math.max(0, Math.min(100, spec.targetArmor))}%` }}
-                    />
+                <div className="flex items-center gap-1.5">
+                  <Shield className="w-3 h-3 text-sky-300 shrink-0" />
+                  <div className="flex-1 h-1.5 bg-black/75 overflow-hidden">
+                    <div className="h-full bg-sky-400 transition-all duration-150" style={{ width: `${Math.max(0, Math.min(100, spec.targetArmor))}%` }} />
                   </div>
-                  <span className="font-mono-num text-xs font-bold text-cyan-200 w-7 text-right">
-                    {Math.round(spec.targetArmor)}
-                  </span>
+                  <span className="font-mono-num text-[10px] font-bold text-sky-200 w-6 text-right">{Math.round(spec.targetArmor)}</span>
                 </div>
               </div>
 
-              <div className="grid grid-cols-[1fr_auto] gap-2 pt-0.5">
+              <div className="grid grid-cols-[1fr_auto] gap-2">
                 <button
                   type="button"
                   disabled={spec.likedTarget}
                   onClick={onSpectateLike}
-                  className={`h-10 px-3 sm:px-4 rounded-lg font-display font-bold text-xs sm:text-sm tracking-wide flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-colors ${
+                  className={`h-9 px-3 rounded-xs font-display font-bold text-xs tracking-wide flex items-center justify-center gap-1.5 cursor-pointer ${
                     spec.likedTarget
                       ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 cursor-default'
-                      : 'bg-rose-600 hover:bg-rose-500 border border-amber-300/60 text-white shadow-lg'
+                      : 'bg-rose-600 hover:bg-rose-500 text-white'
                   }`}
                 >
-                  <ThumbsUp className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{spec.likedTarget ? 'Curtiu! 👍' : `Dar Like 👍 para ${spec.targetNick}`}</span>
+                  <ThumbsUp className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{spec.likedTarget ? 'Curtiu!' : `Curtir ${spec.targetNick}`}</span>
                 </button>
-
                 <button
                   type="button"
                   onClick={onSpectateFinish}
-                  className="h-10 px-3.5 sm:px-4 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-bold text-xs sm:text-sm tracking-wide flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="h-9 px-3.5 rounded-xs bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-black text-xs uppercase tracking-wider flex items-center gap-1 cursor-pointer"
                 >
-                  <span>Ver Resultado</span>
-                  <ChevronRight className="w-4 h-4" />
+                  <span>Resultado</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
           )}
 
-          {/* DEDICATED COMPACT VEHICLE COCKPIT & STEERING WHEEL HUD */}
+          {/* VEHICLE COCKPIT HUD */}
           {!isSpectating && !hud.paused && hud.inVehicle && !hud.droneActive && (
             <VehicleHud
               hud={hud}
@@ -3071,35 +2724,17 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
             />
           )}
 
-          {/* ON-FOOT COMBAT DOCK: Responsive CSS Grid uniting Player Vitals (MODULE 7) + Weapon Hotbar (MODULE 9) */}
+          {/* CODM ON-FOOT BOTTOM-CENTER DOCK: Slim Armor/HP Bar + Weapon Cards flanked by Backpack & Tactical Gear */}
           {!isPrematch && !isSpectating && !hud.inVehicle && (
-            <div className="grid grid-cols-1 gap-1.5 w-full max-w-[330px] sm:max-w-[380px] justify-items-center">
-              {/* MODULE 7: Player Tactical Vitals, Armor & Consumables */}
+            <div className="flex flex-col items-center gap-1.5 w-full max-w-[430px]">
+              {/* MODULE 7: Sleek Unboxed CODM Kinetic Armor Plates + White HP Bar */}
               {hudLayout.status.visible && (() => {
-                const mod = getGridModStyle('status', 'bottom center', 112, 46);
+                const mod = getGridModStyle('status', 'bottom center', 132, 48);
                 return (
                   <div
-                    className={`${mod.isFreeform ? 'fixed z-20 w-60 sm:w-72' : 'relative w-full max-w-[296px] sm:max-w-[324px]'} p-2 sm:p-2.5 space-y-1 sm:space-y-1.5 hud-contain ${panelShapeClass}`}
-                    style={{ ...mod.style, ...plateStyle(false) }}
+                    className={`${mod.isFreeform ? 'fixed z-20 w-[260px] sm:w-[300px]' : 'relative w-full max-w-[260px] sm:max-w-[300px]'} hud-contain`}
+                    style={mod.style}
                   >
-                    <BannerPlate
-                      bannerIndex={hud.bannerIndex}
-                      bg={hud.bannerBg}
-                      className="px-2 py-0.5 sm:py-1 rounded-sm border border-white/15 match-hud-hide-short"
-                    >
-                      <div className="w-full flex items-center gap-1.5">
-                        {hud.verified && <VerifiedVBadge size="xs" />}
-                        <span
-                          className={`text-[11px] sm:text-xs font-bold truncate ${
-                            hud.hasElitePass ? 'elite-pass-name' : 'text-white'
-                          }`}
-                        >
-                          {hud.playerName}
-                        </span>
-                        {hud.heroLabel && <span className="text-[10px] text-white/85 truncate ml-auto">{hud.heroLabel}</span>}
-                      </div>
-                    </BannerPlate>
-
                     <TacticalCombatVitalsHud
                       hp={hud.hp}
                       maxHp={hud.maxHp}
@@ -3113,301 +2748,269 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                       onUseMedkit={onUseMedkit}
                       medkits={hud.medkits}
                     />
-
-                    <button
-                      type="button"
-                      data-hud-interactive="true"
-                      onClick={() => setInventoryVisible(!inventoryOpen)}
-                      className="pointer-events-auto w-full flex items-center justify-between gap-2 px-1.5 py-1 rounded-sm bg-slate-950/85 hover:bg-slate-900 border border-amber-400/35 hover:border-amber-400/75 text-[10px] font-mono-num transition-colors cursor-pointer"
-                      title="Abrir Inventário / Mochila [TAB ou I]"
-                    >
-                      <span className="flex items-center gap-1 font-bold" style={{ color: BACKPACK_CONFIGS[hud.backpackLevel].cssColor }}>
-                        <Backpack className="w-3.5 h-3.5 shrink-0" />
-                        Mochila {BACKPACK_CONFIGS[hud.backpackLevel].shortName}
-                      </span>
-                      <span className="px-1.5 py-0.5 rounded bg-amber-400/15 border border-amber-400/45 text-amber-300 font-bold text-[9px] uppercase tracking-wider">
-                        Inventário [TAB]
-                      </span>
-                    </button>
-
-                    <div className="grid grid-cols-6 items-center gap-1 pt-1 border-t border-white/10 text-[10px] sm:text-[11px] font-mono-num text-slate-200">
-                      <button
-                        data-hud-interactive="true"
-                        onClick={onUseMedkit}
-                        className="pointer-events-auto hover:text-emerald-300 cursor-pointer flex items-center justify-center gap-0.5"
-                        title={`Kit Médico (${formatKeyLabel(loadout.keybinds.medkit)})`}
-                      >
-                        <span className="w-4 h-4 rounded-sm overflow-hidden border border-emerald-400/50 shrink-0 inline-flex items-center justify-center">
-                          {!medkitBadgeBroken ? (
-                            <img
-                              src={HUD_MEDKIT_BADGE_URL}
-                              alt="Kit Médico"
-                              referrerPolicy="no-referrer"
-                              onError={() => setMedkitBadgeBroken(true)}
-                              className="w-full h-full object-cover scale-110"
-                            />
-                          ) : (
-                            <HeartPulse className="w-3.5 h-3.5 text-emerald-400" />
-                          )}
-                        </span>
-                        <span>{hud.medkits}</span>
-                      </button>
-
-                      <button
-                        data-hud-interactive="true"
-                        onPointerDown={(e) => {
-                          e.stopPropagation();
-                          if (onStartIceWallPreview) onStartIceWallPreview();
-                        }}
-                        onPointerUp={(e) => {
-                          e.stopPropagation();
-                          if (onConfirmIceWallPreview) onConfirmIceWallPreview();
-                          else onDeployIceWall();
-                        }}
-                        onPointerCancel={() => onCancelIceWallPreview?.()}
-                        className={`pointer-events-auto flex items-center justify-center gap-0.5 hover:text-sky-300 cursor-pointer ${
-                          hud.glooPreviewActive ? 'text-cyan-300 font-bold' : ''
-                        }`}
-                        title={`Parede de Gelo — segure para mirar, solte para colocar (${formatKeyLabel(loadout.keybinds.iceWall)})`}
-                      >
-                        <span className="w-4 h-4 rounded-sm overflow-hidden border border-sky-400/50 shrink-0 inline-flex items-center justify-center">
-                          {!gearBadgeBroken ? (
-                            <img
-                              src={HUD_GEAR_BADGE_URL}
-                              alt="Gelo"
-                              referrerPolicy="no-referrer"
-                              onError={() => setGearBadgeBroken(true)}
-                              className="w-full h-full object-cover scale-110"
-                            />
-                          ) : (
-                            <Snowflake className="w-3.5 h-3.5 text-sky-300" />
-                          )}
-                        </span>
-                        <span>{hud.iceWalls}</span>
-                      </button>
-
-                      <button
-                        data-hud-interactive="true"
-                        onClick={onThrowGrenade}
-                        className="pointer-events-auto hover:text-amber-300 cursor-pointer flex items-center justify-center gap-0.5"
-                        title={`Granada de Explosão (${formatKeyLabel(loadout.keybinds.grenade)})`}
-                      >
-                        <Flame className="w-3.5 h-3.5 text-amber-400" />
-                        <span>{hud.grenades}</span>
-                      </button>
-
-                      <button
-                        data-hud-interactive="true"
-                        onClick={onThrowSmokeGrenade}
-                        className="pointer-events-auto hover:text-slate-100 cursor-pointer flex items-center justify-center gap-0.5"
-                        title={`Granada de Fumaça (${formatKeyLabel(loadout.keybinds.smokeGrenade)})`}
-                      >
-                        <CloudFog className="w-3.5 h-3.5 text-slate-300" />
-                        <span>{hud.smokeGrenades}</span>
-                      </button>
-
-                      {onThrowFlashbang && (
-                        <button
-                          data-hud-interactive="true"
-                          onClick={onThrowFlashbang}
-                          className="pointer-events-auto hover:text-cyan-200 cursor-pointer flex items-center justify-center gap-0.5"
-                          title="Granada de Luz / Flashbang [Y]"
-                        >
-                          <Zap className="w-3.5 h-3.5 text-cyan-300" />
-                          <span>{hud.flashbangs ?? 0}</span>
-                        </button>
-                      )}
-
-                      {onThrowMolotov && (
-                        <button
-                          data-hud-interactive="true"
-                          onClick={onThrowMolotov}
-                          className="pointer-events-auto hover:text-orange-200 cursor-pointer flex items-center justify-center gap-0.5"
-                          title="Coquetel Molotov Incendiário [U]"
-                        >
-                          <Flame className="w-3.5 h-3.5 text-orange-500" />
-                          <span>{hud.molotovs ?? 0}</span>
-                        </button>
-                      )}
-
-                      <button
-                        data-hud-interactive="true"
-                        onClick={onToggleDrone}
-                        className={`pointer-events-auto flex items-center justify-center gap-0.5 cursor-pointer ${
-                          hud.droneActive
-                            ? 'text-cyan-300 font-bold'
-                            : hud.drones > 0
-                              ? 'text-cyan-200 hover:text-cyan-100'
-                              : 'text-slate-500'
-                        }`}
-                        title={`Drone (${formatKeyLabel(loadout.keybinds.drone)})`}
-                      >
-                        <Radar className="w-3.5 h-3.5 text-cyan-400" />
-                        <span>{hud.drones}</span>
-                      </button>
-
-                      <button
-                        data-hud-interactive="true"
-                        onClick={onToggleSilencer}
-                        className={`pointer-events-auto text-[9px] px-1 py-0.5 rounded border cursor-pointer text-center ${
-                          !hud.hasSilencer
-                            ? 'bg-slate-900/70 border-white/10 text-slate-500'
-                            : hud.silencer
-                              ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300 font-bold'
-                              : 'bg-slate-900 border-white/20 text-slate-300'
-                        }`}
-                        title={hud.hasSilencer ? 'Alternar Supressor SOCOM QDC [N]' : 'Supressor SOCOM QDC não coletado'}
-                      >
-                        {hud.hasSilencer ? (hud.silencer ? 'QDC' : 'OFF') : 'QDC'}
-                      </button>
-                    </div>
                   </div>
                 );
               })()}
 
-              {/* MODULE 9: Ammo Readout & 3-Slot Weapon Hotbar */}
+              {/* MODULE 9: CODM Bottom Loadout Strip — [Mochila + Medkit] | [Weapon Cards] | [Throwables + Gear] */}
               {hudLayout.weapons.visible && (() => {
-                const mod = getGridModStyle('weapons', 'bottom center', 135, 34);
+                const mod = getGridModStyle('weapons', 'bottom center', 165, 36);
+                const totalThrowables =
+                  hud.grenades +
+                  hud.smokeGrenades +
+                  (hud.flashbangs ?? 0) +
+                  (hud.molotovs ?? 0);
                 return (
                   <div
                     className={`${mod.isFreeform ? 'fixed z-20' : 'relative w-full'} flex flex-col items-center gap-1 hud-contain`}
                     style={mod.style}
                   >
-                    <div className="font-mono-num text-white drop-shadow-[0_1px_4px_#000] text-xs sm:text-sm font-bold flex items-center gap-2">
-                      {hud.weaponIndex < 0 ? (
-                        <span className={`px-3 py-0.5 sm:py-1 text-[11px] sm:text-xs text-slate-200 font-sans whitespace-nowrap ${panelShapeClass}`} style={plateStyle(false)}>
-                          Desarmado · <span style={{ color: themeCfg.secondary }} className="font-semibold">Colete arma e munição</span>
-                        </span>
-                      ) : hud.reloading > 0 ? (
-                        <span className={`px-2.5 py-0.5 text-amber-300 text-xs ${panelShapeClass}`} style={plateStyle(true)}>
-                          Recarregando…
-                        </span>
-                      ) : (
-                        <div className={`flex items-center gap-2 px-2.5 sm:px-3 py-0.5 ${panelShapeClass}`} style={plateStyle(false)}>
-                          <span>
-                            <strong className="text-lg sm:text-2xl">{hud.ammo[hud.weaponIndex] ?? 0}</strong>
-                            <span className="text-slate-300"> / {hud.reserve[hud.weaponIndex] ?? 0}</span>
+                    <div className="flex items-end justify-center gap-1.5 w-full">
+                      {/* Left Flank: CODM Backpack & Quick Medkit/Plate */}
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          data-hud-interactive="true"
+                          onClick={() => setInventoryVisible(!inventoryOpen)}
+                          className="pointer-events-auto codm-plate hover:border-amber-300/70 h-[44px] w-[40px] sm:h-[48px] sm:w-[44px] rounded-xs flex flex-col items-center justify-center gap-0.5 cursor-pointer active:scale-95 transition-transform"
+                          title={loadout.touchHud ? 'Abrir Mochila' : 'Abrir Mochila [TAB]'}
+                        >
+                          <Backpack
+                            className="w-4 h-4 shrink-0"
+                            style={{ color: BACKPACK_CONFIGS[hud.backpackLevel].cssColor }}
+                          />
+                          <span className="font-mono-num text-[8px] font-bold text-slate-200 leading-none">
+                            {BACKPACK_CONFIGS[hud.backpackLevel].shortName}
                           </span>
-                          {hud.activeCaliber && (
-                            <span
-                              className="px-1.5 py-0.5 rounded text-[10px] font-bold border"
-                              style={{ borderColor: `${accent}88`, color: themeCfg.secondary, backgroundColor: `${accent}22` }}
-                            >
-                              {hud.activeCaliber}
-                            </span>
-                          )}
-                          {(() => {
-                            const activeSkinIdx = hud.activeWeaponSkinIndex ?? loadout.ws;
-                            const activeSkinDef = WEAPON_SKINS[activeSkinIdx];
-                            if (!(hud.activeWeaponSkinGlow || Boolean(activeSkinDef?.effectType)) || !hud.activeWeaponSkinName) {
-                              return null;
-                            }
+                        </button>
+
+                        <button
+                          type="button"
+                          data-hud-interactive="true"
+                          onClick={onUseMedkit}
+                          className={`pointer-events-auto h-[44px] w-[40px] sm:h-[48px] sm:w-[44px] rounded-xs flex flex-col items-center justify-center gap-0.5 cursor-pointer active:scale-95 transition-transform ${
+                            hud.medkits > 0
+                              ? 'codm-plate hover:border-emerald-400/70 text-emerald-300'
+                              : 'codm-plate opacity-50 text-slate-500'
+                          }`}
+                          title="Usar Kit Médico / Placa"
+                        >
+                          <HeartPulse className="w-4 h-4 shrink-0" />
+                          <span className="font-mono-num text-[9px] font-extrabold text-white leading-none tabular-nums">
+                            {hud.medkits}
+                          </span>
+                        </button>
+                      </div>
+
+                      {/* Center: Authentic CODM Weapon Loadout Cards */}
+                      <div className="flex items-stretch justify-center gap-1 flex-1 min-w-0 max-w-[270px] sm:max-w-[310px]">
+                        {hud.loadoutSlots.map((wId, slotIdx) => {
+                          if (wId < 0 || !WEAPONS[wId]) {
                             return (
-                              <span
-                                className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 border text-[10px] font-bold"
-                                style={{ borderColor: hud.weaponSkinColor, color: hud.weaponSkinColor }}
+                              <div
+                                key={`empty-${slotIdx}`}
+                                className="codm-plate rounded-xs flex-1 min-w-0 h-[44px] sm:h-[48px] flex flex-col items-center justify-center text-slate-500/80 text-[9px] font-mono-num"
                               >
-                                <Sparkles className="w-2.5 h-2.5" />
-                                {activeSkinDef?.effectLabel || hud.activeWeaponSkinName}
-                              </span>
+                                <span className="font-bold">{slotIdx + 1}</span>
+                                <span className="text-[8px] uppercase">Vazio</span>
+                              </div>
                             );
-                          })()}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className={`${hudCustom.showWeaponSlotsMobile ? 'grid' : 'hidden sm:grid'} grid-cols-3 gap-1.5 w-full max-w-[300px] sm:max-w-[340px]`}>
-                      {hud.loadoutSlots.map((wId, slotIdx) => {
-                        if (wId < 0 || !WEAPONS[wId]) {
+                          }
+                          const active = wId === hud.weaponIndex;
+                          const wDef = WEAPONS[wId];
+                          const slotSkinIdx = hud.weaponSlotSkins?.[wId] ?? loadout.ws;
+                          const magAmmo = hud.ammo[wId] ?? 0;
+                          const resAmmo = hud.reserve[wId] ?? 0;
                           return (
-                            <div
-                              key={`empty-${slotIdx}`}
-                              className={`flex flex-col items-center justify-center h-[36px] sm:h-[46px] px-1.5 py-0.5 text-slate-500 text-[10px] font-semibold ${panelShapeClass}`}
-                              style={plateStyle(false)}
+                            <button
+                              key={`${slotIdx}-${wId}`}
+                              type="button"
+                              data-hud-interactive="true"
+                              onClick={() => onSwitchWeapon(wId)}
+                              className={`pointer-events-auto relative flex-1 min-w-0 h-[44px] sm:h-[48px] px-1.5 py-1 rounded-xs flex flex-col justify-between transition-all cursor-pointer ${
+                                active ? 'codm-plate-active text-white' : 'codm-plate text-slate-300 hover:text-white'
+                              }`}
                             >
-                              <span className="font-mono-num">[{slotIdx + 1}]</span>
-                              <span>Vazio</span>
-                            </div>
+                              {/* Top Line: Weapon Name + Slot */}
+                              <div className="w-full flex items-center justify-between gap-1 leading-none">
+                                <span className="text-[8.5px] sm:text-[9.5px] font-display font-bold uppercase tracking-wide truncate">
+                                  {wDef.n}
+                                </span>
+                                {active && hud.reloading > 0 ? (
+                                  <span className="text-[8px] font-mono-num font-bold text-amber-300 shrink-0">REC</span>
+                                ) : (
+                                  <span className="font-mono-num text-[9.5px] sm:text-[11px] font-black shrink-0 tabular-nums">
+                                    <span className={magAmmo === 0 ? 'text-rose-400' : active ? 'text-amber-300' : 'text-white'}>
+                                      {magAmmo}
+                                    </span>
+                                    <span className="text-[8px] font-semibold text-slate-400">/{resAmmo}</span>
+                                  </span>
+                                )}
+                              </div>
+
+                              {/* Bottom Line: Crisp Weapon Silhouette */}
+                              <div className="w-full flex items-center justify-between gap-1">
+                                <WeaponSvg
+                                  weaponIndex={wId}
+                                  skinIndex={slotSkinIdx}
+                                  className="w-12 sm:w-14 h-4 sm:h-5 opacity-95"
+                                />
+                                {active && hud.hasSilencer && hud.silencer && (
+                                  <span className="text-[7px] font-mono-num font-bold text-emerald-300 uppercase">QDC</span>
+                                )}
+                              </div>
+                            </button>
                           );
-                        }
-                        const active = wId === hud.weaponIndex;
-                        const wDef = WEAPONS[wId];
-                        const slotSkinIdx = hud.weaponSlotSkins?.[wId] ?? loadout.ws;
-                        return (
-                          <button
-                            key={`${slotIdx}-${wId}`}
+                        })}
+                      </div>
+
+                      {/* Right Flank: CODM Throwable Selector & Recon Drone / Suppressor */}
+                      <div className="relative flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          data-hud-interactive="true"
+                          onClick={() => setThrowableTrayOpen((prev) => !prev)}
+                          className={`pointer-events-auto h-[44px] w-[40px] sm:h-[48px] sm:w-[44px] rounded-xs flex flex-col items-center justify-center gap-0.5 cursor-pointer active:scale-95 transition-transform ${
+                            throwableTrayOpen
+                              ? 'codm-plate-active text-amber-300'
+                              : totalThrowables > 0
+                                ? 'codm-plate hover:border-amber-300/70 text-amber-300'
+                                : 'codm-plate opacity-50 text-slate-500'
+                          }`}
+                          title="Granadas & Táticos"
+                        >
+                          <Flame className="w-4 h-4 shrink-0" />
+                          <span className="font-mono-num text-[9px] font-extrabold text-white leading-none tabular-nums">
+                            {totalThrowables}
+                          </span>
+                        </button>
+
+                        {/* Quick Recon Drone Trigger */}
+                        <button
+                          type="button"
+                          data-hud-interactive="true"
+                          onClick={onToggleDrone}
+                          className={`pointer-events-auto h-[44px] w-[40px] sm:h-[48px] sm:w-[44px] rounded-xs flex flex-col items-center justify-center gap-0.5 cursor-pointer active:scale-95 transition-transform ${
+                            hud.droneActive
+                              ? 'codm-plate-active text-sky-300'
+                              : hud.drones > 0
+                                ? 'codm-plate hover:border-sky-400/70 text-sky-300'
+                                : 'codm-plate opacity-50 text-slate-500'
+                          }`}
+                          title="Drone de Reconhecimento"
+                        >
+                          <Radar className="w-4 h-4 shrink-0" />
+                          <span className="font-mono-num text-[9px] font-extrabold text-white leading-none tabular-nums">
+                            {hud.droneActive ? `${Math.ceil(hud.droneTimeLeft)}s` : hud.drones}
+                          </span>
+                        </button>
+
+                        {/* CODM Expanding Tactical Throwable Popover Tray */}
+                        {throwableTrayOpen && (
+                          <div
                             data-hud-interactive="true"
-                            onClick={() => onSwitchWeapon(wId)}
-                            style={plateStyle(active)}
-                            className={`pointer-events-auto flex flex-col items-center px-1.5 sm:px-2 py-1 transition-colors cursor-pointer min-w-0 ${panelShapeClass} ${
-                              active ? 'text-white' : 'text-slate-300 hover:text-white'
-                            }`}
+                            className="pointer-events-auto absolute bottom-[52px] right-0 z-40 codm-plate-active rounded-xs p-1.5 flex items-center gap-1 shadow-2xl"
                           >
-                            <WeaponSvg weaponIndex={wId} skinIndex={slotSkinIdx} className="w-10 sm:w-14 h-3.5 sm:h-5" />
-                            <div className="flex items-center justify-between w-full text-[9px] sm:text-[11px] font-bold mt-0.5 gap-1">
-                              <span className="truncate">{wDef.n}</span>
-                              <span className="font-mono-num shrink-0" style={{ color: themeCfg.secondary }}>{hud.ammo[wId] ?? 0}</span>
-                            </div>
-                          </button>
-                        );
-                      })}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onThrowGrenade();
+                                setThrowableTrayOpen(false);
+                              }}
+                              className="h-10 px-2 rounded-xs bg-black/55 hover:bg-amber-400/20 border border-white/15 flex flex-col items-center justify-center text-amber-300 cursor-pointer"
+                              title="Granada Explosiva"
+                            >
+                              <Flame className="w-3.5 h-3.5" />
+                              <span className="font-mono-num text-[8.5px] font-bold text-white">Frag {hud.grenades}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onThrowSmokeGrenade();
+                                setThrowableTrayOpen(false);
+                              }}
+                              className="h-10 px-2 rounded-xs bg-black/55 hover:bg-white/15 border border-white/15 flex flex-col items-center justify-center text-slate-200 cursor-pointer"
+                              title="Granada de Fumaça"
+                            >
+                              <CloudFog className="w-3.5 h-3.5" />
+                              <span className="font-mono-num text-[8.5px] font-bold text-white">Fum {hud.smokeGrenades}</span>
+                            </button>
+                            {onThrowFlashbang && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onThrowFlashbang();
+                                  setThrowableTrayOpen(false);
+                                }}
+                                className="h-10 px-2 rounded-xs bg-black/55 hover:bg-sky-400/20 border border-white/15 flex flex-col items-center justify-center text-sky-300 cursor-pointer"
+                                title="Flashbang"
+                              >
+                                <Zap className="w-3.5 h-3.5" />
+                                <span className="font-mono-num text-[8.5px] font-bold text-white">Luz {hud.flashbangs ?? 0}</span>
+                              </button>
+                            )}
+                            {onThrowMolotov && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onThrowMolotov();
+                                  setThrowableTrayOpen(false);
+                                }}
+                                className="h-10 px-2 rounded-xs bg-black/55 hover:bg-orange-400/20 border border-white/15 flex flex-col items-center justify-center text-orange-400 cursor-pointer"
+                                title="Molotov"
+                              >
+                                <Flame className="w-3.5 h-3.5" />
+                                <span className="font-mono-num text-[8.5px] font-bold text-white">Mol {hud.molotovs ?? 0}</span>
+                              </button>
+                            )}
+                            {hud.hasSilencer && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onToggleSilencer();
+                                  setThrowableTrayOpen(false);
+                                }}
+                                className={`h-10 px-2 rounded-xs border flex flex-col items-center justify-center cursor-pointer ${
+                                  hud.silencer
+                                    ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+                                    : 'bg-black/55 border-white/15 text-slate-300'
+                                }`}
+                                title="Supressor SOCOM QDC"
+                              >
+                                <span className="font-mono-num text-[9px] font-black">QDC</span>
+                                <span className="text-[8px]">{hud.silencer ? 'ON' : 'OFF'}</span>
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </div>
 
-                    {/* Equipped Attachments Strip */}
+                    {/* Desktop / Tall-Viewport Micro Attachments Strip */}
                     {hud.weaponIndex >= 0 && (
-                      <div className="flex flex-wrap items-center justify-center gap-1 match-hud-hide-short">
+                      <div className="hidden sm:flex items-center justify-center gap-2 text-[9px] font-mono-num text-slate-300 match-hud-hide-short">
+                        {hud.activeCaliber && <span className="text-amber-300 font-bold">{hud.activeCaliber}</span>}
+                        <span className="text-white/25">·</span>
                         <button
                           type="button"
                           data-hud-interactive="true"
                           onClick={onCycleScope}
-                          className={`pointer-events-auto flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9px] font-bold cursor-pointer ${
-                            hud.scopeVariant > 0
-                              ? 'bg-slate-950/90 border-sky-400/60 text-sky-200'
-                              : 'bg-slate-950/75 border-white/10 text-slate-400'
-                          }`}
-                          title="Alternar Mira Holográfica equipada [K]"
+                          className="pointer-events-auto hover:text-amber-300 cursor-pointer"
+                          title="Alternar Mira [K]"
                         >
-                          <img src={attachHoloUrl} alt="Mira" referrerPolicy="no-referrer" className="w-4 h-3 rounded-xs object-cover" />
-                          <span>{hud.scopeLabel}</span>
+                          {hud.scopeLabel}
                         </button>
-
-                        <div
-                          className={`flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9px] font-bold ${
-                            hud.stockLevel > 0
-                              ? 'bg-slate-950/90 border-amber-400/60 text-amber-200'
-                              : 'bg-slate-950/75 border-white/10 text-slate-500'
-                          }`}
-                          title={hud.stockLabel}
-                        >
-                          <img src={attachStockUrl} alt="Coronha" referrerPolicy="no-referrer" className="w-4 h-3 rounded-xs object-cover" />
-                          <span>{hud.stockLevel > 0 ? `Cor. Nv${hud.stockLevel}` : 'Sem Cor.'}</span>
-                        </div>
-
-                        <div
-                          className={`flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9px] font-bold ${
-                            hud.magLevel > 0
-                              ? 'bg-slate-950/90 border-purple-400/60 text-purple-200'
-                              : 'bg-slate-950/75 border-white/10 text-slate-500'
-                          }`}
-                          title={hud.magLabel}
-                        >
-                          <img src={attachMagUrl} alt="Pente" referrerPolicy="no-referrer" className="w-4 h-3 rounded-xs object-cover" />
-                          <span>{hud.magLevel > 0 ? `Pente Nv${hud.magLevel}` : 'Pente Base'}</span>
-                        </div>
-
-                        {hud.hasSilencer && (
-                          <button
-                            type="button"
-                            data-hud-interactive="true"
-                            onClick={onToggleSilencer}
-                            className={`pointer-events-auto px-1.5 py-0.5 rounded border text-[9px] font-bold cursor-pointer ${
-                              hud.silencer
-                                ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
-                                : 'bg-slate-950/80 border-white/15 text-slate-400'
-                            }`}
-                          >
-                            {hud.silencer ? 'SIL' : 'SIL OFF'}
-                          </button>
+                        {hud.stockLevel > 0 && (
+                          <>
+                            <span className="text-white/25">·</span>
+                            <span>Coronha Nv{hud.stockLevel}</span>
+                          </>
+                        )}
+                        {hud.magLevel > 0 && (
+                          <>
+                            <span className="text-white/25">·</span>
+                            <span>Pente Nv{hud.magLevel}</span>
+                          </>
                         )}
                       </div>
                     )}
@@ -3418,14 +3021,11 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
           )}
         </div>
 
-        {/* GRID AREA: BOT-RIGHT — Ergonomic CSS Grid Touch Combat Pad OR Desktop Pointer Lock Hint */}
+        {/* GRID AREA: BOT-RIGHT — Authentic CODM Translucent Right-Thumb Combat Arc */}
         <div className="match-hud-area-bot-right">
           {!isSpectating && !loadout.touchHud && !hud.pointerLocked && !hud.paused && (
-            <div
-              className={`px-3 py-1.5 text-xs text-slate-300 ${panelShapeClass}`}
-              style={plateStyle(false)}
-            >
-              Clique no jogo para travar a mira · <span className="font-mono-num text-white">Esc</span> libera / pausa
+            <div className="codm-plate rounded-xs px-3 py-1.5 text-[11px] text-slate-200">
+              Clique na tela para mirar · <span className="font-mono-num font-bold text-amber-300">ESC</span> pausa
             </div>
           )}
 
@@ -3438,10 +3038,8 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                   e.stopPropagation();
                   onToggleCrouch();
                 }}
-                className={`pointer-events-auto w-12 h-12 border-2 flex items-center justify-center shadow-lg active:scale-95 ${touchBtnShapeClass} ${
-                  hud.crouching
-                    ? 'bg-amber-400 border-white text-slate-950'
-                    : 'bg-slate-950/88 border-white/80 text-white'
+                className={`pointer-events-auto w-12 h-12 flex items-center justify-center active:scale-95 ${touchBtnShapeClass} ${
+                  hud.crouching ? 'codm-touch-btn-active' : 'codm-touch-btn text-white'
                 }`}
                 title="Agachar"
               >
@@ -3456,7 +3054,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                 }}
                 onPointerUp={() => onTouchJump(false)}
                 onPointerCancel={() => onTouchJump(false)}
-                className={`pointer-events-auto w-14 h-14 bg-slate-950/90 border-2 border-amber-300 text-white flex items-center justify-center shadow-xl active:scale-95 ${touchBtnShapeClass}`}
+                className={`pointer-events-auto w-14 h-14 codm-touch-btn text-white flex items-center justify-center active:scale-95 ${touchBtnShapeClass}`}
                 title="Pular"
               >
                 <HudActionIcon kind="jump" pack={hudCustom.iconPack} className="w-6 h-6" />
@@ -3464,118 +3062,10 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
             </div>
           )}
 
+          {/* CODM Ergonomic 3-Row Right-Thumb Combat Pad */}
           {!isPrematch && !isSpectating && loadout.touchHud && !hud.paused && !hud.inVehicle && (
-            <div className="grid grid-cols-4 gap-1.5 sm:gap-2 items-end justify-items-center">
-              {/* Row 1: Tactical Consumables & ADS Scope */}
-              {hudLayout.btnSmoke.visible ? (() => {
-                const mod = getGridModStyle('btnSmoke', 'bottom right', 26, 26);
-                return (
-                  <button
-                    type="button"
-                    data-hud-interactive="true"
-                    style={mod.style}
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      onThrowSmokeGrenade();
-                    }}
-                    className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} pointer-events-auto w-11 h-11 bg-slate-950/90 border-2 border-slate-300 text-slate-200 flex items-center justify-center shadow-lg active:scale-95 ${touchBtnShapeClass}`}
-                    title="Granada de Fumaça"
-                  >
-                    <HudActionIcon kind="smoke" pack={hudCustom.iconPack} className="w-5 h-5" />
-                    <span className="absolute -bottom-1 -right-1 text-[9px] font-bold bg-slate-200 text-slate-950 px-1.5 rounded-full">
-                      {hud.smokeGrenades}
-                    </span>
-                  </button>
-                );
-              })() : <div className="w-11 h-11 pointer-events-none" />}
-
-              {hudLayout.btnGrenade.visible ? (() => {
-                const mod = getGridModStyle('btnGrenade', 'bottom right', 26, 26);
-                return (
-                  <button
-                    type="button"
-                    data-hud-interactive="true"
-                    style={mod.style}
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      onThrowGrenade();
-                    }}
-                    className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} pointer-events-auto w-11 h-11 bg-slate-950/90 border-2 border-amber-400 text-amber-300 flex items-center justify-center shadow-lg active:scale-95 ${touchBtnShapeClass}`}
-                    title="Granada de Explosão"
-                  >
-                    <HudActionIcon kind="grenade" pack={hudCustom.iconPack} className="w-5 h-5" />
-                    <span className="absolute -bottom-1 -right-1 text-[9px] font-bold bg-amber-400 text-slate-950 px-1.5 rounded-full">
-                      {hud.grenades}
-                    </span>
-                  </button>
-                );
-              })() : <div className="w-11 h-11 pointer-events-none" />}
-
-              {hudLayout.btnMedkit.visible ? (() => {
-                const mod = getGridModStyle('btnMedkit', 'bottom right', 26, 26);
-                return (
-                  <button
-                    type="button"
-                    data-hud-interactive="true"
-                    style={mod.style}
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      onUseMedkit();
-                    }}
-                    className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} pointer-events-auto w-11 h-11 bg-slate-950/90 border-2 border-emerald-400 text-emerald-300 flex items-center justify-center shadow-lg active:scale-95 ${touchBtnShapeClass}`}
-                    title="Kit Médico"
-                  >
-                    <HudActionIcon kind="medkit" pack={hudCustom.iconPack} className="w-5 h-5" />
-                    <span className="absolute -bottom-1 -right-1 text-[9px] font-bold bg-emerald-400 text-slate-950 px-1.5 rounded-full">
-                      {hud.medkits}
-                    </span>
-                  </button>
-                );
-              })() : <div className="w-11 h-11 pointer-events-none" />}
-
-              {hudLayout.btnAds.visible ? (() => {
-                const mod = getGridModStyle('btnAds', 'bottom right', 26, 26);
-                return (
-                  <button
-                    type="button"
-                    data-hud-interactive="true"
-                    style={mod.style}
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      onToggleAds();
-                    }}
-                    className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} pointer-events-auto w-11 h-11 border-2 flex items-center justify-center shadow-lg active:scale-95 ${touchBtnShapeClass} ${
-                      hud.scoped
-                        ? 'bg-sky-400 border-white text-slate-950'
-                        : 'bg-slate-950/88 border-white/80 text-white'
-                    }`}
-                    title="Mirar (ADS)"
-                  >
-                    <HudActionIcon kind="ads" pack={hudCustom.iconPack} className="w-5 h-5" />
-                  </button>
-                );
-              })() : <div className="w-11 h-11 pointer-events-none" />}
-
-              {/* Row 2: Switch, Ice Wall, Jump & Contextual Quick Interact */}
-              {hudLayout.btnSwitch.visible ? (() => {
-                const mod = getGridModStyle('btnSwitch', 'bottom right', 26, 26);
-                return (
-                  <button
-                    type="button"
-                    data-hud-interactive="true"
-                    style={mod.style}
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      onCycleWeapon();
-                    }}
-                    className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} pointer-events-auto w-11 h-11 bg-slate-950/88 border-2 border-white/80 text-white flex items-center justify-center shadow-lg active:scale-95 ${touchBtnShapeClass}`}
-                    title="Trocar arma"
-                  >
-                    <HudActionIcon kind="switch" pack={hudCustom.iconPack} className="w-5 h-5" />
-                  </button>
-                );
-              })() : <div className="w-11 h-11 pointer-events-none" />}
-
+            <div className="grid grid-cols-3 gap-2 items-end justify-items-center">
+              {/* Row 1: Ice Wall, Jump, ADS Scope */}
               {hudLayout.btnIceWall.visible ? (() => {
                 const mod = getGridModStyle('btnIceWall', 'bottom right', 26, 26);
                 return (
@@ -3596,15 +3086,13 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                       e.stopPropagation();
                       onCancelIceWallPreview?.();
                     }}
-                    className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} pointer-events-auto w-11 h-11 border-2 flex items-center justify-center shadow-lg active:scale-95 ${touchBtnShapeClass} ${
-                      hud.glooPreviewActive
-                        ? 'bg-cyan-500/35 border-cyan-300 text-white'
-                        : 'bg-slate-950/90 border-sky-400 text-sky-300'
+                    className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} pointer-events-auto w-11 h-11 flex items-center justify-center active:scale-95 transition-transform ${touchBtnShapeClass} ${
+                      hud.glooPreviewActive ? 'codm-touch-btn-active' : 'codm-touch-btn text-sky-300'
                     }`}
-                    title="Parede de Gelo (Segure para prévia, solte para colocar)"
+                    title="Parede de Gelo"
                   >
                     <HudActionIcon kind="icewall" pack={hudCustom.iconPack} className="w-5 h-5" />
-                    <span className="absolute -bottom-1 -right-1 text-[9px] font-bold bg-sky-400 text-slate-950 px-1.5 rounded-full">
+                    <span className="absolute -bottom-1 -right-1 text-[8.5px] font-mono-num font-black bg-sky-400 text-slate-950 px-1 rounded-full leading-tight">
                       {hud.iceWalls}
                     </span>
                   </button>
@@ -3624,7 +3112,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                     }}
                     onPointerUp={() => onTouchJump(false)}
                     onPointerCancel={() => onTouchJump(false)}
-                    className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} pointer-events-auto w-11 h-11 bg-slate-950/88 border-2 border-white/80 text-white flex items-center justify-center shadow-lg active:scale-95 ${touchBtnShapeClass}`}
+                    className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} pointer-events-auto w-11 h-11 codm-touch-btn text-white flex items-center justify-center active:scale-95 transition-transform ${touchBtnShapeClass}`}
                     title="Pular"
                   >
                     <HudActionIcon kind="jump" pack={hudCustom.iconPack} className="w-5 h-5" />
@@ -3632,24 +3120,28 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                 );
               })() : <div className="w-11 h-11 pointer-events-none" />}
 
-              {hud.canInteract ? (
-                <button
-                  type="button"
-                  data-hud-interactive="true"
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    onInteract();
-                  }}
-                  className={`pointer-events-auto w-11 h-11 bg-amber-400 text-slate-950 font-bold flex items-center justify-center shadow-lg border-2 border-white/80 active:scale-95 ${touchBtnShapeClass}`}
-                  title="Interagir"
-                >
-                  <HudActionIcon kind="interact" pack={hudCustom.iconPack} className="w-5 h-5" />
-                </button>
-              ) : (
-                <div className="w-11 h-11 pointer-events-none" />
-              )}
+              {hudLayout.btnAds.visible ? (() => {
+                const mod = getGridModStyle('btnAds', 'bottom right', 26, 26);
+                return (
+                  <button
+                    type="button"
+                    data-hud-interactive="true"
+                    style={mod.style}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      onToggleAds();
+                    }}
+                    className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} pointer-events-auto w-11 h-11 flex items-center justify-center active:scale-95 transition-transform ${touchBtnShapeClass} ${
+                      hud.ads || hud.scoped ? 'codm-touch-btn-active' : 'codm-touch-btn text-white'
+                    }`}
+                    title="Mirar (ADS)"
+                  >
+                    <HudActionIcon kind="ads" pack={hudCustom.iconPack} className="w-5 h-5" />
+                  </button>
+                );
+              })() : <div className="w-11 h-11 pointer-events-none" />}
 
-              {/* Row 3: Reload, Crouch & Prominent Primary Fire Trigger */}
+              {/* Row 2: Reload, Crouch/Slide & Large Primary CODM Fire Trigger (spans 2 rows on right) */}
               {hudLayout.btnReload.visible ? (() => {
                 const mod = getGridModStyle('btnReload', 'bottom right', 26, 26);
                 return (
@@ -3661,7 +3153,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                       e.stopPropagation();
                       onReload();
                     }}
-                    className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} pointer-events-auto w-11 h-11 bg-slate-950/88 border-2 border-white/80 text-white flex items-center justify-center shadow-lg active:scale-95 ${touchBtnShapeClass}`}
+                    className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} pointer-events-auto w-11 h-11 codm-touch-btn text-white flex items-center justify-center active:scale-95 transition-transform ${touchBtnShapeClass}`}
                     title="Recarregar"
                   >
                     <HudActionIcon kind="reload" pack={hudCustom.iconPack} className="w-5 h-5" />
@@ -3681,33 +3173,28 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                       e.stopPropagation();
                       onToggleCrouch();
                     }}
-                    className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} pointer-events-auto w-11 h-11 border-2 flex flex-col items-center justify-center shadow-lg active:scale-95 ${touchBtnShapeClass} ${
-                      hud.sliding
-                        ? 'bg-cyan-400 border-white text-slate-950'
-                        : slideReady
-                          ? 'bg-amber-500/90 border-amber-200 text-slate-950'
-                          : hud.crouching
-                            ? 'bg-amber-400 border-white text-slate-950'
-                            : 'bg-slate-950/88 border-white/80 text-white'
+                    className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} pointer-events-auto w-11 h-11 flex flex-col items-center justify-center active:scale-95 transition-transform ${touchBtnShapeClass} ${
+                      hud.sliding || slideReady || hud.crouching
+                        ? 'codm-touch-btn-active'
+                        : 'codm-touch-btn text-white'
                     }`}
-                    title={slideReady ? 'Deslizar (Slide Tático)' : 'Agachar'}
+                    title={slideReady ? 'Deslizar (Slide)' : 'Agachar'}
                   >
                     <HudActionIcon kind="crouch" pack={hudCustom.iconPack} className="w-4 h-4" />
                     {(slideReady || hud.sliding) && (
-                      <span className="font-mono-num text-[7px] font-black leading-none tracking-tighter uppercase mt-0.5">
-                        SLIDE
-                      </span>
+                      <span className="font-mono-num text-[7px] font-black leading-none uppercase">SLIDE</span>
                     )}
                   </button>
                 );
               })() : <div className="w-11 h-11 pointer-events-none" />}
 
+              {/* Primary CODM Right Fire Trigger */}
               {hudLayout.touchRight.visible ? (() => {
                 const mod = getGridModStyle('touchRight', 'bottom right', 38, 38);
                 return (
                   <div
                     data-hud-interactive="true"
-                    className={`${mod.isFreeform ? 'fixed z-20' : 'relative col-span-2 justify-self-end'} pointer-events-auto flex items-center justify-center`}
+                    className={`${mod.isFreeform ? 'fixed z-20' : 'relative row-span-2 self-end'} pointer-events-auto flex items-center justify-center`}
                     style={mod.style}
                   >
                     <button
@@ -3718,15 +3205,51 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                       }}
                       onPointerUp={() => onTouchFire(false)}
                       onPointerCancel={() => onTouchFire(false)}
-                      style={{ backgroundColor: accent }}
-                      className={`w-[62px] h-[62px] sm:w-[68px] sm:h-[68px] border-2 border-amber-300 text-white shadow-xl flex items-center justify-center active:scale-95 transition-transform ${touchBtnShapeClass}`}
+                      className={`codm-fire-btn w-[64px] h-[64px] sm:w-[70px] sm:h-[70px] text-amber-200 flex items-center justify-center active:scale-95 transition-transform ${touchBtnShapeClass}`}
                       title="Atirar"
                     >
                       <HudActionIcon kind="fire" pack={hudCustom.iconPack} className="w-8 h-8" />
                     </button>
                   </div>
                 );
-              })() : <div className="col-span-2" />}
+              })() : <div className="row-span-2" />}
+
+              {/* Row 3 (Left 2 cols): Quick Switch Weapon + Contextual Interact */}
+              {hudLayout.btnSwitch.visible ? (() => {
+                const mod = getGridModStyle('btnSwitch', 'bottom right', 26, 26);
+                return (
+                  <button
+                    type="button"
+                    data-hud-interactive="true"
+                    style={mod.style}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      onCycleWeapon();
+                    }}
+                    className={`${mod.isFreeform ? 'fixed z-20' : 'relative'} pointer-events-auto w-11 h-11 codm-touch-btn text-white flex items-center justify-center active:scale-95 transition-transform ${touchBtnShapeClass}`}
+                    title="Trocar Arma"
+                  >
+                    <HudActionIcon kind="switch" pack={hudCustom.iconPack} className="w-5 h-5" />
+                  </button>
+                );
+              })() : <div className="w-11 h-11 pointer-events-none" />}
+
+              {hud.canInteract ? (
+                <button
+                  type="button"
+                  data-hud-interactive="true"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    onInteract();
+                  }}
+                  className={`pointer-events-auto w-11 h-11 codm-touch-btn-active flex items-center justify-center active:scale-95 transition-transform ${touchBtnShapeClass}`}
+                  title="Interagir"
+                >
+                  <HudActionIcon kind="interact" pack={hudCustom.iconPack} className="w-5 h-5" />
+                </button>
+              ) : (
+                <div className="w-11 h-11 pointer-events-none" />
+              )}
             </div>
           )}
         </div>

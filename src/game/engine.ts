@@ -1154,12 +1154,12 @@ export class GameEngine {
     this.lodScale = this.isEntryMobile ? 0.56 : this.hwProfile.tier === 'mobile_mid' ? 0.68 : this.hwProfile.isMobile ? 0.78 : 1.0;
 
     const isMobileInit = this.isCoarse || this.isAndroid || this.isIos;
-    // Disable expensive 4x MSAA & highp fragment overhead on mobile tile-based GPUs (Adreno/Mali/Apple)
-    // where native high-DPR screens already look razor-sharp and disabling MSAA boosts FPS by 35-55%.
+    // Always keep highp precision on 1800m open-world maps (mediump overflows past 256m causing black blotches!)
+    // and keep smooth hardware MSAA active so aircraft, roads & buildings render razor-sharp without jagged pixels.
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl && !isMobileInit,
+      antialias: !this.isSoftwareGl,
       powerPreference: 'high-performance',
-      precision: isMobileInit ? 'mediump' : 'highp',
+      precision: 'highp',
       alpha: false,
       depth: true,
       stencil: false,
@@ -1707,31 +1707,31 @@ export class GameEngine {
   }
 
   private getPixelRatioFloor(): number {
-    if (this.isSoftwareGl) return 0.75;
-    if (this.isEntryMobile) return 0.56;
-    if (this.isCoarse || this.isAndroid || this.isIos) return 0.64;
-    return 0.76;
+    // Never crush the 3D canvas below 0.95x CSS pixels — prevents blocky pixelated 230p output on mobile!
+    if (this.isSoftwareGl) return 1.0;
+    if (this.isEntryMobile) return 0.95;
+    return 1.0;
   }
 
   private getPixelRatioBase(): number {
     if (this.isSoftwareGl) return 1;
     const isMobileGpu = this.isCoarse || this.isAndroid || this.isIos;
     const dpr = window.devicePixelRatio || 1;
-    // Crisp, ultra-light Lobby rendering across Android, iOS & PC without burning Retina fill-rate
+    // Crisp, sharp HD Lobby rendering across Android, iOS & PC
     if (!this.inMatch && this.lobbyHangar?.isActive) {
-      return Math.min(dpr, this.isEntryMobile ? 0.90 : isMobileGpu ? 1.10 : 1.45);
+      return Math.min(dpr, this.isEntryMobile ? 1.10 : isMobileGpu ? 1.25 : 1.50);
     }
     const isHighHz = (this.loadout.targetFps ?? 120) >= 90;
     const caps = this.isEntryMobile
-      ? [0.62, 0.72, 0.82, 0.90]
+      ? [1.0, 1.08, 1.18, 1.28]
       : isMobileGpu
         ? isHighHz
-          ? [0.72, 0.82, 0.94, 1.04]
-          : [0.76, 0.88, 1.00, 1.10]
+          ? [1.05, 1.16, 1.28, 1.38]
+          : [1.10, 1.22, 1.35, 1.45]
         : isHighHz
-          ? [0.88, 1.04, 1.22, 1.38]
-          : [0.95, 1.12, 1.28, 1.46];
-    return Math.min(dpr, caps[this.loadout.q] ?? 0.96);
+          ? [1.0, 1.14, 1.28, 1.44]
+          : [1.05, 1.20, 1.35, 1.52];
+    return Math.min(dpr, caps[this.loadout.q] ?? 1.15);
   }
 
   private applyDynamicScale(): void {
@@ -15975,11 +15975,12 @@ export class GameEngine {
     }
 
     const ik = formatKeyLabel(this.loadout.keybinds.interact);
+    const isTouchPrompt = Boolean(this.loadout.touchHud || this.isCoarse);
     let promptText = '';
-    if (p.air === 1) promptText = `${ik} / Espaço: Saltar da Aeronave`;
-    else if (p.air === 2) promptText = 'Espaço: Abrir paraquedas';
-    else if (p.veh) promptText = `${ik}: Sair · ${Math.abs(Math.round(p.veh.sp * 3.6))} km/h`;
-    else if (p.zip) promptText = `${ik}: Soltar da tirolesa`;
+    if (p.air === 1) promptText = isTouchPrompt ? 'Saltar da Aeronave' : `${ik} / Espaço: Saltar da Aeronave`;
+    else if (p.air === 2) promptText = isTouchPrompt ? 'Abrir Paraquedas' : 'Espaço: Abrir paraquedas';
+    else if (p.veh) promptText = isTouchPrompt ? `Sair · ${Math.abs(Math.round(p.veh.sp * 3.6))} km/h` : `${ik}: Sair · ${Math.abs(Math.round(p.veh.sp * 3.6))} km/h`;
+    else if (p.zip) promptText = isTouchPrompt ? 'Soltar da tirolesa' : `${ik}: Soltar da tirolesa`;
     else if (p.nDeathLoot) {
       const iLeft = p.nDeathLoot.items.filter((it) => !it.taken).length;
       if (this.inspectingDeathBox === p.nDeathLoot) {
@@ -17186,17 +17187,8 @@ export class GameEngine {
               this.applyDynamicScale();
             }
           } else if ((this.landingGraceTimer <= 0 || severeLag) && this.drsCooldown <= 0) {
-            const minDrs = !this.inMatch
-              ? this.isEntryMobile
-                ? 0.72
-                : 0.84
-              : this.isEntryMobile
-                ? 0.62
-                : isMobileGpu
-                  ? 0.68
-                  : this.perfAutoTier >= 1
-                    ? 0.76
-                    : 0.82;
+            // Keep crisp HD resolution floor (never crush into blocky pixels!) — optimize draw calls/LOD instead
+            const minDrs = !this.inMatch ? 0.92 : this.isEntryMobile ? 0.86 : isMobileGpu ? 0.88 : 0.88;
             const fpsFloor = isMobileGpu ? (isHighHz ? 55 : 48) : isHighHz ? 72 : 52;
             const dropNeeded = this.inMatch
               ? measuredFps < fpsFloor ||

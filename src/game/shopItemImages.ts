@@ -1,19 +1,20 @@
 import shopMysteryBannerImg from '../assets/images/shop_mystery_banner_1796386336838.jpg';
 import royaleOuroBannerImg from '../assets/images/royale_ouro_banner_1796386338976.jpg';
-import royaleArmaEvoImg from '../assets/images/royale_arma_evo_1796386340322.jpg';
 import royaleEscolhaWheelImg from '../assets/images/royale_escolha_wheel_1796386340892.jpg';
 import shopParachutePackImg from '../assets/images/shop_parachute_pack_1796386341107.jpg';
 import shopRewardsVaultImg from '../assets/images/shop_rewards_vault_1796386340844.jpg';
 
-import dimasRoyaleFireBannerImg from '../assets/images/dimas_royale_fire_weapon_banner_1796096890628.jpg';
-import dimasRoyaleNextBannerImg from '../assets/images/dimas_royale_next_season_banner_1796096891985.jpg';
+// Brand-new photorealistic military arsenal & SOCOM suppressor renders
+import weaponHk416AsvalImg from '../assets/images/weapon_hk416_asval_1797022613015.jpg';
+import weaponM249LmgImg from '../assets/images/weapon_m249_lmg_1797022613655.jpg';
+import weaponCheytacSvdImg from '../assets/images/weapon_cheytac_svd_1797022615280.jpg';
+import weaponP90BenelliImg from '../assets/images/weapon_p90_benelli_1797022620383.jpg';
+import weaponSocomSuppressorImg from '../assets/images/weapon_socom_suppressor_1797022615721.jpg';
+import weaponMastercraftRoyaleImg from '../assets/images/weapon_mastercraft_royale_1797022617048.jpg';
+
 import dimasRoyaleLogoImg from '../assets/images/dimas_royale_weapon_logo_1796096891154.jpg';
-import dropAk47Img from '../assets/images/drop_item_ak47_1794675884354.jpg';
-import dropAwmImg from '../assets/images/drop_item_awm_1794675885860.jpg';
-import dropM1887Img from '../assets/images/drop_item_m1887_1794675885102.jpg';
 import dropArmorImg from '../assets/images/drop_item_armor_1794675886666.jpg';
 import dropDroneImg from '../assets/images/drop_item_drone_1794675886463.jpg';
-import loadscreenArsenalImg from '../assets/images/loadscreen_realistic_arsenal_1794673575133.jpg';
 import loadscreenIslandDropImg from '../assets/images/loadscreen_island_drop_1794673141719.jpg';
 import loadscreenBatjetDropImg from '../assets/images/loadscreen_batjet_drop_1794673573768.jpg';
 import loadscreenAirdropImg from '../assets/images/loadscreen_airdrop_supply_1794673143054.jpg';
@@ -32,7 +33,6 @@ import warBannerChopperImg from '../assets/images/war_banner_chopper_17949255656
 import warBannerSiegeImg from '../assets/images/war_banner_siege_1794925565691.jpg';
 import warBannerSniperImg from '../assets/images/war_banner_sniper_1794925563306.jpg';
 import warBannerTanksImg from '../assets/images/war_banner_tanks_1794925563963.jpg';
-import attachSilencerImg from '../assets/images/attach_silencer_tactical_1796010056786.jpg';
 import attachHoloImg from '../assets/images/attach_holo_red_1794925563411.jpg';
 import attachMagImg from '../assets/images/attach_mag_drum_1794925566098.jpg';
 import attachStockImg from '../assets/images/attach_stock_t3_1794925566178.jpg';
@@ -46,14 +46,14 @@ export const SHOP_ART = {
   lobbyMystery: shopMysteryBannerImg,
   lobbySorteRoyale: royaleOuroBannerImg,
   lobbyVault: shopRewardsVaultImg,
-  lobbyArmory: royaleArmaEvoImg,
+  lobbyArmory: weaponMastercraftRoyaleImg,
   lobbyFriends: loadscreenSquadImg,
   lobbyEvents: storeEventHeroesWarImg,
   lobbyPass: storeEventTacticalPassImg,
   royaleOuro: royaleOuroBannerImg,
-  royaleArma: royaleArmaEvoImg,
+  royaleArma: weaponMastercraftRoyaleImg,
   royaleEscolha: royaleEscolhaWheelImg,
-  royaleDimas: dimasRoyaleFireBannerImg,
+  royaleDimas: weaponMastercraftRoyaleImg,
   royaleDimasLogo: dimasRoyaleLogoImg,
   mysteryBanner: shopMysteryBannerImg,
   parachuteDefault: shopParachutePackImg,
@@ -62,17 +62,21 @@ export const SHOP_ART = {
   bundlesShowcase: lobbyNewsNewOutfitsImg,
   rechargeBanner: storeEventHeroesWarImg,
   shardsVault: shopRewardsVaultImg,
+  weaponAr: weaponHk416AsvalImg,
+  weaponLmg: weaponM249LmgImg,
+  weaponSniper: weaponCheytacSvdImg,
+  weaponSmgShotgun: weaponP90BenelliImg,
+  socomSuppressor: weaponSocomSuppressorImg,
+  weaponMastercraft: weaponMastercraftRoyaleImg,
 } as const;
 
 const WEAPON_SKIN_GALLERY: string[] = [
-  royaleArmaEvoImg,
-  dimasRoyaleFireBannerImg,
-  dimasRoyaleNextBannerImg,
-  dropAk47Img,
-  dropAwmImg,
-  dropM1887Img,
-  loadscreenArsenalImg,
-  attachSilencerImg,
+  weaponHk416AsvalImg,
+  weaponMastercraftRoyaleImg,
+  weaponCheytacSvdImg,
+  weaponM249LmgImg,
+  weaponP90BenelliImg,
+  weaponSocomSuppressorImg,
   attachHoloImg,
   attachMagImg,
   attachStockImg,
@@ -80,12 +84,12 @@ const WEAPON_SKIN_GALLERY: string[] = [
 
 const WEAPON_SKIN_FILTERS: (string | undefined)[] = [
   undefined,
-  'saturate(1.22) contrast(1.06)',
-  'hue-rotate(18deg) saturate(1.2)',
-  'hue-rotate(-16deg) contrast(1.08)',
-  'hue-rotate(145deg) saturate(1.18)',
-  'sepia(0.22) saturate(1.28)',
-  'hue-rotate(220deg) saturate(1.2)',
+  'saturate(1.18) contrast(1.06)',
+  'hue-rotate(14deg) saturate(1.15)',
+  'hue-rotate(-14deg) contrast(1.08)',
+  'hue-rotate(155deg) saturate(1.14)',
+  'sepia(0.18) saturate(1.22)',
+  'hue-rotate(210deg) saturate(1.16)',
 ];
 
 const PARACHUTE_GALLERY: string[] = [
@@ -168,20 +172,27 @@ export function getShopItemVisual(
 
     if (prefix === 'ws') {
       const skin = WEAPON_SKINS[safeIdx];
-      let image = WEAPON_SKIN_GALLERY[safeIdx % WEAPON_SKIN_GALLERY.length];
+      const lower = (skin?.n || '').toLowerCase();
+      let image = WEAPON_SKIN_GALLERY[safeIdx % 5];
       let filter = WEAPON_SKIN_FILTERS[safeIdx % WEAPON_SKIN_FILTERS.length];
       if (skin?.isRoyaleLegendary) {
-        image = safeIdx % 2 === 0 ? dimasRoyaleNextBannerImg : dimasRoyaleFireBannerImg;
-        filter = undefined;
+        image = weaponMastercraftRoyaleImg;
+        filter = safeIdx === 47 ? 'hue-rotate(-10deg) saturate(1.18)' : safeIdx === 48 ? 'saturate(1.12) contrast(1.06)' : undefined;
+      } else if (lower.includes('m249') || lower.includes('pkm')) {
+        image = weaponM249LmgImg;
+        filter = skin?.isEvo ? 'saturate(1.22) contrast(1.08)' : undefined;
+      } else if (lower.includes('cheytac') || lower.includes('barrett') || lower.includes('svd') || lower.includes('mk14')) {
+        image = weaponCheytacSvdImg;
+        filter = skin?.isEvo ? 'saturate(1.2) contrast(1.08)' : undefined;
+      } else if (lower.includes('p90') || lower.includes('benelli') || lower.includes('aa-12') || lower.includes('ksg') || lower.includes('mp7')) {
+        image = weaponP90BenelliImg;
+        filter = skin?.isEvo ? 'saturate(1.2) contrast(1.06)' : undefined;
+      } else if (lower.includes('hk416') || lower.includes('as val') || lower.includes('parafal') || lower.includes('mcx')) {
+        image = weaponHk416AsvalImg;
+        filter = skin?.isEvo ? 'saturate(1.2) contrast(1.08)' : undefined;
       } else if (skin?.isEvo) {
-        image = safeIdx % 2 === 0 ? royaleArmaEvoImg : dropAwmImg;
-        filter = safeIdx % 3 === 0 ? undefined : WEAPON_SKIN_FILTERS[safeIdx % WEAPON_SKIN_FILTERS.length];
-      } else if (skin?.n?.toLowerCase().includes('awm') || skin?.n?.toLowerCase().includes('m82') || skin?.n?.toLowerCase().includes('m24')) {
-        image = dropAwmImg;
-      } else if (skin?.n?.toLowerCase().includes('m1887') || skin?.n?.toLowerCase().includes('spas')) {
-        image = dropM1887Img;
-      } else if (skin?.n?.toLowerCase().includes('ak')) {
-        image = dropAk47Img;
+        image = weaponMastercraftRoyaleImg;
+        filter = WEAPON_SKIN_FILTERS[safeIdx % WEAPON_SKIN_FILTERS.length];
       }
       return {
         image,

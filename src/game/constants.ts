@@ -385,31 +385,31 @@ export interface ClashShopItemDef {
 }
 
 export const CLASH_SHOP_ITEMS: ClashShopItemDef[] = [
-  { id: 'cw_de', category: 'weapon', weaponIndex: 4, name: 'Desert Eagle', detail: '.50 AE · 52 dano · Pistola Pesada', price: 400 },
-  { id: 'cw_rev', category: 'weapon', weaponIndex: 12, name: 'Revólver .357', detail: '.50 AE · 58 dano · Tambor 6 tiros', price: 450 },
-  { id: 'cw_cano', category: 'weapon', weaponIndex: 14, name: 'Cano Duplo', detail: '12 ga · 22x8 dano · Doze Clássica', price: 950 },
-  { id: 'cw_mp5', category: 'weapon', weaponIndex: 3, name: 'MP5', detail: '9mm · 14 dano · Alta cadência', price: 800 },
-  { id: 'cw_ump45', category: 'weapon', weaponIndex: 13, name: 'UMP-45', detail: '9mm · 18 dano · Submetralhadora tática', price: 950 },
-  { id: 'cw_vector', category: 'weapon', weaponIndex: 9, name: 'Vector', detail: '9mm · 15 dano · Rajada extrema', price: 1100 },
-  { id: 'cw_m1887', category: 'weapon', weaponIndex: 5, name: 'M1887', detail: '12 ga · 16x6 dano · Doze clássica', price: 1200 },
-  { id: 'cw_spas12', category: 'weapon', weaponIndex: 10, name: 'SPAS-12', detail: '12 ga · 17x7 dano · Semi-auto', price: 1350 },
-  { id: 'cw_xm8', category: 'weapon', weaponIndex: 1, name: 'XM8', detail: '5.56mm · 18 dano · Mira integrada', price: 1400 },
-  { id: 'cw_m4a1', category: 'weapon', weaponIndex: 0, name: 'M4A1', detail: '5.56mm · 19 dano · Fuzil balanceado', price: 1500 },
-  { id: 'cw_famas', category: 'weapon', weaponIndex: 16, name: 'FAMAS', detail: '5.56mm · 20 dano · Bullpup cadência rápida', price: 1600 },
-  { id: 'cw_aks74u', category: 'weapon', weaponIndex: 17, name: 'AKS-74U', detail: '7.62mm · 22 dano · Carabina compacta', price: 1650 },
-  { id: 'cw_scar', category: 'weapon', weaponIndex: 7, name: 'SCAR-L', detail: '5.56mm · 23 dano · Precisão cirúrgica', price: 1700 },
-  { id: 'cw_ak47', category: 'weapon', weaponIndex: 2, name: 'AK-47', detail: '7.62mm · 25 dano · Alto impacto', price: 1850 },
-  { id: 'cw_groza', category: 'weapon', weaponIndex: 8, name: 'Groza', detail: '7.62mm · 27 dano · Fuzil de elite', price: 2100 },
-  { id: 'cw_m24', category: 'weapon', weaponIndex: 15, name: 'M24 Madeira', detail: '.338 · 102 dano · Ferrolho clássico', price: 2350 },
-  { id: 'cw_awm', category: 'weapon', weaponIndex: 6, name: 'AWM', detail: '.338 · 118 dano · Sniper lendária', price: 2600 },
-  { id: 'cw_m82b', category: 'weapon', weaponIndex: 11, name: 'M82B', detail: '.338 · 142 dano · Antimaterial', price: 2900 },
+  { id: 'cw_g18c', category: 'weapon', weaponIndex: 4, name: 'Glock 18C', detail: '9mm · 16 dano · Pistola Full-Auto', price: 400 },
+  { id: 'cw_mk23', category: 'weapon', weaponIndex: 12, name: 'MK23 SOCOM', detail: '.50 AE · 54 dano · Pistola Tática', price: 480 },
+  { id: 'cw_ksg12', category: 'weapon', weaponIndex: 14, name: 'KSG-12', detail: '12 ga · 20x8 dano · Doze Bullpup', price: 1050 },
+  { id: 'cw_mp7', category: 'weapon', weaponIndex: 3, name: 'MP7A1', detail: '9mm · 15 dano · PDW Alta Cadência', price: 850 },
+  { id: 'cw_evo3', category: 'weapon', weaponIndex: 13, name: 'Scorpion EVO 3', detail: '9mm · 16 dano · SMG Tática', price: 980 },
+  { id: 'cw_p90', category: 'weapon', weaponIndex: 9, name: 'FN P90', detail: '9mm · 15 dano · Carregador 50 tiros', price: 1180 },
+  { id: 'cw_m4shot', category: 'weapon', weaponIndex: 5, name: 'Benelli M4', detail: '12 ga · 18x7 dano · Doze USMC', price: 1250 },
+  { id: 'cw_aa12', category: 'weapon', weaponIndex: 10, name: 'AA-12', detail: '12 ga · 15x6 dano · Doze Automática', price: 1450 },
+  { id: 'cw_mcx', category: 'weapon', weaponIndex: 1, name: 'SIG MCX (M13)', detail: '5.56mm · 19 dano · Cadência rápida', price: 1450 },
+  { id: 'cw_hk416', category: 'weapon', weaponIndex: 0, name: 'HK416A5', detail: '5.56mm · 21 dano · Fuzil SpecOps', price: 1550 },
+  { id: 'cw_asval', category: 'weapon', weaponIndex: 7, name: 'AS VAL', detail: '7.62mm · 23 dano · Supressor Integrado', price: 1750 },
+  { id: 'cw_parafal', category: 'weapon', weaponIndex: 2, name: 'ParaFAL 7.62', detail: '7.62mm · 28 dano · Alto Impacto', price: 1900 },
+  { id: 'cw_m249', category: 'weapon', weaponIndex: 8, name: 'M249 SAW', detail: '5.56mm · 20 dano · LMG 100 tiros', price: 2150 },
+  { id: 'cw_pkm', category: 'weapon', weaponIndex: 17, name: 'PKM Pecheneg', detail: '7.62mm · 26 dano · LMG Pesada 80 tiros', price: 2250 },
+  { id: 'cw_mk14', category: 'weapon', weaponIndex: 16, name: 'Mk14 EBR', detail: '7.62mm · 56 dano · DMR Tática', price: 2200 },
+  { id: 'cw_svd', category: 'weapon', weaponIndex: 15, name: 'SVD Dragunov', detail: '7.62mm · 64 dano · DMR Semi-Auto', price: 2350 },
+  { id: 'cw_cheytac', category: 'weapon', weaponIndex: 6, name: 'CheyTac M200', detail: '.338 · 124 dano · Sniper Precisão', price: 2650 },
+  { id: 'cw_mrad', category: 'weapon', weaponIndex: 11, name: 'Barrett MRAD', detail: '.338 · 146 dano · Sniper Antimaterial', price: 2950 },
   { id: 'cg_armor1', category: 'armor', armorAmount: 65, name: 'Colete Nv.2', detail: '65 pts de blindagem tática', price: 450 },
   { id: 'cg_armor2', category: 'armor', armorAmount: 100, name: 'Colete Nv.3', detail: '100 pts de blindagem completa', price: 800 },
   { id: 'cg_ice', category: 'gear', iceWalls: 2, name: '2x Parede de Gelo', detail: 'Cobertura instantânea em trocações', price: 400 },
   { id: 'cg_medkit', category: 'gear', medkits: 2, name: '2x Kit Médico', detail: 'Recupera +50 HP cada uso', price: 350 },
   { id: 'cg_frag', category: 'gear', frags: 1, name: 'Granada Explosiva', detail: 'Explosão tática de alto dano', price: 350 },
   { id: 'cg_smoke', category: 'gear', smokes: 1, name: 'Granada de Fumaça', detail: 'Cortina de fumaça para avançar', price: 250 },
-  { id: 'cg_silencer', category: 'gear', silencer: true, name: 'Silenciador Tático', detail: 'Reduz ruído e oculta disparos', price: 400 },
+  { id: 'cg_silencer', category: 'gear', silencer: true, name: 'Supressor SOCOM QDC', detail: 'Titânio estriado · Som subsônico e furtivo', price: 450 },
   { id: 'cg_drone', category: 'gear', drones: 1, name: 'Drone Tático', detail: 'Revela os 4 inimigos no radar', price: 650 },
 ];
 
@@ -431,24 +431,24 @@ export const BOT_NAMES = [
 ];
 
 export const WEAPONS: WeaponDef[] = [
-  { id: 0, n: 'M4A1', at: '5.56mm', rate: 0.088, dmg: 19, mag: 30, pel: 1, sp: 0.0045, rng: 145, auto: true, rl: 1.45, zoom: 50, slot: 0, color: 0x42a5f5 },
-  { id: 1, n: 'XM8', at: '5.56mm', rate: 0.082, dmg: 18, mag: 30, pel: 1, sp: 0.004, rng: 135, auto: true, rl: 1.4, zoom: 48, slot: 0, color: 0x38bdf8 },
-  { id: 2, n: 'AK-47', at: '7.62mm', rate: 0.105, dmg: 25, mag: 30, pel: 1, sp: 0.007, rng: 140, auto: true, rl: 1.7, zoom: 50, slot: 0, color: 0xab47bc },
-  { id: 3, n: 'MP5', at: '9mm', rate: 0.062, dmg: 14, mag: 32, pel: 1, sp: 0.0065, rng: 84, auto: true, rl: 1.2, zoom: 55, slot: 0, color: 0x66bb6a },
-  { id: 4, n: 'DE', at: '.50 AE', rate: 0.32, dmg: 52, mag: 7, pel: 1, sp: 0.0035, rng: 105, auto: false, rl: 1.3, zoom: 55, slot: 1, color: 0xffa726 },
-  { id: 5, n: 'M1887', at: '12 ga', rate: 0.72, dmg: 16, mag: 6, pel: 6, sp: 0.046, rng: 38, auto: false, rl: 1.85, zoom: 55, slot: 1, color: 0xef5350 },
-  { id: 6, n: 'AWM', at: '.338', rate: 1.2, dmg: 118, mag: 5, pel: 1, sp: 0.0008, rng: 255, auto: false, rl: 2.05, zoom: 20, slot: 2, color: 0xffd600 },
-  { id: 7, n: 'SCAR-L', at: '5.56mm', rate: 0.09, dmg: 23, mag: 30, pel: 1, sp: 0.0038, rng: 155, auto: true, rl: 1.42, zoom: 48, slot: 0, color: 0xf59e0b },
-  { id: 8, n: 'Groza', at: '7.62mm', rate: 0.085, dmg: 27, mag: 30, pel: 1, sp: 0.0048, rng: 148, auto: true, rl: 1.6, zoom: 48, slot: 0, color: 0xf97316 },
-  { id: 9, n: 'Vector', at: '9mm', rate: 0.046, dmg: 15, mag: 36, pel: 1, sp: 0.0058, rng: 76, auto: true, rl: 1.15, zoom: 55, slot: 0, color: 0x22d3ee },
-  { id: 10, n: 'SPAS-12', at: '12 ga', rate: 0.42, dmg: 17, mag: 8, pel: 7, sp: 0.044, rng: 42, auto: false, rl: 1.8, zoom: 55, slot: 1, color: 0xf43f5e },
-  { id: 11, n: 'M82B', at: '.338', rate: 1.32, dmg: 142, mag: 5, pel: 1, sp: 0.0006, rng: 275, auto: false, rl: 2.2, zoom: 18, slot: 2, color: 0xfacc15 },
-  { id: 12, n: 'Revólver .357', at: '.50 AE', rate: 0.42, dmg: 58, mag: 6, pel: 1, sp: 0.0028, rng: 112, auto: false, rl: 1.55, zoom: 54, slot: 1, color: 0x94a3b8 },
-  { id: 13, n: 'UMP-45', at: '9mm', rate: 0.088, dmg: 18, mag: 28, pel: 1, sp: 0.0052, rng: 92, auto: true, rl: 1.3, zoom: 52, slot: 0, color: 0x38bdf8 },
-  { id: 14, n: 'Cano Duplo', at: '12 ga', rate: 0.34, dmg: 22, mag: 2, pel: 8, sp: 0.048, rng: 32, auto: false, rl: 1.45, zoom: 55, slot: 1, color: 0xb45309 },
-  { id: 15, n: 'M24 Madeira', at: '.338', rate: 1.05, dmg: 102, mag: 5, pel: 1, sp: 0.0009, rng: 245, auto: false, rl: 1.85, zoom: 22, slot: 2, color: 0xd97706 },
-  { id: 16, n: 'FAMAS', at: '5.56mm', rate: 0.068, dmg: 20, mag: 30, pel: 1, sp: 0.0046, rng: 138, auto: true, rl: 1.5, zoom: 49, slot: 0, color: 0x60a5fa },
-  { id: 17, n: 'AKS-74U', at: '7.62mm', rate: 0.092, dmg: 22, mag: 30, pel: 1, sp: 0.0062, rng: 122, auto: true, rl: 1.45, zoom: 50, slot: 0, color: 0xc084fc },
+  { id: 0, n: 'HK416A5', at: '5.56mm', rate: 0.084, dmg: 21, mag: 30, pel: 1, sp: 0.0040, rng: 152, auto: true, rl: 1.42, zoom: 48, slot: 0, color: 0x38bdf8 },
+  { id: 1, n: 'SIG MCX', at: '5.56mm', rate: 0.074, dmg: 19, mag: 30, pel: 1, sp: 0.0038, rng: 144, auto: true, rl: 1.38, zoom: 48, slot: 0, color: 0x22d3ee },
+  { id: 2, n: 'ParaFAL 7.62', at: '7.62mm', rate: 0.102, dmg: 28, mag: 25, pel: 1, sp: 0.0056, rng: 162, auto: true, rl: 1.65, zoom: 46, slot: 0, color: 0xf59e0b },
+  { id: 3, n: 'MP7A1', at: '9mm', rate: 0.056, dmg: 15, mag: 40, pel: 1, sp: 0.0058, rng: 88, auto: true, rl: 1.18, zoom: 54, slot: 0, color: 0x4ade80 },
+  { id: 4, n: 'Glock 18C', at: '9mm', rate: 0.072, dmg: 16, mag: 20, pel: 1, sp: 0.0068, rng: 75, auto: true, rl: 1.12, zoom: 55, slot: 1, color: 0x60a5fa },
+  { id: 5, n: 'Benelli M4', at: '12 ga', rate: 0.56, dmg: 18, mag: 7, pel: 7, sp: 0.042, rng: 42, auto: false, rl: 1.75, zoom: 55, slot: 1, color: 0xef4444 },
+  { id: 6, n: 'CheyTac M200', at: '.338', rate: 1.18, dmg: 124, mag: 5, pel: 1, sp: 0.0007, rng: 265, auto: false, rl: 2.0, zoom: 19, slot: 2, color: 0xfacc15 },
+  { id: 7, n: 'AS VAL', at: '7.62mm', rate: 0.068, dmg: 23, mag: 25, pel: 1, sp: 0.0036, rng: 132, auto: true, rl: 1.40, zoom: 48, slot: 0, color: 0x10b981 },
+  { id: 8, n: 'M249 SAW', at: '5.56mm', rate: 0.078, dmg: 20, mag: 100, pel: 1, sp: 0.0054, rng: 152, auto: true, rl: 2.35, zoom: 48, slot: 0, color: 0xf97316 },
+  { id: 9, n: 'FN P90', at: '9mm', rate: 0.052, dmg: 15, mag: 50, pel: 1, sp: 0.0054, rng: 86, auto: true, rl: 1.42, zoom: 54, slot: 0, color: 0x06b6d4 },
+  { id: 10, n: 'AA-12', at: '12 ga', rate: 0.26, dmg: 15, mag: 12, pel: 6, sp: 0.048, rng: 38, auto: true, rl: 1.95, zoom: 55, slot: 1, color: 0xf43f5e },
+  { id: 11, n: 'Barrett MRAD', at: '.338', rate: 1.28, dmg: 146, mag: 5, pel: 1, sp: 0.0005, rng: 285, auto: false, rl: 2.15, zoom: 17, slot: 2, color: 0xeab308 },
+  { id: 12, n: 'MK23 SOCOM', at: '.50 AE', rate: 0.30, dmg: 54, mag: 10, pel: 1, sp: 0.0026, rng: 112, auto: false, rl: 1.32, zoom: 54, slot: 1, color: 0x94a3b8 },
+  { id: 13, n: 'Scorpion EVO 3', at: '9mm', rate: 0.060, dmg: 16, mag: 32, pel: 1, sp: 0.0050, rng: 90, auto: true, rl: 1.24, zoom: 52, slot: 0, color: 0x38bdf8 },
+  { id: 14, n: 'KSG-12', at: '12 ga', rate: 0.48, dmg: 20, mag: 8, pel: 8, sp: 0.044, rng: 36, auto: false, rl: 1.65, zoom: 55, slot: 1, color: 0xd97706 },
+  { id: 15, n: 'SVD Dragunov', at: '7.62mm', rate: 0.36, dmg: 64, mag: 10, pel: 1, sp: 0.0014, rng: 228, auto: false, rl: 1.75, zoom: 24, slot: 2, color: 0xb45309 },
+  { id: 16, n: 'Mk14 EBR', at: '7.62mm', rate: 0.28, dmg: 56, mag: 15, pel: 1, sp: 0.0018, rng: 212, auto: false, rl: 1.68, zoom: 26, slot: 2, color: 0x64748b },
+  { id: 17, n: 'PKM Pecheneg', at: '7.62mm', rate: 0.092, dmg: 26, mag: 80, pel: 1, sp: 0.0060, rng: 158, auto: true, rl: 2.55, zoom: 48, slot: 0, color: 0xc084fc },
 ];
 
 export function isShotgunWeapon(w: number): boolean {
@@ -456,7 +456,7 @@ export function isShotgunWeapon(w: number): boolean {
 }
 
 export function isSniperWeapon(w: number): boolean {
-  return w === 6 || w === 11 || w === 15;
+  return w === 6 || w === 11 || w === 15 || w === 16;
 }
 
 export function isSidearmPistolWeapon(w: number): boolean {
@@ -464,7 +464,15 @@ export function isSidearmPistolWeapon(w: number): boolean {
 }
 
 export function isBullpupWeapon(w: number): boolean {
-  return w === 8 || w === 16;
+  return w === 9 || w === 14;
+}
+
+export function isLmgWeapon(w: number): boolean {
+  return w === 8 || w === 17;
+}
+
+export function isIntegrallySuppressedWeapon(w: number): boolean {
+  return w === 7; // AS VAL — supressor integrado de fábrica
 }
 
 export function canWeaponUseScope(w: number): boolean {
@@ -472,7 +480,7 @@ export function canWeaponUseScope(w: number): boolean {
 }
 
 export function canWeaponUseSilencer(w: number): boolean {
-  return w >= 0 && !isShotgunWeapon(w) && w !== 12;
+  return w >= 0 && !isShotgunWeapon(w) && !isIntegrallySuppressedWeapon(w);
 }
 
 export type AmmoCaliber = '5.56mm' | '7.62mm' | '9mm' | '.50 AE' | '12 ga' | '.338';
@@ -490,47 +498,47 @@ export const AMMO_TYPES: Record<AmmoCaliber, AmmoTypeDef> = {
   '5.56mm': {
     caliber: '5.56mm',
     label: '5.56mm NATO',
-    weaponsLabel: 'M4A1 · XM8 · SCAR-L · FAMAS',
-    amount: 30,
+    weaponsLabel: 'HK416A5 · SIG MCX · M249 SAW',
+    amount: 36,
     color: 0x3b7a3e,
     accent: 0x86efac,
   },
   '7.62mm': {
     caliber: '7.62mm',
-    label: '7.62mm',
-    weaponsLabel: 'AK-47 · Groza · AKS-74U',
-    amount: 30,
+    label: '7.62mm Tático',
+    weaponsLabel: 'ParaFAL · AS VAL · PKM · SVD · Mk14',
+    amount: 32,
     color: 0x9a5418,
     accent: 0xfcd34d,
   },
   '9mm': {
     caliber: '9mm',
-    label: '9mm Parabellum',
-    weaponsLabel: 'MP5 · Vector · UMP-45',
-    amount: 34,
+    label: '9mm / 5.7mm PDW',
+    weaponsLabel: 'MP7A1 · FN P90 · EVO 3 · Glock 18C',
+    amount: 40,
     color: 0x1d6ea8,
     accent: 0x7dd3fc,
   },
   '.50 AE': {
     caliber: '.50 AE',
-    label: '.50 Action Express',
-    weaponsLabel: 'Desert Eagle · Revólver .357',
-    amount: 14,
+    label: '.45 / .50 SOCOM',
+    weaponsLabel: 'MK23 SOCOM Tática',
+    amount: 16,
     color: 0xb45309,
     accent: 0xfde68a,
   },
   '12 ga': {
     caliber: '12 ga',
     label: 'Cartuchos 12 ga',
-    weaponsLabel: 'M1887 · SPAS-12 · Cano Duplo',
-    amount: 14,
+    weaponsLabel: 'Benelli M4 · AA-12 · KSG-12',
+    amount: 16,
     color: 0x991b1b,
     accent: 0xfca5a5,
   },
   '.338': {
     caliber: '.338',
-    label: '.338 Magnum',
-    weaponsLabel: 'AWM · M82B · M24 Madeira',
+    label: '.338 / .408 Magnum',
+    weaponsLabel: 'CheyTac M200 · Barrett MRAD',
     amount: 10,
     color: 0x854d0e,
     accent: 0xfef08a,
@@ -544,24 +552,24 @@ export function getWeaponCaliber(weaponIndex: number): AmmoCaliber {
 }
 
 export const GUN_DIMENSIONS: [number, number, number, number][] = [
-  [1.0, 1.0, 1, 0],    // 0 M4A1
-  [0.92, 1.1, 1, 0],   // 1 XM8
-  [1.1, 1.0, 1, 0],    // 2 AK-47
-  [0.68, 0.92, 1, 0],  // 3 MP5 (folding wire stock)
-  [0.52, 1.25, 0, 0],  // 4 DE
-  [0.95, 0.3, 1, 0],   // 5 M1887
-  [1.48, 1.0, 1, 1],   // 6 AWM
-  [1.06, 1.05, 1, 0],  // 7 SCAR-L
-  [0.94, 1.12, 1, 0],  // 8 Groza (Bullpup)
-  [0.68, 1.2, 1, 0],   // 9 Vector
-  [1.08, 0.4, 1, 0],   // 10 SPAS-12
-  [1.68, 1.18, 1, 1],  // 11 M82B
-  [0.56, 0.25, 0, 0],  // 12 Revólver .357
-  [0.74, 1.08, 1, 0],  // 13 UMP-45
-  [0.88, 0.22, 1, 0],  // 14 Cano Duplo
-  [1.42, 0.92, 1, 1],  // 15 M24 Madeira
-  [1.02, 1.08, 1, 0],  // 16 FAMAS (Bullpup)
-  [0.82, 0.96, 1, 0],  // 17 AKS-74U
+  [1.04, 1.02, 1, 0],  // 0 HK416A5
+  [0.98, 1.04, 1, 0],  // 1 SIG MCX
+  [1.16, 1.02, 1, 0],  // 2 ParaFAL 7.62
+  [0.64, 1.06, 1, 0],  // 3 MP7A1
+  [0.48, 1.18, 0, 0],  // 4 Glock 18C
+  [1.06, 0.34, 1, 0],  // 5 Benelli M4
+  [1.56, 1.04, 1, 1],  // 6 CheyTac M200
+  [1.08, 1.02, 1, 0],  // 7 AS VAL (Integrated Suppressor)
+  [1.24, 1.18, 1, 0],  // 8 M249 SAW (LMG)
+  [0.72, 0.35, 1, 0],  // 9 FN P90 (Top Mag Bullpup)
+  [1.08, 0.96, 1, 0],  // 10 AA-12 (Drum Shotgun)
+  [1.68, 1.14, 1, 1],  // 11 Barrett MRAD
+  [0.54, 1.05, 0, 0],  // 12 MK23 SOCOM
+  [0.74, 1.08, 1, 0],  // 13 Scorpion EVO 3
+  [0.86, 0.28, 1, 0],  // 14 KSG-12 (Dual-Tube Bullpup)
+  [1.46, 0.96, 1, 1],  // 15 SVD Dragunov (DMR)
+  [1.36, 1.02, 1, 1],  // 16 Mk14 EBR (DMR)
+  [1.34, 1.24, 1, 0],  // 17 PKM Pecheneg (Heavy LMG)
 ];
 
 export interface WeaponDefaultProfile {
@@ -574,48 +582,48 @@ export interface WeaponDefaultProfile {
   gripUsesFurniture?: boolean;
 }
 
-// Per-weapon authentic two-tone textures inspired by Ultimate Gun Pack by Quaternius
+// Per-weapon authentic Special Forces military finishes (Cerakote, FDE, Carbon, Brushed Steel, Walnut)
 export const WEAPON_DEFAULT_PROFILES: WeaponDefaultProfile[] = [
-  { receiverFinish: 'matte', receiverHex: 0x262c35, receiverMetal: 0.72, furnitureFinish: 'matte', furnitureHex: 0x2f3641, furnitureMetal: 0.14 }, // 0 M4A1
-  { receiverFinish: 'matte', receiverHex: 0x323a46, receiverMetal: 0.62, furnitureFinish: 'matte', furnitureHex: 0x21262e, furnitureMetal: 0.12 }, // 1 XM8
-  { receiverFinish: 'matte', receiverHex: 0x3b424d, receiverMetal: 0.78, furnitureFinish: 'wood', furnitureHex: 0xa46539, furnitureMetal: 0.04, gripUsesFurniture: true }, // 2 AK-47
-  { receiverFinish: 'matte', receiverHex: 0x2b313a, receiverMetal: 0.74, furnitureFinish: 'matte', furnitureHex: 0x22272f, furnitureMetal: 0.14 }, // 3 MP5
-  { receiverFinish: 'chrome', receiverHex: 0xb6bec8, receiverMetal: 0.94, furnitureFinish: 'wood', furnitureHex: 0x8d522c, furnitureMetal: 0.05, gripUsesFurniture: true }, // 4 DE
-  { receiverFinish: 'matte', receiverHex: 0x565e68, receiverMetal: 0.82, furnitureFinish: 'wood', furnitureHex: 0xa7693e, furnitureMetal: 0.04, gripUsesFurniture: true }, // 5 M1887
-  { receiverFinish: 'matte', receiverHex: 0x2d333c, receiverMetal: 0.78, furnitureFinish: 'matte', furnitureHex: 0x768963, furnitureMetal: 0.08, gripUsesFurniture: true }, // 6 AWM (Sage)
-  { receiverFinish: 'fde', receiverHex: 0xb89c72, receiverMetal: 0.28, furnitureFinish: 'fde', furnitureHex: 0xa1845b, furnitureMetal: 0.12, gripUsesFurniture: true }, // 7 SCAR-L (FDE)
-  { receiverFinish: 'matte', receiverHex: 0x2a313b, receiverMetal: 0.76, furnitureFinish: 'wood', furnitureHex: 0x764324, furnitureMetal: 0.06, gripUsesFurniture: true }, // 8 Groza
-  { receiverFinish: 'matte', receiverHex: 0x232933, receiverMetal: 0.68, furnitureFinish: 'matte', furnitureHex: 0x343c48, furnitureMetal: 0.15 }, // 9 Vector
-  { receiverFinish: 'matte', receiverHex: 0x454d57, receiverMetal: 0.78, furnitureFinish: 'matte', furnitureHex: 0x929aa4, furnitureMetal: 0.36 }, // 10 SPAS-12
-  { receiverFinish: 'chrome', receiverHex: 0xaab2bc, receiverMetal: 0.92, furnitureFinish: 'matte', furnitureHex: 0x2e343d, furnitureMetal: 0.65 }, // 11 M82B
-  { receiverFinish: 'chrome', receiverHex: 0xb0b8c2, receiverMetal: 0.95, furnitureFinish: 'wood', furnitureHex: 0x8f4e27, furnitureMetal: 0.04, gripUsesFurniture: true }, // 12 Revólver .357
-  { receiverFinish: 'matte', receiverHex: 0x3c434d, receiverMetal: 0.72, furnitureFinish: 'matte', furnitureHex: 0x242a32, furnitureMetal: 0.16 }, // 13 UMP-45
-  { receiverFinish: 'matte', receiverHex: 0x434b55, receiverMetal: 0.84, furnitureFinish: 'wood', furnitureHex: 0xa26237, furnitureMetal: 0.04, gripUsesFurniture: true }, // 14 Cano Duplo
-  { receiverFinish: 'matte', receiverHex: 0x30363f, receiverMetal: 0.82, furnitureFinish: 'wood', furnitureHex: 0xa5673c, furnitureMetal: 0.04, gripUsesFurniture: true }, // 15 M24 Madeira
-  { receiverFinish: 'matte', receiverHex: 0x2e353f, receiverMetal: 0.72, furnitureFinish: 'matte', furnitureHex: 0x22272f, furnitureMetal: 0.14 }, // 16 FAMAS
-  { receiverFinish: 'matte', receiverHex: 0x3f4650, receiverMetal: 0.78, furnitureFinish: 'wood', furnitureHex: 0x9c5c32, furnitureMetal: 0.04, gripUsesFurniture: true }, // 17 AKS-74U
+  { receiverFinish: 'matte', receiverHex: 0x242a33, receiverMetal: 0.78, furnitureFinish: 'fde', furnitureHex: 0x8d7b60, furnitureMetal: 0.16 }, // 0 HK416A5
+  { receiverFinish: 'fde', receiverHex: 0x9b8361, receiverMetal: 0.42, furnitureFinish: 'matte', furnitureHex: 0x22272f, furnitureMetal: 0.15 }, // 1 SIG MCX Spear
+  { receiverFinish: 'matte', receiverHex: 0x2a3038, receiverMetal: 0.82, furnitureFinish: 'matte', furnitureHex: 0x1d2229, furnitureMetal: 0.14 }, // 2 ParaFAL 7.62
+  { receiverFinish: 'matte', receiverHex: 0x232830, receiverMetal: 0.72, furnitureFinish: 'carbon', furnitureHex: 0x2c333e, furnitureMetal: 0.22 }, // 3 MP7A1
+  { receiverFinish: 'matte', receiverHex: 0x1e242c, receiverMetal: 0.80, furnitureFinish: 'matte', furnitureHex: 0x2b313a, furnitureMetal: 0.14 }, // 4 Glock 18C
+  { receiverFinish: 'matte', receiverHex: 0x262c34, receiverMetal: 0.84, furnitureFinish: 'matte', furnitureHex: 0x1c2128, furnitureMetal: 0.16 }, // 5 Benelli M4
+  { receiverFinish: 'fde', receiverHex: 0xa68d67, receiverMetal: 0.45, furnitureFinish: 'matte', furnitureHex: 0x20252d, furnitureMetal: 0.55 }, // 6 CheyTac M200
+  { receiverFinish: 'matte', receiverHex: 0x1f252d, receiverMetal: 0.84, furnitureFinish: 'matte', furnitureHex: 0x2d343e, furnitureMetal: 0.22 }, // 7 AS VAL
+  { receiverFinish: 'matte', receiverHex: 0x2f3640, receiverMetal: 0.86, furnitureFinish: 'camo', furnitureHex: 0x4b563a, furnitureMetal: 0.18 }, // 8 M249 SAW
+  { receiverFinish: 'carbon', receiverHex: 0x1e232b, receiverMetal: 0.52, furnitureFinish: 'matte', furnitureHex: 0x2d343f, furnitureMetal: 0.16 }, // 9 FN P90
+  { receiverFinish: 'matte', receiverHex: 0x343c47, receiverMetal: 0.76, furnitureFinish: 'matte', furnitureHex: 0x21262e, furnitureMetal: 0.18 }, // 10 AA-12
+  { receiverFinish: 'matte', receiverHex: 0x3b424d, receiverMetal: 0.88, furnitureFinish: 'fde', furnitureHex: 0x9c8664, furnitureMetal: 0.22 }, // 11 Barrett MRAD
+  { receiverFinish: 'chrome', receiverHex: 0x9da7b4, receiverMetal: 0.90, furnitureFinish: 'matte', furnitureHex: 0x232830, furnitureMetal: 0.18 }, // 12 MK23 SOCOM
+  { receiverFinish: 'matte', receiverHex: 0x282f39, receiverMetal: 0.70, furnitureFinish: 'matte', furnitureHex: 0x3b4452, furnitureMetal: 0.18 }, // 13 Scorpion EVO 3
+  { receiverFinish: 'matte', receiverHex: 0x2a313b, receiverMetal: 0.78, furnitureFinish: 'fde', furnitureHex: 0x8b7454, furnitureMetal: 0.14 }, // 14 KSG-12
+  { receiverFinish: 'matte', receiverHex: 0x2b313a, receiverMetal: 0.82, furnitureFinish: 'wood', furnitureHex: 0x8f532c, furnitureMetal: 0.05, gripUsesFurniture: true }, // 15 SVD Dragunov
+  { receiverFinish: 'matte', receiverHex: 0x3b434e, receiverMetal: 0.86, furnitureFinish: 'matte', furnitureHex: 0x232830, furnitureMetal: 0.28 }, // 16 Mk14 EBR
+  { receiverFinish: 'matte', receiverHex: 0x2c323b, receiverMetal: 0.88, furnitureFinish: 'wood', furnitureHex: 0x7b4726, furnitureMetal: 0.08 }, // 17 PKM Pecheneg
 ];
 
-// Existing game WEAPON_SKINS curated per weapon for ground loot, crates, bots & signature drops
+// Curated weapon skins per new firearm for ground loot, crates, bots & signature drops
 export const WEAPON_CURATED_SKINS: Record<number, number[]> = {
-  0: [10, 12, 9, 24],     // M4A1: Carbono, Multicam, FDE, Dragão Chama Azul Evo
-  1: [12, 10, 17],        // XM8: Multicam, Carbono, Plasma Galáctico
-  2: [8, 1, 25, 3],       // AK-47: Madeira & Aço, Ouro Tático, Escorpião Carmesim Evo, Rubi
-  3: [10, 11, 2],         // MP5: Carbono, Aço Inox, Neon
-  4: [11, 1, 18],         // DE: Aço Inox, Ouro Tático, Titânio Solar
-  5: [8, 11, 1],          // M1887: Madeira & Aço, Aço Inox, Ouro Tático
-  6: [4, 27, 28, 12],     // AWM: Camuflado, Fênix Solar Evo, Glacial Ártico Evo, Multicam
-  7: [9, 1, 10],          // SCAR-L: FDE Deserto, Ouro Tático, Carbono
-  8: [3, 21, 19],         // Groza: Rubi, Carbono Carmesim, Damasco Violeta
-  9: [26, 2, 10],         // Vector: MP40 Cobra Predadora, Neon, Carbono
-  10: [11, 10, 12],       // SPAS-12: Aço Inox, Carbono, Multicam
-  11: [5, 28, 20, 6],     // M82B: Gelo, Glacial Ártico Evo, Aço Rúnico, Diamante
-  12: [11, 8, 1],         // Revólver .357: Aço Inox, Madeira & Aço, Ouro Tático
-  13: [10, 12, 22],       // UMP-45: Carbono, Multicam, Stealth Cyber
-  14: [8, 1, 11],         // Cano Duplo: Madeira & Aço, Ouro Tático, Aço Inox
-  15: [8, 4, 27],         // M24 Madeira: Madeira & Aço, Camuflado, Fênix Solar Evo
-  16: [12, 10, 29],       // FAMAS: Multicam, Carbono, Booyah Trovão Supremo
-  17: [8, 12, 25],        // AKS-74U: Madeira & Aço, Multicam, Escorpião Carmesim Evo
+  0: [10, 12, 33, 24],     // HK416A5
+  1: [9, 35, 10, 30],      // SIG MCX
+  2: [32, 12, 25, 1],      // ParaFAL 7.62
+  3: [37, 10, 11],         // MP7A1
+  4: [10, 11, 1],          // Glock 18C
+  5: [38, 10, 12],         // Benelli M4
+  6: [34, 27, 9, 48],      // CheyTac M200
+  7: [10, 12, 31],         // AS VAL
+  8: [12, 9, 29],          // M249 SAW
+  9: [10, 26, 22],         // FN P90
+  10: [10, 38, 44],        // AA-12
+  11: [39, 28, 20, 6],     // Barrett MRAD
+  12: [36, 11, 1],         // MK23 SOCOM
+  13: [10, 12, 22],        // Scorpion EVO 3
+  14: [9, 10, 45],         // KSG-12
+  15: [8, 4, 42],          // SVD Dragunov
+  16: [11, 10, 43],        // Mk14 EBR
+  17: [8, 12, 41],         // PKM Pecheneg
 };
 
 // 29 Operadores Humanos Realistas 3D em GLB (rosto real, olhos 3D, mãos 5 dedos, roupas e calçados modernos)
@@ -1113,59 +1121,59 @@ export const HEROES: Partial<CharacterLook>[] = [
 ];
 
 export const WEAPON_SKINS: WeaponSkinDef[] = [
-  { n: 'Padrão', c: 0x22262c, mt: 0.35, em: 0, finish: 'matte', sub: 'Polímero & Aço' },
-  { n: 'Ouro Tático', c: 0xeab308, mt: 0.92, em: 0x6b4700, finish: 'gold', sub: 'Metal Escovado', isGlowing: true, glowColor: 0xfacc15, pulseSpeed: 2.2 },
-  { n: 'Neon', c: 0x00e676, mt: 0.35, em: 0x00e676, finish: 'neon', sub: 'Pulso Fluorescente', isGlowing: true, glowColor: 0x00ff88, pulseSpeed: 3.1 },
-  { n: 'Rubi', c: 0xd32f2f, mt: 0.65, em: 0x7f1d1d, finish: 'ruby', sub: 'Anodizado Carmesim', isGlowing: true, glowColor: 0xf87171, pulseSpeed: 2.0 },
-  { n: 'Camuflado', c: 0x556b2f, mt: 0.15, em: 0, finish: 'camo', sub: 'Floresta Militar' },
-  { n: 'Gelo Animado', c: 0x67e8f9, mt: 0.84, em: 0x06b6d4, finish: 'ice', sub: 'Cristais de Gelo & Névoa 3D', isGlowing: true, glowColor: 0x67e8f9, pulseSpeed: 2.7, effectType: 'frost_crystals', trailColor: 0xa5f3fc, muzzleColor: 0x22d3ee, effectLabel: 'Gelo Vivo' },
-  { n: 'Diamante Brilhando', c: 0xdbeafe, mt: 0.98, em: 0x60a5fa, finish: 'diamond', sub: 'Cristal Lapidado & Brilho Estelar', isGlowing: true, glowColor: 0xe0f2fe, pulseSpeed: 3.2, effectType: 'diamond_sparkle', trailColor: 0xe0f2fe, muzzleColor: 0xbae6fd, effectLabel: 'Diamante 4K' },
-  { n: 'Dragão Luzes Brilhantes', c: 0x581c87, mt: 0.88, em: 0xc026d3, finish: 'dragon', sub: 'Asas Dracônicas & Luzes Neon', isGlowing: true, glowColor: 0xe879f9, pulseSpeed: 3.4, effectType: 'dragon_lights', trailColor: 0xe879f9, muzzleColor: 0xd946ef, effectLabel: 'Luz Dragão' },
-  { n: 'Madeira & Aço', c: 0x8b4c26, mt: 0.22, em: 0, finish: 'wood', sub: 'Coronha Nogueira' },
-  { n: 'FDE Deserto', c: 0xb89c72, mt: 0.2, em: 0, finish: 'fde', sub: 'Flat Dark Earth' },
-  { n: 'Fibra de Carbono', c: 0x1d222b, mt: 0.58, em: 0, finish: 'carbon', sub: 'Stealth Trançado' },
-  { n: 'Aço Inox', c: 0xd1d7de, mt: 0.94, em: 0, finish: 'chrome', sub: 'Inox Escovado' },
-  { n: 'Multicam Tático', c: 0x706c4e, mt: 0.18, em: 0, finish: 'camo', sub: 'Camuflagem Real' },
-  { n: 'Reator Ciano', c: 0xb91c1c, mt: 0.92, em: 0x38bdf8, finish: 'energy', sub: 'Brilho Tático Pulsante', isGlowing: true, glowColor: 0x38bdf8, pulseSpeed: 3.4 },
-  { n: 'Plasma Cinético', c: 0x18181b, mt: 0.88, em: 0xa855f7, finish: 'vibranium', sub: 'Energia Violeta', isGlowing: true, glowColor: 0xc084fc, pulseSpeed: 3.2 },
-  { n: 'Trovão Ártico', c: 0x1e3a8a, mt: 0.94, em: 0x60a5fa, finish: 'plasma', sub: 'Liga Crio-Elétrica', isGlowing: true, glowColor: 0x7dd3fc, pulseSpeed: 3.8 },
-  { n: 'Caos Escarlate', c: 0x7f1d1d, mt: 0.78, em: 0xef4444, finish: 'energy', sub: 'Brilho Carmesim Vivo', isGlowing: true, glowColor: 0xf87171, pulseSpeed: 3.5 },
-  { n: 'Plasma Galáctico', c: 0x0f172a, mt: 0.85, em: 0x2dd4bf, finish: 'plasma', sub: 'Núcleo Quântico', isGlowing: true, glowColor: 0x2dd4bf, pulseSpeed: 4.0 },
-  { n: 'Titânio Solar', c: 0x991b1b, mt: 0.95, em: 0xf59e0b, finish: 'titanium', sub: 'Nanoliga Escovada', isGlowing: true, glowColor: 0x38bdf8, pulseSpeed: 2.9, effectType: 'gold_ember', trailColor: 0xfbbf24, muzzleColor: 0x38bdf8, effectLabel: 'Reator Solar' },
-  { n: 'Damasco Violeta', c: 0x1e1b2e, mt: 0.94, em: 0xa855f7, finish: 'damascus', sub: 'Aço Forjado Cinético', isGlowing: true, glowColor: 0xc084fc, pulseSpeed: 3.1, effectType: 'vibranium_pulse', trailColor: 0xc084fc, muzzleColor: 0xa855f7, effectLabel: 'Pulso Violeta' },
-  { n: 'Aço Rúnico', c: 0x334155, mt: 0.96, em: 0x38bdf8, finish: 'uru', sub: 'Metal Pesado Forjado', isGlowing: true, glowColor: 0x7dd3fc, pulseSpeed: 3.5, effectType: 'crimson_lightning', trailColor: 0x7dd3fc, muzzleColor: 0x38bdf8, effectLabel: 'Raio Rúnico' },
-  { n: 'Carbono Carmesim', c: 0x18181b, mt: 0.82, em: 0xef4444, finish: 'carbon', sub: 'Fibra Balística Vermelha', isGlowing: true, glowColor: 0xf87171, pulseSpeed: 2.8, effectType: 'dragon_fire', trailColor: 0xf87171, muzzleColor: 0xef4444, effectLabel: 'Brilho Carmesim' },
-  { n: 'Stealth Cyber', c: 0x111827, mt: 0.88, em: 0x06b6d4, finish: 'titanium', sub: 'Matte Tático Ciano', isGlowing: true, glowColor: 0x22d3ee, pulseSpeed: 3.0, effectType: 'plasma_orbit', trailColor: 0x22d3ee, muzzleColor: 0x06b6d4, effectLabel: 'Pulso Cyber' },
-  { n: 'Tungstênio Tóxico', c: 0x2c3329, mt: 0.9, em: 0x22c55e, finish: 'damascus', sub: 'Liga Militar Pesada', isGlowing: true, glowColor: 0x4ade80, pulseSpeed: 2.6, effectType: 'vibranium_pulse', trailColor: 0x4ade80, muzzleColor: 0x22c55e, effectLabel: 'Pulso Tóxico' },
-  // Skins Evo com Efeitos Evolutivos HDR (ws24..ws31 · Nv.1 a Nv.7 em partida)
-  { n: 'Dragão Chama Azul Evo', c: 0x0f172a, mt: 0.94, em: 0x0284c7, finish: 'energy', sub: 'Asas & Chamas HDR · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0x38bdf8, pulseSpeed: 3.8, effectType: 'dragon_fire', trailColor: 0x38bdf8, muzzleColor: 0x60a5fa, effectLabel: 'EVO Nv.7' },
-  { n: 'Escorpião Carmesim Evo', c: 0x450a0a, mt: 0.92, em: 0xef4444, finish: 'ruby', sub: 'Raios Carmesim HDR · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xf87171, pulseSpeed: 4.1, effectType: 'crimson_lightning', trailColor: 0xfbbf24, muzzleColor: 0xef4444, effectLabel: 'EVO Nv.7' },
-  { n: 'MP40 Cobra Predadora', c: 0x1f0a1d, mt: 0.9, em: 0xd946ef, finish: 'vibranium', sub: 'Aura Venenosa HDR · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xe879f9, pulseSpeed: 3.6, effectType: 'vibranium_pulse', trailColor: 0xe879f9, muzzleColor: 0xc026d3, effectLabel: 'EVO Nv.7' },
-  { n: 'AWM Fênix Solar Evo', c: 0x78350f, mt: 0.96, em: 0xf97316, finish: 'gold', sub: 'Brasas Solares HDR · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xfbbf24, pulseSpeed: 3.4, effectType: 'gold_ember', trailColor: 0xf97316, muzzleColor: 0xfde047, effectLabel: 'EVO Nv.7' },
-  { n: 'Glacial Ártico Evo', c: 0x083344, mt: 0.88, em: 0x22d3ee, finish: 'ice', sub: 'Cristais Glaciais HDR · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0x67e8f9, pulseSpeed: 2.9, effectType: 'frost_crystals', trailColor: 0xa5f3fc, muzzleColor: 0x22d3ee, effectLabel: 'EVO Nv.7' },
-  { n: 'Booyah Trovão Supremo', c: 0x052e16, mt: 0.95, em: 0xfacc15, finish: 'plasma', sub: 'Anéis Elétricos HDR · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0x4ade80, pulseSpeed: 4.2, effectType: 'plasma_orbit', trailColor: 0x4ade80, muzzleColor: 0xfacc15, effectLabel: 'EVO Nv.7' },
-  { n: 'Hyperion Solar HDR Evo', c: 0x291506, mt: 0.98, em: 0xff9800, finish: 'gold', sub: 'Núcleo Solar Unity HDRP · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xfde047, pulseSpeed: 4.4, effectType: 'gold_ember', trailColor: 0xfde047, muzzleColor: 0xffb703, effectLabel: 'HDR EVO Nv.7' },
-  { n: 'Vórtice Quântico HDR Evo', c: 0x090d24, mt: 0.96, em: 0x38bdf8, finish: 'plasma', sub: 'Hélice Quântica Unity HDRP · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0x22d3ee, pulseSpeed: 4.6, effectType: 'plasma_orbit', trailColor: 0x22d3ee, muzzleColor: 0xa855f7, effectLabel: 'HDR EVO Nv.7' },
-  // Skins Realistas Militares & Táticas (ws32..ws39)
-  { n: 'AK-47 Nogueira Imperial', c: 0x6f3b1e, mt: 0.28, em: 0, finish: 'wood', sub: 'Madeira Nogueira & Aço Oxidado Real' },
-  { n: 'M4A1 Multicam Selva', c: 0x515f3d, mt: 0.2, em: 0, finish: 'camo', sub: 'Camuflagem Operacional OTAN' },
-  { n: 'AWM Ghillie Floresta', c: 0x3a4d2c, mt: 0.16, em: 0, finish: 'camo', sub: 'Pintura Fosca Sniper Floresta' },
-  { n: 'SCAR-L Deserto FDE', c: 0xc2a878, mt: 0.24, em: 0, finish: 'fde', sub: 'Flat Dark Earth Forças Especiais' },
-  { n: 'Desert Eagle Cromo 24K', c: 0xe2e8f0, mt: 0.96, em: 0, finish: 'chrome', sub: 'Aço Cromado Espelhado Real' },
-  { n: 'MP5 SWAT Carbono', c: 0x1a1f28, mt: 0.62, em: 0, finish: 'carbon', sub: 'Polímero Tático & Fibra Balística' },
-  { n: 'M1887 Aço Damasco Real', c: 0x4b5563, mt: 0.88, em: 0, finish: 'damascus', sub: 'Aço Damasco Forjado Clássico' },
-  { n: 'M82B Ártico Neve', c: 0xdbeafe, mt: 0.22, em: 0, finish: 'matte', sub: 'Camuflagem Alpina Anti-Reflexo' },
-  // Novas Skins Animadas Elementais & Lendárias (ws40..ws45: Fogo, Gelo, Diamante, Dragão)
-  { n: 'Fogo Infernal Animado', c: 0x7c2d12, mt: 0.86, em: 0xf97316, finish: 'fire', sub: 'Chamas 3D Vivas & Brasas Ardentes', isGlowing: true, glowColor: 0xff7b00, pulseSpeed: 3.9, effectType: 'fire_flame', trailColor: 0xfb923c, muzzleColor: 0xff6b00, effectLabel: 'Fogo Vivo' },
-  { n: 'Chamas do Inferno Evo', c: 0x450a0a, mt: 0.92, em: 0xff4500, finish: 'fire', sub: 'Fogo Vulcânico 3D HDR · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xff5500, pulseSpeed: 4.3, effectType: 'fire_flame', trailColor: 0xff6b00, muzzleColor: 0xfde047, effectLabel: 'FOGO EVO' },
-  { n: 'Zero Absoluto Gelo Evo', c: 0x0c4a6e, mt: 0.9, em: 0x38bdf8, finish: 'ice', sub: 'Cristais Glaciais & Neve 3D · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0x7dd3fc, pulseSpeed: 3.1, effectType: 'frost_crystals', trailColor: 0xe0f2fe, muzzleColor: 0x38bdf8, effectLabel: 'GELO EVO' },
-  { n: 'Diamante Real Prismático Evo', c: 0xe0f2fe, mt: 0.99, em: 0x38bdf8, finish: 'diamond', sub: 'Facetas & Brilhos Estelares · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xf8fafc, pulseSpeed: 3.7, effectType: 'diamond_sparkle', trailColor: 0xf0f9ff, muzzleColor: 0xbae6fd, effectLabel: 'DIAMANTE' },
-  { n: 'Dragão Imperial Luzes Evo', c: 0x451a03, mt: 0.95, em: 0xfbbf24, finish: 'dragon', sub: 'Asas, Escamas & Luzes Douradas · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xfde047, pulseSpeed: 4.2, effectType: 'dragon_lights', trailColor: 0xfbbf24, muzzleColor: 0xfef08a, effectLabel: 'DRAGÃO LUZ' },
-  { n: 'Dragão Carmesim Luminoso Evo', c: 0x4c0519, mt: 0.94, em: 0xf43f5e, finish: 'dragon', sub: 'Olhos & Luzes Dracônicas HDR · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xfb7185, pulseSpeed: 4.5, effectType: 'dragon_lights', trailColor: 0xf43f5e, muzzleColor: 0xfda4af, effectLabel: 'DRAGÃO HDR' },
-  // Dimas Royale — Skins Lendárias de Fogo Real com Efeito de Tiro, Animação de Morte & Caveira Dourada (ws46..ws48)
-  { n: 'AK-47 Dragão Ígneo Royale', c: 0x1e130b, mt: 0.97, em: 0xff6a00, finish: 'fire', sub: 'Fogo Real 3D · Tiro Ígneo · Caveira Dourada no Abate', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xff8c00, pulseSpeed: 4.6, effectType: 'royale_inferno', trailColor: 0xff9500, muzzleColor: 0xfde047, effectLabel: 'LENDÁRIA ROYALE', isRoyaleLegendary: true, royaleSeason: 1, deathEffect: 'inferno_skull' },
-  { n: 'M4A1 Fênix Infernal Royale', c: 0x260909, mt: 0.96, em: 0xff3d00, finish: 'fire', sub: 'Chamas Fênix 3D · Tiro Vulcânico · Caveira Dourada', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xff5722, pulseSpeed: 4.8, effectType: 'royale_inferno', trailColor: 0xff5722, muzzleColor: 0xffd54f, effectLabel: 'LENDÁRIA ROYALE', isRoyaleLegendary: true, royaleSeason: 2, deathEffect: 'phoenix_fire' },
-  { n: 'AWM Ceifador Solar Royale', c: 0x1a1407, mt: 0.98, em: 0xf59e0b, finish: 'fire', sub: 'Fogo Solar 3D · Tiro Incandescente · Caveira Dourada', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xfbbf24, pulseSpeed: 4.7, effectType: 'royale_inferno', trailColor: 0xfbbf24, muzzleColor: 0xfff59d, effectLabel: 'LENDÁRIA ROYALE', isRoyaleLegendary: true, royaleSeason: 3, deathEffect: 'solar_reaper' },
+  { n: 'Cerakote Padrão', c: 0x22262c, mt: 0.42, em: 0, finish: 'matte', sub: 'Aço Fosco & Polímero SpecOps' },
+  { n: 'Titânio Nitreto 24K', c: 0xeab308, mt: 0.94, em: 0x6b4700, finish: 'gold', sub: 'Revestimento PVD Dourado', isGlowing: true, glowColor: 0xfacc15, pulseSpeed: 2.2 },
+  { n: 'Trítio NVG Noturno', c: 0x10b981, mt: 0.45, em: 0x10b981, finish: 'neon', sub: 'Mira Fosforescente Tática', isGlowing: true, glowColor: 0x34d399, pulseSpeed: 2.8 },
+  { n: 'Anodizado Carmesim CNC', c: 0xd32f2f, mt: 0.72, em: 0x7f1d1d, finish: 'ruby', sub: 'Alumínio Aeronáutico Vermelho', isGlowing: true, glowColor: 0xf87171, pulseSpeed: 2.1 },
+  { n: 'Selva OTAN Real', c: 0x556b2f, mt: 0.16, em: 0, finish: 'camo', sub: 'Pintura Fosca Woodland' },
+  { n: 'Crio-Nitrogênio Tático', c: 0x67e8f9, mt: 0.86, em: 0x06b6d4, finish: 'ice', sub: 'Cano Refrigerado & Névoa 3D', isGlowing: true, glowColor: 0x67e8f9, pulseSpeed: 2.7, effectType: 'frost_crystals', trailColor: 0xa5f3fc, muzzleColor: 0x22d3ee, effectLabel: 'Crio-Ops' },
+  { n: 'Platina Lapidada SpecOps', c: 0xdbeafe, mt: 0.98, em: 0x60a5fa, finish: 'diamond', sub: 'Aço Espelhado & Brilho 4K', isGlowing: true, glowColor: 0xe0f2fe, pulseSpeed: 3.1, effectType: 'diamond_sparkle', trailColor: 0xe0f2fe, muzzleColor: 0xbae6fd, effectLabel: 'Platina 4K' },
+  { n: 'Obsidiana Gravada CNC', c: 0x3b0764, mt: 0.88, em: 0xc026d3, finish: 'dragon', sub: 'Gravura Tática & Fibra Neon', isGlowing: true, glowColor: 0xe879f9, pulseSpeed: 3.3, effectType: 'dragon_lights', trailColor: 0xe879f9, muzzleColor: 0xd946ef, effectLabel: 'Master CNC' },
+  { n: 'Nogueira Militar', c: 0x8b4c26, mt: 0.24, em: 0, finish: 'wood', sub: 'Coronha Madeira & Aço Oxidado' },
+  { n: 'Coyote Tan FDE', c: 0xb89c72, mt: 0.22, em: 0, finish: 'fde', sub: 'Flat Dark Earth Forças Especiais' },
+  { n: 'Kevlar Carbono 3K', c: 0x1d222b, mt: 0.62, em: 0, finish: 'carbon', sub: 'Fibra Balística Anti-Reflexo' },
+  { n: 'Aço Inox Usinado', c: 0xd1d7de, mt: 0.94, em: 0, finish: 'chrome', sub: 'CNC Aço Cirúrgico Escovado' },
+  { n: 'Multicam Black Tier-1', c: 0x525644, mt: 0.20, em: 0, finish: 'camo', sub: 'Camuflagem Operacional Noturna' },
+  { n: 'Railgun Indução Ciano', c: 0x1e293b, mt: 0.92, em: 0x38bdf8, finish: 'energy', sub: 'Bobina Eletromagnética Tática', isGlowing: true, glowColor: 0x38bdf8, pulseSpeed: 3.4 },
+  { n: 'Grafeno Pulso Violeta', c: 0x18181b, mt: 0.88, em: 0xa855f7, finish: 'vibranium', sub: 'Chassi Experimental DARPA', isGlowing: true, glowColor: 0xc084fc, pulseSpeed: 3.2 },
+  { n: 'Ártico Subzero Elétrico', c: 0x1e3a8a, mt: 0.94, em: 0x60a5fa, finish: 'plasma', sub: 'Liga Polar Alta Voltagem', isGlowing: true, glowColor: 0x7dd3fc, pulseSpeed: 3.6 },
+  { n: 'Cano Superaquecido CNC', c: 0x450a0a, mt: 0.84, em: 0xef4444, finish: 'energy', sub: 'Aço Escuro & Traçante Rubi', isGlowing: true, glowColor: 0xf87171, pulseSpeed: 3.5 },
+  { n: 'Protótipo Quântico DARPA', c: 0x0f172a, mt: 0.88, em: 0x2dd4bf, finish: 'plasma', sub: 'Cano Ventilado & Núcleo Ciano', isGlowing: true, glowColor: 0x2dd4bf, pulseSpeed: 3.9 },
+  { n: 'Titânio Termobárico', c: 0x7c2d12, mt: 0.95, em: 0xf59e0b, finish: 'titanium', sub: 'Nanoliga Escovada & Brasas', isGlowing: true, glowColor: 0xfbbf24, pulseSpeed: 2.9, effectType: 'gold_ember', trailColor: 0xfbbf24, muzzleColor: 0xf59e0b, effectLabel: 'Termobárico' },
+  { n: 'Damasco Cinético CNC', c: 0x1e1b2e, mt: 0.94, em: 0xa855f7, finish: 'damascus', sub: 'Aço Forjado & Traçante Violeta', isGlowing: true, glowColor: 0xc084fc, pulseSpeed: 3.1, effectType: 'vibranium_pulse', trailColor: 0xc084fc, muzzleColor: 0xa855f7, effectLabel: 'Damasco CNC' },
+  { n: 'Tungstênio Arco-Voltaico', c: 0x334155, mt: 0.96, em: 0x38bdf8, finish: 'uru', sub: 'Metal Pesado & Descarga Tática', isGlowing: true, glowColor: 0x7dd3fc, pulseSpeed: 3.5, effectType: 'crimson_lightning', trailColor: 0x7dd3fc, muzzleColor: 0x38bdf8, effectLabel: 'Arco Tático' },
+  { n: 'Carbono Traçante Rubi', c: 0x18181b, mt: 0.84, em: 0xef4444, finish: 'carbon', sub: 'Fibra Balística & Vento Térmico', isGlowing: true, glowColor: 0xf87171, pulseSpeed: 2.8, effectType: 'dragon_fire', trailColor: 0xf87171, muzzleColor: 0xef4444, effectLabel: 'Traçante Rubi' },
+  { n: 'Night-Ops Laser Ciano', c: 0x111827, mt: 0.88, em: 0x06b6d4, finish: 'titanium', sub: 'Cerakote Fosco & Laser AN/PEQ', isGlowing: true, glowColor: 0x22d3ee, pulseSpeed: 3.0, effectType: 'plasma_orbit', trailColor: 0x22d3ee, muzzleColor: 0x06b6d4, effectLabel: 'Night-Ops' },
+  { n: 'Tungstênio Bio-Tático', c: 0x2c3329, mt: 0.9, em: 0x22c55e, finish: 'damascus', sub: 'Liga Militar & Trítio Verde', isGlowing: true, glowColor: 0x4ade80, pulseSpeed: 2.6, effectType: 'vibranium_pulse', trailColor: 0x4ade80, muzzleColor: 0x22c55e, effectLabel: 'Bio-Tático' },
+  // Novas Skins Mastercraft Evo HDR (ws24..ws31 · Efeitos Balísticos & Térmicos Nv.1→7)
+  { n: 'HK416A5 Valkyrie Azul Evo', c: 0x0f172a, mt: 0.95, em: 0x0284c7, finish: 'energy', sub: 'Cano Ventilado & Chamas Azuis · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0x38bdf8, pulseSpeed: 3.8, effectType: 'dragon_fire', trailColor: 0x38bdf8, muzzleColor: 0x60a5fa, effectLabel: 'MASTERCRAFT' },
+  { n: 'ParaFAL 7.62 Fúria Evo', c: 0x450a0a, mt: 0.93, em: 0xef4444, finish: 'ruby', sub: 'Raios Balísticos Carmesim · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xf87171, pulseSpeed: 4.1, effectType: 'crimson_lightning', trailColor: 0xfbbf24, muzzleColor: 0xef4444, effectLabel: 'MASTERCRAFT' },
+  { n: 'FN P90 Víbora Neon Evo', c: 0x1f0a1d, mt: 0.91, em: 0xd946ef, finish: 'vibranium', sub: 'Carregador Translúcido HDR · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xe879f9, pulseSpeed: 3.6, effectType: 'vibranium_pulse', trailColor: 0xe879f9, muzzleColor: 0xc026d3, effectLabel: 'MASTERCRAFT' },
+  { n: 'CheyTac M200 Solar Evo', c: 0x78350f, mt: 0.96, em: 0xf97316, finish: 'gold', sub: 'Brasas Térmicas & Freio Ouro · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xfbbf24, pulseSpeed: 3.4, effectType: 'gold_ember', trailColor: 0xf97316, muzzleColor: 0xfde047, effectLabel: 'MASTERCRAFT' },
+  { n: 'Barrett MRAD Crio Evo', c: 0x083344, mt: 0.90, em: 0x22d3ee, finish: 'ice', sub: 'Cano Nitrogênio Glacial 3D · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0x67e8f9, pulseSpeed: 2.9, effectType: 'frost_crystals', trailColor: 0xa5f3fc, muzzleColor: 0x22d3ee, effectLabel: 'MASTERCRAFT' },
+  { n: 'M249 SAW Tempestade Evo', c: 0x052e16, mt: 0.95, em: 0xfacc15, finish: 'plasma', sub: 'Bobina Elétrica & Fita Ouro · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0x4ade80, pulseSpeed: 4.2, effectType: 'plasma_orbit', trailColor: 0x4ade80, muzzleColor: 0xfacc15, effectLabel: 'MASTERCRAFT' },
+  { n: 'SIG MCX Hyperion HDR Evo', c: 0x291506, mt: 0.98, em: 0xff9800, finish: 'gold', sub: 'Núcleo Térmico CNC UE5 · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xfde047, pulseSpeed: 4.4, effectType: 'gold_ember', trailColor: 0xfde047, muzzleColor: 0xffb703, effectLabel: 'HDR EVO Nv.7' },
+  { n: 'AS VAL Railgun HDR Evo', c: 0x090d24, mt: 0.96, em: 0x38bdf8, finish: 'plasma', sub: 'Supressor Quântico UE5 · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0x22d3ee, pulseSpeed: 4.6, effectType: 'plasma_orbit', trailColor: 0x22d3ee, muzzleColor: 0xa855f7, effectLabel: 'HDR EVO Nv.7' },
+  // Novas Skins Realistas Forças Especiais (ws32..ws39)
+  { n: 'ParaFAL 7.62 BOPE Fosco', c: 0x23272e, mt: 0.56, em: 0, finish: 'matte', sub: 'Aço Oxidado Preto & Polímero Tático' },
+  { n: 'HK416A5 Multicam Selva', c: 0x515f3d, mt: 0.22, em: 0, finish: 'camo', sub: 'Camuflagem Operacional OTAN Real' },
+  { n: 'CheyTac M200 Ghillie', c: 0x3a4d2c, mt: 0.16, em: 0, finish: 'camo', sub: 'Pintura Fosca Sniper Floresta' },
+  { n: 'SIG MCX Coyote Deserto', c: 0xc2a878, mt: 0.24, em: 0, finish: 'fde', sub: 'Flat Dark Earth Forças Especiais' },
+  { n: 'MK23 SOCOM Titânio CNC', c: 0xe2e8f0, mt: 0.96, em: 0, finish: 'chrome', sub: 'Aço Inox Espelhado & Trava Preta' },
+  { n: 'MP7A1 SWAT Carbono', c: 0x1a1f28, mt: 0.64, em: 0, finish: 'carbon', sub: 'Polímero Balístico & Fibra 3K' },
+  { n: 'Benelli M4 Damasco Real', c: 0x4b5563, mt: 0.88, em: 0, finish: 'damascus', sub: 'Aço Damasco Forjado Tático' },
+  { n: 'Barrett MRAD Ártico Neve', c: 0xdbeafe, mt: 0.24, em: 0, finish: 'matte', sub: 'Camuflagem Alpina Anti-Reflexo' },
+  // Novas Skins Mastercraft Elementais Reais (ws40..ws45)
+  { n: 'Cano Incendiário Térmico', c: 0x7c2d12, mt: 0.88, em: 0xf97316, finish: 'fire', sub: 'Vento Térmico 3D & Brasas Reais', isGlowing: true, glowColor: 0xff7b00, pulseSpeed: 3.9, effectType: 'fire_flame', trailColor: 0xfb923c, muzzleColor: 0xff6b00, effectLabel: 'Térmico 3D' },
+  { n: 'PKM Fornalha Térmica Evo', c: 0x450a0a, mt: 0.92, em: 0xff4500, finish: 'fire', sub: 'Cano Superaquecido HDR · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xff5500, pulseSpeed: 4.3, effectType: 'fire_flame', trailColor: 0xff6b00, muzzleColor: 0xfde047, effectLabel: 'TÉRMICO EVO' },
+  { n: 'SVD Zero Absoluto Evo', c: 0x0c4a6e, mt: 0.90, em: 0x38bdf8, finish: 'ice', sub: 'Cristais Criogênicos 3D · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0x7dd3fc, pulseSpeed: 3.1, effectType: 'frost_crystals', trailColor: 0xe0f2fe, muzzleColor: 0x38bdf8, effectLabel: 'CRIO EVO' },
+  { n: 'Mk14 Platina Prismática Evo', c: 0xe0f2fe, mt: 0.99, em: 0x38bdf8, finish: 'diamond', sub: 'Chassi Espelhado 4K · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xf8fafc, pulseSpeed: 3.7, effectType: 'diamond_sparkle', trailColor: 0xf0f9ff, muzzleColor: 0xbae6fd, effectLabel: 'PLATINA 4K' },
+  { n: 'AA-12 Soberana Ouro Evo', c: 0x451a03, mt: 0.95, em: 0xfbbf24, finish: 'dragon', sub: 'Gravura Ouro 24K & Luzes · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xfde047, pulseSpeed: 4.2, effectType: 'dragon_lights', trailColor: 0xfbbf24, muzzleColor: 0xfef08a, effectLabel: 'OURO 24K' },
+  { n: 'KSG-12 Carmesim HDR Evo', c: 0x4c0519, mt: 0.94, em: 0xf43f5e, finish: 'dragon', sub: 'Chassi CNC & Luzes HDR · Nv.1→7', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xfb7185, pulseSpeed: 4.5, effectType: 'dragon_lights', trailColor: 0xf43f5e, muzzleColor: 0xfda4af, effectLabel: 'CNC HDR' },
+  // Dimas Royale — Novas Skins Mastercraft Lendárias (ws46..ws48)
+  { n: 'HK416A5 Soberana Ígnea Royale', c: 0x1e130b, mt: 0.97, em: 0xff6a00, finish: 'fire', sub: 'Carbono 24K · Cano Térmico · Caveira Dourada no Abate', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xff8c00, pulseSpeed: 4.6, effectType: 'royale_inferno', trailColor: 0xff9500, muzzleColor: 0xfde047, effectLabel: 'LENDÁRIA ROYALE', isRoyaleLegendary: true, royaleSeason: 1, deathEffect: 'inferno_skull' },
+  { n: 'ParaFAL 7.62 Fênix Royale', c: 0x260909, mt: 0.96, em: 0xff3d00, finish: 'fire', sub: 'Titânio Vulcânico · Traçante Magma · Caveira Dourada', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xff5722, pulseSpeed: 4.8, effectType: 'royale_inferno', trailColor: 0xff5722, muzzleColor: 0xffd54f, effectLabel: 'LENDÁRIA ROYALE', isRoyaleLegendary: true, royaleSeason: 2, deathEffect: 'phoenix_fire' },
+  { n: 'CheyTac M200 Ceifador Royale', c: 0x1a1407, mt: 0.98, em: 0xf59e0b, finish: 'fire', sub: 'Ouro Solar CNC · Feixe Incandescente · Caveira Dourada', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xfbbf24, pulseSpeed: 4.7, effectType: 'royale_inferno', trailColor: 0xfbbf24, muzzleColor: 0xfff59d, effectLabel: 'LENDÁRIA ROYALE', isRoyaleLegendary: true, royaleSeason: 3, deathEffect: 'solar_reaper' },
 ];
 
 export const PARACHUTE_SKINS: ParachuteSkinDef[] = [
@@ -1561,8 +1569,8 @@ export const VENDING_SHOP_ITEMS: VendingShopItemHud[] = [
   },
   {
     id: 'awm_drop',
-    name: 'Sniper AWM Lendária',
-    detail: 'Equipa AWM + 25 munições .338 de alto impacto',
+    name: 'Sniper CheyTac M200 Lendária',
+    detail: 'Equipa CheyTac M200 + 25 munições .338 de alto impacto',
     cost: 320,
     accent: '#facc15',
   },
@@ -1801,35 +1809,42 @@ export function parsePassReward(key: string): { kind: 'item'; itemKey: string; l
 }
 
 export const WEAPON_PATHS = [
-  '<path d="M6 26h28v14H10z"/><path d="M34 24h54v16H34z"/><rect x="88" y="26" width="50" height="12"/><rect x="138" y="30" width="46" height="4"/><rect x="184" y="28" width="8" height="8"/><rect x="40" y="16" width="46" height="8" rx="2"/><rect x="134" y="20" width="4" height="10"/><path d="M58 40h14l-3 20H55z"/><path d="M40 40h12l-6 18H34z"/>',
-  '<path d="M6 26h28v16H8z"/><rect x="34" y="22" width="62" height="20" rx="8"/><rect x="44" y="12" width="40" height="9" rx="4"/><rect x="96" y="26" width="40" height="12"/><rect x="136" y="30" width="46" height="4"/><path d="M62 42h14l-2 18H60z"/><path d="M44 42h12l-6 16H38z"/>',
-  '<path d="M6 28l30-2v14L10 42z"/><rect x="36" y="25" width="50" height="14"/><path d="M86 27h44v12H86z"/><rect x="86" y="20" width="52" height="5"/><rect x="130" y="31" width="52" height="4"/><path d="M180 27h12v12h-12z"/><path d="M58 39h15l14 20-12 4z"/><path d="M42 39h12l-6 18H34z"/><rect x="170" y="21" width="4" height="9"/>',
-  '<path d="M6 27h22v12H8z"/><rect x="28" y="25" width="64" height="14"/><rect x="92" y="26" width="36" height="12"/><rect x="128" y="30" width="30" height="4"/><path d="M60 39h12l-2 22-12-4z"/><path d="M36 39h11l-5 18H30z"/><rect x="104" y="38" width="6" height="14"/><rect x="40" y="19" width="22" height="5"/>',
-  '<path d="M40 22h110v14H40z"/><rect x="150" y="26" width="18" height="6"/><path d="M44 36h92v8H44z"/><path d="M44 36h26l-8 30H34z"/><path d="M90 44h26v8H98z"/><rect x="44" y="18" width="6" height="4"/><rect x="140" y="18" width="4" height="4"/>',
-  '<path d="M6 30l30-4v14L10 46z"/><rect x="36" y="26" width="34" height="14"/><circle cx="52" cy="48" r="9" fill="none" stroke="currentColor" stroke-width="3"/><rect x="70" y="28" width="116" height="5"/><rect x="70" y="35" width="96" height="5"/><rect x="86" y="26" width="34" height="16"/><rect x="184" y="25" width="8" height="10"/>',
-  '<path d="M6 26h40v18H12z"/><rect x="46" y="26" width="48" height="12"/><rect x="94" y="29" width="94" height="5"/><rect x="184" y="26" width="10" height="11"/><rect x="52" y="12" width="46" height="9" rx="4"/><circle cx="100" cy="16" r="6"/><circle cx="50" cy="16" r="5"/><rect x="60" y="21" width="4" height="5"/><rect x="84" y="21" width="4" height="5"/><rect x="70" y="22" width="12" height="4"/><rect x="64" y="38" width="12" height="12"/><path d="M110 34l-6 24M122 34l6 24" stroke="currentColor" stroke-width="3" fill="none"/>',
-  // 7 SCAR-L
-  '<path d="M8 24h32v18H14z"/><rect x="40" y="22" width="68" height="18" rx="2"/><rect x="48" y="16" width="44" height="6" rx="1"/><rect x="108" y="26" width="42" height="11"/><rect x="150" y="29" width="36" height="4"/><rect x="184" y="27" width="8" height="8"/><path d="M72 40h13l-2 22H70z"/><path d="M46 40h12l-6 18H40z"/>',
-  // 8 Groza (Bullpup)
-  '<path d="M12 24h34v18H14z"/><rect x="46" y="22" width="76" height="16" rx="3"/><rect x="54" y="14" width="46" height="8" rx="2"/><rect x="122" y="26" width="38" height="5"/><rect x="160" y="25" width="10" height="7"/><path d="M22 42h14l6 20H28z"/><path d="M84 38h12l-6 18H78z"/>',
-  // 9 Vector
-  '<path d="M10 25h28v15H12z"/><rect x="38" y="22" width="70" height="18" rx="2"/><rect x="108" y="27" width="30" height="5"/><rect x="138" y="25" width="12" height="9"/><path d="M62 40h18l-10 24H52z"/><path d="M42 40h11l-5 16H36z"/><rect x="48" y="17" width="32" height="5"/>',
-  // 10 SPAS-12
-  '<path d="M8 27h30v14H12z"/><rect x="38" y="24" width="52" height="14"/><rect x="90" y="25" width="86" height="6"/><rect x="90" y="33" width="66" height="6"/><rect x="176" y="24" width="10" height="8"/><path d="M44 38h12l-7 17H37z"/><rect x="96" y="39" width="32" height="5"/>',
-  // 11 M82B Barrett
-  '<path d="M6 25h42v20H10z"/><rect x="48" y="23" width="60" height="16"/><rect x="108" y="28" width="74" height="5"/><polygon points="182,25 196,24 196,36 182,35"/><rect x="56" y="11" width="52" height="9" rx="3"/><rect x="74" y="39" width="18" height="16"/><path d="M116 33l-7 25M130 33l7 25" stroke="currentColor" stroke-width="3" fill="none"/>',
-  // 12 Revólver .357
-  '<rect x="54" y="24" width="96" height="11" rx="2"/><rect x="92" y="19" width="58" height="6"/><rect x="54" y="33" width="46" height="14" rx="2"/><circle cx="78" cy="40" r="8"/><path d="M54 36h18l-10 28H42z"/><rect x="142" y="16" width="5" height="5"/>',
-  // 13 UMP-45
-  '<path d="M8 24l24 2v12L8 44z" fill="none" stroke="currentColor" stroke-width="4"/><rect x="32" y="23" width="72" height="16" rx="2"/><rect x="40" y="17" width="44" height="5"/><rect x="104" y="28" width="26" height="5"/><rect x="66" y="39" width="12" height="24"/><path d="M40 39h11l-5 17H34z"/><rect x="92" y="39" width="7" height="14"/>',
-  // 14 Cano Duplo
-  '<path d="M8 32l34-6v13L10 48z"/><rect x="42" y="26" width="32" height="13"/><rect x="74" y="25" width="108" height="6"/><rect x="74" y="31" width="108" height="5"/><rect x="74" y="34" width="48" height="7"/><circle cx="58" cy="45" r="7" fill="none" stroke="currentColor" stroke-width="2.5"/>',
-  // 15 M24 Madeira
-  '<path d="M6 27h46v17H12z"/><rect x="52" y="27" width="48" height="11"/><rect x="100" y="29" width="84" height="5"/><rect x="54" y="13" width="46" height="9" rx="4"/><rect x="62" y="22" width="4" height="5"/><rect x="86" y="22" width="4" height="5"/><path d="M112 34l-6 23M124 34l6 23" stroke="currentColor" stroke-width="3" fill="none"/>',
-  // 16 FAMAS Bullpup
-  '<path d="M10 24h114v17H10z"/><rect x="26" y="16" width="78" height="8" rx="1"/><rect x="124" y="28" width="46" height="5"/><rect x="170" y="27" width="8" height="7"/><path d="M22 41h13l-3 21H19z"/><path d="M68 41h12l-5 18H62z"/><rect x="96" y="41" width="8" height="15"/>',
-  // 17 AKS-74U
-  '<path d="M8 27l24 2v12L8 46z" fill="none" stroke="currentColor" stroke-width="3.5"/><rect x="32" y="25" width="48" height="14"/><rect x="80" y="27" width="38" height="11"/><rect x="40" y="19" width="34" height="5"/><rect x="118" y="29" width="24" height="5"/><polygon points="142,27 154,25 154,37 142,35"/><path d="M56 39h13l12 20-11 4z"/><path d="M36 39h11l-5 17H30z"/>',
+  // 0 HK416A5 (Quad-rail tactical AR + EOTech)
+  '<path d="M6 25h30v15H10z"/><path d="M36 23h56v17H36z"/><rect x="92" y="25" width="48" height="12"/><rect x="140" y="29" width="44" height="4"/><rect x="184" y="27" width="8" height="8"/><rect x="52" y="14" width="24" height="9" rx="2"/><rect x="118" y="20" width="16" height="5"/><path d="M62 40h13l-2 21H59z"/><path d="M40 40h12l-6 18H34z"/><rect x="104" y="37" width="7" height="13"/>',
+  // 1 SIG MCX (M13 stealth carbine)
+  '<path d="M8 25l24 2v12L8 44z" fill="none" stroke="currentColor" stroke-width="4"/><rect x="32" y="23" width="60" height="16" rx="2"/><rect x="92" y="24" width="48" height="13" rx="1"/><rect x="140" y="28" width="42" height="4"/><rect x="180" y="26" width="10" height="8"/><rect x="46" y="15" width="32" height="8" rx="2"/><path d="M64 39h13l-2 21H61z"/><path d="M40 39h11l-5 18H35z"/>',
+  // 2 ParaFAL 7.62 (Heavy NATO battle rifle)
+  '<path d="M6 28l30-3v15L10 43z"/><rect x="36" y="24" width="56" height="15"/><rect x="92" y="26" width="52" height="11"/><rect x="144" y="30" width="44" height="4"/><rect x="184" y="27" width="9" height="9"/><rect x="46" y="17" width="34" height="6" rx="1"/><path d="M62 39h15l1 22H60z"/><path d="M40 39h12l-6 18H34z"/>',
+  // 3 MP7A1 (Compact PDW with forward grip)
+  '<path d="M12 29h24v6H12z"/><rect x="36" y="23" width="82" height="16" rx="2"/><rect x="44" y="17" width="46" height="6"/><rect x="118" y="28" width="26" height="5"/><path d="M50 39h13l-5 25H44z"/><rect x="96" y="39" width="7" height="16"/>',
+  // 4 Glock 18C (Tactical full-auto sidearm)
+  '<rect x="44" y="21" width="102" height="13" rx="1"/><rect x="46" y="34" width="84" height="8"/><path d="M48 35h22l-8 31H38z"/><rect x="82" y="42" width="24" height="8" rx="2"/><rect x="142" y="24" width="10" height="6"/>',
+  // 5 Benelli M4 (USMC Tactical Shotgun)
+  '<path d="M6 28h32v14H12z"/><rect x="38" y="25" width="48" height="14"/><rect x="86" y="26" width="96" height="6"/><rect x="86" y="34" width="84" height="5"/><rect x="94" y="32" width="38" height="9" rx="1"/><path d="M42 39h12l-6 17H36z"/><rect x="50" y="19" width="28" height="5"/>',
+  // 6 CheyTac M200 (Intervention precision bolt sniper)
+  '<path d="M6 27h38v16H12z"/><rect x="44" y="25" width="56" height="14"/><rect x="100" y="28" width="82" height="5"/><polygon points="182,24 196,23 196,36 182,35"/><rect x="52" y="11" width="52" height="9" rx="4"/><rect x="60" y="20" width="4" height="5"/><rect x="88" y="20" width="4" height="5"/><rect x="68" y="39" width="14" height="15"/><path d="M112 33l-7 25M126 33l7 25" stroke="currentColor" stroke-width="3" fill="none"/>',
+  // 7 AS VAL (Integrally suppressed SpecOps rifle)
+  '<path d="M8 26l28 2v12L10 43z" fill="none" stroke="currentColor" stroke-width="3.5"/><rect x="36" y="24" width="56" height="15"/><rect x="92" y="25" width="94" height="12" rx="3"/><rect x="48" y="14" width="36" height="8" rx="2"/><path d="M64 39h14l6 21-12 3z"/><path d="M42 39h11l-5 18H36z"/>',
+  // 8 M249 SAW (100-round Squad LMG with box mag & bipod)
+  '<path d="M6 25h30v17H10z"/><rect x="36" y="22" width="66" height="19" rx="2"/><rect x="102" y="25" width="46" height="12"/><rect x="148" y="29" width="40" height="5"/><rect x="56" y="41" width="26" height="22" rx="2"/><path d="M38 41h12l-5 16H33z"/><rect x="48" y="13" width="36" height="8" rx="2"/><path d="M122 37l-6 23M134 37l6 23" stroke="currentColor" stroke-width="3" fill="none"/>',
+  // 9 FN P90 (Bullpup top-magazine PDW)
+  '<path d="M14 25h118v19H14z" rx="4"/><rect x="36" y="19" width="76" height="7" rx="2"/><rect x="94" y="13" width="34" height="6" rx="1"/><rect x="132" y="29" width="24" height="6"/><path d="M34 44h28v13H34z" fill="none" stroke="currentColor" stroke-width="4"/><path d="M84 44h22v13H84z" fill="none" stroke="currentColor" stroke-width="4"/>',
+  // 10 AA-12 (Full-auto drum combat shotgun)
+  '<path d="M8 24h112v18H12z" rx="2"/><rect x="120" y="28" width="54" height="7"/><rect x="174" y="26" width="10" height="10"/><circle cx="78" cy="50" r="13"/><path d="M44 42h12l-5 17H39z"/><rect x="52" y="17" width="38" height="6"/>',
+  // 11 Barrett MRAD (Anti-materiel sniper)
+  '<path d="M6 25h42v19H10z"/><rect x="48" y="23" width="62" height="16"/><rect x="110" y="28" width="72" height="5"/><polygon points="182,24 197,23 197,36 182,35"/><rect x="56" y="10" width="54" height="10" rx="3"/><rect x="74" y="39" width="18" height="16"/><path d="M118 33l-7 25M132 33l7 25" stroke="currentColor" stroke-width="3" fill="none"/>',
+  // 12 MK23 SOCOM (Heavy tactical pistol)
+  '<path d="M38 22h112v14H38z"/><rect x="150" y="26" width="20" height="6"/><path d="M44 36h94v8H44z"/><path d="M44 36h24l-8 30H34z"/><rect x="108" y="42" width="28" height="7" rx="1"/>',
+  // 13 Scorpion EVO 3 (Modern tactical SMG)
+  '<path d="M8 25l24 2v12L8 44z" fill="none" stroke="currentColor" stroke-width="4"/><rect x="32" y="23" width="76" height="16" rx="2"/><rect x="44" y="17" width="44" height="5"/><rect x="108" y="28" width="28" height="5"/><path d="M68 39h13l6 23-12 3z"/><path d="M42 39h11l-5 17H36z"/><rect x="96" y="39" width="7" height="14"/>',
+  // 14 KSG-12 (Bullpup dual-tube shotgun)
+  '<path d="M12 23h118v20H12z" rx="2"/><rect x="130" y="25" width="36" height="6"/><rect x="130" y="33" width="32" height="6"/><rect x="36" y="16" width="74" height="6"/><path d="M62 43h13l-5 19H56z"/><rect x="96" y="43" width="28" height="7"/>',
+  // 15 SVD Dragunov (Semi-auto precision DMR)
+  '<path d="M6 27h40v16H10z" fill="none" stroke="currentColor" stroke-width="4"/><rect x="46" y="25" width="52" height="13"/><rect x="98" y="27" width="46" height="9"/><rect x="144" y="29" width="44" height="4"/><rect x="52" y="13" width="44" height="8" rx="3"/><path d="M68 38h13l4 18H66z"/>',
+  // 16 Mk14 EBR (Tactical chassis DMR)
+  '<path d="M6 27h34v14H10z"/><rect x="40" y="24" width="66" height="15"/><rect x="106" y="26" width="46" height="11"/><rect x="152" y="29" width="36" height="4"/><rect x="50" y="13" width="46" height="8" rx="3"/><path d="M68 39h14l1 19H67z"/><path d="M44 39h11l-5 17H38z"/><path d="M120 37l-5 20M132 37l5 20" stroke="currentColor" stroke-width="2.6" fill="none"/>',
+  // 17 PKM Pecheneg (Heavy 7.62mm belt-fed LMG)
+  '<path d="M6 26h34v18H10z"/><rect x="40" y="23" width="68" height="18"/><rect x="108" y="26" width="42" height="10"/><rect x="150" y="29" width="40" height="5"/><rect x="64" y="41" width="28" height="23" rx="2"/><path d="M44 41h12l-5 16H39z"/><path d="M128 36l-7 24M140 36l7 24" stroke="currentColor" stroke-width="3" fill="none"/>',
 ];
 
 export const hexCss = (n: number) => '#' + n.toString(16).padStart(6, '0');

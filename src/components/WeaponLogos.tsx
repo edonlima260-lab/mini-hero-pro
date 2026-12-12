@@ -10,27 +10,24 @@ export interface WeaponBrandMeta {
 }
 
 const WEAPON_BRAND_MAP: Record<string, WeaponBrandMeta> = {
-  m4: { manufacturer: 'COLT DEFENSE', code: 'M4A1', origin: 'USA', caliber: '5.56 NATO', accent: '#38bdf8', emblem: 'colt' },
-  ak: { manufacturer: 'KALASHNIKOV', code: 'AK-47', origin: 'RUS', caliber: '7.62×39', accent: '#f59e0b', emblem: 'izhmash' },
-  scar: { manufacturer: 'FN HERSTAL', code: 'SCAR-L', origin: 'BEL', caliber: '5.56 NATO', accent: '#eab308', emblem: 'fn' },
-  famas: { manufacturer: 'NEXTER GIAT', code: 'FAMAS', origin: 'FRA', caliber: '5.56 NATO', accent: '#60a5fa', emblem: 'giat' },
-  groza: { manufacturer: 'TSKIB SOO', code: 'OTs-14', origin: 'RUS', caliber: '7.62×39', accent: '#f97316', emblem: 'izhmash' },
-  xm8: { manufacturer: 'HECKLER & KOCH', code: 'XM8', origin: 'GER', caliber: '5.56 NATO', accent: '#22d3ee', emblem: 'hk' },
-  mp5: { manufacturer: 'HECKLER & KOCH', code: 'MP5', origin: 'GER', caliber: '9×19mm', accent: '#38bdf8', emblem: 'hk' },
-  mp40: { manufacturer: 'ERMA WERKE', code: 'MP40', origin: 'GER', caliber: '9×19mm', accent: '#94a3b8', emblem: 'hk' },
-  ump: { manufacturer: 'HECKLER & KOCH', code: 'UMP45', origin: 'GER', caliber: '.45 ACP', accent: '#38bdf8', emblem: 'hk' },
-  vector: { manufacturer: 'KRISS USA', code: 'VECTOR', origin: 'USA', caliber: '.45 ACP', accent: '#a855f7', emblem: 'kriss' },
-  p90: { manufacturer: 'FN HERSTAL', code: 'P90', origin: 'BEL', caliber: '5.7×28mm', accent: '#eab308', emblem: 'fn' },
-  awm: { manufacturer: 'ACCURACY INT.', code: 'AWM', origin: 'GBR', caliber: '.338 LAPUA', accent: '#4ade80', emblem: 'ai' },
-  m82b: { manufacturer: 'BARRETT FIREARMS', code: 'M82B', origin: 'USA', caliber: '.50 BMG', accent: '#ef4444', emblem: 'barrett' },
-  kar98: { manufacturer: 'MAUSER WERKE', code: 'KAR98K', origin: 'GER', caliber: '7.92mm', accent: '#d97706', emblem: 'ai' },
-  m24: { manufacturer: 'REMINGTON', code: 'M24 SWS', origin: 'USA', caliber: '7.62 NATO', accent: '#34d399', emblem: 'remington' },
-  spas: { manufacturer: 'FRANCHI S.P.A.', code: 'SPAS-12', origin: 'ITA', caliber: '12 GAUGE', accent: '#fb923c', emblem: 'franchi' },
-  m1887: { manufacturer: 'WINCHESTER', code: 'M1887', origin: 'USA', caliber: '12 GAUGE', accent: '#f59e0b', emblem: 'remington' },
-  m1014: { manufacturer: 'BENELLI ARMI', code: 'M1014', origin: 'ITA', caliber: '12 GAUGE', accent: '#f97316', emblem: 'franchi' },
-  deagle: { manufacturer: 'IMI / MAGNUM', code: 'D.EAGLE', origin: 'ISR', caliber: '.50 AE', accent: '#fbbf24', emblem: 'imi' },
-  usp: { manufacturer: 'HECKLER & KOCH', code: 'USP .45', origin: 'GER', caliber: '.45 ACP', accent: '#94a3b8', emblem: 'hk' },
-  g18: { manufacturer: 'GLOCK GES.', code: 'G18C', origin: 'AUT', caliber: '9×19mm', accent: '#60a5fa', emblem: 'hk' },
+  hk416: { manufacturer: 'HECKLER & KOCH', code: 'HK416A5', origin: 'GER', caliber: '5.56 NATO', accent: '#38bdf8', emblem: 'hk' },
+  mcx: { manufacturer: 'SIG SAUER', code: 'MCX SPEAR', origin: 'USA', caliber: '5.56 NATO', accent: '#22d3ee', emblem: 'colt' },
+  parafal: { manufacturer: 'IMBEL / FN', code: 'PARAFAL', origin: 'BRA', caliber: '7.62 NATO', accent: '#f59e0b', emblem: 'fn' },
+  mp7: { manufacturer: 'HECKLER & KOCH', code: 'MP7A1', origin: 'GER', caliber: '4.6×30mm', accent: '#4ade80', emblem: 'hk' },
+  glock: { manufacturer: 'GLOCK GES.', code: 'G18C', origin: 'AUT', caliber: '9×19mm', accent: '#60a5fa', emblem: 'hk' },
+  benelli: { manufacturer: 'BENELLI ARMI', code: 'M4 M1014', origin: 'ITA', caliber: '12 GAUGE', accent: '#ef4444', emblem: 'franchi' },
+  cheytac: { manufacturer: 'CHEYTAC USA', code: 'M200', origin: 'USA', caliber: '.408 / .338', accent: '#facc15', emblem: 'ai' },
+  asval: { manufacturer: 'TSNIITOCHMASH', code: 'AS VAL', origin: 'RUS', caliber: '9×39 SUB', accent: '#10b981', emblem: 'izhmash' },
+  m249: { manufacturer: 'FN HERSTAL', code: 'M249 SAW', origin: 'BEL', caliber: '5.56 NATO', accent: '#f97316', emblem: 'fn' },
+  p90: { manufacturer: 'FN HERSTAL', code: 'FN P90', origin: 'BEL', caliber: '5.7×28mm', accent: '#06b6d4', emblem: 'fn' },
+  aa12: { manufacturer: 'MPS AUTO', code: 'AA-12', origin: 'USA', caliber: '12 GAUGE', accent: '#f43f5e', emblem: 'remington' },
+  barrett: { manufacturer: 'BARRETT FIREARMS', code: 'MRAD', origin: 'USA', caliber: '.338 LAPUA', accent: '#eab308', emblem: 'barrett' },
+  mk23: { manufacturer: 'HECKLER & KOCH', code: 'MK23 SOCOM', origin: 'GER', caliber: '.45 / .50', accent: '#94a3b8', emblem: 'hk' },
+  scorpion: { manufacturer: 'CZ UB', code: 'EVO 3', origin: 'CZE', caliber: '9×19mm', accent: '#38bdf8', emblem: 'kriss' },
+  ksg: { manufacturer: 'KEL-TEC', code: 'KSG-12', origin: 'USA', caliber: '12 GAUGE', accent: '#d97706', emblem: 'remington' },
+  svd: { manufacturer: 'IZHMASH', code: 'SVD DMR', origin: 'RUS', caliber: '7.62×54R', accent: '#b45309', emblem: 'izhmash' },
+  mk14: { manufacturer: 'SAGE / US NAVY', code: 'Mk14 EBR', origin: 'USA', caliber: '7.62 NATO', accent: '#64748b', emblem: 'colt' },
+  pkm: { manufacturer: 'DEGTYARYOV', code: 'PKM LMG', origin: 'RUS', caliber: '7.62×54R', accent: '#c084fc', emblem: 'izhmash' },
 };
 
 export function getWeaponBrandMeta(weaponIdOrName: string): WeaponBrandMeta {
@@ -38,15 +35,15 @@ export function getWeaponBrandMeta(weaponIdOrName: string): WeaponBrandMeta {
   for (const [k, meta] of Object.entries(WEAPON_BRAND_MAP)) {
     if (key.includes(k)) return meta;
   }
-  if (key.includes('sniper') || key.includes('barrett') || key.includes('awp')) return WEAPON_BRAND_MAP.awm;
-  if (key.includes('shot') || key.includes('12') || key.includes('doze')) return WEAPON_BRAND_MAP.m1887;
-  if (key.includes('desert') || key.includes('eagle') || key.includes('pist')) return WEAPON_BRAND_MAP.deagle;
-  if (key.includes('smg') || key.includes('thompson')) return WEAPON_BRAND_MAP.mp5;
+  if (key.includes('sniper') || key.includes('mrad') || key.includes('m200')) return WEAPON_BRAND_MAP.cheytac;
+  if (key.includes('shot') || key.includes('12') || key.includes('doze')) return WEAPON_BRAND_MAP.benelli;
+  if (key.includes('socom') || key.includes('pist')) return WEAPON_BRAND_MAP.mk23;
+  if (key.includes('smg') || key.includes('evo')) return WEAPON_BRAND_MAP.mp7;
   return {
-    manufacturer: 'MHP ARMORY',
-    code: weaponIdOrName.toUpperCase().slice(0, 7),
+    manufacturer: 'SPECOPS ARMORY',
+    code: weaponIdOrName.toUpperCase().slice(0, 8),
     origin: 'PRO',
-    caliber: 'EVO TACTICAL',
+    caliber: 'NATO TACTICAL',
     accent: '#fbbf24',
     emblem: 'evo',
   };

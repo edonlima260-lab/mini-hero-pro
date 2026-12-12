@@ -63,6 +63,7 @@ import {
   hexCss,
   isClashFormat,
   isClashMapId,
+  isIntegrallySuppressedWeapon,
   isShotgunWeapon,
   isSidearmPistolWeapon,
   isSniperWeapon,
@@ -5871,7 +5872,7 @@ export class GameEngine {
     } else if (msg.includes('DROP') || msg.includes('Drop')) {
       kind = 'drop';
       accent = 'amber';
-    } else if (msg.includes('coletad') || msg.includes('Equipou') || msg.includes('Munição') || msg.includes('Silenciador')) {
+    } else if (msg.includes('coletad') || msg.includes('Equipou') || msg.includes('Munição') || msg.includes('Supressor') || msg.includes('Silenciador')) {
       kind = 'loot';
       accent = 'emerald';
     } else if (msg.includes('Like') || msg.includes('curtiu')) {
@@ -7049,8 +7050,8 @@ export class GameEngine {
         id: 'dl_silencer',
         kind: 'attachment',
         attachCategory: 'silencer',
-        name: 'Silenciador Tático',
-        detail: 'Supressor de disparo [N]',
+        name: 'Supressor SOCOM QDC',
+        detail: 'Supressor Titânio subsônico [N]',
         taken: false,
       });
     }
@@ -7174,7 +7175,9 @@ export class GameEngine {
     if (isSniperWeapon(p.w) || isShotgunWeapon(p.w)) {
       this.chromaImpulse = Math.min(1, this.chromaImpulse + 0.22);
     }
-    const silOn = this.playerHasSilencer && this.playerSilencerActive && canWeaponUseSilencer(p.w);
+    const silOn =
+      isIntegrallySuppressedWeapon(p.w) ||
+      (this.playerHasSilencer && this.playerSilencerActive && canWeaponUseSilencer(p.w));
     this.sound.gunshot(p.w, silOn, 1, 0, 0);
     this.haptics.enabled = Boolean(this.loadout.vb);
     this.haptics.weaponFire(p.w, silOn);
@@ -7474,8 +7477,8 @@ export class GameEngine {
     this.lastShotBurstAt = this.matchTime;
     const isSniper = isSniperWeapon(w.id);
     const isShotgun = isShotgunWeapon(w.id);
-    const isHeavyAr = w.id === 2 || w.id === 8 || w.id === 17; // AK-47, Groza, AKS-74U
-    const isSmg = w.id === 3 || w.id === 9 || w.id === 13;
+    const isHeavyAr = w.id === 2 || w.id === 8 || w.id === 17; // ParaFAL 7.62, M249 SAW, PKM Pecheneg
+    const isSmg = w.id === 3 || w.id === 9 || w.id === 13; // MP7A1, FN P90, Scorpion EVO 3
     const adsStability = p.ads ? 0.72 : 1.0;
     const crouchStability = p.cr ? 0.74 : 1.0;
     const burstScale = 1 + Math.min(0.45, (this.burstShotCount - 1) * 0.045);
@@ -7679,13 +7682,13 @@ export class GameEngine {
   public toggleSilencer(): void {
     if (!this.inMatch || !this.player) return;
     if (!this.playerHasSilencer) {
-      this.setBanner('Sem Silenciador! Colete um no mapa ou no Drop');
+      this.setBanner('Sem Supressor SOCOM! Colete um no mapa ou na Loja');
       return;
     }
     this.playerSilencerActive = !this.playerSilencerActive;
     this.lastAppliedGunState = '';
     this.sound.tone(this.playerSilencerActive ? 680 : 420, 0.07, 'triangle', 0.1);
-    this.setBanner(`🔇 Silenciador: ${this.playerSilencerActive ? 'EQUIPADO' : 'REMOVIDO'}`);
+    this.setBanner(`🔇 Supressor SOCOM QDC: ${this.playerSilencerActive ? 'EQUIPADO' : 'REMOVIDO'}`);
     this.emitHud();
   }
 
@@ -8264,7 +8267,7 @@ export class GameEngine {
       p.ammoReserve['.338'] = Math.min(caps.maxAmmoPerCaliber, (p.ammoReserve['.338'] ?? 0) + 25);
       this.switchWeapon(awmSlot);
       this.impactPulse = Math.max(this.impactPulse, 0.72);
-      this.setBanner('🎯 Sniper AWM Lendária + 25 munições .338 equipada!');
+      this.setBanner('🎯 Sniper CheyTac M200 Lendária + 25 munições .338 equipada!');
     } else if (itemId === 'revive_squad') {
       const deadAllies = this.actors.filter((a) => a !== p && a.team === 0 && a.hp <= 0);
       if (deadAllies.length > 0) {
@@ -8474,7 +8477,7 @@ export class GameEngine {
         taken: false,
       },
       { id: 'g_armor', kind: 'armor', armorAmount: 100, iceWalls: 2, name: 'Colete Blindado Nv.3', detail: '100 Blindagem + 2 Paredes de Gelo', taken: false },
-      { id: 'a_silencer', kind: 'attachment', attachCategory: 'silencer', name: 'Silenciador Tático', detail: 'Supressor de som + Oculta tiros no radar [N]', taken: false },
+      { id: 'a_silencer', kind: 'attachment', attachCategory: 'silencer', name: 'Supressor SOCOM QDC', detail: 'Supressor Titânio subsônico + Oculta tiros no radar [N]', taken: false },
       {
         id: dropPreset ? 'a_thermal_8x' : 'a_thermal_4x',
         kind: 'attachment',
@@ -8678,7 +8681,7 @@ export class GameEngine {
       this.dynamicObjs.push(mesh);
       this.consumablePickups.push({ g: mesh, x: pos.x, z: pos.z, y: pos.y, kind: 'silencer', pickupLockUntil: lockUntil });
       this.sound.tone(220, 0.08, 'triangle', 0.1);
-      this.setBanner('📦 Silenciador Tático descartado no chão');
+      this.setBanner('📦 Supressor SOCOM QDC descartado no chão');
       this.emitHud();
       return;
     }
@@ -8902,7 +8905,7 @@ export class GameEngine {
         this.playerHasSilencer = true;
         this.playerSilencerActive = true;
         this.lastAppliedGunState = '';
-        this.setBanner('🔇 Silenciador Tático coletado!');
+        this.setBanner('🔇 Supressor SOCOM QDC coletado!');
         collected = true;
       } else if (cp.kind === 'medkit' && p.med < caps.maxMedkits) {
         p.med++;
@@ -9091,7 +9094,7 @@ export class GameEngine {
         this.playerSilencerActive = true;
         this.lastAppliedGunState = '';
         this.sound.tone(880, 0.12, 'triangle', 0.13);
-        this.setBanner('🔇 Silenciador Tático equipado! [N] para alternar');
+        this.setBanner('🔇 Supressor SOCOM QDC equipado! [N] para alternar');
       }
     } else if (item.kind === 'consumable') {
       this.player.med = Math.min(caps.maxMedkits, this.player.med + (item.medkits ?? 2));
@@ -9774,7 +9777,7 @@ export class GameEngine {
             this.playerHasSilencer = true;
             this.playerSilencerActive = true;
             this.lastAppliedGunState = '';
-            this.setBanner('Silenciador coletado [N]');
+            this.setBanner('Supressor SOCOM QDC coletado [N]');
             collected = true;
           } else if (cp.kind === 'medkit' && p.med < caps.maxMedkits) {
             p.med++;
@@ -16488,7 +16491,7 @@ export class GameEngine {
           const dSq = dx * dx + dz * dz;
           if (dSq > radSq || Math.abs(cp.y - p.y) > 3.2) continue;
           const labelMap: Record<typeof cp.kind, [string, string]> = {
-            silencer: ['Silenciador Tático', 'Acessório · Disparo sigiloso'],
+            silencer: ['Supressor SOCOM QDC', 'Titânio · Disparo subsônico'],
             medkit: ['Kit Médico', 'Restaura +55 HP'],
             frag: ['Granada M67', 'Explosivo de fragmentação'],
             smoke: ['Granada de Fumaça', 'Cortina tática 14s'],

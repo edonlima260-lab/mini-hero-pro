@@ -12,6 +12,8 @@ import {
   WEAPON_SKINS,
   canWeaponUseSilencer,
   isBullpupWeapon,
+  isIntegrallySuppressedWeapon,
+  isLmgWeapon,
   isShotgunWeapon,
   isSidearmPistolWeapon,
   isSniperWeapon,
@@ -416,9 +418,13 @@ interface SharedGunAssets {
   foregrip: THREE.BufferGeometry;
   bipodLegs: THREE.BufferGeometry;
   umpMag: THREE.BufferGeometry;
+  lmgBoxMag: THREE.BufferGeometry;
+  p90TopMag: THREE.BufferGeometry;
+  drumMag: THREE.BufferGeometry;
+  intSil: THREE.BufferGeometry;
   lever: THREE.BoxGeometry;
   bipod: THREE.BoxGeometry;
-  sil: THREE.CylinderGeometry;
+  sil: THREE.BufferGeometry;
   flashPetal: THREE.BufferGeometry;
   flashCore: THREE.SphereGeometry;
   energyStrip: THREE.BoxGeometry;
@@ -653,8 +659,49 @@ function getGunAssets(): SharedGunAssets {
   const scopeLens = new THREE.CylinderGeometry(0.026, 0.026, 0.014, 16);
   scopeLens.rotateX(Math.PI / 2);
 
-  const sil = new THREE.CylinderGeometry(0.027, 0.027, 0.26, 16);
-  sil.rotateX(Math.PI / 2);
+  // New SOCOM QDC Fluted Titanium Suppressor (locking collar + Kevlar thermal wrap + fluted baffle body + end cap)
+  const silBody = new THREE.CylinderGeometry(0.025, 0.025, 0.28, 16);
+  silBody.rotateX(Math.PI / 2);
+  const silWrap = new THREE.CylinderGeometry(0.030, 0.030, 0.145, 16);
+  silWrap.rotateX(Math.PI / 2);
+  silWrap.translate(0, 0, -0.005);
+  const silCollar = new THREE.CylinderGeometry(0.032, 0.030, 0.042, 14);
+  silCollar.rotateX(Math.PI / 2);
+  silCollar.translate(0, 0, 0.125);
+  const silEndRing = new THREE.CylinderGeometry(0.027, 0.024, 0.024, 14);
+  silEndRing.rotateX(Math.PI / 2);
+  silEndRing.translate(0, 0, -0.142);
+  const sil = mergeSimpleGeos([silBody, silWrap, silCollar, silEndRing]);
+
+  // AS VAL Integrated Heavy Suppressor Barrel (long matte-steel baffled shroud)
+  const intSilMain = new THREE.CylinderGeometry(0.028, 0.031, 0.44, 16);
+  intSilMain.rotateX(Math.PI / 2);
+  const intSilCollar = new THREE.BoxGeometry(0.056, 0.068, 0.075);
+  intSilCollar.translate(0, -0.004, 0.185);
+  const intSilSight = new THREE.BoxGeometry(0.012, 0.022, 0.024);
+  intSilSight.translate(0, 0.034, -0.17);
+  const intSil = mergeSimpleGeos([intSilMain, intSilCollar, intSilSight]);
+
+  // M249 SAW / PKM 100-round Squad LMG Box Magazine + Feed Lip
+  const lmgBox = new THREE.BoxGeometry(0.115, 0.165, 0.145);
+  const lmgFeed = new THREE.BoxGeometry(0.062, 0.048, 0.088);
+  lmgFeed.translate(0, 0.095, 0);
+  const lmgLatch = new THREE.BoxGeometry(0.122, 0.024, 0.032);
+  lmgLatch.translate(0, 0.04, 0.065);
+  const lmgBoxMag = mergeSimpleGeos([lmgBox, lmgFeed, lmgLatch]);
+
+  // FN P90 Horizontal Top-Mounted Translucent Magazine
+  const p90MagMain = new THREE.BoxGeometry(0.054, 0.034, 0.34);
+  const p90MagCap = new THREE.BoxGeometry(0.058, 0.038, 0.05);
+  p90MagCap.translate(0, 0, 0.155);
+  const p90TopMag = mergeSimpleGeos([p90MagMain, p90MagCap]);
+
+  // AA-12 Full-Auto 12-Gauge Drum Magazine
+  const drumCyl = new THREE.CylinderGeometry(0.088, 0.088, 0.066, 18);
+  drumCyl.rotateX(Math.PI / 2);
+  const drumNeck = new THREE.BoxGeometry(0.048, 0.072, 0.064);
+  drumNeck.translate(0, 0.092, 0);
+  const drumMag = mergeSimpleGeos([drumCyl, drumNeck]);
 
   // Tapered flash petal for additive 3D muzzle star
   const flashPetal = new THREE.ConeGeometry(0.046, 0.32, 6);
@@ -793,6 +840,10 @@ function getGunAssets(): SharedGunAssets {
     foregrip,
     bipodLegs,
     umpMag,
+    lmgBoxMag,
+    p90TopMag,
+    drumMag,
+    intSil,
     lever: new THREE.BoxGeometry(0.026, 0.095, 0.14),
     bipod: new THREE.BoxGeometry(0.22, 0.022, 0.024),
     sil,
@@ -1325,6 +1376,10 @@ export function buildWeapon(): GunGroup {
   mag.add(magPlate);
 
   ad('umpMag', A.umpMag, 0, -0.155, -0.05, A.polymerMat).visible = false;
+  ad('lmgBoxMag', A.lmgBoxMag, 0.008, -0.155, -0.04, furnitureMat).visible = false;
+  ad('p90TopMag', A.p90TopMag, 0, 0.082, -0.07, A.polymerMat).visible = false;
+  ad('drumMag', A.drumMag, 0, -0.165, -0.04, A.polymerMat).visible = false;
+  ad('intSil', A.intSil, 0, 0.028, -0.50, A.darkMetal).visible = false;
 
   ad('stock', A.stock, 0, -0.015, 0.39, furnitureMat);
   ad('buttpad', A.buttpad, 0, -0.015, 0.545, A.polymerMat);
@@ -1614,12 +1669,15 @@ export function setGunDimensions(G: GunGroup, w: number): void {
   const isSidearm = isSidearmPistolWeapon(w);
   const isShotgun = isShotgunWeapon(w);
   const isSniper = isSniperWeapon(w);
-  const isRevolver = w === 12;
-  const isDoubleBarrel = w === 14;
+  const isLmg = isLmgWeapon(w);
+  const isIntSuppressed = isIntegrallySuppressedWeapon(w); // 7 AS VAL
+  const isP90 = w === 9;
+  const isDrumShotgun = w === 10; // AA-12
+  const isDualTubeBullpup = w === 14; // KSG-12
   const isBullpup = isBullpupWeapon(w);
-  const usesWireStock = w === 3 || w === 13 || w === 17;
-  const usesStickMag = w === 3 || w === 9 || w === 13;
-  const usesForegrip = w === 8 || w === 9 || w === 13 || w === 16;
+  const usesWireStock = w === 1 || w === 3 || w === 7 || w === 13; // SIG MCX, MP7A1, AS VAL, Scorpion EVO 3
+  const usesStickMag = w === 3 || w === 13; // MP7A1, Scorpion EVO 3
+  const usesForegrip = w === 0 || w === 3 || w === 8 || w === 13 || w === 16;
 
   G.scale.z = d[0];
 
@@ -1627,52 +1685,59 @@ export function setGunDimensions(G: GunGroup, w: number): void {
   q.body.visible = true;
   q.upper.visible = true;
   if (q.revolverCylinder) {
-    q.revolverCylinder.visible = isRevolver;
+    q.revolverCylinder.visible = false;
   }
-  q.barrel.visible = !isDoubleBarrel;
-  q.barrel.position.set(0, 0.025, isRevolver ? -0.34 : -0.47);
+  if (q.intSil) {
+    q.intSil.visible = isIntSuppressed;
+  }
+  q.barrel.visible = !isDualTubeBullpup && !isIntSuppressed;
+  q.barrel.position.set(0, 0.025, isSidearm ? -0.34 : -0.47);
   q.barrel.scale.set(
-    w === 11 ? 1.28 : isRevolver ? 1.1 : 1,
-    w === 11 ? 1.28 : isRevolver ? 1.1 : 1,
-    isRevolver ? 0.65 : w === 4 ? 0.55 : w === 17 ? 0.62 : 1,
+    w === 11 || w === 6 ? 1.24 : isLmg ? 1.18 : 1,
+    w === 11 || w === 6 ? 1.24 : isLmg ? 1.18 : 1,
+    isSidearm ? 0.56 : isP90 ? 0.45 : w === 3 ? 0.58 : 1,
   );
   if (q.doubleBarrels) {
-    q.doubleBarrels.visible = isDoubleBarrel;
+    q.doubleBarrels.visible = isDualTubeBullpup;
   }
 
-  // Magazines (bullpups place mag behind pistol grip; revolver & shotguns hide box mag)
-  const hideMag = isRevolver || isShotgun;
-  q.mag.visible = !hideMag && !usesStickMag;
+  // Magazines (LMG box mag, P90 top mag, AA-12 drum mag, SMG stick mag, rifle curved/straight mag)
+  if (q.lmgBoxMag) q.lmgBoxMag.visible = isLmg;
+  if (q.p90TopMag) q.p90TopMag.visible = isP90;
+  if (q.drumMag) q.drumMag.visible = isDrumShotgun;
+
+  const hideStandardMag = isShotgun || isLmg || isP90;
+  q.mag.visible = !hideStandardMag && !usesStickMag;
   if (q.mag.visible) {
     if (isSidearm) {
       q.mag.position.set(0, -0.135, 0.14);
-      q.mag.scale.set(0.82, 0.34, 0.72);
+      q.mag.scale.set(0.82, w === 4 ? 0.58 : 0.42, 0.72);
       q.mag.rotation.x = 0.2;
     } else {
-      q.mag.position.set(0, -0.155, isBullpup ? 0.25 : w === 15 ? -0.02 : -0.05);
-      q.mag.scale.set(1, w === 15 ? 0.28 : d[1], 1);
-      q.mag.rotation.x = w === 2 || w === 8 || w === 17 ? -0.34 : 0;
+      q.mag.position.set(0, -0.155, isBullpup ? 0.25 : -0.05);
+      q.mag.scale.set(1, w === 6 || w === 11 ? 0.72 : d[1], 1);
+      q.mag.rotation.x = w === 2 || w === 7 || w === 15 ? -0.26 : 0;
     }
   }
   if (q.umpMag) {
-    q.umpMag.visible = !hideMag && usesStickMag;
-    q.umpMag.position.set(0, -0.155, -0.05);
+    q.umpMag.visible = !hideStandardMag && usesStickMag;
+    q.umpMag.position.set(0, -0.155, w === 3 ? 0.08 : -0.05);
     q.umpMag.scale.set(1, d[1], 1);
-    q.umpMag.rotation.x = w === 9 ? 0.15 : 0.04;
+    q.umpMag.rotation.x = w === 13 ? -0.18 : 0.12;
   }
 
-  // Stocks: folding wire skeleton stock vs full solid stock
+  // Stocks: folding skeleton stock vs full tactical stock
   const hasStock = Boolean(d[2]);
   q.stock.visible = hasStock && !usesWireStock;
-  q.stock.scale.set(1, w === 14 ? 0.92 : 1, w === 16 ? 0.66 : 1);
+  q.stock.scale.set(1, isP90 || isDualTubeBullpup ? 1.05 : 1, isP90 || isDualTubeBullpup ? 0.68 : 1);
   if (q.buttpad) {
     q.buttpad.visible = hasStock && !usesWireStock;
     q.buttpad.scale.set(1, 1, 1);
-    q.buttpad.position.z = w === 16 ? 0.45 : 0.545;
+    q.buttpad.position.z = isP90 || isDualTubeBullpup ? 0.44 : 0.545;
   }
   if (q.wireStock) {
     q.wireStock.visible = hasStock && usesWireStock;
-    q.wireStock.scale.set(1, 1, w === 13 ? 1.08 : 0.95);
+    q.wireStock.scale.set(1, 1, w === 3 ? 0.85 : 1.04);
   }
 
   // Optics
@@ -1684,47 +1749,47 @@ export function setGunDimensions(G: GunGroup, w: number): void {
   }
 
   // Handguard, grip & foregrip
-  q.hand.visible = !isSidearm;
-  q.hand.scale.set(1, isDoubleBarrel ? 0.78 : 1, isDoubleBarrel ? 0.78 : w === 17 ? 0.76 : 1);
+  q.hand.visible = !isSidearm && !isIntSuppressed;
+  q.hand.scale.set(isLmg ? 1.18 : 1, isDualTubeBullpup ? 0.86 : 1, isP90 ? 0.65 : 1);
   const prof = WEAPON_DEFAULT_PROFILES[w] || WEAPON_DEFAULT_PROFILES[0];
   q.grip.material = prof.gripUsesFurniture ? G.furnitureMat : A.polymerMat;
   if (q.foregrip) {
     q.foregrip.visible = usesForegrip;
   }
   if (q.peqBox) {
-    q.peqBox.visible = !isSidearm && !isRevolver && !isDoubleBarrel;
+    q.peqBox.visible = !isSidearm && !isDualTubeBullpup && !isP90;
     q.peqBox.position.set(0.042, 0.038, isSniper ? -0.38 : -0.32);
   }
   if (q.laserBeam) {
     q.laserBeam.visible = false;
   }
 
-  // Rails, gas system, sights, shotgun lever & sniper bipod legs
-  if (q.gasBlock) q.gasBlock.visible = !isSidearm && !isShotgun && !isBullpup;
-  if (q.gasTube) q.gasTube.visible = !isSidearm && !isShotgun && !isBullpup;
-  q.lever.visible = isShotgun;
-  q.bipod.visible = isSniper;
+  // Rails, gas system, sights, shotgun pump/lever & sniper/LMG bipod legs
+  if (q.gasBlock) q.gasBlock.visible = !isSidearm && !isShotgun && !isBullpup && !isIntSuppressed;
+  if (q.gasTube) q.gasTube.visible = !isSidearm && !isShotgun && !isBullpup && !isIntSuppressed;
+  q.lever.visible = w === 5 || w === 14;
+  q.bipod.visible = isSniper || isLmg;
   if (q.bipodLegs) {
-    q.bipodLegs.visible = isSniper;
+    q.bipodLegs.visible = isSniper || isLmg;
   }
-  q.rail.visible = !isSidearm && !isShotgun;
-  q.rail.scale.z = w === 16 ? 1.24 : w === 17 ? 0.75 : 1;
+  q.rail.visible = !isSidearm && !isShotgun && !isP90;
+  q.rail.scale.z = isLmg ? 1.15 : w === 16 ? 1.24 : 1;
   if (q.energyRail) {
     q.energyRail.visible = Boolean(q.energyStrip?.visible) && !isSidearm && !isShotgun;
   }
   if (q.fs) {
-    q.fs.visible = w !== 0 && !isSniper;
-    q.fs.position.set(0, 0.068, isRevolver ? -0.44 : isSidearm ? -0.42 : -0.64);
+    q.fs.visible = w !== 0 && !isSniper && !isIntSuppressed;
+    q.fs.position.set(0, 0.068, isSidearm ? -0.42 : -0.64);
   }
   if (q.triangleFs) {
     q.triangleFs.visible = w === 0;
   }
   if (q.muzzleBrake) {
-    q.muzzleBrake.visible = !isSidearm && !isDoubleBarrel;
+    q.muzzleBrake.visible = !isSidearm && !isDualTubeBullpup && !isIntSuppressed;
     q.muzzleBrake.scale.set(
-      w === 11 ? 1.45 : w === 17 ? 1.22 : 1,
-      w === 11 ? 1.35 : w === 17 ? 1.22 : 1,
-      w === 11 ? 1.38 : 1,
+      w === 11 || w === 6 ? 1.48 : isLmg ? 1.24 : 1,
+      w === 11 || w === 6 ? 1.38 : isLmg ? 1.24 : 1,
+      w === 11 || w === 6 ? 1.40 : 1,
     );
   }
 }
@@ -1750,7 +1815,7 @@ export function setGunAttachments(
   const mg = opts.magLevel ?? 0;
   const isSidearm = isSidearmPistolWeapon(w);
   const isShotgun = isShotgunWeapon(w);
-  const usesWireStock = w === 3 || w === 13 || w === 17;
+  const usesWireStock = w === 1 || w === 3 || w === 7 || w === 13;
 
   if (q.sil) {
     q.sil.visible = Boolean(opts.silencer) && canWeaponUseSilencer(w);

@@ -696,29 +696,29 @@ export class SoundEngine {
     occlusion = 0,
   ): void {
     if (!this.enabled || volumeScale <= 0.012) return;
-    // Per-weapon ballistic acoustic table for ALL 18 firearms:
+    // Brand-new per-weapon realistic military ballistic acoustic table for ALL 18 firearms:
     // [crackHz, crackDur, punchHz, blastHz, blastDur, subStartHz, subDur, vol, tailDur, mechDelayMs, mechHz, echoSend, slapMs, slapGain, chamberQ]
     const profiles: [
       number, number, number, number, number, number, number, number, number, number, number, number, number, number, number
     ][] = [
-      [6200, 0.044, 520, 2100, 0.14, 178, 0.056, 0.82, 0.32, 38, 2520, 0.44, 118, 0.24, 1.3],  // 0 M4A1 (5.56mm NATO crisp snap)
-      [6550, 0.038, 560, 2280, 0.13, 172, 0.050, 0.80, 0.29, 34, 2680, 0.40, 112, 0.22, 1.4],  // 1 XM8 (5.56mm tight polymer bark)
-      [4450, 0.062, 345, 1460, 0.20, 138, 0.082, 0.94, 0.42, 48, 1840, 0.56, 138, 0.31, 1.1],  // 2 AK-47 (7.62mm raw heavy punch + iron clank)
-      [6900, 0.028, 620, 2750, 0.088, 212, 0.040, 0.68, 0.18, 24, 3050, 0.30, 96, 0.18, 1.55], // 3 MP5 (9mm rapid crisp roller-delayed pop)
-      [4850, 0.068, 395, 1650, 0.24, 146, 0.095, 1.02, 0.48, 86, 1580, 0.68, 162, 0.38, 1.15], // 4 Desert Eagle (.50 AE hand cannon)
-      [2850, 0.092, 220, 890, 0.34, 102, 0.138, 1.14, 0.62, 370, 740, 0.74, 178, 0.42, 0.92],  // 5 M1887 (12ga lever-action thunder boom)
-      [3850, 0.102, 245, 1180, 0.46, 86, 0.175, 1.22, 0.88, 610, 1060, 0.92, 245, 0.52, 0.95], // 6 AWM (.338 Lapua supersonic whip + canyon thunder)
-      [5600, 0.048, 455, 1860, 0.15, 164, 0.062, 0.85, 0.34, 42, 2240, 0.48, 126, 0.26, 1.25], // 7 SCAR-L (5.56mm heavy bolt carrier bark)
-      [4200, 0.060, 330, 1360, 0.19, 132, 0.078, 0.95, 0.40, 44, 1980, 0.54, 134, 0.30, 1.15], // 8 Groza (7.62mm aggressive bullpup growl)
-      [7400, 0.022, 660, 3080, 0.065, 228, 0.034, 0.60, 0.14, 20, 3260, 0.24, 88, 0.15, 1.65], // 9 Vector (9mm ultra-fast crisp zip)
-      [3180, 0.078, 248, 1020, 0.29, 110, 0.122, 1.08, 0.52, 180, 840, 0.68, 168, 0.38, 0.96], // 10 SPAS-12 (12ga tactical shotgun roar)
-      [3450, 0.112, 195, 960, 0.52, 74, 0.205, 1.26, 0.98, 690, 920, 1.00, 285, 0.58, 0.88],   // 11 M82B (.50 BMG anti-materiel shockwave + huge echo)
-      [4700, 0.072, 385, 1590, 0.24, 148, 0.094, 1.00, 0.46, 112, 1820, 0.66, 158, 0.36, 1.2], // 12 Revólver .357 (piercing revolver crack + ring)
-      [6150, 0.036, 515, 2320, 0.115, 186, 0.052, 0.74, 0.23, 30, 2680, 0.36, 106, 0.21, 1.4], // 13 UMP-45 (.45 punchy SMG thump)
-      [2680, 0.098, 205, 830, 0.38, 92, 0.152, 1.18, 0.68, 260, 690, 0.78, 188, 0.45, 0.90],   // 14 Cano Duplo (12ga double-barrel chest rattle)
-      [4050, 0.095, 268, 1250, 0.42, 92, 0.162, 1.18, 0.80, 560, 1120, 0.88, 230, 0.48, 1.0],  // 15 M24 Madeira (.338 bolt-action whip + wood thump)
-      [6250, 0.038, 510, 2240, 0.13, 176, 0.054, 0.81, 0.28, 32, 2640, 0.42, 115, 0.23, 1.35], // 16 FAMAS (5.56mm high-ROF French bullpup)
-      [4650, 0.058, 375, 1540, 0.19, 146, 0.076, 0.92, 0.39, 44, 2040, 0.54, 136, 0.30, 1.15], // 17 AKS-74U (short-barrel fiery carbine bark)
+      [6480, 0.040, 545, 2240, 0.132, 184, 0.052, 0.84, 0.30, 34, 2740, 0.44, 114, 0.24, 1.38], // 0 HK416A5 (5.56mm short-stroke piston snap)
+      [6820, 0.036, 585, 2420, 0.122, 192, 0.046, 0.81, 0.27, 30, 2890, 0.40, 108, 0.22, 1.46], // 1 SIG MCX (M13 crisp rapid carbine bark)
+      [4120, 0.068, 325, 1380, 0.215, 128, 0.088, 0.98, 0.46, 46, 1760, 0.62, 146, 0.34, 1.08], // 2 ParaFAL 7.62 (heavy NATO battle rifle thunder)
+      [7350, 0.024, 675, 2980, 0.074, 224, 0.034, 0.66, 0.15, 20, 3340, 0.26, 90, 0.16, 1.62],  // 3 MP7A1 (4.6mm/9mm tight high-velocity PDW)
+      [6500, 0.026, 610, 2650, 0.082, 208, 0.038, 0.69, 0.17, 22, 3120, 0.28, 94, 0.17, 1.54],  // 4 Glock 18C (snappy full-auto polymer slide pop)
+      [2960, 0.088, 228, 940, 0.32, 104, 0.132, 1.13, 0.58, 290, 790, 0.72, 174, 0.41, 0.94],   // 5 Benelli M4 (12ga gas-operated tactical boom)
+      [3680, 0.106, 232, 1120, 0.48, 82, 0.182, 1.24, 0.92, 590, 1020, 0.95, 252, 0.54, 0.92],  // 6 CheyTac M200 (.408/.338 supersonic canyon whip)
+      [3400, 0.030, 380, 1280, 0.095, 152, 0.044, 0.62, 0.16, 26, 2950, 0.12, 82, 0.08, 1.85],  // 7 AS VAL (9x39mm subsonic integrally suppressed)
+      [5750, 0.046, 468, 1940, 0.148, 162, 0.062, 0.90, 0.35, 28, 2420, 0.52, 128, 0.29, 1.24], // 8 M249 SAW (5.56mm metallic belt-fed LMG bark)
+      [7650, 0.021, 705, 3220, 0.064, 238, 0.030, 0.62, 0.13, 18, 3480, 0.22, 84, 0.14, 1.72],  // 9 FN P90 (5.7mm ultra-crisp bullpup zip)
+      [3250, 0.072, 256, 1060, 0.26, 114, 0.112, 1.04, 0.46, 120, 880, 0.64, 156, 0.36, 0.98],  // 10 AA-12 (12ga rhythmic full-auto drum thump)
+      [3320, 0.116, 188, 920, 0.54, 70, 0.212, 1.28, 1.02, 660, 890, 1.00, 292, 0.60, 0.86],    // 11 Barrett MRAD (heavy anti-materiel shockwave)
+      [5120, 0.058, 420, 1780, 0.21, 156, 0.084, 0.96, 0.41, 74, 1740, 0.60, 148, 0.33, 1.22],  // 12 MK23 SOCOM (.45/.50 heavy tactical sidearm)
+      [6980, 0.027, 635, 2790, 0.084, 214, 0.038, 0.69, 0.17, 22, 3160, 0.30, 94, 0.18, 1.56],  // 13 Scorpion EVO 3 (9mm crisp Czech SMG crack)
+      [2740, 0.094, 210, 860, 0.36, 96, 0.144, 1.16, 0.64, 280, 720, 0.76, 182, 0.44, 0.90],    // 14 KSG-12 (12ga bullpup heavy CQB punch)
+      [4380, 0.082, 312, 1340, 0.34, 112, 0.132, 1.10, 0.68, 92, 1420, 0.78, 198, 0.44, 1.06],  // 15 SVD Dragunov (7.62x54R sharp DMR crack)
+      [4620, 0.074, 340, 1450, 0.29, 122, 0.114, 1.04, 0.58, 68, 1680, 0.72, 178, 0.39, 1.12],  // 16 Mk14 EBR (7.62 NATO metallic battle-DMR)
+      [4050, 0.066, 305, 1320, 0.22, 124, 0.092, 0.99, 0.48, 36, 1640, 0.66, 154, 0.35, 1.04],  // 17 PKM Pecheneg (7.62x54R heavy hammering LMG)
     ];
 
     try {
@@ -739,8 +739,9 @@ export class SoundEngine {
         this.lastRemoteGunshotMs = nowMs;
       }
 
+      const isSuppressed = silenced || weaponIndex === 7; // SOCOM QDC Suppressor or AS VAL integral suppressor
       const q = profiles[weaponIndex] || profiles[0];
-      const v = Math.min(1.28, volumeScale * q[7] * (silenced ? 0.38 : 1));
+      const v = Math.min(1.28, volumeScale * q[7] * (isSuppressed ? 0.44 : 1));
       const pitchJitter = 0.95 + Math.random() * 0.10;
       const bufOffset = Math.random() * 0.55;
 
@@ -762,7 +763,7 @@ export class SoundEngine {
         if (allowEcho) {
           if (distMeters >= 18) this.lastDistantEchoAt = c.currentTime;
           const distWetBoost = 1.0 + distNorm * 1.5;
-          const echoAmount = (silenced ? 0.08 : q[11]) * distWetBoost * (1 - occ * 0.28);
+          const echoAmount = (isSuppressed ? 0.06 : q[11]) * distWetBoost * (1 - occ * 0.28);
           const echoSend = c.createGain();
           echoSend.gain.value = Math.min(1.25, echoAmount);
           if (distNorm > 0.12) {
@@ -780,56 +781,56 @@ export class SoundEngine {
       // Route close/local shots into tight Indoor Hangar/Room Reverb when inside structures
       if (this.indoorReverbInput && this.indoorFactor > 0.06 && distMeters < 38) {
         const roomSend = c.createGain();
-        roomSend.gain.value = Math.min(0.95, (silenced ? 0.22 : 0.72) * (1 - distMeters / 42));
+        roomSend.gain.value = Math.min(0.95, (isSuppressed ? 0.18 : 0.72) * (1 - distMeters / 42));
         masterOut.connect(roomSend);
         roomSend.connect(this.indoorReverbInput);
       }
 
-      // 1. High-SPL Ballistic Muzzle Transient & Supersonic Air-Split Crack (skip when heavily air-absorbed at far range)
+      // 1. High-SPL Ballistic Muzzle Transient / SOCOM QDC Suppressed Gas-Baffle Puff
       if (!isFarShot || distNorm < 0.68) {
         const crackAtten = Math.max(0.14, 1 - distNorm * 0.82);
         const crackSrc = c.createBufferSource();
         crackSrc.buffer = buf;
-        crackSrc.playbackRate.value = pitchJitter * (silenced ? 0.9 : 1.14 - distNorm * 0.24);
+        crackSrc.playbackRate.value = pitchJitter * (isSuppressed ? 1.24 : 1.14 - distNorm * 0.24);
         const crackFilter = c.createBiquadFilter();
-        crackFilter.type = silenced || distNorm > 0.45 ? 'bandpass' : 'highpass';
-        crackFilter.Q.value = silenced ? 2.6 : distNorm > 0.45 ? 1.1 : 0.72;
+        crackFilter.type = isSuppressed || distNorm > 0.45 ? 'bandpass' : 'highpass';
+        crackFilter.Q.value = isSuppressed ? 3.2 : distNorm > 0.45 ? 1.1 : 0.72;
         crackFilter.frequency.setValueAtTime(
-          q[0] * (silenced ? 0.34 : 0.68) * (1 - distNorm * 0.65) * pitchJitter,
+          (isSuppressed ? 3400 : q[0] * 0.68) * (1 - distNorm * 0.65) * pitchJitter,
           t,
         );
         crackFilter.frequency.exponentialRampToValueAtTime(
-          Math.max(240, (silenced ? 520 : 980) * (1 - distNorm * 0.6)),
-          t + q[1] * (1 + distNorm * 0.45),
+          Math.max(240, (isSuppressed ? 920 : 980) * (1 - distNorm * 0.6)),
+          t + (isSuppressed ? 0.036 : q[1] * (1 + distNorm * 0.45)),
         );
         const crackGain = c.createGain();
-        crackGain.gain.setValueAtTime((silenced ? 0.52 : 1.15) * crackAtten, t);
-        crackGain.gain.exponentialRampToValueAtTime(0.001, t + q[1] * (silenced ? 0.5 : 0.96 + distNorm * 0.4));
+        crackGain.gain.setValueAtTime((isSuppressed ? 0.78 : 1.15) * crackAtten, t);
+        crackGain.gain.exponentialRampToValueAtTime(0.001, t + (isSuppressed ? 0.038 : q[1] * (0.96 + distNorm * 0.4)));
         crackSrc.connect(crackFilter);
         crackFilter.connect(crackGain);
         crackGain.connect(masterOut);
-        crackSrc.start(t, bufOffset, q[1] * 1.5 + 0.04);
+        crackSrc.start(t, bufOffset, (isSuppressed ? 0.05 : q[1] * 1.5) + 0.04);
       }
 
-      // 2. Chamber Pressure Bark (signature weapon timbre — stretches slightly & softens at far range)
+      // 2. Chamber Pressure Bark / Suppressed Subsonic Pneumatic Thuck
       const punchSrc = c.createBufferSource();
       punchSrc.buffer = buf;
-      punchSrc.playbackRate.value = pitchJitter * (0.90 - distNorm * 0.16);
+      punchSrc.playbackRate.value = pitchJitter * (isSuppressed ? 0.78 : 0.90 - distNorm * 0.16);
       const punchFlt = c.createBiquadFilter();
       punchFlt.type = 'bandpass';
-      punchFlt.Q.value = Math.max(0.75, q[14] * (1 - distNorm * 0.32));
-      punchFlt.frequency.setValueAtTime(q[2] * (silenced ? 0.62 : 1.28 - distNorm * 0.42) * pitchJitter, t);
-      punchFlt.frequency.exponentialRampToValueAtTime(98, t + q[4] * (0.68 + distNorm * 0.38));
+      punchFlt.Q.value = isSuppressed ? 2.4 : Math.max(0.75, q[14] * (1 - distNorm * 0.32));
+      punchFlt.frequency.setValueAtTime((isSuppressed ? 420 : q[2] * (1.28 - distNorm * 0.42)) * pitchJitter, t);
+      punchFlt.frequency.exponentialRampToValueAtTime(isSuppressed ? 115 : 98, t + (isSuppressed ? 0.055 : q[4] * (0.68 + distNorm * 0.38)));
       const punchGain = c.createGain();
-      punchGain.gain.setValueAtTime(silenced ? 0.32 : 1.04, t);
-      punchGain.gain.exponentialRampToValueAtTime(0.001, t + q[4] * (0.72 + distNorm * 0.42));
+      punchGain.gain.setValueAtTime(isSuppressed ? 0.62 : 1.04, t);
+      punchGain.gain.exponentialRampToValueAtTime(0.001, t + (isSuppressed ? 0.062 : q[4] * (0.72 + distNorm * 0.42)));
       punchSrc.connect(punchFlt);
       punchFlt.connect(punchGain);
       punchGain.connect(masterOut);
-      punchSrc.start(t, (bufOffset + 0.17) % 0.65, q[4] * 1.45 + 0.05);
+      punchSrc.start(t, (bufOffset + 0.17) % 0.65, (isSuppressed ? 0.08 : q[4] * 1.45) + 0.05);
 
-      // 3. Expanding Propellant Gas Blast Wave (warm muffled thump that carries farthest across hills)
-      const blastDur = (silenced ? q[4] * 0.45 : q[8]) * (1 + distNorm * 0.48);
+      // 3. Expanding Propellant Gas Blast Wave (heavily trapped inside SOCOM QDC suppressor baffles)
+      const blastDur = (isSuppressed ? 0.068 : q[8]) * (1 + distNorm * 0.48);
       const blastSrc = c.createBufferSource();
       blastSrc.buffer = buf;
       blastSrc.playbackRate.value = pitchJitter * (0.82 - distNorm * 0.18);
@@ -837,35 +838,35 @@ export class SoundEngine {
       blastFilter.type = 'lowpass';
       blastFilter.Q.value = 1.05;
       blastFilter.frequency.setValueAtTime(
-        Math.max(380, q[3] * (silenced ? 0.22 : 1.48 * (1 - distNorm * 0.62))),
+        Math.max(380, q[3] * (isSuppressed ? 0.18 : 1.48 * (1 - distNorm * 0.62))),
         t,
       );
-      blastFilter.frequency.exponentialRampToValueAtTime(silenced ? 140 : 105, t + blastDur);
+      blastFilter.frequency.exponentialRampToValueAtTime(isSuppressed ? 120 : 105, t + blastDur);
       const blastGain = c.createGain();
-      blastGain.gain.setValueAtTime(silenced ? 0.16 : 0.92 * (1 + distNorm * 0.25), t);
+      blastGain.gain.setValueAtTime(isSuppressed ? 0.12 : 0.92 * (1 + distNorm * 0.25), t);
       blastGain.gain.exponentialRampToValueAtTime(0.001, t + blastDur);
       blastSrc.connect(blastFilter);
       blastFilter.connect(blastGain);
       blastGain.connect(masterOut);
       blastSrc.start(t, (bufOffset + 0.31) % 0.65, blastDur + 0.06);
 
-      // 4. Deep Sub-Bass Chest Recoil Kick (only close/mid-range; far shots are carried by blast + valley echo)
+      // 4. Deep Sub-Bass Chest Recoil Kick (only close/mid-range; suppressed uses tight subsonic punch)
       if (!isFarShot) {
         const subOsc = c.createOscillator();
         const subGain = c.createGain();
         subOsc.type = weaponIndex === 6 || weaponIndex === 11 || weaponIndex === 5 || weaponIndex === 14 ? 'sine' : 'triangle';
-        subOsc.frequency.setValueAtTime(q[5] * (silenced ? 0.58 : 1.04) * pitchJitter, t);
-        subOsc.frequency.exponentialRampToValueAtTime(32, t + q[6]);
-        subGain.gain.setValueAtTime((silenced ? 0.16 : 0.82) * Math.max(0.28, 1 - distNorm * 0.65), t);
-        subGain.gain.exponentialRampToValueAtTime(0.001, t + q[6]);
+        subOsc.frequency.setValueAtTime((isSuppressed ? 148 : q[5] * 1.04) * pitchJitter, t);
+        subOsc.frequency.exponentialRampToValueAtTime(isSuppressed ? 48 : 32, t + (isSuppressed ? 0.042 : q[6]));
+        subGain.gain.setValueAtTime((isSuppressed ? 0.34 : 0.82) * Math.max(0.28, 1 - distNorm * 0.65), t);
+        subGain.gain.exponentialRampToValueAtTime(0.001, t + (isSuppressed ? 0.045 : q[6]));
         subOsc.connect(subGain);
         subGain.connect(masterOut);
         subOsc.start(t);
-        subOsc.stop(t + q[6] + 0.02);
+        subOsc.stop(t + (isSuppressed ? 0.055 : q[6] + 0.02));
       }
 
-      // 5. Distinct Multi-Tap Hills & Building Slapback Echoes (close/local shots only; far shots already feed shared echoConvolver)
-      if (!silenced && !isFarShot && volumeScale > 0.14) {
+      // 5. Distinct Multi-Tap Hills & Building Slapback Echoes (close/local shots only; suppressed eliminates loud slapback)
+      if (!isSuppressed && !isFarShot && volumeScale > 0.14) {
         const slap1Delay = (q[12] / 1000) * (1 + distNorm * 0.45);
         const slap1Dur = Math.min(1.1, q[8] * (1.35 + distNorm * 0.4));
         const s1Src = c.createBufferSource();
@@ -926,26 +927,27 @@ export class SoundEngine {
         boltFlt.frequency.setValueAtTime(q[10] * pitchJitter, mTime);
         boltFlt.frequency.exponentialRampToValueAtTime(q[10] * 0.56, mTime + 0.04);
         const boltGain = c.createGain();
-        boltGain.gain.setValueAtTime((silenced ? 0.16 : 0.13) * volumeScale, mTime);
+        boltGain.gain.setValueAtTime((isSuppressed ? 0.24 : 0.14) * volumeScale, mTime);
         boltGain.gain.exponentialRampToValueAtTime(0.001, mTime + 0.048);
         boltSrc.connect(boltFlt);
         boltFlt.connect(boltGain);
         boltGain.connect(dest);
         boltSrc.start(mTime, (bufOffset + 0.22) % 0.6, 0.055);
 
-        // Sniper/Lever secondary lock clack (e.g. AWM, M82B, M24 bolt pull + push; M1887 lever rack)
-        if (weaponIndex === 5 || weaponIndex === 6 || weaponIndex === 11 || weaponIndex === 15) {
-          const lockTime = mTime + 0.115;
+        // Sniper/Pump/LMG secondary lock clack (Benelli M4, CheyTac M200, Barrett MRAD, KSG-12 bolt/pump; M249/PKM belt link)
+        if (weaponIndex === 5 || weaponIndex === 6 || weaponIndex === 11 || weaponIndex === 14 || weaponIndex === 8 || weaponIndex === 17) {
+          const isBelt = weaponIndex === 8 || weaponIndex === 17;
+          const lockTime = mTime + (isBelt ? 0.036 : 0.115);
           const lockSrc = c.createBufferSource();
           lockSrc.buffer = buf;
-          lockSrc.playbackRate.value = 1.55 * pitchJitter;
+          lockSrc.playbackRate.value = (isBelt ? 1.85 : 1.55) * pitchJitter;
           const lockFlt = c.createBiquadFilter();
           lockFlt.type = 'bandpass';
-          lockFlt.Q.value = 5.4;
-          lockFlt.frequency.setValueAtTime(q[10] * 1.24 * pitchJitter, lockTime);
+          lockFlt.Q.value = isBelt ? 6.2 : 5.4;
+          lockFlt.frequency.setValueAtTime(q[10] * (isBelt ? 1.48 : 1.24) * pitchJitter, lockTime);
           const lockGain = c.createGain();
-          lockGain.gain.setValueAtTime(0.11 * volumeScale, lockTime);
-          lockGain.gain.exponentialRampToValueAtTime(0.001, lockTime + 0.042);
+          lockGain.gain.setValueAtTime((isBelt ? 0.085 : 0.12) * volumeScale, lockTime);
+          lockGain.gain.exponentialRampToValueAtTime(0.001, lockTime + (isBelt ? 0.032 : 0.042));
           lockSrc.connect(lockFlt);
           lockFlt.connect(lockGain);
           lockGain.connect(dest);

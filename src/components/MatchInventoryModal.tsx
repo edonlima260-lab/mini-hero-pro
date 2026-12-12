@@ -34,28 +34,39 @@ import {
 } from '../game/constants';
 import type { HoloScopeType, HudSnapshot, LoadoutConfig, NearbyGroundLootHud } from '../game/types';
 import { WeaponSvg } from './WeaponIcons';
-import dropAk47Url from '../assets/images/drop_item_ak47_1794675884354.jpg';
-import dropAwmUrl from '../assets/images/drop_item_awm_1794675885860.jpg';
-import dropM1887Url from '../assets/images/drop_item_m1887_1794675885102.jpg';
+import weaponHk416AsvalUrl from '../assets/images/weapon_hk416_asval_1797022613015.jpg';
+import weaponM249LmgUrl from '../assets/images/weapon_m249_lmg_1797022613655.jpg';
+import weaponCheytacSvdUrl from '../assets/images/weapon_cheytac_svd_1797022615280.jpg';
+import weaponP90BenelliUrl from '../assets/images/weapon_p90_benelli_1797022620383.jpg';
 import dropDroneUrl from '../assets/images/drop_item_drone_1794675886463.jpg';
 import dropArmorUrl from '../assets/images/drop_item_armor_1794675886666.jpg';
 import attachHoloUrl from '../assets/images/attach_holo_red_1794925563411.jpg';
 import attachStockUrl from '../assets/images/attach_stock_t3_1794925566178.jpg';
 import attachMagUrl from '../assets/images/attach_mag_drum_1794925566098.jpg';
-import attachSilencerUrl from '../assets/images/attach_silencer_tactical_1796010056786.jpg';
+import attachSilencerUrl from '../assets/images/weapon_socom_suppressor_1797022615721.jpg';
 import supplyMedkitUrl from '../assets/images/hud_medkit_badge_1794784311725.jpg';
 import supplyGearUrl from '../assets/images/hud_gear_badge_1794784311698.jpg';
 import supplyShieldUrl from '../assets/images/hud_shield_emblem_1794784310940.jpg';
 
 const WEAPON_ARTWORK: Partial<Record<number, string>> = {
-  2: dropAk47Url,
-  5: dropM1887Url,
-  6: dropAwmUrl,
-  10: dropM1887Url,
-  11: dropAwmUrl,
-  14: dropM1887Url,
-  15: dropAwmUrl,
-  17: dropAk47Url,
+  0: weaponHk416AsvalUrl,
+  1: weaponHk416AsvalUrl,
+  2: weaponHk416AsvalUrl,
+  3: weaponP90BenelliUrl,
+  4: weaponP90BenelliUrl,
+  5: weaponP90BenelliUrl,
+  6: weaponCheytacSvdUrl,
+  7: weaponHk416AsvalUrl,
+  8: weaponM249LmgUrl,
+  9: weaponP90BenelliUrl,
+  10: weaponP90BenelliUrl,
+  11: weaponCheytacSvdUrl,
+  12: weaponP90BenelliUrl,
+  13: weaponP90BenelliUrl,
+  14: weaponP90BenelliUrl,
+  15: weaponCheytacSvdUrl,
+  16: weaponCheytacSvdUrl,
+  17: weaponM249LmgUrl,
 };
 
 function getNearbyLootImage(item: NearbyGroundLootHud): string | undefined {
@@ -698,12 +709,12 @@ export const MatchInventoryModal: React.FC<MatchInventoryModalProps> = React.mem
                     <div className="rounded-xl bg-[#0c1424]/82 border border-white/10 p-2 flex items-center gap-2">
                       <img
                         src={attachSilencerUrl}
-                        alt="Silenciador"
+                        alt="Supressor SOCOM QDC"
                         referrerPolicy="no-referrer"
-                        className="w-8 h-8 object-contain rounded bg-slate-950 p-1 border border-white/10 shrink-0"
+                        className="w-8 h-8 object-cover rounded bg-slate-950 border border-white/10 shrink-0"
                       />
                       <div className="min-w-0 flex-1">
-                        <div className="text-xs font-bold text-white">Silenciador</div>
+                        <div className="text-xs font-bold text-white">Supressor SOCOM QDC</div>
                         <div className="text-[10px] text-slate-400">
                           {hud.hasSilencer ? (hud.silencer ? 'Ativo' : 'Guardado') : 'Não equipado'}
                         </div>

@@ -105,26 +105,48 @@ import { LootItemSvg } from './LootIcons';
 import { MatchInventoryModal } from './MatchInventoryModal';
 import { TacticalCombatVitalsHud } from './TacticalCombatVitalsHud';
 import { WeaponSvg } from './WeaponIcons';
-import dropAk47Url from '../assets/images/drop_item_ak47_1794675884354.jpg';
-import dropM1887Url from '../assets/images/drop_item_m1887_1794675885102.jpg';
-import dropAwmUrl from '../assets/images/drop_item_awm_1794675885860.jpg';
+import weaponHk416AsvalUrl from '../assets/images/weapon_hk416_asval_1797022613015.jpg';
+import weaponM249LmgUrl from '../assets/images/weapon_m249_lmg_1797022613655.jpg';
+import weaponP90BenelliUrl from '../assets/images/weapon_p90_benelli_1797022620383.jpg';
+import weaponCheytacSvdUrl from '../assets/images/weapon_cheytac_svd_1797022615280.jpg';
 import dropArmorUrl from '../assets/images/drop_item_armor_1794675886666.jpg';
 import dropDroneUrl from '../assets/images/drop_item_drone_1794675886463.jpg';
 import attachHoloUrl from '../assets/images/attach_holo_red_1794925563411.jpg';
 import attachStockUrl from '../assets/images/attach_stock_t3_1794925566178.jpg';
 import attachMagUrl from '../assets/images/attach_mag_drum_1794925566098.jpg';
-import attachSilencerUrl from '../assets/images/attach_silencer_tactical_1796010056786.jpg';
+import attachSilencerUrl from '../assets/images/weapon_socom_suppressor_1797022615721.jpg';
+
+const WEAPON_DROP_IMAGE_MAP: Record<number, string> = {
+  0: weaponHk416AsvalUrl,
+  1: weaponHk416AsvalUrl,
+  2: weaponHk416AsvalUrl,
+  3: weaponP90BenelliUrl,
+  4: weaponP90BenelliUrl,
+  5: weaponP90BenelliUrl,
+  6: weaponCheytacSvdUrl,
+  7: weaponHk416AsvalUrl,
+  8: weaponM249LmgUrl,
+  9: weaponP90BenelliUrl,
+  10: weaponP90BenelliUrl,
+  11: weaponCheytacSvdUrl,
+  12: weaponP90BenelliUrl,
+  13: weaponP90BenelliUrl,
+  14: weaponP90BenelliUrl,
+  15: weaponCheytacSvdUrl,
+  16: weaponCheytacSvdUrl,
+  17: weaponM249LmgUrl,
+};
 
 const DROP_ITEM_IMAGE_MAP: Record<string, string> = {
-  w_ak47: dropAk47Url,
-  w_m1887: dropM1887Url,
-  w_awm: dropAwmUrl,
   g_armor: dropArmorUrl,
   g_drone: dropDroneUrl,
 };
 
 function resolveLootImageUrl(item: DropLootItemHud): string | undefined {
   if (DROP_ITEM_IMAGE_MAP[item.id]) return DROP_ITEM_IMAGE_MAP[item.id];
+  if (item.kind === 'weapon' && typeof item.weaponIndex === 'number') {
+    return WEAPON_DROP_IMAGE_MAP[item.weaponIndex] || weaponHk416AsvalUrl;
+  }
   if (item.kind === 'attachment') {
     const cat =
       item.attachCategory ||
@@ -2815,9 +2837,9 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                           ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
                           : 'bg-slate-950/88 border-white/70 text-slate-200'
                     }`}
-                    title="Silenciador"
+                    title="Supressor SOCOM QDC"
                   >
-                    SIL
+                    QDC
                   </button>
                 </div>
                 {hud.droneActive && (
@@ -3234,9 +3256,9 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                               ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300 font-bold'
                               : 'bg-slate-900 border-white/20 text-slate-300'
                         }`}
-                        title={hud.hasSilencer ? 'Alternar Silenciador [N]' : 'Silenciador não coletado'}
+                        title={hud.hasSilencer ? 'Alternar Supressor SOCOM QDC [N]' : 'Supressor SOCOM QDC não coletado'}
                       >
-                        {hud.hasSilencer ? (hud.silencer ? 'SIL' : 'OFF') : 'SIL'}
+                        {hud.hasSilencer ? (hud.silencer ? 'QDC' : 'OFF') : 'QDC'}
                       </button>
                     </div>
                   </div>
@@ -3816,7 +3838,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                                       ? `Coronha Nv.${item.attachTier ?? 1}`
                                       : item.attachCategory === 'mag'
                                         ? `Pente Nv.${item.attachTier ?? 1}`
-                                        : 'Silenciador'
+                                        : 'Supressor QDC'
                                   : 'Suprimentos';
                   const kindBadgeClass =
                     item.kind === 'weapon'

@@ -481,7 +481,7 @@ export const HudCustomizer: React.FC<HudCustomizerProps> = ({
             className="px-2.5 py-1 rounded text-slate-950 text-[9px] font-bold whitespace-nowrap"
             style={{ backgroundColor: hudCustom.accentColor, color: '#ffffff' }}
           >
-            [F] Pegar AK-47
+            [F] Pegar HK416A5
           </div>
         );
       case 'weapons':
@@ -491,10 +491,10 @@ export const HudCustomizer: React.FC<HudCustomizerProps> = ({
               className="px-1.5 py-0.5 rounded border text-[9px] font-mono-num text-white font-bold"
               style={{ borderColor: hudCustom.accentColor, backgroundColor: `${hudCustom.accentColor}26` }}
             >
-              1 · M4A1
+              1 · HK416A5
             </span>
             <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-white/10 text-[9px] font-mono-num text-slate-300">
-              2 · MP5
+              2 · MP7A1
             </span>
           </div>
         );

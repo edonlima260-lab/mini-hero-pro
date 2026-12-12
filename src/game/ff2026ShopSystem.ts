@@ -179,7 +179,7 @@ export const FF2026_BUNDLES: ShopBundleDef[] = [
   {
     id: 'bundle_sentinela_scifi_real',
     name: 'Pacote Sentinela Sci-Fi UE5',
-    tagline: 'Armadura Titânio Neon + Arma Vórtice Quântico + Avatar Exclusivo',
+    tagline: 'Armadura Titânio Neon + AS VAL Railgun HDR + Avatar Exclusivo',
     rarity: 'mythic',
     heroIdx: 29,
     weaponSkinIdx: 31,
@@ -191,7 +191,7 @@ export const FF2026_BUNDLES: ShopBundleDef[] = [
   {
     id: 'bundle_operador_tatico_ue5',
     name: 'Pacote Operador Tático UE5',
-    tagline: 'Forças Especiais Multicam + M4A1 Selva + Paraquedas + Emote',
+    tagline: 'Forças Especiais Multicam + HK416A5 Selva + Paraquedas + Emote',
     rarity: 'mythic',
     heroIdx: 26,
     weaponSkinIdx: 33,
@@ -203,7 +203,7 @@ export const FF2026_BUNDLES: ShopBundleDef[] = [
   {
     id: 'bundle_soldado_elite_tier1',
     name: 'Pacote Soldado de Elite Tier 1',
-    tagline: 'Operador Noturno NVG 4 Lentes + MP5 Carbono + Banner Guerra',
+    tagline: 'Operador Noturno NVG 4 Lentes + MP7A1 Carbono + Banner Guerra',
     rarity: 'mythic',
     heroIdx: 27,
     weaponSkinIdx: 37,
@@ -215,11 +215,11 @@ export const FF2026_BUNDLES: ShopBundleDef[] = [
   {
     id: 'bundle_lobo_max',
     name: 'Pacote Lobo Alfa MAX',
-    tagline: 'Operador 3D GLB + Skin Evo HDR + Paraquedas + Emote Booyah',
+    tagline: 'Operador 3D GLB + HK416A5 Mastercraft + Paraquedas + Emote Booyah',
     rarity: 'mythic',
     heroIdx: 4,
-    weaponSkinIdx: 16,
-    itemKeys: ['hr4', 'ws16', 'ps3', 'bn5', 'em1'],
+    weaponSkinIdx: 24,
+    itemKeys: ['hr4', 'ws24', 'ps3', 'bn5', 'em1'],
     originalDiamonds: 640,
     bundleDiamonds: 349,
     accentHex: '#38bdf8',
@@ -227,11 +227,11 @@ export const FF2026_BUNDLES: ShopBundleDef[] = [
   {
     id: 'bundle_bope_2026',
     name: 'Pacote Capitão BOPE 2026',
-    tagline: 'Força Especial Brasileira + Acabamento Tático + Banner Guerra',
+    tagline: 'Força Especial Brasileira + ParaFAL 7.62 BOPE + Banner Guerra',
     rarity: 'legendary',
     heroIdx: 20,
-    weaponSkinIdx: 10,
-    itemKeys: ['hr20', 'ws10', 'ps5', 'bn8', 'em5'],
+    weaponSkinIdx: 32,
+    itemKeys: ['hr20', 'ws32', 'ps5', 'bn8', 'em5'],
     originalDiamonds: 560,
     bundleDiamonds: 299,
     accentHex: '#f59e0b',
@@ -485,11 +485,11 @@ export const OURO_ROYALE_PRIZES: RoyalePrizeDef[] = [
 ];
 
 export const ARMA_ROYALE_PRIZES: RoyalePrizeDef[] = [
-  { id: 'ar_grand', label: 'AWM Fênix Solar Evo HDR', rarity: 'mythic', unlockKey: 'ws20', grandPrize: true },
-  { id: 'ar_evo2', label: 'AK-47 Dragão Chama Evo', rarity: 'legendary', unlockKey: 'ws16' },
-  { id: 'ar_evo3', label: 'M4A1 Plasma Orbital Evo', rarity: 'legendary', unlockKey: 'ws17' },
-  { id: 'ar_real1', label: 'M1887 Aço Damasco Real', rarity: 'epic', unlockKey: 'ws34' },
-  { id: 'ar_real2', label: 'SCAR-L Deserto FDE', rarity: 'epic', unlockKey: 'ws33' },
+  { id: 'ar_grand', label: 'CheyTac M200 Solar Evo HDR', rarity: 'mythic', unlockKey: 'ws27', grandPrize: true },
+  { id: 'ar_evo2', label: 'ParaFAL 7.62 Fúria Evo', rarity: 'legendary', unlockKey: 'ws25' },
+  { id: 'ar_evo3', label: 'HK416A5 Valkyrie Azul Evo', rarity: 'legendary', unlockKey: 'ws24' },
+  { id: 'ar_real1', label: 'Benelli M4 Damasco Real', rarity: 'epic', unlockKey: 'ws38' },
+  { id: 'ar_real2', label: 'SIG MCX Coyote Deserto', rarity: 'epic', unlockKey: 'ws35' },
   { id: 'ar_sh25', label: '+25 Estilhaços Míticos', rarity: 'rare', shards: 25 },
   { id: 'ar_cp', label: 'Cupom -50 Dimas', rarity: 'rare', coupon50: 1 },
   { id: 'ar_g', label: '+900 Moedas de Ouro', rarity: 'common', coins: 900 },
@@ -497,7 +497,7 @@ export const ARMA_ROYALE_PRIZES: RoyalePrizeDef[] = [
 
 export const FADED_WHEEL_PRIZES: RoyalePrizeDef[] = [
   { id: 'fw_grand', label: 'Agente Terno Branco Mítico', rarity: 'mythic', unlockKey: 'hr10', grandPrize: true },
-  { id: 'fw_sub', label: 'M4A1 Fênix Infernal Royale', rarity: 'mythic', unlockKey: 'ws41' },
+  { id: 'fw_sub', label: 'PKM Fornalha Térmica Evo', rarity: 'mythic', unlockKey: 'ws41' },
   { id: 'fw_em', label: 'Emote Moonwalk Lendário', rarity: 'legendary', unlockKey: 'em3' },
   { id: 'fw_ps', label: 'Paraquedas Relâmpago', rarity: 'epic', unlockKey: 'ps12' },
   { id: 'fw_bn', label: 'Banner Lendário Fogo', rarity: 'epic', unlockKey: 'bn18' },

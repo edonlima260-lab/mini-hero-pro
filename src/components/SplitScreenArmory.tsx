@@ -583,7 +583,7 @@ export const SplitScreenArmory: React.FC<SplitScreenArmoryProps> = ({
                 >
                   <span className="flex items-center gap-1.5">
                     <VolumeX className="w-3.5 h-3.5" />
-                    Silenciador Tático Inicial
+                    Supressor SOCOM QDC Inicial
                   </span>
                   <span className="font-mono-num text-[11px]">{loadout.sil ? 'ATIVADO' : 'DESLIGADO'}</span>
                 </button>

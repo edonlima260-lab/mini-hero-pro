@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  BellRing,
   CheckCircle2,
   Circle,
   Download,
@@ -20,6 +21,12 @@ import {
   getDefaultUpdateFiles,
   getFallbackHighlights,
 } from '../game/pwaUpdater';
+import {
+  type UpdateNotificationState,
+  getUpdateNotificationState,
+  requestGameNotificationsPermission,
+  subscribeUpdateNotificationState,
+} from '../game/updateNotifications';
 import { enterFullscreen } from '../game/fullscreen';
 import { AnimatedGameLogo } from './AnimatedGameLogo';
 
@@ -44,6 +51,12 @@ export const AppUpdatePromptModal: React.FC<AppUpdatePromptModalProps> = ({
   const [updating, setUpdating] = useState(false);
   const [progress, setProgress] = useState<AppUpdateProgress | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [notifState, setNotifState] = useState<UpdateNotificationState>(() =>
+    getUpdateNotificationState(),
+  );
+  const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
+
+  useEffect(() => subscribeUpdateNotificationState(setNotifState), []);
 
   // Never interrupt an active firefight — queue modal until lobby / entry screen
   if (inActiveMatch) return null;
@@ -225,6 +238,33 @@ export const AppUpdatePromptModal: React.FC<AppUpdatePromptModalProps> = ({
                   Ao permitir, os novos arquivos serão carregados e o jogo iniciará normalmente sem perder sua conta ou progresso.
                 </span>
               </div>
+
+              {notifState.supported && notifState.permission === 'default' && (
+                <div className="rounded-xl bg-amber-400/10 border border-amber-400/35 px-3 py-2 flex items-center justify-between gap-2.5 text-[11px]">
+                  <div className="flex items-center gap-2 min-w-0 text-amber-100">
+                    <BellRing className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span className="truncate">
+                      Receber notificação automática nas próximas atualizações?
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await requestGameNotificationsPermission();
+                      setNotifFeedback(res.message);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-[11px] shrink-0 cursor-pointer transition-colors"
+                  >
+                    Permitir
+                  </button>
+                </div>
+              )}
+
+              {notifFeedback && (
+                <div className="rounded-lg bg-sky-500/15 border border-sky-400/35 px-3 py-1.5 text-[11px] text-sky-200">
+                  {notifFeedback}
+                </div>
+              )}
 
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-1">
                 <button

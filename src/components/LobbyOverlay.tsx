@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Award,
+  BellOff,
+  BellRing,
   CalendarCheck2,
   Camera,
   Check,
@@ -91,6 +93,14 @@ import {
   getPartnershipById,
   loadOrRotatePartnershipPass,
 } from '../game/partnershipPass';
+import {
+  type UpdateNotificationState,
+  getUpdateNotificationState,
+  requestGameNotificationsPermission,
+  sendTestUpdateNotification,
+  setGameNotificationsEnabled,
+  subscribeUpdateNotificationState,
+} from '../game/updateNotifications';
 import { AnimatedAvatar } from './AnimatedAvatar';
 import { BannerPlate, WarBannerEffect } from './BannerPlate';
 import { CinematicModeSelectorModal } from './CinematicModeSelectorModal';
@@ -441,6 +451,10 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   const dailyCanClaim = canClaimDailyCheckinToday(checkinState);
   const unclaimedMailCount = countUnclaimedLobbyMail(mailboxState);
   const hasPendingServerUpdate = Boolean(serverAppVersion && serverAppVersion !== APP_VERSION);
+  const [updateNotifState, setUpdateNotifState] = useState<UpdateNotificationState>(() =>
+    getUpdateNotificationState(),
+  );
+  useEffect(() => subscribeUpdateNotificationState(setUpdateNotifState), []);
   const royaleState = getActiveDimasRoyaleState(nowMs);
   const hasRoyaleLegendaryEquipped = Boolean(WEAPON_SKINS[loadout.ws]?.isRoyaleLegendary);
 
@@ -3635,6 +3649,104 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                               </button>
                             );
                           })()}
+                        </div>
+                      </div>
+
+                      <div className="pt-3 border-t border-white/10">
+                        <div className="text-xs font-semibold text-slate-400 mb-2">
+                          Notificações de Atualizações do Jogo
+                        </div>
+                        <div className="rounded-lg bg-slate-950/80 border border-white/10 p-3 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div
+                              className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${
+                                updateNotifState.permission === 'granted' && updateNotifState.enabled
+                                  ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-300'
+                                  : updateNotifState.permission === 'denied'
+                                    ? 'bg-rose-500/15 border-rose-400/45 text-rose-300'
+                                    : 'bg-amber-400/15 border-amber-400/45 text-amber-300'
+                              }`}
+                            >
+                              {updateNotifState.permission === 'denied' ||
+                              (updateNotifState.permission === 'granted' && !updateNotifState.enabled) ? (
+                                <BellOff className="w-4 h-4" />
+                              ) : (
+                                <BellRing className="w-4 h-4" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-white">
+                                Avisos no dispositivo quando houver atualização
+                              </div>
+                              <div className="text-[11px] text-slate-400">
+                                {updateNotifState.permission === 'granted' && updateNotifState.enabled
+                                  ? 'Ativadas — você será notificado sempre que saírem novas versões, armas e mapas.'
+                                  : updateNotifState.permission === 'granted'
+                                    ? 'Pausadas — clique em Reativar para voltar a receber notificações.'
+                                    : updateNotifState.permission === 'denied'
+                                      ? 'Bloqueadas no navegador/celular — libere nas configurações do app.'
+                                      : updateNotifState.iosRequiresInstall
+                                        ? 'No iPhone/iPad, instale na Tela de Início para receber avisos do sistema.'
+                                        : 'Clique em Permitir para receber notificações automáticas de atualizações.'}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0 ml-auto">
+                            {updateNotifState.permission === 'granted' ? (
+                              <>
+                                {updateNotifState.enabled && (
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      onUiClick();
+                                      const sent = await sendTestUpdateNotification();
+                                      showToast(
+                                        sent
+                                          ? 'Notificação de teste enviada!'
+                                          : 'Não foi possível enviar o teste.',
+                                      );
+                                    }}
+                                    className="px-3 py-1.5 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/45 text-sky-200 text-xs font-semibold cursor-pointer"
+                                  >
+                                    Testar Aviso
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onUiClick();
+                                    const next = setGameNotificationsEnabled(!updateNotifState.enabled);
+                                    showToast(
+                                      next.enabled
+                                        ? 'Notificações de atualizações ativadas!'
+                                        : 'Notificações de atualizações pausadas.',
+                                    );
+                                  }}
+                                  className={`px-3 py-1.5 rounded-md border text-xs font-semibold cursor-pointer ${
+                                    updateNotifState.enabled
+                                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                                      : 'bg-slate-900 border-white/15 text-slate-300'
+                                  }`}
+                                >
+                                  {updateNotifState.enabled ? 'Ativadas: Sim' : 'Reativar'}
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  onUiClick();
+                                  const res = await requestGameNotificationsPermission();
+                                  showToast(res.message);
+                                }}
+                                className="px-3.5 py-1.5 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer transition-colors"
+                              >
+                                {updateNotifState.permission === 'denied'
+                                  ? 'Verificar Acesso'
+                                  : 'Permitir Notificações'}
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
 

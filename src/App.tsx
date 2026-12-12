@@ -660,14 +660,34 @@ export default function App() {
     secondsLeft: number;
   } | null>(null);
 
+  const notifiedUpdateKeyRef = useRef<string | null>(null);
+
   useEffect(() => {
     return subscribeAppUpdateState((next) => {
       setAppUpdateState(next);
       if (next.latestVersion) {
         setServerAppVersion(next.latestVersion);
       }
+      if (next.updateAvailable) {
+        const key = `${next.latestVersion || 'nova'}::${next.latestBuildId || 'sw'}`;
+        if (notifiedUpdateKeyRef.current !== key) {
+          notifiedUpdateKeyRef.current = key;
+          const verLabel = next.latestVersion ? ` ${next.latestVersion}` : '';
+          pushAppNotification({
+            kind: 'system',
+            accent: 'amber',
+            title: `Atualização${verLabel} disponível!`,
+            detail:
+              next.manifest?.highlights?.[0] ||
+              next.manifest?.releaseSummary ||
+              'Novos arquivos e melhorias do jogo prontos para aplicar.',
+            actionLabel: 'Atualizar Agora',
+            meta: { openUpdate: true },
+          });
+        }
+      }
     });
-  }, []);
+  }, [pushAppNotification]);
 
   // Instant SSE live-updates + WebSocket server:restart-update + /api/version polling.
   // Prompts players with the installed app or web client for permission before downloading & loading new files!
@@ -2871,6 +2891,7 @@ export default function App() {
           onJoinSquadLaunch={handleJoinSquadLaunch}
           onDismissSquadLaunch={() => setPendingSquadLaunch(null)}
           onInviteFriendById={handleInviteFriend}
+          onOpenUpdatePrompt={() => reopenAppUpdatePrompt()}
           onDismissFeedItem={(id) =>
             setAppNotifications((prev) => prev.filter((item) => item.id !== id))
           }

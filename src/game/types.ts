@@ -524,6 +524,7 @@ export interface AppNotificationItem {
     mapId?: MapId;
     matchMode?: MatchMode;
     gameFormat?: GameFormat;
+    openUpdate?: boolean;
   };
 }
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Globe, Maximize2, RefreshCw, Shield, Smartphone, Wifi } from 'lucide-react';
+import { Bell, BellRing, Download, Globe, Maximize2, RefreshCw, Shield, Smartphone, Wifi } from 'lucide-react';
 import { APP_VERSION, TOTAL_MATCH_PLAYERS } from '../game/constants';
 import {
   enterFullscreen,
@@ -12,6 +12,13 @@ import {
   checkForAppUpdate,
   reopenAppUpdatePrompt,
 } from '../game/pwaUpdater';
+import {
+  type UpdateNotificationState,
+  getUpdateNotificationState,
+  requestGameNotificationsPermission,
+  sendTestUpdateNotification,
+  subscribeUpdateNotificationState,
+} from '../game/updateNotifications';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { EntryAuthCard } from './EntryAuthCard';
 import { ChristmasProgressBar, ChristmasSunsetBackdrop } from './ChristmasSunsetBackdrop';
@@ -55,11 +62,27 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
   const [progress, setProgress] = useState(() => (engineReady ? 84 : 24));
   const [tipIndex, setTipIndex] = useState(0);
   const [domFullscreen, setDomFullscreen] = useState(false);
+  const [notifState, setNotifState] = useState<UpdateNotificationState>(() =>
+    getUpdateNotificationState(),
+  );
+  const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
 
   const showMobileFsBtn =
     isTouchOrMobileDevice() && isFullscreenApiSupported() && !domFullscreen;
 
   useEffect(() => subscribeDomFullscreen(setDomFullscreen), []);
+  useEffect(() => subscribeUpdateNotificationState(setNotifState), []);
+
+  const handleNotificationBtn = async () => {
+    if (notifState.permission === 'granted' && notifState.enabled) {
+      const ok = await sendTestUpdateNotification();
+      setNotifFeedback(ok ? 'Avisos de atualização ativos!' : 'Notificações já permitidas.');
+    } else {
+      const res = await requestGameNotificationsPermission();
+      setNotifFeedback(res.message);
+    }
+    window.setTimeout(() => setNotifFeedback(null), 4200);
+  };
 
   // Fallback timer if image decode event is delayed
   useEffect(() => {
@@ -153,6 +176,32 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
             </button>
           )}
 
+          {notifState.supported && (
+            <button
+              type="button"
+              onClick={() => void handleNotificationBtn()}
+              className={`h-7 px-2 rounded-lg text-[10.5px] font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors ${
+                notifState.permission === 'granted' && notifState.enabled
+                  ? 'bg-emerald-500/20 border border-emerald-400/55 text-emerald-200 hover:bg-emerald-500/30'
+                  : 'bg-amber-400/20 border border-amber-400/60 text-amber-200 hover:bg-amber-400/30'
+              }`}
+              title={
+                notifState.permission === 'granted' && notifState.enabled
+                  ? 'Notificações de atualizações ativadas (toque para testar)'
+                  : 'Permitir notificações para receber avisos de atualizações do jogo'
+              }
+            >
+              {notifState.permission === 'granted' && notifState.enabled ? (
+                <Bell className="w-3 h-3 text-emerald-300" />
+              ) : (
+                <BellRing className="w-3 h-3 text-amber-300" />
+              )}
+              <span className="hidden sm:inline">
+                {notifState.permission === 'granted' && notifState.enabled ? 'Avisos ON' : 'Ativar Avisos'}
+              </span>
+            </button>
+          )}
+
           {isInstallable && !isInstalled && (
             <button
               type="button"
@@ -191,6 +240,12 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
           </span>
         </div>
       </header>
+
+      {notifFeedback && (
+        <div className="relative z-20 mx-auto mt-1.5 px-3 py-1.5 rounded-lg bg-[#0b1424]/92 border border-amber-400/50 text-[11px] font-semibold text-amber-100 shadow-lg max-w-[92vw] text-center">
+          {notifFeedback}
+        </div>
+      )}
 
       {/* Balanced Lower-Docked Entry Auth Card & Progress Bar (zero clipping on short 360px landscape phones!) */}
       <footer className="relative z-10 mhp-safe-x mhp-safe-bottom pb-2 sm:px-6 sm:pb-3.5 mt-auto">

@@ -1,13 +1,24 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  BellOff,
+  BellRing,
   Check,
   Play,
+  Send,
   Trash2,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { getFormatDisplayLabel, getMapMeta, isClashFormat, normalizeMapId } from '../game/constants';
+import {
+  type UpdateNotificationState,
+  getUpdateNotificationState,
+  requestGameNotificationsPermission,
+  sendTestUpdateNotification,
+  setGameNotificationsEnabled,
+  subscribeUpdateNotificationState,
+} from '../game/updateNotifications';
 import {
   AppNotificationItem,
   IncomingFriendRequest,
@@ -40,6 +51,7 @@ interface NotificationCenterProps {
   onJoinSquadLaunch: (ev: SquadMatchLaunchEvent) => void;
   onDismissSquadLaunch: () => void;
   onInviteFriendById: (playerId: string) => void;
+  onOpenUpdatePrompt?: () => void;
   onDismissFeedItem: (id: string) => void;
   onClearFeed: () => void;
   onUiClick: () => void;
@@ -136,12 +148,50 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   onJoinSquadLaunch,
   onDismissSquadLaunch,
   onInviteFriendById,
+  onOpenUpdatePrompt,
   onDismissFeedItem,
   onClearFeed,
   onUiClick,
 }) => {
   const [filter, setFilter] = useState<InboxFilter>('all');
   const [muted, setMuted] = useState<boolean>(loadMutedPref);
+  const [sysNotif, setSysNotif] = useState<UpdateNotificationState>(() =>
+    getUpdateNotificationState(),
+  );
+  const [sysFeedback, setSysFeedback] = useState<string | null>(null);
+  const [requestingSys, setRequestingSys] = useState(false);
+
+  useEffect(() => subscribeUpdateNotificationState(setSysNotif), []);
+
+  const handleRequestSystemNotifs = async () => {
+    if (requestingSys) return;
+    onUiClick();
+    setRequestingSys(true);
+    setSysFeedback(null);
+    const res = await requestGameNotificationsPermission();
+    setRequestingSys(false);
+    setSysFeedback(res.message);
+  };
+
+  const handleToggleSystemNotifs = () => {
+    onUiClick();
+    const next = setGameNotificationsEnabled(!sysNotif.enabled);
+    setSysFeedback(
+      next.enabled
+        ? 'Avisos de atualização do jogo ativados.'
+        : 'Avisos de atualização do jogo pausados.',
+    );
+  };
+
+  const handleTestSystemNotif = async () => {
+    onUiClick();
+    const sent = await sendTestUpdateNotification();
+    setSysFeedback(
+      sent
+        ? 'Notificação de teste enviada! Verifique a barra do seu dispositivo.'
+        : 'Ative a permissão de notificações primeiro para testar.',
+    );
+  };
 
   const toggleMute = () => {
     onUiClick();
@@ -450,15 +500,23 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
-                {item.actionLabel && item.meta?.playerId && (
+                {item.actionLabel && (item.meta?.playerId || item.meta?.openUpdate) && (
                   <button
                     type="button"
                     onClick={() => {
                       onUiClick();
-                      onInviteFriendById(item.meta!.playerId!);
+                      if (item.meta?.openUpdate) {
+                        onOpenUpdatePrompt?.();
+                      } else if (item.meta?.playerId) {
+                        onInviteFriendById(item.meta.playerId);
+                      }
                       onDismissFeedItem(item.id);
                     }}
-                    className="w-full min-h-[40px] px-2.5 rounded-md bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/45 text-sky-200 text-xs font-bold cursor-pointer"
+                    className={`w-full min-h-[40px] px-2.5 rounded-md border text-xs font-bold cursor-pointer ${
+                      item.meta?.openUpdate
+                        ? 'bg-amber-400 hover:bg-amber-300 border-amber-300 text-slate-950'
+                        : 'bg-sky-500/20 hover:bg-sky-500/35 border-sky-400/45 text-sky-200'
+                    }`}
                   >
                     {item.actionLabel}
                   </button>
@@ -539,6 +597,94 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                   <X className="w-4 h-4" />
                 </button>
               </div>
+            </div>
+
+            {/* System Push / Game Update Notifications Permission Bar */}
+            <div className="px-4 py-2.5 border-b border-white/10 bg-[#0d1628] space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${
+                      sysNotif.permission === 'granted' && sysNotif.enabled
+                        ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-300'
+                        : sysNotif.permission === 'denied'
+                          ? 'bg-rose-500/15 border-rose-400/45 text-rose-300'
+                          : 'bg-amber-400/15 border-amber-400/45 text-amber-300'
+                    }`}
+                  >
+                    {sysNotif.permission === 'denied' || (sysNotif.permission === 'granted' && !sysNotif.enabled) ? (
+                      <BellOff className="w-4 h-4" />
+                    ) : (
+                      <BellRing className="w-4 h-4" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white leading-tight">
+                      Notificações de Atualizações do Jogo
+                    </div>
+                    <div className="text-[11px] text-slate-300 leading-snug">
+                      {sysNotif.permission === 'granted' && sysNotif.enabled
+                        ? 'Ativadas · Você será avisado quando saírem novas versões, armas e mapas.'
+                        : sysNotif.permission === 'granted'
+                          ? 'Pausadas · Reative para voltar a receber avisos de atualizações.'
+                          : sysNotif.permission === 'denied'
+                            ? 'Bloqueadas no navegador/celular · Libere nas configurações do app.'
+                            : sysNotif.iosRequiresInstall
+                              ? 'No iPhone/iPad, adicione à Tela de Início para receber avisos.'
+                              : 'Permita acesso para receber alertas no dispositivo quando o jogo atualizar.'}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                  {sysNotif.permission === 'granted' ? (
+                    <>
+                      {sysNotif.enabled && (
+                        <button
+                          type="button"
+                          onClick={() => void handleTestSystemNotif()}
+                          className="min-h-[32px] px-2.5 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/45 text-sky-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Send className="w-3 h-3" />
+                          <span>Testar</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleToggleSystemNotifs}
+                        className={`min-h-[32px] px-2.5 rounded-md border text-[11px] font-bold cursor-pointer transition-colors ${
+                          sysNotif.enabled
+                            ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/60 text-emerald-200'
+                            : 'bg-slate-800 hover:bg-slate-700 border-white/15 text-slate-200'
+                        }`}
+                      >
+                        {sysNotif.enabled ? 'Ativadas' : 'Reativar'}
+                      </button>
+                    </>
+                  ) : sysNotif.supported ? (
+                    <button
+                      type="button"
+                      disabled={requestingSys}
+                      onClick={() => void handleRequestSystemNotifs()}
+                      className="min-h-[34px] px-3 rounded-md bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-slate-950 text-xs font-extrabold uppercase tracking-wide flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <BellRing className="w-3.5 h-3.5" />
+                      <span>
+                        {requestingSys
+                          ? 'Solicitando…'
+                          : sysNotif.permission === 'denied'
+                            ? 'Verificar Acesso'
+                            : 'Permitir Notificações'}
+                      </span>
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+              {sysFeedback && (
+                <div className="text-[11px] font-medium text-amber-200 bg-amber-400/10 border border-amber-400/30 rounded-md px-2.5 py-1.5">
+                  {sysFeedback}
+                </div>
+              )}
             </div>
 
             {/* Category Filter Bar */}
@@ -731,15 +877,24 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
-                          {item.actionLabel && item.meta?.playerId && (
+                          {item.actionLabel && (item.meta?.playerId || item.meta?.openUpdate) && (
                             <button
                               type="button"
                               onClick={() => {
                                 onUiClick();
-                                onInviteFriendById(item.meta!.playerId!);
+                                if (item.meta?.openUpdate) {
+                                  onToggleInbox(false);
+                                  onOpenUpdatePrompt?.();
+                                } else if (item.meta?.playerId) {
+                                  onInviteFriendById(item.meta.playerId);
+                                }
                                 onDismissFeedItem(item.id);
                               }}
-                              className="min-h-[36px] px-2.5 rounded-md bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-200 text-xs font-bold cursor-pointer"
+                              className={`min-h-[36px] px-2.5 rounded-md border text-xs font-bold cursor-pointer ${
+                                item.meta?.openUpdate
+                                  ? 'bg-amber-400 hover:bg-amber-300 border-amber-300 text-slate-950'
+                                  : 'bg-sky-500/20 hover:bg-sky-500/35 border-sky-400/40 text-sky-200'
+                              }`}
                             >
                               {item.actionLabel}
                             </button>

@@ -1,5 +1,10 @@
 import { registerSW } from 'virtual:pwa-register';
 import { APP_VERSION, LATEST_GAME_UPDATE } from './constants';
+import {
+  notifyGameUpdateAvailable,
+  registerPeriodicUpdateCheck,
+  syncVersionWithServiceWorker,
+} from './updateNotifications';
 
 export interface UpdateManifestFile {
   path: string;
@@ -233,6 +238,20 @@ function emit(): void {
   });
 }
 
+function dispatchUpdateSystemNotification(manifestOverride?: UpdateManifestPayload | null): void {
+  const m = manifestOverride || state.manifest;
+  const version = m?.appVersion || state.latestVersion || null;
+  const buildId = m?.buildId || state.latestBuildId || null;
+  void notifyGameUpdateAvailable({
+    version,
+    buildId,
+    releaseTitle: m?.releaseTitle || null,
+    releaseSummary: m?.releaseSummary || null,
+    highlight: m?.highlights?.[0] || null,
+    filesCount: m?.files?.length,
+  });
+}
+
 function triggerSinglePostUpdateReload(targetVersion: string): void {
   if (reloadTriggered || typeof window === 'undefined') return;
   reloadTriggered = true;
@@ -349,13 +368,18 @@ export function notifyServerVersionDetected(payload: {
   };
   emit();
 
-  if (hasUpdate && !state.manifest) {
-    void fetchUpdateManifest().then((manifest) => {
-      if (manifest) {
-        state = { ...state, manifest };
-        emit();
-      }
-    });
+  if (hasUpdate) {
+    if (state.manifest) {
+      dispatchUpdateSystemNotification(state.manifest);
+    } else {
+      void fetchUpdateManifest().then((manifest) => {
+        if (manifest) {
+          state = { ...state, manifest };
+          emit();
+        }
+        dispatchUpdateSystemNotification(manifest);
+      });
+    }
   }
 }
 
@@ -384,6 +408,9 @@ export async function checkForAppUpdate(options?: { openPromptIfAvailable?: bool
         lastCheckedAt: Date.now(),
       };
       emit();
+      if (hasUpdate) {
+        dispatchUpdateSystemNotification(manifest);
+      }
       return getAppUpdateState();
     }
   } catch {
@@ -447,12 +474,17 @@ export function initPwaUpdater(): void {
               latestBuildId: manifest.buildId || state.latestBuildId,
             };
             emit();
+            dispatchUpdateSystemNotification(manifest);
+          } else {
+            dispatchUpdateSystemNotification(null);
           }
         });
       },
       onRegisteredSW(_swUrl, registration) {
         if (!registration) return;
         swRegistrationRef = registration;
+        void syncVersionWithServiceWorker(APP_VERSION);
+        void registerPeriodicUpdateCheck();
         registration.update().catch(() => {});
         window.addEventListener('pageshow', () => {
           registration.update().catch(() => {});
@@ -474,7 +506,29 @@ export function initPwaUpdater(): void {
       if (!userPermittedActivation) return;
       triggerSinglePostUpdateReload(state.latestVersion || APP_VERSION);
     });
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data && event.data.type === 'MHP_OPEN_UPDATE_PROMPT') {
+        reopenAppUpdatePrompt();
+      }
+    });
   }
+
+  window.addEventListener('mhp:open-update-prompt', () => {
+    reopenAppUpdatePrompt();
+  });
+
+  window.addEventListener('online', () => {
+    void checkForAppUpdate({ openPromptIfAvailable: false });
+  });
+
+  // Periodic background check while app/tab is open so update notifications arrive automatically
+  window.setInterval(() => {
+    if (navigator.onLine) {
+      void checkForAppUpdate({ openPromptIfAvailable: false });
+    }
+  }, 90_000);
+
+  void syncVersionWithServiceWorker(APP_VERSION);
 
   // Perform an initial version + update manifest check on entry
   void checkForAppUpdate({ openPromptIfAvailable: true });

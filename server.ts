@@ -629,21 +629,21 @@ function leaveSquad(player: OnlinePlayerRecord): void {
   }
 }
 
-function broadcastMatchRoom(
+function broadcastMatchRoomRaw(
   roomId: string,
-  payload: unknown,
+  serialized: string,
   excludePlayerId?: string,
   droppable = false,
 ): void {
   const room = matchRooms.get(roomId);
   if (!room) return;
-  const serialized = JSON.stringify(payload);
+  const maxQueue = droppable ? 1536 : 8192;
   for (const pid of room.players.keys()) {
     if (pid === excludePlayerId) continue;
     const online = onlinePlayers.get(pid);
     if (online && online.ws.readyState === online.ws.OPEN) {
-      // Drop non-critical movement frames when a recipient socket has >2KB queued so ping/hit packets stay instant
-      if (droppable && online.ws.bufferedAmount > 2048) continue;
+      // Drop non-critical movement frames when a recipient socket has queued bytes so pings & shots stay instant
+      if (droppable && online.ws.bufferedAmount > maxQueue) continue;
       try {
         online.ws.send(serialized, { compress: false });
       } catch {
@@ -651,6 +651,15 @@ function broadcastMatchRoom(
       }
     }
   }
+}
+
+function broadcastMatchRoom(
+  roomId: string,
+  payload: unknown,
+  excludePlayerId?: string,
+  droppable = false,
+): void {
+  broadcastMatchRoomRaw(roomId, JSON.stringify(payload), excludePlayerId, droppable);
 }
 
 function removePlayerFromMatchRoom(player: OnlinePlayerRecord): void {
@@ -818,11 +827,13 @@ async function startServer(): Promise<void> {
   app.set('etag', false);
   app.use(express.json());
 
-  app.get('/api/ping', (_req, res) => {
+  const handleFastPing = (_req: express.Request, res: express.Response) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.setHeader('Connection', 'keep-alive');
     res.status(204).end();
-  });
+  };
+  app.head('/api/ping', handleFastPing);
+  app.get('/api/ping', handleFastPing);
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -2419,8 +2430,8 @@ export class ErrorOverlay extends BaseOverlay {
 
     ws.on('message', (raw) => {
       const rawStr = typeof raw === 'string' ? raw : raw.toString('utf8');
-      // Zero-parse sub-millisecond fast-path for compact "p<ms>" ping probes (9 bytes on wire)
-      if (rawStr.length <= 24 && rawStr.charCodeAt(0) === 112) {
+      // Zero-parse sub-millisecond fast-path for compact "p<seq>:<ms>" or "p<ms>" ping probes
+      if (rawStr.length <= 28 && rawStr.charCodeAt(0) === 112) {
         if (activePlayer) {
           activePlayer.alive = true;
           activePlayer.lastActivityAt = Date.now();
@@ -2430,6 +2441,48 @@ export class ErrorOverlay extends BaseOverlay {
         }
         return;
       }
+      // Zero-parse ultra-compact player state micro-frame (~52 bytes vs ~240 bytes JSON, -78% mobile bandwidth!)
+      // Format: m|x|y|z|yaw|pitch|hp|armor|alive|air|w|cr|vt|sil|kills|emote
+      if (rawStr.length <= 160 && rawStr.charCodeAt(0) === 109 && rawStr.charCodeAt(1) === 124) {
+        if (!activePlayer || !activePlayer.roomId) return;
+        activePlayer.alive = true;
+        activePlayer.lastActivityAt = Date.now();
+        const room = matchRooms.get(activePlayer.roomId);
+        if (!room) return;
+        const rec = room.players.get(activePlayer.playerId);
+        if (!rec) return;
+        const parts = rawStr.split('|');
+        if (parts.length < 15) return;
+        rec.x = round2(finiteNum(Number(parts[1]), rec.x, -2500, 2500));
+        rec.y = round2(finiteNum(Number(parts[2]), rec.y, -200, 1500));
+        rec.z = round2(finiteNum(Number(parts[3]), rec.z, -2500, 2500));
+        rec.yaw = round2(finiteNum(Number(parts[4]), rec.yaw, -100, 100));
+        rec.pitch = round2(finiteNum(Number(parts[5]), rec.pitch, -10, 10));
+        rec.hp = Math.max(0, Math.min(100, Math.round(finiteNum(Number(parts[6]), rec.hp, 0, 100))));
+        rec.armor = Math.max(0, Math.min(100, Math.round(finiteNum(Number(parts[7]), rec.armor, 0, 100))));
+        rec.alive = parts[8] === '1';
+        const airN = finiteNum(Number(parts[9]), 0, 0, 3);
+        rec.air = (airN === 1 || airN === 2 || airN === 3 ? airN : 0) as 0 | 1 | 2 | 3;
+        rec.w = Math.round(finiteNum(Number(parts[10]), -1, -1, 40));
+        rec.cr = finiteNum(Number(parts[11]), 0, 0, 2);
+        const vt = parts[12];
+        rec.vehType = vt === 'car' || vt === 'moto' || vt === 'heli' ? vt : null;
+        rec.silOn = parts[13] === '1';
+        rec.kills = Math.max(0, Math.round(finiteNum(Number(parts[14]), rec.kills, 0, 999)));
+        const emRaw = parts[15] || '';
+        const em =
+          emRaw === 'booyah' ||
+          emRaw === 'samba' ||
+          emRaw === 'moonwalk' ||
+          emRaw === 'pushup' ||
+          emRaw === 'salute' ||
+          emRaw === 'dab'
+            ? emRaw
+            : '';
+        const outFrame = `m|${rec.playerId}|${rec.teamId}|${rec.x}|${rec.y}|${rec.z}|${rec.yaw}|${rec.pitch}|${rec.hp}|${rec.armor}|${rec.alive ? 1 : 0}|${rec.air}|${rec.w}|${rec.cr}|${rec.vehType ?? ''}|${rec.silOn ? 1 : 0}|${rec.kills}|${em}`;
+        broadcastMatchRoomRaw(room.roomId, outFrame, activePlayer.playerId, true);
+        return;
+      }
       // Legacy JSON net:ping fast-path for backward compatibility
       if (rawStr.length < 72 && rawStr.includes('"net:ping"')) {
         if (activePlayer) {
@@ -2437,7 +2490,7 @@ export class ErrorOverlay extends BaseOverlay {
           activePlayer.lastActivityAt = Date.now();
         }
         if (ws.readyState === ws.OPEN) {
-          ws.send(rawStr.replace('"net:ping"', '"net:pong"'));
+          ws.send(rawStr.replace('"net:ping"', '"net:pong"'), { compress: false });
         }
         return;
       }

@@ -328,7 +328,7 @@ export interface WeaponDef {
   color: number;
 }
 
-export type GraphicsPreset = 'ultra_fps' | 'ultra_4k_120' | 'performance' | 'balanced' | 'quality' | 'custom';
+export type GraphicsPreset = 'ultra_light' | 'ultra_fps' | 'ultra_4k_120' | 'performance' | 'balanced' | 'quality' | 'custom';
 export type ParticleDensityLevel = 0 | 1 | 2 | 3;
 
 export type KeybindAction =
@@ -375,7 +375,7 @@ export interface LoadoutConfig {
   vb: boolean;
   sd: boolean;
   q: 0 | 1 | 2 | 3;
-  targetFps: 60 | 120;
+  targetFps: 60 | 90 | 120 | 144;
   dynamicRes: boolean;
   grassDensity: 0 | 1 | 2;
   gfxPreset: GraphicsPreset;

@@ -1906,7 +1906,8 @@ export interface GraphicsPresetConfig {
   vd: 0 | 1 | 2;
   particleDensity: ParticleDensityLevel;
   sh: boolean;
-  targetFps: 60 | 120;
+  targetFps: 60 | 90 | 120 | 144;
+  grassDensity?: 0 | 1 | 2;
   unityPostProcess: boolean;
   unityBloom: boolean;
   unityReflections: boolean;
@@ -1914,66 +1915,85 @@ export interface GraphicsPresetConfig {
 
 export const GRAPHICS_PRESETS: GraphicsPresetConfig[] = [
   {
-    id: 'ultra_fps',
-    label: 'Unity 6 · 120 FPS',
-    summary: 'Fluidez máxima de 120Hz no motor Unity 6 com ACES HDR direto, APV e zero engasgos',
-    q: 1,
-    vd: 1,
-    particleDensity: 1,
-    sh: false,
-    targetFps: 120,
-    unityPostProcess: false,
-    unityBloom: false,
-    unityReflections: true,
-  },
-  {
-    id: 'ultra_4k_120',
-    label: 'Unity 6 · 4K HDR',
-    summary: 'Pipeline Unity 6 completo (AgX HDR, APV, Lens Flare anamórfico, sombras e Bloom) a 120 FPS',
-    q: 3,
-    vd: 2,
-    particleDensity: 2,
-    sh: true,
-    targetFps: 120,
-    unityPostProcess: true,
-    unityBloom: true,
-    unityReflections: true,
-  },
-  {
-    id: 'performance',
-    label: 'Desempenho',
-    summary: 'Prioriza FPS máximo em PCs leves, Android e iOS mantendo Tone Mapping Unity 6 HDR',
+    id: 'ultra_light',
+    label: 'Super Leve (Qualquer Celular)',
+    summary: 'Máximo FPS em qualquer Android, iOS ou PC fraco: zero sombras, zero grama 3D e resolução adaptativa',
     q: 0,
     vd: 0,
     particleDensity: 0,
     sh: false,
     targetFps: 120,
+    grassDensity: 0,
+    unityPostProcess: false,
+    unityBloom: false,
+    unityReflections: false,
+  },
+  {
+    id: 'ultra_fps',
+    label: 'Turbo 120 FPS',
+    summary: 'Fluidez competitiva de 120Hz em Android, iOS e PC com ACES HDR direto e zero engasgos',
+    q: 1,
+    vd: 1,
+    particleDensity: 1,
+    sh: false,
+    targetFps: 120,
+    grassDensity: 1,
+    unityPostProcess: false,
+    unityBloom: false,
+    unityReflections: true,
+  },
+  {
+    id: 'performance',
+    label: 'Desempenho 90 FPS',
+    summary: 'Leve e nítido para partidas longas sem aquecer o aparelho, mantendo reflexos suaves',
+    q: 0,
+    vd: 0,
+    particleDensity: 0,
+    sh: false,
+    targetFps: 90,
+    grassDensity: 0,
     unityPostProcess: false,
     unityBloom: false,
     unityReflections: true,
   },
   {
     id: 'balanced',
-    label: 'Unity 6 Balanceado',
-    summary: 'Equilíbrio ideal Unity 6: AgX HDR, APV, raios solares volumétricos, Lens Flare e sombras',
+    label: 'Balanceado HD',
+    summary: 'Equilíbrio ideal entre nitidez, sombras otimizadas e alta taxa de quadros',
     q: 2,
     vd: 1,
     particleDensity: 2,
     sh: true,
     targetFps: 120,
+    grassDensity: 1,
+    unityPostProcess: true,
+    unityBloom: true,
+    unityReflections: true,
+  },
+  {
+    id: 'ultra_4k_120',
+    label: 'Ultra 144 FPS (PC)',
+    summary: 'Pipeline completo com HDR, Bloom, reflexos físicos e sombras 2K a até 144 FPS',
+    q: 3,
+    vd: 2,
+    particleDensity: 2,
+    sh: true,
+    targetFps: 144,
+    grassDensity: 2,
     unityPostProcess: true,
     unityBloom: true,
     unityReflections: true,
   },
   {
     id: 'quality',
-    label: 'Unity 6 Ultra 4K',
-    summary: 'Máximo alcance visual Unity 6 (AgX HDR, APV, Lens Flare, Bloom evolutivo e sombras suaves)',
+    label: 'Ultra Cinema',
+    summary: 'Máximo alcance visual e partículas no máximo com sombras suaves',
     q: 3,
     vd: 2,
     particleDensity: 3,
     sh: true,
     targetFps: 60,
+    grassDensity: 2,
     unityPostProcess: true,
     unityBloom: true,
     unityReflections: true,
@@ -1994,7 +2014,7 @@ export const RENDER_DISTANCE_OPTIONS: { value: 0 | 1 | 2; label: string; detail:
 ];
 
 export function resolveGraphicsPreset(
-  lo: Pick<LoadoutConfig, 'q' | 'vd' | 'particleDensity' | 'sh' | 'targetFps'>,
+  lo: Pick<LoadoutConfig, 'q' | 'vd' | 'particleDensity' | 'sh' | 'targetFps' | 'unityReflections'>,
 ): GraphicsPreset {
   const match = GRAPHICS_PRESETS.find(
     (p) =>
@@ -2002,7 +2022,8 @@ export function resolveGraphicsPreset(
       p.vd === lo.vd &&
       p.particleDensity === lo.particleDensity &&
       p.sh === lo.sh &&
-      p.targetFps === lo.targetFps,
+      p.targetFps === lo.targetFps &&
+      (p.id !== 'ultra_light' || lo.unityReflections === false),
   );
   return match ? match.id : 'custom';
 }
@@ -2444,16 +2465,16 @@ export const DEFAULT_LOADOUT: LoadoutConfig = {
   fp: true,
   vb: true,
   sd: true,
-  q: isCoarsePointer ? 1 : 2,
+  q: isCoarsePointer ? 0 : 2,
   targetFps: 120,
   dynamicRes: true,
-  grassDensity: isCoarsePointer ? 1 : 2,
-  gfxPreset: isCoarsePointer ? 'ultra_fps' : 'balanced',
-  particleDensity: isCoarsePointer ? 1 : 2,
+  grassDensity: isCoarsePointer ? 0 : 2,
+  gfxPreset: isCoarsePointer ? 'ultra_light' : 'balanced',
+  particleDensity: isCoarsePointer ? 0 : 2,
   unityPostProcess: !isCoarsePointer,
   unityBloom: !isCoarsePointer,
-  unityReflections: true,
-  maxGraphics: true,
+  unityReflections: !isCoarsePointer,
+  maxGraphics: !isCoarsePointer,
   sens: 1,
   sensFirstPerson: 1,
   sensThirdPerson: 1,
@@ -2744,19 +2765,28 @@ export function loadSavedLoadout(): LoadoutConfig {
         dynamicWeather: typeof parsed.dynamicWeather === 'boolean' ? parsed.dynamicWeather : true,
         parachuteSkin: typeof parsed.parachuteSkin === 'number' ? parsed.parachuteSkin : 0,
         particleDensity: (parsed.particleDensity ?? parsed.q ?? DEFAULT_LOADOUT.particleDensity) as ParticleDensityLevel,
-        targetFps: parsed.targetFps === 60 ? 60 : 120,
+        targetFps:
+          parsed.targetFps === 60 || parsed.targetFps === 90 || parsed.targetFps === 120 || parsed.targetFps === 144
+            ? parsed.targetFps
+            : 120,
         dynamicRes:
-          !localStorage.getItem('mhp_perf_v352')
+          !localStorage.getItem('mhp_perf_v400')
             ? true
             : typeof parsed.dynamicRes === 'boolean'
               ? parsed.dynamicRes
               : DEFAULT_LOADOUT.dynamicRes,
+        autoFpsOptimize:
+          !localStorage.getItem('mhp_perf_v400')
+            ? true
+            : typeof parsed.autoFpsOptimize === 'boolean'
+              ? parsed.autoFpsOptimize
+              : true,
         grassDensity:
           parsed.grassDensity === 0 || parsed.grassDensity === 1 || parsed.grassDensity === 2
             ? parsed.grassDensity
             : DEFAULT_LOADOUT.grassDensity,
         unityPostProcess:
-          isCoarsePointer && !localStorage.getItem('mhp_mobile_perf_v301')
+          isCoarsePointer && !localStorage.getItem('mhp_mobile_perf_v400')
             ? false
             : !parsed.unityHdrV2
               ? !isCoarsePointer
@@ -2764,7 +2794,7 @@ export function loadSavedLoadout(): LoadoutConfig {
                 ? parsed.unityPostProcess
                 : DEFAULT_LOADOUT.unityPostProcess,
         unityBloom:
-          isCoarsePointer && !localStorage.getItem('mhp_mobile_perf_v301')
+          isCoarsePointer && !localStorage.getItem('mhp_mobile_perf_v400')
             ? false
             : !parsed.unityHdrV2
               ? !isCoarsePointer
@@ -2773,7 +2803,7 @@ export function loadSavedLoadout(): LoadoutConfig {
                 : DEFAULT_LOADOUT.unityBloom,
         unityReflections:
           !parsed.unityHdrV2
-            ? true
+            ? !isCoarsePointer
             : typeof parsed.unityReflections === 'boolean'
               ? parsed.unityReflections
               : DEFAULT_LOADOUT.unityReflections,
@@ -2796,14 +2826,32 @@ export function loadSavedLoadout(): LoadoutConfig {
         customGlbId: typeof parsed.customGlbId === 'string' && parsed.customGlbId.length > 0 ? parsed.customGlbId : null,
         customGlbName: typeof parsed.customGlbName === 'string' ? parsed.customGlbName : undefined,
       };
+      // One-time ultra-light rescue for mobile devices previously stuck in heavy Ultra/Shadow presets
+      if (isCoarsePointer && !localStorage.getItem('mhp_mobile_perf_v400')) {
+        const memGb = ((navigator as unknown as { deviceMemory?: number }).deviceMemory || 4);
+        const cores = navigator.hardwareConcurrency || 4;
+        if (merged.q >= 2 || merged.sh || memGb <= 4 || cores <= 6) {
+          merged.q = memGb <= 4 ? 0 : 1;
+          merged.vd = 0;
+          merged.sh = false;
+          merged.particleDensity = memGb <= 4 ? 0 : 1;
+          merged.grassDensity = memGb <= 4 ? 0 : 1;
+          merged.unityReflections = memGb > 4;
+          merged.targetFps = 120;
+          merged.dynamicRes = true;
+          merged.autoFpsOptimize = true;
+        }
+      }
       if (merged.gameFormat === 'br' && !isLargeIslandMapId(merged.mapId)) {
         merged.mapId = 'a_ilha';
       }
       try {
         if (isCoarsePointer) {
           localStorage.setItem('mhp_mobile_perf_v301', '1');
+          localStorage.setItem('mhp_mobile_perf_v400', '1');
         }
         localStorage.setItem('mhp_perf_v352', '1');
+        localStorage.setItem('mhp_perf_v400', '1');
       } catch {
         // ignore storage restrictions
       }

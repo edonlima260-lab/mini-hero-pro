@@ -271,14 +271,14 @@ export class MultiplayerClient {
     if (this.initialProbeTimer !== null) {
       window.clearTimeout(this.initialProbeTimer);
     }
-    // If initial WS handshake hasn't returned an RTT within 850ms, run a real /api/ping probe immediately so ping never hangs on RECON
+    // If initial WS handshake hasn't returned an RTT within 450ms, run a lightweight HEAD /api/ping probe immediately
     this.initialProbeTimer = window.setTimeout(() => {
       this.initialProbeTimer = null;
       if (!this.disposed && !this.isConnected() && this.latencyMs === null) {
         void this.probeHttpFallbackPing();
       }
-    }, 850);
-    // Abort stalled CONNECTING sockets after 3.2s (common on mobile proxies) and reconnect cleanly
+    }, 450);
+    // Abort stalled CONNECTING sockets after 2.6s (common on mobile proxies) and reconnect cleanly
     this.connectTimeoutTimer = window.setTimeout(() => {
       this.connectTimeoutTimer = null;
       if (this.ws === socket && socket.readyState === WebSocket.CONNECTING) {
@@ -290,7 +290,7 @@ export class MultiplayerClient {
         this.startHttpFallbackLoop();
         this.scheduleReconnect();
       }
-    }, 3200);
+    }, 2600);
 
     socket.onopen = () => {
       if (this.connectTimeoutTimer !== null) {
@@ -346,9 +346,60 @@ export class MultiplayerClient {
 
     socket.onmessage = (ev) => {
       const raw = typeof ev.data === 'string' ? ev.data : String(ev.data);
-      // Zero-parse sub-millisecond fast-path for compact "q<ms>" pong responses
-      if (raw.length <= 24 && raw.charCodeAt(0) === 113) {
-        this.recordRttSample(Number(raw.slice(1)));
+      // Zero-parse sub-millisecond fast-path for compact "q<seq>:<ms>" or "q<ms>" pong responses
+      if (raw.length <= 28 && raw.charCodeAt(0) === 113) {
+        const body = raw.slice(1);
+        const colonIdx = body.indexOf(':');
+        if (colonIdx !== -1) {
+          const seq = Number(body.slice(0, colonIdx));
+          const sentAt = Number(body.slice(colonIdx + 1));
+          if (Number.isFinite(seq) && seq >= this.lastPongSeq) {
+            this.lastPongSeq = seq;
+            this.recordRttSample(sentAt);
+          }
+        } else {
+          this.recordRttSample(Number(body));
+        }
+        return;
+      }
+      // Zero-parse fast-path for ultra-compact "m|..." remote player state micro-frames (~78% less bandwidth)
+      if (raw.length <= 180 && raw.charCodeAt(0) === 109 && raw.charCodeAt(1) === 124) {
+        const p = raw.split('|');
+        if (p.length >= 17) {
+          const pid = p[1];
+          if (pid && pid !== this.playerId) {
+            const airN = Number(p[11]);
+            const vt = p[14];
+            const em = p[17] || null;
+            this.callbacks.onMatchState?.({
+              playerId: pid,
+              teamId: p[2],
+              x: Number(p[3]) || 0,
+              y: Number(p[4]) || 0,
+              z: Number(p[5]) || 0,
+              yaw: Number(p[6]) || 0,
+              pitch: Number(p[7]) || 0,
+              hp: Number(p[8]) || 0,
+              armor: Number(p[9]) || 0,
+              alive: p[10] === '1',
+              air: (airN === 1 || airN === 2 || airN === 3 ? airN : 0) as 0 | 1 | 2 | 3,
+              w: Number(p[12]),
+              cr: Number(p[13]) || 0,
+              vehType: vt === 'car' || vt === 'moto' || vt === 'heli' ? vt : null,
+              silOn: p[15] === '1',
+              kills: Number(p[16]) || 0,
+              emote:
+                em === 'booyah' ||
+                em === 'samba' ||
+                em === 'moonwalk' ||
+                em === 'pushup' ||
+                em === 'salute' ||
+                em === 'dab'
+                  ? em
+                  : null,
+            } as RemotePlayerState);
+          }
+        }
         return;
       }
       let msg: Record<string, unknown>;
@@ -390,11 +441,19 @@ export class MultiplayerClient {
   private pingWarmupTimer2: number | null = null;
   private pingWarmupTimer3: number | null = null;
   private pingInFlightAt = 0;
+  private pingSeq = 0;
+  private lastPongSeq = 0;
   private visibilityListenerBound = false;
   private readonly isMobileNet =
     typeof window !== 'undefined' &&
     (Boolean(window.matchMedia?.('(pointer:coarse)').matches) ||
       /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
+
+  private getNetworkInfo(): EventTarget | null {
+    if (typeof navigator === 'undefined') return null;
+    const nav = navigator as unknown as { connection?: EventTarget; mozConnection?: EventTarget; webkitConnection?: EventTarget };
+    return nav.connection || nav.mozConnection || nav.webkitConnection || null;
+  }
 
   private readonly onNetworkOnline = (): void => {
     if (this.disposed) return;
@@ -405,6 +464,22 @@ export class MultiplayerClient {
       }
       this.reconnectAttempt = 0;
       this.connect(this.profile);
+    } else if (this.isConnected()) {
+      this.pingInFlightAt = 0;
+      this.sendPingFrame();
+    }
+  };
+
+  private readonly onNetworkChange = (): void => {
+    if (this.disposed) return;
+    // Mobile Wi-Fi <-> 4G/5G handoff: clear stale RTT baseline and probe immediately to catch dead half-open sockets fast
+    this.rttSamples = [];
+    this.pingInFlightAt = 0;
+    if (this.isConnected()) {
+      this.sendPingFrame();
+    } else if (this.profile) {
+      this.reconnectAttempt = 0;
+      this.scheduleReconnect();
     }
   };
 
@@ -421,7 +496,7 @@ export class MultiplayerClient {
         if (this.isConnected() && !document.hidden) {
           this.sendPingFrame();
         }
-      }, 65);
+      }, 55);
     } else if (this.profile) {
       this.reconnectAttempt = 0;
       this.connect(this.profile);
@@ -505,8 +580,9 @@ export class MultiplayerClient {
     const started = performance.now();
     try {
       const res = await fetch(`/api/ping?t=${Date.now()}`, {
-        method: 'GET',
+        method: 'HEAD',
         cache: 'no-store',
+        keepalive: true,
       });
       if (res.ok || res.status === 204) {
         this.httpConsecutiveFails = 0;
@@ -539,7 +615,7 @@ export class MultiplayerClient {
         return;
       }
       void this.probeHttpFallbackPing();
-    }, 1800);
+    }, 1400);
   }
 
   private stopHttpFallbackLoop(): void {
@@ -562,8 +638,8 @@ export class MultiplayerClient {
     }
     this.lastPingTickAt = now;
 
-    // Dead-socket watchdog: tolerate temporary mobile radio jitter & require 2 consecutive missed probes (8s) before reconnecting
-    if (this.pingInFlightAt > 0 && now - this.pingInFlightAt >= 8000) {
+    // Dead-socket watchdog: tolerate temporary mobile radio jitter & require 2 consecutive missed probes before reconnecting
+    if (this.pingInFlightAt > 0 && now - this.pingInFlightAt >= 6500) {
       this.missedPings += 1;
       this.pingInFlightAt = 0;
       this.packetStabilityPct = Math.max(55, this.packetStabilityPct - 12);
@@ -579,38 +655,49 @@ export class MultiplayerClient {
       }
     }
 
-    // Never enqueue ping probes behind a heavily congested write queue or overlap in-flight pings
-    if (this.ws.bufferedAmount > 2048) return;
-    if (this.pingInFlightAt > 0 && now - this.pingInFlightAt < 650) return;
+    // Never enqueue ping probes behind a congested write queue or overlap in-flight pings
+    if (this.ws.bufferedAmount > 1536) return;
+    if (this.pingInFlightAt > 0 && now - this.pingInFlightAt < 520) return;
     this.pingInFlightAt = now;
-    this.ws.send(`p${now.toFixed(1)}`);
+    this.pingSeq = (this.pingSeq + 1) & 0xffff;
+    this.ws.send(`p${this.pingSeq}:${now.toFixed(1)}`);
   }
 
   private startPingLoop(): void {
     this.stopPingLoop();
     this.rttSamples = [];
     this.pingInFlightAt = 0;
+    this.lastPongSeq = 0;
+    this.pingSeq = 0;
     this.lastPingTickAt = performance.now();
     if (!this.visibilityListenerBound && typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.onVisibilityChange);
       window.addEventListener('online', this.onNetworkOnline);
+      this.getNetworkInfo()?.addEventListener?.('change', this.onNetworkChange);
       this.visibilityListenerBound = true;
     }
+    // 4 rapid staggered micro-probes lock true propagation-floor RTT in <320ms on Android, iOS & PC
     this.sendPingFrame();
     this.pingWarmupTimer = window.setTimeout(() => {
       this.pingWarmupTimer = null;
       this.sendPingFrame();
-    }, 90);
+    }, 55);
     this.pingWarmupTimer2 = window.setTimeout(() => {
       this.pingWarmupTimer2 = null;
       this.sendPingFrame();
-    }, 280);
+    }, 145);
     this.pingWarmupTimer3 = window.setTimeout(() => {
       this.pingWarmupTimer3 = null;
       this.sendPingFrame();
-    }, 620);
-    const pingIntervalMs = this.isMobileNet ? 1200 : 950;
+    }, 310);
+    // Adaptive keep-warm cadence: keeps 4G/5G cellular radio in low-latency connected state during matches
+    const pingIntervalMs = this.isMobileNet ? 880 : 760;
     this.pingTimer = window.setInterval(() => {
+      // Relax heartbeat slightly when idle in lobby to save mobile battery & data
+      if (!this.activeRoomId && (this.pingSeq & 1) === 1 && this.latencyMs !== null) {
+        this.pingSeq = (this.pingSeq + 1) & 0xffff;
+        return;
+      }
       this.sendPingFrame();
     }, pingIntervalMs);
   }
@@ -778,19 +865,19 @@ export class MultiplayerClient {
   }
 
   public sendState(state: SendStatePayload): void {
-    if (!this.activeRoomId || !this.isConnected()) return;
+    if (!this.activeRoomId || !this.isConnected() || !this.ws) return;
     // Strict anti-bufferbloat guard: drop stale movement snapshots immediately if socket queue grows
-    const maxQueueBytes = this.isMobileNet ? 384 : 512;
-    if (this.ws && this.ws.bufferedAmount > maxQueueBytes) return;
+    const maxQueueBytes = this.isMobileNet ? 256 : 512;
+    if (this.ws.bufferedAmount > maxQueueBytes) return;
     const now = performance.now();
     // Adaptive congestion-aware send pacing: prevents bufferbloat & ping snowballs during intense gunfights
     const highLat = (this.latencyMs ?? 40) > 145 || this.jitterMs > 28;
     const midLat = (this.latencyMs ?? 40) > 75 || this.jitterMs > 14;
     const minPaceMs = highLat
-      ? this.isMobileNet ? 112 : 95
+      ? this.isMobileNet ? 105 : 88
       : midLat
-        ? this.isMobileNet ? 86 : 72
-        : this.isMobileNet ? 68 : 54;
+        ? this.isMobileNet ? 78 : 64
+        : this.isMobileNet ? 58 : 46;
     if (!state.look && !state.nick && now - this.lastSentStateAt < minPaceMs) {
       return;
     }
@@ -803,12 +890,17 @@ export class MultiplayerClient {
     const armor = Math.round(state.armor);
     const emote = state.emote ?? null;
     // Delta deduplication: skip redundant stationary frames while keeping a 720ms heartbeat sync
-    const stateKey = `${x}|${y}|${z}|${yaw}|${pitch}|${hp}|${armor}|${state.alive ? 1 : 0}|${state.air}|${state.w}|${state.cr}|${state.vehType ?? ''}|${state.silOn ? 1 : 0}|${state.kills}|${emote ?? ''}`;
-    if (!state.look && !state.nick && stateKey === this.lastSentStateKey && now - this.lastSentStateAt < 720) {
+    const microPayload = `m|${x}|${y}|${z}|${yaw}|${pitch}|${hp}|${armor}|${state.alive ? 1 : 0}|${state.air}|${state.w}|${state.cr}|${state.vehType ?? ''}|${state.silOn ? 1 : 0}|${state.kills}|${emote ?? ''}`;
+    if (!state.look && !state.nick && microPayload === this.lastSentStateKey && now - this.lastSentStateAt < 720) {
       return;
     }
-    this.lastSentStateKey = stateKey;
+    this.lastSentStateKey = microPayload;
     this.lastSentStateAt = now;
+    // Ultra-compact zero-JSON wire frame (~52 bytes vs ~240 bytes JSON) when look/nick didn't change
+    if (!state.look && !state.nick) {
+      this.ws.send(microPayload);
+      return;
+    }
     this.sendJson({
       type: 'match:state',
       roomId: this.activeRoomId,
@@ -893,7 +985,7 @@ export class MultiplayerClient {
 
   private scheduleReconnect(): void {
     if (this.disposed || this.reconnectTimer !== null) return;
-    const delay = Math.min(2600, Math.round(250 * Math.pow(1.42, this.reconnectAttempt)));
+    const delay = Math.min(2000, Math.round(160 * Math.pow(1.45, this.reconnectAttempt)));
     this.reconnectAttempt += 1;
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
@@ -1152,6 +1244,7 @@ export class MultiplayerClient {
     if (this.visibilityListenerBound && typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.onVisibilityChange);
       window.removeEventListener('online', this.onNetworkOnline);
+      this.getNetworkInfo()?.removeEventListener?.('change', this.onNetworkChange);
       this.visibilityListenerBound = false;
     }
     if (this.reconnectTimer !== null) {

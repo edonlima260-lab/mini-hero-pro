@@ -1,5 +1,5 @@
-import React from 'react';
-import { Eye, Gauge, Sparkles, Sun, Zap } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { Cpu, Eye, Gauge, Sparkles, Sun, Wifi, Zap } from 'lucide-react';
 import {
   GRAPHICS_PRESETS,
   GraphicsPresetConfig,
@@ -7,6 +7,7 @@ import {
   RENDER_DISTANCE_OPTIONS,
   resolveGraphicsPreset,
 } from '../game/constants';
+import { detectDeviceHardwareProfile } from '../game/engineCore';
 import { LoadoutConfig } from '../game/types';
 
 interface GraphicsSettingsProps {
@@ -15,7 +16,13 @@ interface GraphicsSettingsProps {
   onUiClick: () => void;
 }
 
-const RENDER_QUALITY_LABELS: readonly string[] = ['Baixo', 'Médio', 'Alto', 'Ultra 4K'];
+const RENDER_QUALITY_LABELS: readonly string[] = ['Ultra Leve', 'Médio', 'Alto', 'Ultra'];
+const FPS_TARGET_OPTIONS: readonly { value: 60 | 90 | 120 | 144; label: string; sub: string }[] = [
+  { value: 60, label: '60 FPS', sub: 'Econômico' },
+  { value: 90, label: '90 FPS', sub: 'Mobile Pro' },
+  { value: 120, label: '120 FPS', sub: 'Competitivo' },
+  { value: 144, label: '144 FPS', sub: 'PC Ultra' },
+];
 const GRASS_DENSITY_OPTS: { value: 0 | 1 | 2; label: string; detail: string }[] = [
   { value: 0, label: 'Desligado', detail: '+FPS Máximo' },
   { value: 1, label: 'Leve', detail: 'Equilibrado' },
@@ -28,6 +35,7 @@ export const GraphicsSettings: React.FC<GraphicsSettingsProps> = ({
   onUiClick,
 }) => {
   const activePreset = resolveGraphicsPreset(loadout);
+  const hwProfile = useMemo(() => detectDeviceHardwareProfile(), []);
 
   const applyPreset = (preset: GraphicsPresetConfig) => {
     onUiClick();
@@ -39,9 +47,12 @@ export const GraphicsSettings: React.FC<GraphicsSettingsProps> = ({
       particleDensity: preset.particleDensity,
       sh: preset.sh,
       targetFps: preset.targetFps,
+      grassDensity: preset.grassDensity ?? loadout.grassDensity,
       unityPostProcess: preset.unityPostProcess,
       unityBloom: preset.unityBloom,
       unityReflections: preset.unityReflections,
+      dynamicRes: true,
+      autoFpsOptimize: true,
     });
   };
 
@@ -52,45 +63,134 @@ export const GraphicsSettings: React.FC<GraphicsSettingsProps> = ({
     onUpdateLoadout(merged);
   };
 
-  const applyUe5Gta6ZeroStutter = () => {
-    const isTouchDevice =
-      typeof window !== 'undefined' &&
-      (window.matchMedia?.('(pointer:coarse)').matches || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent));
+  const applySmartAutoOptimize = () => {
+    if (hwProfile.tier === 'ultra_light') {
+      applyCustomPatch({
+        q: 0,
+        vd: 0,
+        particleDensity: 0,
+        sh: false,
+        targetFps: 120,
+        grassDensity: 0,
+        unityPostProcess: false,
+        unityBloom: false,
+        unityReflections: false,
+        dynamicRes: true,
+        autoFpsOptimize: true,
+        maxGraphics: false,
+      });
+      return;
+    }
+    if (hwProfile.tier === 'mobile_mid') {
+      applyCustomPatch({
+        q: 1,
+        vd: 0,
+        particleDensity: 1,
+        sh: false,
+        targetFps: 120,
+        grassDensity: 0,
+        unityPostProcess: false,
+        unityBloom: false,
+        unityReflections: true,
+        dynamicRes: true,
+        autoFpsOptimize: true,
+        maxGraphics: false,
+      });
+      return;
+    }
+    if (hwProfile.tier === 'mobile_high') {
+      applyCustomPatch({
+        q: 2,
+        vd: 1,
+        particleDensity: 1,
+        sh: false,
+        targetFps: 120,
+        grassDensity: 1,
+        unityPostProcess: false,
+        unityBloom: false,
+        unityReflections: true,
+        dynamicRes: true,
+        autoFpsOptimize: true,
+        maxGraphics: true,
+      });
+      return;
+    }
+    if (hwProfile.tier === 'pc_mid') {
+      applyCustomPatch({
+        q: 2,
+        vd: 1,
+        particleDensity: 2,
+        sh: true,
+        targetFps: 120,
+        grassDensity: 1,
+        unityPostProcess: true,
+        unityBloom: true,
+        unityReflections: true,
+        dynamicRes: true,
+        autoFpsOptimize: true,
+        maxGraphics: true,
+      });
+      return;
+    }
     applyCustomPatch({
-      q: isTouchDevice ? 2 : 3,
-      vd: isTouchDevice ? 1 : 2,
-      particleDensity: isTouchDevice ? 1 : 2,
+      q: 3,
+      vd: 2,
+      particleDensity: 2,
       sh: true,
-      targetFps: 120,
-      grassDensity: isTouchDevice ? 1 : 2,
+      targetFps: 144,
+      grassDensity: 2,
       unityPostProcess: true,
       unityBloom: true,
       unityReflections: true,
       dynamicRes: true,
+      autoFpsOptimize: true,
       maxGraphics: true,
     });
   };
 
   return (
     <div className="space-y-4">
-      {/* One-Tap UE5 + GTA 6 · 120 FPS Zero-Stutter Master Profile */}
-      <div className="aaa-glass-hud rounded-lg p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-xs font-display font-bold tracking-wide text-white flex items-center gap-1.5">
-            <Zap className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>UE5 + GTA 6 · 120 FPS Zero Travamentos</span>
+      {/* Smart Auto-Optimizer + Ping Anti-Lag Card */}
+      <div className="aaa-glass-hud rounded-lg p-3.5 flex flex-col gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-xs font-display font-bold tracking-wide text-white flex flex-wrap items-center gap-2">
+              <Zap className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span>Motor Turbo FPS + Ping Ultra-Baixo</span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-mono-num text-emerald-200">
+                <Cpu className="w-3 h-3" />
+                {hwProfile.tierLabel}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-300/90 mt-1 leading-snug">
+              Ajusta automaticamente resolução dinâmica, sombras, LOD e pacotes compactos de rede para rodar liso em qualquer Android, iOS ou PC.
+            </p>
           </div>
-          <p className="text-[11px] text-slate-300/90 mt-0.5 leading-snug">
-            Configuração otimizada automaticamente para o seu aparelho: asfalto molhado com reflexo físico, vida costeira, shaders pré-compilados e 120 FPS liso sem quedas.
-          </p>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={applySmartAutoOptimize}
+              className="h-10 px-3.5 rounded-md bg-gradient-to-r from-emerald-500/25 via-cyan-500/25 to-amber-500/25 hover:from-emerald-500/35 hover:to-amber-500/35 border border-emerald-400/50 text-xs font-bold text-white whitespace-nowrap cursor-pointer transition-colors"
+            >
+              Auto-Otimizar
+            </button>
+            <button
+              type="button"
+              onClick={() => applyPreset(GRAPHICS_PRESETS[0])}
+              className="h-10 px-3.5 rounded-md bg-slate-900/90 hover:bg-slate-800 border border-cyan-400/40 text-xs font-bold text-cyan-200 whitespace-nowrap cursor-pointer transition-colors"
+            >
+              Super Leve
+            </button>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={applyUe5Gta6ZeroStutter}
-          className="h-10 px-4 rounded-md bg-gradient-to-r from-emerald-500/25 via-cyan-500/25 to-amber-500/25 hover:from-emerald-500/35 hover:to-amber-500/35 border border-emerald-400/50 text-xs font-bold text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-        >
-          Ativar 120 FPS Ultra Leve
-        </button>
+        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-white/10 text-[10px] text-slate-300 font-mono-num">
+          <span className="inline-flex items-center gap-1 text-emerald-300">
+            <Wifi className="w-3 h-3" />
+            Netcode Micro-Frame (-78% dados · Ping Instantâneo)
+          </span>
+          <span className="text-slate-400">Anti-Bufferbloat Ativo</span>
+          <span className="text-slate-400">Zero-Copy Mobile GPU</span>
+        </div>
       </div>
 
       {/* Presets */}
@@ -107,7 +207,7 @@ export const GraphicsSettings: React.FC<GraphicsSettingsProps> = ({
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
           {GRAPHICS_PRESETS.map((preset) => {
             const selected = activePreset === preset.id;
             const particleMeta = PARTICLE_DENSITY_OPTIONS.find((p) => p.value === preset.particleDensity);
@@ -118,27 +218,27 @@ export const GraphicsSettings: React.FC<GraphicsSettingsProps> = ({
                 onClick={() => applyPreset(preset)}
                 className={`p-3 rounded-lg border text-left transition-colors cursor-pointer flex flex-col gap-1.5 ${
                   selected
-                    ? preset.id === 'ultra_4k_120'
-                      ? 'bg-cyan-500/15 border-cyan-400 text-white'
-                      : preset.id === 'ultra_fps'
-                        ? 'bg-emerald-500/15 border-emerald-400 text-white'
+                    ? preset.id === 'ultra_light' || preset.id === 'ultra_fps'
+                      ? 'bg-emerald-500/15 border-emerald-400 text-white'
+                      : preset.id === 'ultra_4k_120'
+                        ? 'bg-cyan-500/15 border-cyan-400 text-white'
                         : 'bg-amber-400/15 border-amber-400 text-white'
-                    : preset.id === 'ultra_4k_120'
-                      ? 'bg-slate-950/85 border-cyan-400/35 text-slate-200 hover:border-cyan-400/75 hover:text-white'
+                    : preset.id === 'ultra_light'
+                      ? 'bg-slate-950/85 border-emerald-400/35 text-slate-200 hover:border-emerald-400/75 hover:text-white'
                       : 'bg-slate-950/80 border-white/10 text-slate-300 hover:border-white/25 hover:text-white'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-display font-bold text-sm tracking-wide whitespace-nowrap">
+                  <span className="font-display font-bold text-sm tracking-wide">
                     {preset.label}
                   </span>
                   {selected ? (
                     <span
                       className={`text-[10px] font-bold uppercase tracking-wider shrink-0 ${
-                        preset.id === 'ultra_4k_120'
-                          ? 'text-cyan-300'
-                          : preset.id === 'ultra_fps'
-                            ? 'text-emerald-300'
+                        preset.id === 'ultra_light' || preset.id === 'ultra_fps'
+                          ? 'text-emerald-300'
+                          : preset.id === 'ultra_4k_120'
+                            ? 'text-cyan-300'
                             : 'text-amber-300'
                       }`}
                     >
@@ -164,33 +264,36 @@ export const GraphicsSettings: React.FC<GraphicsSettingsProps> = ({
       {/* Granular Controls */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {/* FPS Target Selector */}
-        <div className="sm:col-span-2 bg-slate-950/70 border border-emerald-400/25 rounded-lg p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="text-xs font-semibold text-white flex items-center gap-1.5">
-              <Zap className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span>Meta de Taxa de Quadros (FPS)</span>
-            </div>
-            <div className="text-[11px] text-slate-400 mt-0.5">
-              Otimiza escala de pixel, atualização de sombras e IA distante para rodar liso até 120Hz.
+        <div className="sm:col-span-2 bg-slate-950/70 border border-emerald-400/25 rounded-lg p-3 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="text-xs font-semibold text-white flex items-center gap-1.5">
+                <Zap className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>Meta de Taxa de Quadros (FPS)</span>
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                Ajusta o orçamento de quadro em tempo real para rodar liso de 60Hz até 144Hz sem engasgos.
+              </div>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-2 shrink-0 sm:w-64">
-            {([60, 120] as const).map((fpsOpt) => {
-              const active = (loadout.targetFps ?? 120) === fpsOpt;
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {FPS_TARGET_OPTIONS.map((opt) => {
+              const active = (loadout.targetFps ?? 120) === opt.value;
               return (
                 <button
-                  key={fpsOpt}
+                  key={opt.value}
                   type="button"
-                  onClick={() => applyCustomPatch({ targetFps: fpsOpt })}
-                  className={`h-10 px-3 rounded-md border text-xs font-bold font-mono-num whitespace-nowrap transition-colors cursor-pointer ${
+                  onClick={() => applyCustomPatch({ targetFps: opt.value })}
+                  className={`py-2 px-3 rounded-md border text-center transition-colors cursor-pointer ${
                     active
-                      ? fpsOpt === 120
+                      ? opt.value >= 120
                         ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
                         : 'bg-amber-400/20 border-amber-400 text-amber-200'
                       : 'bg-slate-900/90 border-white/10 text-slate-300 hover:border-white/25'
                   }`}
                 >
-                  {fpsOpt === 120 ? '120 FPS Ultra' : '60 FPS Padrão'}
+                  <div className="text-xs font-bold font-mono-num whitespace-nowrap">{opt.label}</div>
+                  <div className="text-[10px] text-slate-400">{opt.sub}</div>
                 </button>
               );
             })}

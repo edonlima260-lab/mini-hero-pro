@@ -175,7 +175,25 @@ export function getShopItemVisual(
       const lower = (skin?.n || '').toLowerCase();
       let image = WEAPON_SKIN_GALLERY[safeIdx % 5];
       let filter = WEAPON_SKIN_FILTERS[safeIdx % WEAPON_SKIN_FILTERS.length];
-      if (skin?.isRoyaleLegendary) {
+      if (skin?.finish === 'dark_matter') {
+        image = lower.includes('cheytac') ? weaponCheytacSvdImg : weaponMastercraftRoyaleImg;
+        filter = 'hue-rotate(248deg) saturate(1.55) contrast(1.14)';
+      } else if (skin?.finish === 'mythic_demon') {
+        image = weaponMastercraftRoyaleImg;
+        filter = 'hue-rotate(-18deg) saturate(1.6) contrast(1.16)';
+      } else if (skin?.finish === 'mythic_morningstar') {
+        image = weaponHk416AsvalImg;
+        filter = 'sepia(0.45) saturate(1.7) brightness(1.08) contrast(1.12)';
+      } else if (skin?.finish === 'mythic_cyber') {
+        image = weaponP90BenelliImg;
+        filter = 'hue-rotate(175deg) saturate(1.65) contrast(1.14)';
+      } else if (skin?.finish === 'codm_damascus') {
+        image = weaponHk416AsvalImg;
+        filter = 'hue-rotate(196deg) saturate(1.45) contrast(1.12)';
+      } else if (skin?.finish === 'diamond' && safeIdx >= 49) {
+        image = weaponMastercraftRoyaleImg;
+        filter = 'sepia(0.28) saturate(1.35) brightness(1.18) contrast(1.08)';
+      } else if (skin?.isRoyaleLegendary) {
         image = weaponMastercraftRoyaleImg;
         filter = safeIdx === 47 ? 'hue-rotate(-10deg) saturate(1.18)' : safeIdx === 48 ? 'saturate(1.12) contrast(1.06)' : undefined;
       } else if (lower.includes('m249') || lower.includes('pkm')) {

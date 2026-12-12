@@ -189,7 +189,15 @@ export interface CharacterLook {
   flightMask?: boolean;
   glbModel?: string;
   glbTint?: { armorHex?: number; clothHex?: number; accentHex?: number };
-  customHeroStyle?: 'nova_striker' | 'marcus_cyber' | 'wrench_shadow';
+  customHeroStyle?:
+    | 'nova_striker'
+    | 'marcus_cyber'
+    | 'wrench_shadow'
+    | 'panico_ghostface'
+    | 'codm_ghost'
+    | 'codm_price'
+    | 'codm_krueger'
+    | 'codm_spectre';
   disableShadowCast?: boolean;
   playerNick?: string;
   verified?: boolean;
@@ -256,7 +264,12 @@ export type WeaponSkinFinish =
   | 'uru'
   | 'fire'
   | 'diamond'
-  | 'dragon';
+  | 'dragon'
+  | 'dark_matter'
+  | 'codm_damascus'
+  | 'mythic_demon'
+  | 'mythic_morningstar'
+  | 'mythic_cyber';
 
 export type WeaponSkinEffectType =
   | 'fire_flame'
@@ -268,7 +281,11 @@ export type WeaponSkinEffectType =
   | 'frost_crystals'
   | 'plasma_orbit'
   | 'gold_ember'
-  | 'vibranium_pulse';
+  | 'vibranium_pulse'
+  | 'dark_matter_vortex'
+  | 'mythic_demon_core'
+  | 'mythic_morningstar_halo'
+  | 'mythic_cyber_pulse';
 
 export interface WeaponSkinDef {
   n: string;

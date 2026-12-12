@@ -107,6 +107,11 @@ const HERO_PORTRAIT_MAP: Record<number, string> = {
   26: soldadoEliteImg,     // Soldado de Elite Tier 1 (Opção 2)
   27: guerreiroVeteranoImg,// Guerreiro Veterano
   28: sentinelaRealImg,    // Sentinela Sci-Fi (Foto Real UE5)
+  29: shadowOpsImg,        // Pânico — Ghostface (Canvas 3D Portrait override)
+  30: soldadoEliteImg,     // Ghost — Jawbone CODM (Canvas 3D Portrait override)
+  31: guerreiroVeteranoImg,// Capitão Price — TF141
+  32: ghillieSniperImg,    // Krueger — Ceifador CODM
+  33: sentinelaRealImg,    // Spectre — T-3 Mítico CODM (Canvas 3D Portrait override)
 };
 
 let cachedSkeletonPortrait: string | null = null;
@@ -238,8 +243,335 @@ function getSkeletonHeroPortrait(): string {
   }
 }
 
+let cachedPanicoPortrait: string | null = null;
+function getPanicoGhostfacePortrait(): string {
+  if (cachedPanicoPortrait) return cachedPanicoPortrait;
+  if (typeof document === 'undefined') return shadowOpsImg;
+  try {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+    if (!ctx) return shadowOpsImg;
+
+    // Cinematic horror crimson-black rim studio lighting
+    const bg = ctx.createRadialGradient(128, 92, 16, 128, 128, 170);
+    bg.addColorStop(0, '#3a0a10');
+    bg.addColorStop(0.45, '#13070b');
+    bg.addColorStop(1, '#040407');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Subtle blood-red rim spotlight behind hood
+    const rim = ctx.createRadialGradient(128, 108, 36, 128, 118, 118);
+    rim.addColorStop(0, 'rgba(239,68,68,0.42)');
+    rim.addColorStop(0.58, 'rgba(185,28,28,0.16)');
+    rim.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = rim;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Draped black reaper robe & tattered cape shoulders
+    const robeGrad = ctx.createLinearGradient(0, 148, 0, 256);
+    robeGrad.addColorStop(0, '#14151c');
+    robeGrad.addColorStop(0.5, '#090a0e');
+    robeGrad.addColorStop(1, '#030306');
+    ctx.fillStyle = robeGrad;
+    ctx.beginPath();
+    ctx.moveTo(14, 256);
+    ctx.quadraticCurveTo(36, 174, 86, 152);
+    ctx.lineTo(170, 152);
+    ctx.quadraticCurveTo(220, 174, 242, 256);
+    ctx.closePath();
+    ctx.fill();
+
+    // Flowing black cowl / hood silhouette with red edge rim
+    ctx.fillStyle = '#07080b';
+    ctx.strokeStyle = 'rgba(239,68,68,0.45)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(46, 206);
+    ctx.bezierCurveTo(40, 112, 58, 30, 128, 22);
+    ctx.bezierCurveTo(198, 30, 216, 112, 210, 206);
+    ctx.quadraticCurveTo(128, 232, 46, 206);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner hood shadow cavity
+    ctx.fillStyle = '#020204';
+    ctx.beginPath();
+    ctx.ellipse(128, 116, 56, 76, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Iconic elongated white Ghostface porcelain mask
+    const maskGrad = ctx.createRadialGradient(118, 86, 12, 128, 118, 84);
+    maskGrad.addColorStop(0, '#ffffff');
+    maskGrad.addColorStop(0.62, '#eceef2');
+    maskGrad.addColorStop(0.88, '#c6cbd4');
+    maskGrad.addColorStop(1, '#8d94a1');
+    ctx.fillStyle = maskGrad;
+    ctx.beginPath();
+    ctx.moveTo(128, 48);
+    ctx.bezierCurveTo(166, 48, 174, 86, 166, 122);
+    ctx.bezierCurveTo(160, 152, 146, 188, 128, 194);
+    ctx.bezierCurveTo(110, 188, 96, 152, 90, 122);
+    ctx.bezierCurveTo(82, 86, 90, 48, 128, 48);
+    ctx.closePath();
+    ctx.fill();
+
+    // Gaunt cheek hollows
+    ctx.fillStyle = 'rgba(55,62,74,0.22)';
+    ctx.beginPath();
+    ctx.ellipse(98, 134, 8, 20, 0.2, 0, Math.PI * 2);
+    ctx.ellipse(158, 134, 8, 20, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Classic slanted drooping Ghostface black eye sockets
+    ctx.fillStyle = '#050608';
+    ctx.beginPath();
+    ctx.moveTo(96, 102);
+    ctx.quadraticCurveTo(106, 86, 120, 96);
+    ctx.quadraticCurveTo(116, 116, 102, 117);
+    ctx.quadraticCurveTo(92, 114, 96, 102);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(160, 102);
+    ctx.quadraticCurveTo(150, 86, 136, 96);
+    ctx.quadraticCurveTo(140, 116, 154, 117);
+    ctx.quadraticCurveTo(164, 114, 160, 102);
+    ctx.closePath();
+    ctx.fill();
+
+    // Elongated teardrop nostrils
+    ctx.fillStyle = '#08090c';
+    ctx.beginPath();
+    ctx.ellipse(122, 124, 3.2, 6.2, 0.22, 0, Math.PI * 2);
+    ctx.ellipse(134, 124, 3.2, 6.2, -0.22, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Iconic tall open screaming mouth cutout
+    ctx.fillStyle = '#040507';
+    ctx.beginPath();
+    ctx.moveTo(128, 136);
+    ctx.bezierCurveTo(140, 136, 143, 154, 139, 174);
+    ctx.bezierCurveTo(136, 184, 120, 184, 117, 174);
+    ctx.bezierCurveTo(113, 154, 116, 136, 128, 136);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle steel hunting knife gleam on lower-right corner
+    const bladeGrad = ctx.createLinearGradient(190, 212, 232, 164);
+    bladeGrad.addColorStop(0, '#94a3b8');
+    bladeGrad.addColorStop(0.5, '#f8fafc');
+    bladeGrad.addColorStop(1, '#475569');
+    ctx.fillStyle = bladeGrad;
+    ctx.beginPath();
+    ctx.moveTo(192, 234);
+    ctx.lineTo(226, 168);
+    ctx.lineTo(234, 178);
+    ctx.lineTo(208, 240);
+    ctx.closePath();
+    ctx.fill();
+
+    cachedPanicoPortrait = c.toDataURL('image/png');
+    return cachedPanicoPortrait;
+  } catch {
+    return shadowOpsImg;
+  }
+}
+
+let cachedCodmGhostPortrait: string | null = null;
+function getCodmGhostPortrait(): string {
+  if (cachedCodmGhostPortrait) return cachedCodmGhostPortrait;
+  if (typeof document === 'undefined') return soldadoEliteImg;
+  try {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+    if (!ctx) return soldadoEliteImg;
+
+    const bg = ctx.createRadialGradient(128, 86, 16, 128, 128, 170);
+    bg.addColorStop(0, '#273449');
+    bg.addColorStop(0.55, '#0f1624');
+    bg.addColorStop(1, '#05080f');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Tactical poncho cape + plate carrier shoulders
+    ctx.fillStyle = '#151a23';
+    ctx.beginPath();
+    ctx.moveTo(22, 256);
+    ctx.quadraticCurveTo(54, 176, 94, 162);
+    ctx.lineTo(162, 162);
+    ctx.quadraticCurveTo(202, 176, 234, 256);
+    ctx.closePath();
+    ctx.fill();
+
+    // Tactical collar & chest webbing
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(82, 180);
+    ctx.lineTo(128, 224);
+    ctx.lineTo(174, 180);
+    ctx.stroke();
+
+    // Hood & dark balaclava head
+    ctx.fillStyle = '#12161e';
+    ctx.beginPath();
+    ctx.ellipse(128, 108, 58, 70, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // ComTac headset ear cups
+    ctx.fillStyle = '#2d3748';
+    ctx.beginPath();
+    ctx.roundRect(62, 82, 18, 42, 7);
+    ctx.roundRect(176, 82, 18, 42, 7);
+    ctx.fill();
+
+    // Sculpted white CODM Ghost Jawbone skull faceplate
+    const skullG = ctx.createRadialGradient(124, 100, 10, 128, 118, 60);
+    skullG.addColorStop(0, '#f8fafc');
+    skullG.addColorStop(0.65, '#d9dee6');
+    skullG.addColorStop(1, '#8c95a3');
+    ctx.fillStyle = skullG;
+    ctx.beginPath();
+    ctx.moveTo(86, 96);
+    ctx.quadraticCurveTo(128, 56, 170, 96);
+    ctx.lineTo(162, 152);
+    ctx.quadraticCurveTo(128, 174, 94, 152);
+    ctx.closePath();
+    ctx.fill();
+
+    // Ballistic dark amber shades across eyes
+    ctx.fillStyle = '#090d14';
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(84, 88, 40, 22, 6);
+    ctx.roundRect(132, 88, 40, 22, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Amber lens reflection glint
+    ctx.fillStyle = 'rgba(245,158,11,0.38)';
+    ctx.fillRect(90, 93, 24, 5);
+    ctx.fillRect(138, 93, 24, 5);
+
+    // Skull nasal cavity & clenched jawbone teeth
+    ctx.fillStyle = '#11161f';
+    ctx.beginPath();
+    ctx.moveTo(128, 112);
+    ctx.lineTo(120, 128);
+    ctx.lineTo(136, 128);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#11161f';
+    ctx.fillRect(102, 136, 52, 16);
+    ctx.fillStyle = '#eef2f6';
+    for (let t = 0; t < 7; t++) {
+      ctx.fillRect(104 + t * 7.2, 137, 5, 13);
+    }
+
+    cachedCodmGhostPortrait = c.toDataURL('image/png');
+    return cachedCodmGhostPortrait;
+  } catch {
+    return soldadoEliteImg;
+  }
+}
+
+let cachedSpectrePortrait: string | null = null;
+function getCodmSpectrePortrait(): string {
+  if (cachedSpectrePortrait) return cachedSpectrePortrait;
+  if (typeof document === 'undefined') return sentinelaRealImg;
+  try {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+    if (!ctx) return sentinelaRealImg;
+
+    const bg = ctx.createRadialGradient(128, 94, 14, 128, 128, 168);
+    bg.addColorStop(0, '#0e2c44');
+    bg.addColorStop(0.55, '#09111f');
+    bg.addColorStop(1, '#04060c');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Cyber katana hilt peeking over shoulder
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(176, 40);
+    ctx.lineTo(140, 162);
+    ctx.stroke();
+
+    // Armored titanium torso & pauldrons
+    ctx.fillStyle = '#141a26';
+    ctx.beginPath();
+    ctx.moveTo(28, 256);
+    ctx.lineTo(54, 174);
+    ctx.lineTo(202, 174);
+    ctx.lineTo(228, 256);
+    ctx.closePath();
+    ctx.fill();
+
+    // Angular cyber-ninja helmet
+    const helmG = ctx.createLinearGradient(76, 40, 180, 170);
+    helmG.addColorStop(0, '#2a3448');
+    helmG.addColorStop(0.5, '#131924');
+    helmG.addColorStop(1, '#090d14');
+    ctx.fillStyle = helmG;
+    ctx.beginPath();
+    ctx.moveTo(128, 36);
+    ctx.lineTo(174, 72);
+    ctx.lineTo(166, 148);
+    ctx.lineTo(128, 172);
+    ctx.lineTo(90, 148);
+    ctx.lineTo(82, 72);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glowing crimson V-visor
+    ctx.strokeStyle = '#ef4444';
+    ctx.shadowColor = '#ef4444';
+    ctx.shadowBlur = 16;
+    ctx.lineWidth = 9;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(92, 98);
+    ctx.lineTo(128, 114);
+    ctx.lineTo(164, 98);
+    ctx.stroke();
+
+    // Cyan reactor chest accent
+    ctx.strokeStyle = '#38bdf8';
+    ctx.shadowColor = '#38bdf8';
+    ctx.shadowBlur = 12;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(100, 198);
+    ctx.lineTo(128, 218);
+    ctx.lineTo(156, 198);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    cachedSpectrePortrait = c.toDataURL('image/png');
+    return cachedSpectrePortrait;
+  } catch {
+    return sentinelaRealImg;
+  }
+}
+
 export function getHeroPortrait(heroIndex: number): string {
   if (heroIndex === 24) return getSkeletonHeroPortrait();
+  if (heroIndex === 29) return getPanicoGhostfacePortrait();
+  if (heroIndex === 30) return getCodmGhostPortrait();
+  if (heroIndex === 33) return getCodmSpectrePortrait();
   return HERO_PORTRAIT_MAP[heroIndex] || PROFILE_AVATARS[Math.abs(heroIndex) % PROFILE_AVATARS.length].image;
 }
 

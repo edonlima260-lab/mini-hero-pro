@@ -532,7 +532,15 @@ export interface GlbAnimUpdateState {
   emoteTime?: number;
 }
 
-export type CustomHeroStyleId = 'nova_striker' | 'marcus_cyber' | 'wrench_shadow';
+export type CustomHeroStyleId =
+  | 'nova_striker'
+  | 'marcus_cyber'
+  | 'wrench_shadow'
+  | 'panico_ghostface'
+  | 'codm_ghost'
+  | 'codm_price'
+  | 'codm_krueger'
+  | 'codm_spectre';
 
 export interface GlbAttachOptions {
   labelText?: string;
@@ -1280,6 +1288,676 @@ function attachCustomHeroGear(
       const cuff = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.048, 0.048, 0.055, 10)), redBandMat);
       cuff.position.set(0, -0.17, 0);
       mount(fa, cuff);
+    }
+  } else if (style === 'panico_ghostface') {
+    // =========================================================================
+    // PÂNICO (GHOSTFACE REALISTA) — Máscara Esculpida + Capuz + Capa Esfarrapada Animada
+    // Convention: native MHP rig faces -Z (front), back is +Z
+    // =========================================================================
+    const clothPbr = getCharacterPBRBundle().cloth;
+    const reaperClothMat = mTrack(
+      new THREE.MeshPhysicalMaterial({
+        color: 0x0b0c10,
+        normalMap: clothPbr.normalMap,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        roughness: 0.90,
+        metalness: 0.04,
+        sheen: 0.42,
+        sheenColor: new THREE.Color(0x1f2430),
+        sheenRoughness: 0.78,
+        side: THREE.DoubleSide,
+      }),
+    );
+    const reaperInnerMat = mTrack(
+      new THREE.MeshStandardMaterial({
+        color: 0x06070a,
+        roughness: 0.94,
+        metalness: 0.02,
+        side: THREE.DoubleSide,
+      }),
+    );
+    const leatherMat = mTrack(
+      new THREE.MeshPhysicalMaterial({
+        color: 0x121318,
+        roughness: 0.44,
+        metalness: 0.14,
+        clearcoat: 0.18,
+      }),
+    );
+    const bladeSteelMat = mTrack(
+      new THREE.MeshPhysicalMaterial({
+        color: 0xdbe3ee,
+        roughness: 0.14,
+        metalness: 0.96,
+        clearcoat: 0.55,
+      }),
+    );
+
+    // 1. High-resolution sculpted Porcelain Ghostface Mask Texture (256x320)
+    const maskCanvas = document.createElement('canvas');
+    maskCanvas.width = 256;
+    maskCanvas.height = 320;
+    const mctx = maskCanvas.getContext('2d');
+    if (mctx) {
+      mctx.clearRect(0, 0, 256, 320);
+      // Elongated ghostly pale porcelain base silhouette
+      const baseGrad = mctx.createRadialGradient(128, 124, 18, 128, 155, 145);
+      baseGrad.addColorStop(0, '#fcfbf7');
+      baseGrad.addColorStop(0.58, '#ebe8df');
+      baseGrad.addColorStop(0.88, '#c5c0b5');
+      baseGrad.addColorStop(1, '#7c7870');
+      mctx.fillStyle = baseGrad;
+      mctx.beginPath();
+      mctx.moveTo(128, 12);
+      mctx.bezierCurveTo(212, 14, 230, 88, 214, 162);
+      mctx.bezierCurveTo(202, 224, 178, 298, 128, 308);
+      mctx.bezierCurveTo(78, 298, 54, 224, 42, 162);
+      mctx.bezierCurveTo(26, 88, 44, 14, 128, 12);
+      mctx.closePath();
+      mctx.fill();
+
+      // Sculpted hollow cheekbone & brow shadow contours
+      mctx.fillStyle = 'rgba(28, 30, 36, 0.22)';
+      mctx.beginPath();
+      mctx.ellipse(68, 178, 22, 42, 0.28, 0, Math.PI * 2);
+      mctx.ellipse(188, 178, 22, 42, -0.28, 0, Math.PI * 2);
+      mctx.fill();
+
+      // Subtle forehead tension creases
+      mctx.strokeStyle = 'rgba(65, 62, 58, 0.25)';
+      mctx.lineWidth = 3;
+      mctx.beginPath();
+      mctx.moveTo(84, 58);
+      mctx.quadraticCurveTo(128, 46, 172, 58);
+      mctx.stroke();
+
+      // Iconic slanted downturned hollow black teardrop eyes
+      mctx.fillStyle = '#050608';
+      // Left eye void
+      mctx.beginPath();
+      mctx.moveTo(64, 118);
+      mctx.bezierCurveTo(72, 86, 108, 92, 112, 126);
+      mctx.bezierCurveTo(106, 146, 72, 156, 62, 140);
+      mctx.closePath();
+      mctx.fill();
+      // Right eye void
+      mctx.beginPath();
+      mctx.moveTo(192, 118);
+      mctx.bezierCurveTo(184, 86, 148, 92, 144, 126);
+      mctx.bezierCurveTo(150, 146, 184, 156, 194, 140);
+      mctx.closePath();
+      mctx.fill();
+
+      // Deep dark eye-rim shading
+      mctx.strokeStyle = 'rgba(20, 22, 26, 0.45)';
+      mctx.lineWidth = 4;
+      mctx.stroke();
+
+      // Hollow elongated triangular nasal slits
+      mctx.fillStyle = '#07080b';
+      mctx.beginPath();
+      mctx.moveTo(126, 142);
+      mctx.lineTo(114, 172);
+      mctx.lineTo(124, 170);
+      mctx.closePath();
+      mctx.fill();
+      mctx.beginPath();
+      mctx.moveTo(130, 142);
+      mctx.lineTo(142, 172);
+      mctx.lineTo(132, 170);
+      mctx.closePath();
+      mctx.fill();
+
+      // Iconic elongated screaming hollow black mouth ("Scream" contour)
+      mctx.fillStyle = '#040507';
+      mctx.beginPath();
+      mctx.moveTo(128, 182);
+      mctx.bezierCurveTo(154, 182, 162, 212, 152, 250);
+      mctx.bezierCurveTo(145, 280, 138, 294, 128, 294);
+      mctx.bezierCurveTo(118, 294, 111, 280, 104, 250);
+      mctx.bezierCurveTo(94, 212, 102, 182, 128, 182);
+      mctx.closePath();
+      mctx.fill();
+
+      // Slight glossy highlight on nose ridge & cheekbones
+      mctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
+      mctx.beginPath();
+      mctx.ellipse(128, 124, 7, 18, 0, 0, Math.PI * 2);
+      mctx.ellipse(90, 156, 12, 6, -0.25, 0, Math.PI * 2);
+      mctx.ellipse(166, 156, 12, 6, 0.25, 0, Math.PI * 2);
+      mctx.fill();
+    }
+    const maskTex = new THREE.CanvasTexture(maskCanvas);
+    maskTex.colorSpace = THREE.SRGBColorSpace;
+    texs.push(maskTex);
+    const ghostMaskMat = mTrack(
+      new THREE.MeshPhysicalMaterial({
+        map: maskTex,
+        transparent: true,
+        alphaTest: 0.15,
+        roughness: 0.34,
+        metalness: 0.04,
+        clearcoat: 0.42,
+        clearcoatRoughness: 0.28,
+        side: THREE.DoubleSide,
+      }),
+    );
+
+    if (bones.head) {
+      const headGroup = new THREE.Group();
+      // Deep black shrouded hood framing the sculpted white Ghostface mask (character faces -Z!)
+      const cowlOuter = new THREE.Mesh(
+        gTrack(new THREE.SphereGeometry(0.168, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.78)),
+        reaperClothMat,
+      );
+      cowlOuter.scale.set(1.04, 1.18, 1.20);
+      cowlOuter.position.set(0, 0.095, 0.025);
+
+      // Draped hood brow overhang & side cheeks framing the white mask
+      const browArch = new THREE.Mesh(
+        gTrack(new THREE.TorusGeometry(0.125, 0.036, 10, 20, Math.PI * 1.32)),
+        reaperClothMat,
+      );
+      browArch.position.set(0, 0.075, -0.095);
+      browArch.rotation.z = -Math.PI * 0.16;
+      browArch.scale.set(1.0, 1.32, 0.95);
+
+      // Black under-balaclava backing behind the mask
+      const underMask = new THREE.Mesh(gTrack(new THREE.SphereGeometry(0.116, 14, 12)), reaperInnerMat);
+      underMask.scale.set(0.96, 1.12, 0.98);
+      underMask.position.set(0, 0.078, -0.015);
+
+      // Sculpted curved 3D Ghostface mask shell facing -Z
+      const maskGeo = gTrack(new THREE.SphereGeometry(0.118, 18, 16, Math.PI * 0.16, Math.PI * 0.68, Math.PI * 0.14, Math.PI * 0.76));
+      maskGeo.scale(0.92, 1.34, 0.76);
+      const maskMesh = new THREE.Mesh(maskGeo, ghostMaskMat);
+      // Rotate sphere front (which is +Z at phi=PI/2) to face -Z!
+      maskMesh.rotation.y = Math.PI;
+      maskMesh.position.set(0, 0.062, -0.042);
+
+      // Draped black neck shroud descending from hood into shoulders
+      const neckShroud = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.125, 0.185, 0.17, 16, 1, true)), reaperClothMat);
+      neckShroud.position.set(0, -0.045, 0.01);
+
+      headGroup.add(cowlOuter, browArch, underMask, maskMesh, neckShroud);
+      mount(bones.head, headGroup);
+    }
+
+    // 2. Draped Black Reaper Robe Torso + Multi-Panel Flowing Tattered Cape (animated via gearSwayNodes!)
+    if (bones.chest) {
+      const torsoGroup = new THREE.Group();
+      // Draped robe shoulders & mantle
+      const robeBody = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.195, 0.215, 0.38, 18)), reaperClothMat);
+      robeBody.scale.set(1.08, 1.0, 0.84);
+      robeBody.position.set(0, -0.03, 0.0);
+      const shoulderMantle = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.165, 0.265, 0.16, 18, 1, true)), reaperClothMat);
+      shoulderMantle.scale.set(1.12, 1.0, 0.86);
+      shoulderMantle.position.set(0, 0.10, 0.01);
+      torsoGroup.add(robeBody, shoulderMantle);
+
+      // Articulated 3-segment Flowing Tattered Black Cape on back (+Z)!
+      const capeTexCanvas = document.createElement('canvas');
+      capeTexCanvas.width = 128;
+      capeTexCanvas.height = 192;
+      const cctx = capeTexCanvas.getContext('2d');
+      if (cctx) {
+        cctx.fillStyle = '#0a0b0f';
+        cctx.fillRect(0, 0, 128, 192);
+        // Subtle draped vertical cloth folds
+        for (let fx = 0; fx < 128; fx += 8) {
+          const foldShade = Math.sin(fx * 0.22) * 10 + 14;
+          cctx.fillStyle = `rgb(${foldShade}, ${foldShade + 1}, ${foldShade + 4})`;
+          cctx.fillRect(fx, 0, 4, 192);
+        }
+        // Shredded / jagged Ghostface reaper hem at bottom of cape
+        cctx.globalCompositeOperation = 'destination-out';
+        cctx.beginPath();
+        cctx.moveTo(0, 192);
+        for (let sx = 0; sx <= 128; sx += 16) {
+          const tipY = 148 + ((sx * 19) % 34);
+          cctx.lineTo(sx, tipY);
+          cctx.lineTo(sx + 8, 192);
+        }
+        cctx.lineTo(128, 192);
+        cctx.closePath();
+        cctx.fill();
+        cctx.globalCompositeOperation = 'source-over';
+      }
+      const capeTex = new THREE.CanvasTexture(capeTexCanvas);
+      capeTex.colorSpace = THREE.SRGBColorSpace;
+      texs.push(capeTex);
+      const tatteredCapeMat = mTrack(
+        new THREE.MeshPhysicalMaterial({
+          map: capeTex,
+          normalMap: clothPbr.normalMap,
+          normalScale: new THREE.Vector2(0.75, 0.75),
+          transparent: true,
+          alphaTest: 0.35,
+          roughness: 0.88,
+          metalness: 0.04,
+          sheen: 0.38,
+          sheenColor: new THREE.Color(0x272d3b),
+          side: THREE.DoubleSide,
+        }),
+      );
+
+      // Upper cape pivot attached behind shoulders (+Z)
+      const capeUpper = new THREE.Group();
+      capeUpper.name = 'cape_panico_upper';
+      capeUpper.position.set(0, 0.145, 0.135);
+      capeUpper.rotation.x = 0.10;
+      const upperPanel = new THREE.Mesh(gTrack(new THREE.PlaneGeometry(0.46, 0.42, 4, 3)), reaperClothMat);
+      upperPanel.position.set(0, -0.21, 0.02);
+      capeUpper.add(upperPanel);
+
+      // Mid cape segment chained to upper cape for multi-joint flowing cloth motion
+      const capeMid = new THREE.Group();
+      capeMid.name = 'cape_panico_mid';
+      capeMid.position.set(0, -0.40, 0.02);
+      capeMid.rotation.x = 0.06;
+      const midPanel = new THREE.Mesh(gTrack(new THREE.PlaneGeometry(0.54, 0.40, 4, 3)), reaperClothMat);
+      midPanel.position.set(0, -0.20, 0.01);
+      capeMid.add(midPanel);
+      capeUpper.add(capeMid);
+
+      // Lower tattered hem segment chained to mid cape
+      const capeLower = new THREE.Group();
+      capeLower.name = 'cape_panico_lower';
+      capeLower.position.set(0, -0.38, 0.01);
+      capeLower.rotation.x = 0.05;
+      const lowerPanel = new THREE.Mesh(gTrack(new THREE.PlaneGeometry(0.62, 0.44, 4, 3)), tatteredCapeMat);
+      lowerPanel.position.set(0, -0.22, 0.005);
+      capeLower.add(lowerPanel);
+      capeMid.add(capeLower);
+
+      torsoGroup.add(capeUpper);
+      mount(bones.chest, torsoGroup);
+    }
+
+    // 3. Reaper Waist Sash, Draped Robe Skirt & Hunting Knife Sheath on Hip
+    if (bones.hips) {
+      const hipGroup = new THREE.Group();
+      const sash = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.185, 0.215, 0.12, 18)), leatherMat);
+      sash.scale.set(1.06, 1.0, 0.84);
+      sash.position.set(0, 0.04, 0);
+      const skirtDrape = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.205, 0.255, 0.34, 18, 1, true)), reaperClothMat);
+      skirtDrape.scale.set(1.05, 1.0, 0.86);
+      skirtDrape.position.set(0, -0.16, 0);
+
+      // Buck-120 style hunting knife holstered on right hip
+      const knifeGroup = new THREE.Group();
+      knifeGroup.position.set(0.195, -0.02, -0.04);
+      knifeGroup.rotation.set(0.28, 0.15, -0.18);
+      const sheath = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.018, 0.012, 0.17, 8)), leatherMat);
+      sheath.position.set(0, -0.09, 0);
+      const hilt = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.015, 0.014, 0.09, 8)), leatherMat);
+      hilt.position.set(0, 0.045, 0);
+      const guard = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.052, 0.012, 0.022)), bladeSteelMat);
+      guard.position.set(0, 0.0, 0);
+      const pommel = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.017, 0.016, 0.022, 8)), bladeSteelMat);
+      pommel.position.set(0, 0.095, 0);
+      knifeGroup.add(sheath, hilt, guard, pommel);
+
+      hipGroup.add(sash, skirtDrape, knifeGroup);
+      mount(bones.hips, hipGroup);
+    }
+
+    // 4. Draped Long Reaper Sleeves on forearms
+    for (const fa of [bones.leftForearm, bones.rightForearm]) {
+      if (!fa) continue;
+      const sleeveCuff = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.058, 0.088, 0.20, 12, 1, true)), reaperClothMat);
+      sleeveCuff.position.set(0, -0.10, 0);
+      mount(fa, sleeveCuff);
+    }
+  } else if (style === 'codm_ghost') {
+    // =========================================================================
+    // GHOST — JAWBONE (CALL OF DUTY MOBILE TASK FORCE 141)
+    // Sculpted White Skull Jawbone Balaclava + Dark Sunglasses + Headset + Black Poncho Cape + Plate Carrier
+    // =========================================================================
+    const clothPbr = getCharacterPBRBundle().cloth;
+    const matteBlkMat = mTrack(
+      new THREE.MeshPhysicalMaterial({
+        color: 0x11141a,
+        normalMap: clothPbr.normalMap,
+        roughness: 0.84,
+        metalness: 0.08,
+        sheen: 0.26,
+        side: THREE.DoubleSide,
+      }),
+    );
+    const vestMat = mTrack(
+      new THREE.MeshPhysicalMaterial({
+        color: 0x1c212b,
+        normalMap: clothPbr.normalMap,
+        roughness: 0.68,
+        metalness: 0.22,
+      }),
+    );
+    const shadesMat = mTrack(
+      new THREE.MeshPhysicalMaterial({
+        color: 0x05070c,
+        roughness: 0.08,
+        metalness: 0.92,
+        clearcoat: 0.9,
+      }),
+    );
+    const headsetMat = mTrack(new THREE.MeshStandardMaterial({ color: 0x2c3340, roughness: 0.45, metalness: 0.52 }));
+
+    // High-detail CODM Ghost Skull Jawbone Mask Texture (256x256)
+    const skullCanvas = document.createElement('canvas');
+    skullCanvas.width = 256;
+    skullCanvas.height = 256;
+    const sctx = skullCanvas.getContext('2d');
+    if (sctx) {
+      sctx.fillStyle = '#0f1217';
+      sctx.fillRect(0, 0, 256, 256);
+      // Weathered bone-white sculpted skull mask over black balaclava
+      const boneGrad = sctx.createRadialGradient(128, 120, 14, 128, 132, 108);
+      boneGrad.addColorStop(0, '#f8f5ec');
+      boneGrad.addColorStop(0.65, '#dcd6c6');
+      boneGrad.addColorStop(1, '#8c8679');
+      sctx.fillStyle = boneGrad;
+      // Upper skull cheekbones & brow plate
+      sctx.beginPath();
+      sctx.moveTo(58, 72);
+      sctx.quadraticCurveTo(128, 42, 198, 72);
+      sctx.lineTo(206, 142);
+      sctx.lineTo(176, 178);
+      sctx.lineTo(164, 224);
+      sctx.lineTo(92, 224);
+      sctx.lineTo(80, 178);
+      sctx.lineTo(50, 142);
+      sctx.closePath();
+      sctx.fill();
+      // Deep black eye sockets
+      sctx.fillStyle = '#07090d';
+      sctx.beginPath();
+      sctx.ellipse(90, 106, 24, 18, -0.14, 0, Math.PI * 2);
+      sctx.ellipse(166, 106, 24, 18, 0.14, 0, Math.PI * 2);
+      sctx.fill();
+      // Nasal bone cavity
+      sctx.beginPath();
+      sctx.moveTo(128, 118);
+      sctx.lineTo(113, 152);
+      sctx.lineTo(143, 152);
+      sctx.closePath();
+      sctx.fill();
+      // Jawbone clenched skull teeth
+      sctx.fillStyle = '#11141a';
+      sctx.fillRect(88, 168, 80, 34);
+      sctx.fillStyle = '#f2ede0';
+      for (let ti = 0; ti < 7; ti++) {
+        sctx.fillRect(91 + ti * 11, 170, 8, 13);
+        sctx.fillRect(91 + ti * 11, 186, 8, 13);
+      }
+      // Combat cracks & weathered scuff lines
+      sctx.strokeStyle = 'rgba(20, 20, 22, 0.55)';
+      sctx.lineWidth = 2.5;
+      sctx.beginPath();
+      sctx.moveTo(154, 62);
+      sctx.lineTo(146, 88);
+      sctx.lineTo(158, 102);
+      sctx.stroke();
+    }
+    const skullTex = new THREE.CanvasTexture(skullCanvas);
+    skullTex.colorSpace = THREE.SRGBColorSpace;
+    texs.push(skullTex);
+    const skullMaskMat = mTrack(
+      new THREE.MeshPhysicalMaterial({
+        map: skullTex,
+        roughness: 0.48,
+        metalness: 0.08,
+        clearcoat: 0.18,
+      }),
+    );
+
+    if (bones.head) {
+      const hg = new THREE.Group();
+      const balaclava = new THREE.Mesh(gTrack(new THREE.SphereGeometry(0.132, 16, 14)), matteBlkMat);
+      balaclava.scale.set(1.02, 1.10, 1.06);
+      balaclava.position.set(0, 0.085, 0.0);
+
+      // Sculpted Ghost Skull Jawbone faceplate facing -Z
+      const skullGeo = gTrack(new THREE.SphereGeometry(0.124, 16, 14, Math.PI * 0.18, Math.PI * 0.64, Math.PI * 0.16, Math.PI * 0.72));
+      const skullPlate = new THREE.Mesh(skullGeo, skullMaskMat);
+      skullPlate.rotation.y = Math.PI;
+      skullPlate.scale.set(0.98, 1.12, 0.88);
+      skullPlate.position.set(0, 0.075, -0.025);
+
+      // Dark tactical ballistic sunglasses (-Z)
+      const lensL = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.056, 0.032, 0.018)), shadesMat);
+      lensL.position.set(-0.040, 0.095, -0.126);
+      const lensR = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.056, 0.032, 0.018)), shadesMat);
+      lensR.position.set(0.040, 0.095, -0.126);
+      const bridge = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.032, 0.010, 0.016)), shadesMat);
+      bridge.position.set(0, 0.101, -0.128);
+
+      // ComTac Tactical Headset + Mic
+      const band = new THREE.Mesh(gTrack(new THREE.TorusGeometry(0.138, 0.012, 8, 20, Math.PI)), headsetMat);
+      band.position.set(0, 0.105, 0.0);
+      const earL = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.038, 0.038, 0.028, 12)), headsetMat);
+      earL.rotation.z = Math.PI / 2;
+      earL.position.set(-0.136, 0.085, 0.0);
+      const earR = earL.clone();
+      earR.position.set(0.136, 0.085, 0.0);
+      hg.add(balaclava, skullPlate, lensL, lensR, bridge, band, earL, earR);
+      mount(bones.head, hg);
+    }
+
+    if (bones.chest) {
+      const cg = new THREE.Group();
+      // Draped tactical shoulder poncho + heavy plate carrier + 3 mag pouches
+      const carrier = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.188, 0.172, 0.34, 18)), vestMat);
+      carrier.scale.set(1.06, 1.0, 0.84);
+      carrier.position.set(0, -0.01, 0);
+      const shoulderPoncho = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.165, 0.255, 0.17, 16, 1, true)), matteBlkMat);
+      shoulderPoncho.scale.set(1.12, 1.0, 0.86);
+      shoulderPoncho.position.set(0, 0.11, 0.01);
+      for (const mx of [-0.068, 0, 0.068]) {
+        const magPouch = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.052, 0.11, 0.042)), matteBlkMat);
+        magPouch.position.set(mx, -0.06, -0.155);
+        cg.add(magPouch);
+      }
+      // Flowing Ghost Jawbone Tactical Back Cape (+Z)
+      const capeUpper = new THREE.Group();
+      capeUpper.name = 'cape_ghost_upper';
+      capeUpper.position.set(0, 0.135, 0.138);
+      capeUpper.rotation.x = 0.08;
+      const upperMesh = new THREE.Mesh(gTrack(new THREE.PlaneGeometry(0.44, 0.42, 3, 2)), matteBlkMat);
+      upperMesh.position.set(0, -0.21, 0.015);
+      capeUpper.add(upperMesh);
+      const capeLower = new THREE.Group();
+      capeLower.name = 'cape_ghost_lower';
+      capeLower.position.set(0, -0.40, 0.015);
+      capeLower.rotation.x = 0.06;
+      const lowerMesh = new THREE.Mesh(gTrack(new THREE.PlaneGeometry(0.50, 0.38, 3, 2)), matteBlkMat);
+      lowerMesh.position.set(0, -0.19, 0.01);
+      capeLower.add(lowerMesh);
+      capeUpper.add(capeLower);
+
+      cg.add(carrier, shoulderPoncho, capeUpper);
+      mount(bones.chest, cg);
+    }
+  } else if (style === 'codm_price') {
+    // =========================================================================
+    // CAPITÃO PRICE — TASK FORCE 141 (CODM)
+    // Iconic Olive Boonie Hat + Comms Headset + Heavy TF141 Plate Carrier & Pouches
+    // =========================================================================
+    const clothPbr = getCharacterPBRBundle().cloth;
+    const oliveMat = mTrack(
+      new THREE.MeshPhysicalMaterial({ color: 0x3f4c35, normalMap: clothPbr.normalMap, roughness: 0.82, metalness: 0.06, side: THREE.DoubleSide }),
+    );
+    const tanRigMat = mTrack(
+      new THREE.MeshPhysicalMaterial({ color: 0x6f6148, normalMap: clothPbr.normalMap, roughness: 0.74, metalness: 0.12 }),
+    );
+    const darkMetalMat = mTrack(new THREE.MeshStandardMaterial({ color: 0x242a34, roughness: 0.42, metalness: 0.65 }));
+
+    if (bones.head) {
+      const hg = new THREE.Group();
+      // Classic floppy TF141 Olive Boonie Hat
+      const crown = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.118, 0.132, 0.105, 16)), oliveMat);
+      crown.position.set(0, 0.165, 0.0);
+      const bandLoop = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.134, 0.134, 0.024, 16)), tanRigMat);
+      bandLoop.position.set(0, 0.130, 0.0);
+      const brim = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.215, 0.228, 0.016, 20)), oliveMat);
+      brim.position.set(0, 0.118, -0.006);
+      brim.rotation.x = 0.06;
+      // Comms Headset under boonie
+      const earL = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.036, 0.036, 0.026, 12)), darkMetalMat);
+      earL.rotation.z = Math.PI / 2;
+      earL.position.set(-0.132, 0.075, 0.0);
+      const earR = earL.clone();
+      earR.position.set(0.132, 0.075, 0.0);
+      hg.add(crown, bandLoop, brim, earL, earR);
+      mount(bones.head, hg);
+    }
+
+    if (bones.chest) {
+      const cg = new THREE.Group();
+      const plate = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.192, 0.175, 0.35, 18)), tanRigMat);
+      plate.scale.set(1.06, 1.0, 0.85);
+      plate.position.set(0, -0.01, 0);
+      for (const mx of [-0.072, 0, 0.072]) {
+        const pouch = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.054, 0.115, 0.044)), oliveMat);
+        pouch.position.set(mx, -0.055, -0.158);
+        cg.add(pouch);
+      }
+      const radio = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.058, 0.13, 0.038)), darkMetalMat);
+      radio.position.set(-0.12, 0.03, 0.155);
+      const antenna = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.005, 0.007, 0.28, 6)), darkMetalMat);
+      antenna.position.set(-0.135, 0.21, 0.155);
+      cg.add(plate, radio, antenna);
+      mount(bones.chest, cg);
+    }
+  } else if (style === 'codm_krueger') {
+    // =========================================================================
+    // KRUEGER — CEIFADOR (CODM)
+    // Iconic Draped Frogman Sniper Veil Hood + Helmet + Ballistic Goggles + Heavy Rig
+    // =========================================================================
+    const clothPbr = getCharacterPBRBundle().cloth;
+    const veilMat = mTrack(
+      new THREE.MeshPhysicalMaterial({
+        color: 0x353b31,
+        normalMap: clothPbr.normalMap,
+        roughness: 0.88,
+        metalness: 0.05,
+        sheen: 0.32,
+        side: THREE.DoubleSide,
+      }),
+    );
+    const rigMat = mTrack(new THREE.MeshPhysicalMaterial({ color: 0x1e2320, normalMap: clothPbr.normalMap, roughness: 0.72, metalness: 0.18 }));
+    const goggleLensMat = mTrack(new THREE.MeshPhysicalMaterial({ color: 0x0a1018, roughness: 0.08, metalness: 0.90, clearcoat: 0.9 }));
+
+    if (bones.head) {
+      const hg = new THREE.Group();
+      // Draped sniper mesh veil hanging over helmet & face (-Z)
+      const veilDome = new THREE.Mesh(gTrack(new THREE.SphereGeometry(0.162, 16, 14)), veilMat);
+      veilDome.scale.set(1.06, 1.14, 1.15);
+      veilDome.position.set(0, 0.10, 0.01);
+      const veilFront = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.142, 0.168, 0.21, 16, 1, true)), veilMat);
+      veilFront.position.set(0, 0.02, -0.012);
+      // Helmet goggles resting on brow (-Z)
+      const goggleL = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.062, 0.042, 0.030)), goggleLensMat);
+      goggleL.position.set(-0.044, 0.132, -0.142);
+      const goggleR = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.062, 0.042, 0.030)), goggleLensMat);
+      goggleR.position.set(0.044, 0.132, -0.142);
+      hg.add(veilDome, veilFront, goggleL, goggleR);
+      mount(bones.head, hg);
+    }
+
+    if (bones.chest) {
+      const cg = new THREE.Group();
+      const rig = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.194, 0.178, 0.36, 18)), rigMat);
+      rig.scale.set(1.07, 1.0, 0.86);
+      rig.position.set(0, -0.01, 0);
+      const veilCape = new THREE.Group();
+      veilCape.name = 'cape_krueger_veil';
+      veilCape.position.set(0, 0.14, 0.12);
+      const veilBack = new THREE.Mesh(gTrack(new THREE.PlaneGeometry(0.38, 0.34, 3, 2)), veilMat);
+      veilBack.position.set(0, -0.17, 0.02);
+      veilCape.add(veilBack);
+      cg.add(rig, veilCape);
+      mount(bones.chest, cg);
+    }
+  } else if (style === 'codm_spectre') {
+    // =========================================================================
+    // SPECTRE — T-3 MÍTICO (CODM CYBER ASSASSIN)
+    // Angular Carbon-Titanium Cyber Helmet + Glowing Visor + Pauldrons + Illuminated Katana
+    // =========================================================================
+    const carbonMat = mTrack(
+      new THREE.MeshPhysicalMaterial({ color: 0x141822, roughness: 0.24, metalness: 0.78, clearcoat: 0.75 }),
+    );
+    const chromeTrimMat = mTrack(
+      new THREE.MeshPhysicalMaterial({ color: 0x94a3b8, roughness: 0.18, metalness: 0.94, clearcoat: 0.6 }),
+    );
+    const visorGlowMat = mTrack(
+      new THREE.MeshStandardMaterial({
+        color: 0xef4444,
+        emissive: 0xf43f5e,
+        emissiveIntensity: 2.4,
+        roughness: 0.12,
+        metalness: 0.4,
+      }),
+    );
+    const cyberCyanMat = mTrack(
+      new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x38bdf8,
+        emissiveIntensity: 2.1,
+        roughness: 0.15,
+        metalness: 0.35,
+      }),
+    );
+
+    if (bones.head) {
+      const hg = new THREE.Group();
+      const helm = new THREE.Mesh(gTrack(new THREE.OctahedronGeometry(0.148, 2)), carbonMat);
+      helm.scale.set(0.96, 1.08, 1.14);
+      helm.position.set(0, 0.095, 0.0);
+      // Glowing crimson cyber V-visor facing -Z
+      const visorL = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.088, 0.022, 0.022)), visorGlowMat);
+      visorL.position.set(-0.042, 0.098, -0.142);
+      visorL.rotation.z = -0.22;
+      const visorR = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.088, 0.022, 0.022)), visorGlowMat);
+      visorR.position.set(0.042, 0.098, -0.142);
+      visorR.rotation.z = 0.22;
+      // Twin aero-fins on sides of helmet
+      const finL = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.016, 0.085, 0.14)), chromeTrimMat);
+      finL.position.set(-0.138, 0.14, 0.03);
+      finL.rotation.x = -0.35;
+      const finR = finL.clone();
+      finR.position.set(0.138, 0.14, 0.03);
+      hg.add(helm, visorL, visorR, finL, finR);
+      mount(bones.head, hg);
+    }
+
+    if (bones.chest) {
+      const cg = new THREE.Group();
+      const exoChest = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.188, 0.162, 0.34, 16)), carbonMat);
+      exoChest.scale.set(1.06, 1.0, 0.84);
+      exoChest.position.set(0, -0.01, 0);
+      const coreStrip = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.09, 0.024, 0.024)), cyberCyanMat);
+      coreStrip.position.set(0, 0.05, -0.155);
+      for (const sx of [-0.215, 0.215]) {
+        const pauldron = new THREE.Mesh(gTrack(new THREE.OctahedronGeometry(0.085, 1)), carbonMat);
+        pauldron.scale.set(1.05, 0.65, 1.15);
+        pauldron.position.set(sx, 0.135, 0);
+        const trim = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.09, 0.014, 0.085)), visorGlowMat);
+        trim.position.set(sx, 0.155, 0);
+        cg.add(pauldron, trim);
+      }
+      // Illuminated Cyber Katana & Scabbard mounted diagonally on back (+Z)
+      const katanaGroup = new THREE.Group();
+      katanaGroup.position.set(0.02, 0.04, 0.165);
+      katanaGroup.rotation.z = -0.58;
+      const scabbard = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.034, 0.68, 0.024)), carbonMat);
+      const neonEdge = new THREE.Mesh(gTrack(new THREE.BoxGeometry(0.010, 0.66, 0.028)), cyberCyanMat);
+      neonEdge.position.x = 0.014;
+      const handle = new THREE.Mesh(gTrack(new THREE.CylinderGeometry(0.015, 0.014, 0.20, 8)), chromeTrimMat);
+      handle.position.y = 0.44;
+      katanaGroup.add(scabbard, neonEdge, handle);
+      cg.add(exoChest, coreStrip, katanaGroup);
+      mount(bones.chest, cg);
     }
   }
 }
@@ -2158,6 +2836,14 @@ export function attachGlbHeroController(
       customGearTexs,
       customGearObjects,
     );
+    // Register any custom-attached capes/cloaks (e.g., Pânico tattered cape, CODM Ghost poncho, Krueger veil) into secondary cloth sway!
+    for (let ci = 0; ci < customGearObjects.length; ci++) {
+      customGearObjects[ci].traverse((sub) => {
+        if (/cape|cloak|veil|poncho/i.test(sub.name || '')) {
+          gearSwayNodes.push({ node: sub, baseRx: sub.rotation.x, baseRz: sub.rotation.z });
+        }
+      });
+    }
   }
 
   // Refresh bone world matrices before attaching modular gear so centimeter-scale FBX/Mixamo skeletons get exact 1:1 scale compensation!
@@ -2428,7 +3114,7 @@ export function attachGlbHeroController(
   const update = (state: GlbAnimUpdateState) => {
     if (disposed) return;
     const dt = Math.min(0.06, Math.max(0.001, state.dt));
-    const speedRatio = Math.max(0, Math.min(1.35, state.speedRatio ?? (state.sprint ? 1.05 : state.moving ? 0.72 : 0)));
+    const speedRatio = Math.max(0, Math.min(1.65, state.speedRatio ?? (state.sprint ? 1.25 : state.moving ? 0.78 : 0)));
     const rawForward = state.moveForward ?? (state.moving ? 1 : 0);
     const rawStrafe = state.moveStrafe ?? 0;
     const rawTurn = Math.max(-5.5, Math.min(5.5, state.turnRate ?? 0));
@@ -2437,7 +3123,7 @@ export function attachGlbHeroController(
     if (typeof state.phase === 'number' && state.moving && !state.air) {
       walkCycleTime = state.phase;
     } else {
-      walkCycleTime += dt * (state.sprint ? 11.5 : state.moving ? 7.8 : 2.1);
+      walkCycleTime += dt * (state.sprint ? 16.2 : state.moving ? 11.4 : 2.1);
     }
 
     pivotSmooth = THREE.MathUtils.damp(pivotSmooth, !state.air && !state.inVehicle ? rawPivot : 0, 14, dt);
@@ -2585,7 +3271,8 @@ export function attachGlbHeroController(
 
     // Locomotion base layer: keep Idle clip gently running as subtle breathing baseline while our damped biomechanical solver
     // drives grounded Lobby stances, 3-gear Match locomotion (Walk -> Jog -> Sprint), and athletic Jump arcs cleanly!
-    if (state.air) {
+    // NOTE: Never run the GLB Jump clip on native MHP rigs because it writes conflicting Y/Z ankle/shin twists.
+    if (state.air && !isNativeMhpRig) {
       switchBase('Jump', 0.12);
       if (baseActions.Jump) baseActions.Jump.setEffectiveTimeScale(0.85);
     } else {
@@ -2924,10 +3611,12 @@ export function attachGlbHeroController(
         const rising = vy > 1.8;
         eSpineX = rising ? -0.08 : -0.14;
         eHeadX = 0.10;
-        eLThighX = rising ? 0.62 : 0.36;
-        eRThighX = rising ? -0.24 : 0.20;
-        eLShinX = rising ? -0.82 : -0.52;
-        eRShinX = rising ? -0.38 : -0.40;
+        eLThighX = rising ? 0.58 : 0.34;
+        eRThighX = rising ? -0.20 : 0.18;
+        eLShinX = rising ? -0.78 : -0.48;
+        eRShinX = rising ? -0.36 : -0.38;
+        eLFootX = THREE.MathUtils.clamp(-(eLThighX + eLShinX) * 0.42 - (rising ? 0.10 : 0.04), -0.26, 0.22);
+        eRFootX = THREE.MathUtils.clamp(-(eRThighX + eRShinX) * 0.42 - (rising ? 0.08 : 0.04), -0.26, 0.22);
         rootPitchE = rising ? -0.06 : 0.05;
       } else if (rollExt > 0.02) {
         eSpineX = -0.44 * rollExt;
@@ -2947,32 +3636,41 @@ export function attachGlbHeroController(
         eRShinX = -0.52 * lp;
       } else {
         // Calibrated natural athletic Walk / Jog / Sprint stride (anatomical knee limits — never hyper-folded backwards!)
-        const spdScaleE = Math.max(0.45, Math.min(1.15, speedSmooth > 0.05 ? speedSmooth : sprintBlend > 0.45 ? 1.0 : 0.72));
+        const spdScaleE = Math.max(0.45, Math.min(1.48, speedSmooth > 0.05 ? speedSmooth : sprintBlend > 0.45 ? 1.18 : 0.78));
         const walkingBackE = forwardSmooth < -0.25;
         const swingDirE = walkingBackE ? -1 : 1;
-        const strideAmpE = (0.40 + sprintBlend * 0.24) * (0.65 + spdScaleE * 0.35) * (1 - crouchBlend * 0.32);
+        const strideAmpE = (0.42 + sprintBlend * 0.28) * (0.60 + spdScaleE * 0.42) * (1 - crouchBlend * 0.34);
 
-        const idleLTh = 0.04 + crouchBlend * 0.52 + sqWaveE * 0.36;
-        const idleRTh = -0.04 + crouchBlend * 0.48 + sqWaveE * 0.36;
-        const idleLSh = -0.08 - crouchBlend * 0.84 - sqWaveE * 0.56;
-        const idleRSh = -0.06 - crouchBlend * 0.80 - sqWaveE * 0.56;
+        const idleLTh = 0.05 + crouchBlend * 0.58 + sqWaveE * 0.36;
+        const idleRTh = -0.04 + crouchBlend * 0.52 + sqWaveE * 0.36;
+        const idleLSh = THREE.MathUtils.clamp(-0.08 - crouchBlend * 0.94 - sqWaveE * 0.52, -1.28, -0.04);
+        const idleRSh = THREE.MathUtils.clamp(-0.06 - crouchBlend * 0.88 - sqWaveE * 0.52, -1.28, -0.04);
 
-        const walkLTh = (sCycleE >= 0 ? sCycleE * strideAmpE * 1.08 : sCycleE * strideAmpE * 0.82) + crouchBlend * 0.44 + sqWaveE * 0.28;
-        const walkRTh = (-sCycleE >= 0 ? -sCycleE * strideAmpE * 1.08 : -sCycleE * strideAmpE * 0.82) + crouchBlend * 0.44 + sqWaveE * 0.28;
+        const walkLTh = (sCycleE >= 0 ? sCycleE * strideAmpE * 1.10 : sCycleE * strideAmpE * 0.84) + crouchBlend * 0.52 + sqWaveE * 0.28;
+        const walkRTh = (-sCycleE >= 0 ? -sCycleE * strideAmpE * 1.10 : -sCycleE * strideAmpE * 0.84) + crouchBlend * 0.52 + sqWaveE * 0.28;
         const lSwingE = Math.max(0, cCycleE * swingDirE);
         const rSwingE = Math.max(0, -cCycleE * swingDirE);
         const lToeE = Math.max(0, -sCycleE * swingDirE);
         const rToeE = Math.max(0, sCycleE * swingDirE);
-        const kneePeakE = (0.52 + sprintBlend * 0.30) * (0.68 + spdScaleE * 0.32);
-        const walkLSh = -Math.min(0.86, 0.08 + lSwingE * kneePeakE + lToeE * (0.14 + sprintBlend * 0.12)) - crouchBlend * 0.68 - sqWaveE * 0.42;
-        const walkRSh = -Math.min(0.86, 0.08 + rSwingE * kneePeakE + rToeE * (0.14 + sprintBlend * 0.12)) - crouchBlend * 0.68 - sqWaveE * 0.42;
+        const kneePeakE = (0.54 + sprintBlend * 0.34) * (0.64 + spdScaleE * 0.36) * (1 - crouchBlend * 0.32);
+        const walkLSh = THREE.MathUtils.clamp(
+          -(0.08 + lSwingE * kneePeakE + lToeE * (0.14 + sprintBlend * 0.12) + crouchBlend * 0.76 + sqWaveE * 0.38),
+          -1.34,
+          -0.04,
+        );
+        const walkRSh = THREE.MathUtils.clamp(
+          -(0.08 + rSwingE * kneePeakE + rToeE * (0.14 + sprintBlend * 0.12) + crouchBlend * 0.76 + sqWaveE * 0.38),
+          -1.34,
+          -0.04,
+        );
 
         eLThighX = THREE.MathUtils.lerp(idleLTh, walkLTh, moveBlend);
         eRThighX = THREE.MathUtils.lerp(idleRTh, walkRTh, moveBlend);
-        eLShinX = Math.min(-0.04, THREE.MathUtils.lerp(idleLSh, walkLSh, moveBlend));
-        eRShinX = Math.min(-0.04, THREE.MathUtils.lerp(idleRSh, walkRSh, moveBlend));
-        eLFootX = THREE.MathUtils.clamp(-(eLThighX + eLShinX) * 0.42, -0.22, 0.24);
-        eRFootX = THREE.MathUtils.clamp(-(eRThighX + eRShinX) * 0.42, -0.22, 0.24);
+        eLShinX = THREE.MathUtils.clamp(THREE.MathUtils.lerp(idleLSh, walkLSh, moveBlend), -1.34, -0.04);
+        eRShinX = THREE.MathUtils.clamp(THREE.MathUtils.lerp(idleRSh, walkRSh, moveBlend), -1.34, -0.04);
+        const footLevelFactor = 0.48 + crouchBlend * 0.44;
+        eLFootX = THREE.MathUtils.clamp(-(eLThighX + eLShinX) * footLevelFactor, -0.32, 0.44);
+        eRFootX = THREE.MathUtils.clamp(-(eRThighX + eRShinX) * footLevelFactor, -0.32, 0.44);
 
         const turnBankE = THREE.MathUtils.clamp(-turnSmooth * 0.048, -0.14, 0.14);
         const forwardLeanE = walkingBackE ? 0.06 * moveBlend : (-0.06 - sprintBlend * 0.13) * moveBlend;
@@ -3446,27 +4144,28 @@ export function attachGlbHeroController(
       tLForeX = 0.28 + pullL * 0.36;
       tRForeX = 0.28 + pullR * 0.36;
     } else if (state.air) {
-      // Dynamic athletic jump arc driven by vertical velocity (takeoff drive -> mid-air tuck -> landing prep)
+      // Dynamic athletic jump arc driven by vertical velocity (anatomically neutral ankles — zero foot inversion/clipping!)
       const vy = state.vy ?? 0;
       const rising = vy > 1.8;
       const falling = vy < -1.8;
-      tHipY = hipsBaseY + (rising ? 0.04 : falling ? -0.02 : 0.02);
-      tHipRx = rising ? -0.14 : falling ? -0.22 : -0.18;
-      tHipRy = rising ? 0.08 * rightSideSign : -0.05 * rightSideSign;
-      tLThighX = rising ? 0.92 : falling ? 0.44 : 0.68;
-      tRThighX = rising ? -0.34 : falling ? 0.26 : 0.14;
-      tLShinX = rising ? -1.24 : falling ? -0.64 : -0.98;
-      tRShinX = rising ? -0.58 : falling ? -0.48 : -0.74;
-      tLFootX = rising ? -0.24 : 0.14;
-      tRFootX = rising ? 0.28 : 0.16;
-      tSpineX = rising ? -0.12 : -0.2;
-      tHeadX = rising ? 0.1 : 0.18;
-      tLArmX = rising ? 0.72 : 0.36;
-      tLArmZ = -0.42 * rightSideSign;
-      tRArmX = rising ? -0.4 : 0.32;
-      tRArmZ = 0.42 * rightSideSign;
-      tLForeX = 0.48;
-      tRForeX = 0.46;
+      tHipY = hipsBaseY + (rising ? 0.035 : falling ? -0.02 : 0.015);
+      tHipRx = rising ? -0.12 : falling ? -0.18 : -0.15;
+      tHipRy = rising ? 0.06 * rightSideSign : -0.04 * rightSideSign;
+      tLThighX = rising ? 0.74 : falling ? 0.38 : 0.56;
+      tRThighX = rising ? -0.24 : falling ? 0.22 : 0.12;
+      tLShinX = rising ? -1.04 : falling ? -0.56 : -0.82;
+      tRShinX = rising ? -0.46 : falling ? -0.42 : -0.62;
+      // Keep boots aligned smoothly along shin trajectory with gentle athletic plantar-flexion (never twisted or bent into shin!)
+      tLFootX = THREE.MathUtils.clamp(-(tLThighX + tLShinX) * 0.46 - (rising ? 0.12 : 0.04), -0.32, 0.24);
+      tRFootX = THREE.MathUtils.clamp(-(tRThighX + tRShinX) * 0.46 - (rising ? 0.10 : 0.04), -0.32, 0.24);
+      tSpineX = rising ? -0.10 : -0.16;
+      tHeadX = rising ? 0.08 : 0.15;
+      tLArmX = rising ? 0.68 : 0.34;
+      tLArmZ = -0.40 * rightSideSign;
+      tRArmX = rising ? -0.36 : 0.30;
+      tRArmZ = 0.40 * rightSideSign;
+      tLForeX = 0.46;
+      tRForeX = 0.44;
     } else if (state.landingRoll && state.landingRoll > 0.01) {
       // Authentic Free Fire Touchdown Tactical Crouch-Roll Absorb -> Instant Ready Recovery!
       const pRoll = Math.sin(Math.min(1, state.landingRoll / 0.55) * Math.PI);
@@ -3478,10 +4177,10 @@ export function attachGlbHeroController(
       tHeadX = 0.36 * pRoll;
       tLThighX = 0.98 * pRoll + 0.1;
       tRThighX = 0.72 * pRoll - 0.08;
-      tLShinX = -1.42 * pRoll - 0.12;
-      tRShinX = -1.16 * pRoll - 0.1;
-      tLFootX = 0.34 * pRoll;
-      tRFootX = 0.28 * pRoll;
+      tLShinX = Math.max(-1.42, -1.32 * pRoll - 0.10);
+      tRShinX = Math.max(-1.42, -1.12 * pRoll - 0.08);
+      tLFootX = THREE.MathUtils.clamp(-(tLThighX + tLShinX) * 0.75, -0.32, 0.44);
+      tRFootX = THREE.MathUtils.clamp(-(tRThighX + tRShinX) * 0.75, -0.32, 0.44);
       tLArmX = 1.12 * pRoll;
       tLArmZ = -0.32 * rightSideSign;
       tRArmX = 0.85 * pRoll;
@@ -3490,14 +4189,14 @@ export function attachGlbHeroController(
       tRForeX = 0.72 * pRoll;
     } else {
       // Grounded state: smooth continuous blend between Planted Athletic Idle <-> 3-Gear Walk/Jog/Sprint!
-      const spdScale = Math.max(0.35, Math.min(1.22, speedSmooth > 0.05 ? speedSmooth : sprintBlend > 0.45 ? 1.05 : 0.68));
+      const spdScale = Math.max(0.35, Math.min(1.52, speedSmooth > 0.05 ? speedSmooth : sprintBlend > 0.45 ? 1.24 : 0.75));
       const walkingBack = forwardSmooth < -0.25;
       const swingDir = walkingBack ? -1 : 1;
-      const strideAmp = (0.48 + sprintBlend * 0.38) * (0.58 + spdScale * 0.42) * (1 - crouchBlend * 0.36);
+      const strideAmp = (0.50 + sprintBlend * 0.42) * (0.56 + spdScale * 0.46) * (1 - crouchBlend * 0.38);
 
-      // Idle planted athletic stance (feet firmly flat on floor, subtle organic weight transfer & micro-flexed knees)
-      const idleHipY = hipsBaseY - 0.004 + breath * 0.004 - crouchBlend * 0.22 - sqWave * 0.17;
-      const idleHipRx = -0.02 - crouchBlend * 0.11 - sqWave * 0.08;
+      // Idle planted athletic stance (feet firmly flat on floor, subtle organic weight transfer & anatomical crouch!)
+      const idleHipY = hipsBaseY - 0.004 + breath * 0.004 - crouchBlend * 0.25 - sqWave * 0.16;
+      const idleHipRx = -0.02 - crouchBlend * 0.12 - sqWave * 0.08;
       const idleHipRy = (state.inLobby ? 0.16 : showWeapon ? 0.12 : 0.04) * rightSideSign + weightShift * 0.03;
       const idleHipRz = weightShift * 0.022;
 
@@ -3506,24 +4205,33 @@ export function attachGlbHeroController(
       const turnStep = turnWeight > 0.04 ? Math.sin(turnStepPhase) * (0.095 + pivotSmooth * 0.14) * turnWeight : 0;
       const pivotPlant = pivotSmooth * 0.85;
 
-      const idleLThigh = (state.inLobby ? 0.12 : 0.08) + weightShift * 0.02 + crouchBlend * 0.58 + sqWave * 0.44 + pivotPlant * 0.26 + turnStep;
-      const idleRThigh = (state.inLobby ? -0.09 : -0.07) - weightShift * 0.02 + crouchBlend * 0.56 + sqWave * 0.44 + pivotPlant * 0.24 - turnStep;
-      const idleLShin = -(state.inLobby ? 0.15 : 0.11) - Math.max(0, weightShift) * 0.03 - crouchBlend * 0.96 - sqWave * 0.72 - pivotPlant * 0.46 - Math.max(0, turnStep) * 0.58;
-      const idleRShin = -(state.inLobby ? 0.09 : 0.08) - Math.max(0, -weightShift) * 0.03 - crouchBlend * 0.92 - sqWave * 0.72 - pivotPlant * 0.44 - Math.max(0, -turnStep) * 0.58;
-      const idleLFoot = THREE.MathUtils.clamp(-(idleLThigh + idleLShin) * 0.88, -0.32, 0.46);
-      const idleRFoot = THREE.MathUtils.clamp(-(idleRThigh + idleRShin) * 0.88, -0.32, 0.46);
+      const idleLThigh = (state.inLobby ? 0.12 : 0.08) + weightShift * 0.02 + crouchBlend * 0.64 + sqWave * 0.42 + pivotPlant * 0.24 + turnStep;
+      const idleRThigh = (state.inLobby ? -0.09 : -0.07) - weightShift * 0.02 + crouchBlend * 0.56 + sqWave * 0.42 + pivotPlant * 0.22 - turnStep;
+      const idleLShin = THREE.MathUtils.clamp(
+        -(state.inLobby ? 0.15 : 0.11) - Math.max(0, weightShift) * 0.03 - crouchBlend * 1.12 - sqWave * 0.66 - pivotPlant * 0.42 - Math.max(0, turnStep) * 0.52,
+        -1.38,
+        -0.05,
+      );
+      const idleRShin = THREE.MathUtils.clamp(
+        -(state.inLobby ? 0.09 : 0.08) - Math.max(0, -weightShift) * 0.03 - crouchBlend * 1.02 - sqWave * 0.66 - pivotPlant * 0.40 - Math.max(0, -turnStep) * 0.52,
+        -1.38,
+        -0.05,
+      );
+      // Plant boot soles 100% level on ground during idle & crouch (zero toe-clipping!)
+      const idleLFoot = THREE.MathUtils.clamp(-(idleLThigh + idleLShin), -0.34, 0.52);
+      const idleRFoot = THREE.MathUtils.clamp(-(idleRThigh + idleRShin), -0.34, 0.52);
 
-      // 3-Gear Biomechanical Walk / Jog / Sprint Cycle
-      const strideDrop = Math.abs(sCycle) * strideAmp * 0.05;
-      const moveBob = bounce2 * (0.018 + sprintBlend * 0.03) * spdScale - strideDrop - sprintBlend * 0.022;
-      const walkHipY = Math.max(0.54, hipsBaseY + moveBob - crouchBlend * 0.21 - sqWave * 0.16 - pivotPlant * 0.055);
+      // 3-Gear Biomechanical Walk / Jog / Sprint Cycle synced 1:1 with ground speed
+      const strideDrop = Math.abs(sCycle) * strideAmp * 0.048;
+      const moveBob = bounce2 * (0.018 + sprintBlend * 0.032) * Math.min(1.35, spdScale) - strideDrop - sprintBlend * 0.022;
+      const walkHipY = Math.max(0.52, hipsBaseY + moveBob - crouchBlend * 0.24 - sqWave * 0.15 - pivotPlant * 0.055);
       const turnBank = Math.max(-0.18, Math.min(0.18, -turnSmooth * (0.048 + pivotSmooth * 0.028) * (0.5 + sprintBlend * 0.5)));
-      const walkHipRx = (walkingBack ? 0.05 : -0.06) - sprintBlend * 0.12 - crouchBlend * 0.1 - pivotPlant * 0.05;
-      const walkHipRy = -sCycle * (0.09 + sprintBlend * 0.08) - strafeSmooth * 0.22 * rightSideSign;
+      const walkHipRx = (walkingBack ? 0.05 : -0.06) - sprintBlend * 0.13 - crouchBlend * 0.11 - pivotPlant * 0.05;
+      const walkHipRy = -sCycle * (0.09 + sprintBlend * 0.085) - strafeSmooth * 0.22 * rightSideSign;
       const walkHipRz = cCycle * (0.032 + sprintBlend * 0.028) + strafeSmooth * 0.075 * rightSideSign + turnBank;
 
-      const walkLThigh = (sCycle >= 0 ? sCycle * strideAmp * 1.12 : sCycle * strideAmp * 0.88) + crouchBlend * 0.52 + sqWave * 0.36;
-      const walkRThigh = (-sCycle >= 0 ? -sCycle * strideAmp * 1.12 : -sCycle * strideAmp * 0.88) + crouchBlend * 0.52 + sqWave * 0.36;
+      const walkLThigh = (sCycle >= 0 ? sCycle * strideAmp * 1.14 : sCycle * strideAmp * 0.88) + crouchBlend * 0.58 + sqWave * 0.34;
+      const walkRThigh = (-sCycle >= 0 ? -sCycle * strideAmp * 1.14 : -sCycle * strideAmp * 0.88) + crouchBlend * 0.58 + sqWave * 0.34;
 
       const lSwing = Math.max(0, cCycle * swingDir);
       const rSwing = Math.max(0, -cCycle * swingDir);
@@ -3532,20 +4240,38 @@ export function attachGlbHeroController(
       const lStanceLoad = Math.max(0, -cCycle * swingDir);
       const rStanceLoad = Math.max(0, cCycle * swingDir);
 
-      const swingKneePeak = (0.76 + sprintBlend * 0.52) * (0.64 + spdScale * 0.36);
-      const walkLShin = -Math.min(1.42, 0.07 + lSwing * swingKneePeak + lToeOff * (0.26 + sprintBlend * 0.22) + lStanceLoad * 0.07) - crouchBlend * 0.82 - sqWave * 0.58;
-      const walkRShin = -Math.min(1.42, 0.07 + rSwing * swingKneePeak + rToeOff * (0.26 + sprintBlend * 0.22) + rStanceLoad * 0.07) - crouchBlend * 0.82 - sqWave * 0.58;
+      // Clamp TOTAL shin flexion AFTER adding crouchBlend & sqWave so knees never hyper-fold into thighs!
+      const swingKneePeak = (0.76 + sprintBlend * 0.52) * (0.62 + Math.min(1.35, spdScale) * 0.38) * (1 - crouchBlend * 0.42);
+      const walkLShin = THREE.MathUtils.clamp(
+        -(0.07 + lSwing * swingKneePeak + lToeOff * (0.24 + sprintBlend * 0.22) * (1 - crouchBlend * 0.45) + lStanceLoad * 0.07 + crouchBlend * 0.92 + sqWave * 0.48),
+        -1.44,
+        -0.05,
+      );
+      const walkRShin = THREE.MathUtils.clamp(
+        -(0.07 + rSwing * swingKneePeak + rToeOff * (0.24 + sprintBlend * 0.22) * (1 - crouchBlend * 0.45) + rStanceLoad * 0.07 + crouchBlend * 0.92 + sqWave * 0.48),
+        -1.44,
+        -0.05,
+      );
 
       const lFlatFoot = -(walkLThigh + walkLShin);
       const rFlatFoot = -(walkRThigh + walkRShin);
+      const crouchFootBlend = crouchBlend * 0.58;
       const walkLFoot = THREE.MathUtils.clamp(
-        lStanceLoad * lFlatFoot * 0.78 + lToeOff * 0.32 + lSwing * 0.16 - Math.max(0, sCycle * swingDir) * 0.14,
-        -0.44,
+        THREE.MathUtils.lerp(
+          lStanceLoad * lFlatFoot * 0.82 + lToeOff * 0.28 + lSwing * 0.14 - Math.max(0, sCycle * swingDir) * 0.12,
+          lFlatFoot,
+          crouchFootBlend,
+        ),
+        -0.40,
         0.54,
       );
       const walkRFoot = THREE.MathUtils.clamp(
-        rStanceLoad * rFlatFoot * 0.78 + rToeOff * 0.32 + rSwing * 0.16 - Math.max(0, -sCycle * swingDir) * 0.14,
-        -0.44,
+        THREE.MathUtils.lerp(
+          rStanceLoad * rFlatFoot * 0.82 + rToeOff * 0.28 + rSwing * 0.14 - Math.max(0, -sCycle * swingDir) * 0.12,
+          rFlatFoot,
+          crouchFootBlend,
+        ),
+        -0.40,
         0.54,
       );
 
@@ -3560,8 +4286,8 @@ export function attachGlbHeroController(
       tRThighX = THREE.MathUtils.lerp(idleRThigh, walkRThigh, moveBlend);
       tLThighZ = THREE.MathUtils.lerp(0.03 * rightSideSign, strafeSplay, moveBlend);
       tRThighZ = THREE.MathUtils.lerp(-0.03 * rightSideSign, -strafeSplay, moveBlend);
-      tLShinX = Math.min(-0.04, THREE.MathUtils.lerp(idleLShin, walkLShin, moveBlend));
-      tRShinX = Math.min(-0.04, THREE.MathUtils.lerp(idleRShin, walkRShin, moveBlend));
+      tLShinX = THREE.MathUtils.clamp(THREE.MathUtils.lerp(idleLShin, walkLShin, moveBlend), -1.44, -0.05);
+      tRShinX = THREE.MathUtils.clamp(THREE.MathUtils.lerp(idleRShin, walkRShin, moveBlend), -1.44, -0.05);
       tLFootX = THREE.MathUtils.lerp(idleLFoot, walkLFoot, moveBlend);
       tRFootX = THREE.MathUtils.lerp(idleRFoot, walkRFoot, moveBlend);
 
@@ -3779,25 +4505,25 @@ export function attachGlbHeroController(
       rightThighBone.rotation.y = 0;
       rightThighBone.rotation.z = curRThighZ;
     }
-    if (leftShinBone) leftShinBone.rotation.x = curLShinX;
-    if (rightShinBone) rightShinBone.rotation.x = curRShinX;
-    if (leftFootBone) leftFootBone.rotation.x = curLFootX;
-    if (rightFootBone) rightFootBone.rotation.x = curRFootX;
+    if (leftShinBone) leftShinBone.rotation.set(curLShinX, 0, 0);
+    if (rightShinBone) rightShinBone.rotation.set(curRShinX, 0, 0);
+    if (leftFootBone) leftFootBone.rotation.set(curLFootX, 0, 0);
+    if (rightFootBone) rightFootBone.rotation.set(curRFootX, 0, 0);
 
-    // Real-time zero-allocation boot-sole floor clamp: guarantees boots NEVER clip through lobby tarmac or match terrain
+    // Real-time zero-allocation boot-sole floor clamp: guarantees boots NEVER clip through OR float above ground on crouch/idle/run
     if (!state.air && !state.freefall && !state.inVehicle) {
       const lDrop =
         -hipToThighY + thighLen * Math.cos(curLThighX) + shinLen * Math.cos(curLThighX + curLShinX);
       const rDrop =
         -hipToThighY + thighLen * Math.cos(curRThighX) + shinLen * Math.cos(curRThighX + curRShinX);
-      const lToeDip = Math.abs(Math.sin(curLThighX + curLShinX + curLFootX)) * 0.042;
-      const rToeDip = Math.abs(Math.sin(curRThighX + curRShinX + curRFootX)) * 0.042;
+      const lToeDip = Math.abs(Math.sin(curLThighX + curLShinX + curLFootX)) * 0.036;
+      const rToeDip = Math.abs(Math.sin(curRThighX + curRShinX + curRFootX)) * 0.036;
       const lowestSoleY = curHipY - Math.max(lDrop + lToeDip, rDrop + rToeDip) - bootSoleThickness;
-      const floorTargetY = 0.006;
+      const floorTargetY = 0.004;
       if (lowestSoleY < floorTargetY) {
-        cloned.position.y = groundOffsetY + Math.min(0.32, floorTargetY - lowestSoleY);
-      } else if (!state.moving && lowestSoleY > floorTargetY + 0.004) {
-        cloned.position.y = groundOffsetY - Math.min(0.06, lowestSoleY - floorTargetY);
+        cloned.position.y = groundOffsetY + Math.min(0.28, floorTargetY - lowestSoleY);
+      } else if ((!state.moving || crouchBlend > 0.15) && lowestSoleY > floorTargetY + 0.004) {
+        cloned.position.y = groundOffsetY - Math.min(0.14, lowestSoleY - floorTargetY);
       } else {
         cloned.position.y = groundOffsetY;
       }

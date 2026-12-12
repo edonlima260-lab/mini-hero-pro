@@ -177,6 +177,42 @@ export interface ShopBundleDef {
 
 export const FF2026_BUNDLES: ShopBundleDef[] = [
   {
+    id: 'bundle_panico_ghostface_real',
+    name: 'Pacote Pânico — Ghostface Realista',
+    tagline: 'Máscara & Capa 3D Realista + HK416A5 Canção Demoníaca Mítica + Emote',
+    rarity: 'mythic',
+    heroIdx: 30,
+    weaponSkinIdx: 50,
+    itemKeys: ['hr30', 'ws50', 'ps1', 'bn3', 'em5'],
+    originalDiamonds: 840,
+    bundleDiamonds: 449,
+    accentHex: '#ef4444',
+  },
+  {
+    id: 'bundle_codm_ghost_jawbone',
+    name: 'Pacote Ghost Jawbone — CODM TF141',
+    tagline: 'Operador Caveira & Capa Tática + SIG MCX Estrela da Manhã Mítica',
+    rarity: 'mythic',
+    heroIdx: 31,
+    weaponSkinIdx: 51,
+    itemKeys: ['hr31', 'ws51', 'ps10', 'bn8', 'em1'],
+    originalDiamonds: 860,
+    bundleDiamonds: 459,
+    accentHex: '#f59e0b',
+  },
+  {
+    id: 'bundle_codm_spectre_t3_mythic',
+    name: 'Pacote Spectre T-3 Mítico — CODM',
+    tagline: 'Exoesqueleto Visor & Katana Neon + MP7A1 Cyber Legend + Dark Matter',
+    rarity: 'mythic',
+    heroIdx: 34,
+    weaponSkinIdx: 52,
+    itemKeys: ['hr34', 'ws52', 'ws49', 'ps12', 'em6'],
+    originalDiamonds: 920,
+    bundleDiamonds: 489,
+    accentHex: '#38bdf8',
+  },
+  {
     id: 'bundle_sentinela_scifi_real',
     name: 'Pacote Sentinela Sci-Fi UE5',
     tagline: 'Armadura Titânio Neon + AS VAL Railgun HDR + Avatar Exclusivo',
@@ -336,12 +372,13 @@ export interface MysteryShopState {
 const MYSTERY_STORAGE_KEY = 'mhp_ff2026_mystery_shop_v1';
 
 export const MYSTERY_SHOP_ITEMS = [
-  'hr10',
-  'hr7',
-  'hr20',
-  'ws16',
-  'ws18',
-  'ws20',
+  'hr30',
+  'hr31',
+  'hr34',
+  'ws49',
+  'ws50',
+  'ws51',
+  'ws52',
   'ps10',
   'em1',
 ];
@@ -447,14 +484,14 @@ export interface ShardExchangeItem {
 }
 
 export const SHARD_EXCHANGE_CATALOG: ShardExchangeItem[] = [
-  { key: 'hr9', shardCost: 90, rarity: 'legendary' },
-  { key: 'hr22', shardCost: 110, rarity: 'mythic' },
-  { key: 'ws19', shardCost: 75, rarity: 'legendary' },
-  { key: 'ws21', shardCost: 85, rarity: 'legendary' },
+  { key: 'hr30', shardCost: 115, rarity: 'mythic' },
+  { key: 'hr31', shardCost: 120, rarity: 'mythic' },
+  { key: 'hr32', shardCost: 95, rarity: 'legendary' },
+  { key: 'hr33', shardCost: 95, rarity: 'legendary' },
+  { key: 'ws49', shardCost: 100, rarity: 'mythic' },
+  { key: 'ws55', shardCost: 85, rarity: 'legendary' },
   { key: 'ps11', shardCost: 45, rarity: 'epic' },
   { key: 'em2', shardCost: 50, rarity: 'epic' },
-  { key: 'bn15', shardCost: 30, rarity: 'rare' },
-  { key: 'av10', shardCost: 30, rarity: 'rare' },
 ];
 
 // ---------------------------------------------------------------------------

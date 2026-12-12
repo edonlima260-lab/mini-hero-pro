@@ -4645,7 +4645,8 @@ export class GameEngine {
       this.matchEmoteTime += dt;
     }
     const speedMag = Math.hypot(this.playerVelX, this.playerVelZ);
-    p.walkPhase = (p.walkPhase ?? 0) + (hasInput && !nowAir ? speedMag * dt * 2.55 : 0);
+    const preStrideRate = p.cr ? 5.85 : speedMag > 6.5 ? 3.55 : 4.25;
+    p.walkPhase = (p.walkPhase ?? 0) + (hasInput && !nowAir ? speedMag * dt * preStrideRate : 0);
     _walkCtxPlayer.dt = dt;
     _walkCtxPlayer.air = nowAir;
     _walkCtxPlayer.freefall = false;
@@ -4657,7 +4658,7 @@ export class GameEngine {
     _walkCtxPlayer.reloading = false;
     _walkCtxPlayer.healing = false;
     _walkCtxPlayer.sprint = sprint;
-    _walkCtxPlayer.speedRatio = Math.min(1.25, speedMag / 7.5);
+    _walkCtxPlayer.speedRatio = Math.min(1.52, speedMag / 7.8);
     _walkCtxPlayer.moveForward = hasInput ? 1 : 0;
     _walkCtxPlayer.moveStrafe = 0;
     _walkCtxPlayer.emoteId = this.matchEmoteId;
@@ -11165,18 +11166,23 @@ export class GameEngine {
       this.playerAnimStrafe = THREE.MathUtils.damp(this.playerAnimStrafe, targetAnimStrafe, 12, dt);
 
       const actualSpeed = playerMovedDist / Math.max(dt, 0.001);
-      const isPlayerMoving = !p.zip && ((hasInput && this.playerPivotBlend < 0.72) || actualSpeed > 0.55);
+      const isPlayerMoving = !p.zip && ((hasInput && this.playerPivotBlend < 0.72) || actualSpeed > 0.45);
       const rawSpeedRatio = isPlayerMoving
-        ? Math.max(0.18, Math.min(1.22, actualSpeed / 9.2))
+        ? Math.max(0.22, Math.min(1.52, actualSpeed / 7.8))
         : 0;
-      this.playerAnimSpeed = THREE.MathUtils.damp(this.playerAnimSpeed, rawSpeedRatio, 12, dt);
-      const effectiveSprint = Boolean(sprint && !p.cr && !p.ads && this.playerPivotBlend < 0.32 && actualSpeed > 5.2);
+      this.playerAnimSpeed = THREE.MathUtils.damp(this.playerAnimSpeed, rawSpeedRatio, 14, dt);
+      const effectiveSprint = Boolean(sprint && !p.cr && !p.ads && this.playerPivotBlend < 0.32 && actualSpeed > 5.0);
 
       if (isPlayerMoving && !nowAir) {
         const phaseDir = isCombatAlign && this.playerAnimFwd < -0.3 ? -1 : 1;
         const pivotStrideScale = 1 - this.playerPivotBlend * 0.68;
+        // 1:1 ground-locked physical stride cadence: crouch ~1.06m/cycle (5.9 rad/m), walk ~1.48m (4.25 rad/m), sprint ~1.80m (3.48 rad/m)
+        const speedNorm = THREE.MathUtils.clamp((actualSpeed - 3.4) / 7.4, 0, 1);
+        const phasePerMeter = p.cr
+          ? 5.85
+          : THREE.MathUtils.lerp(4.35, 3.48, speedNorm);
         const stepAdvance =
-          (actualSpeed > 0.35 ? playerMovedDist * (effectiveSprint ? 2.1 : 2.72) : dt * 1.8) * pivotStrideScale;
+          (actualSpeed > 0.25 ? playerMovedDist * phasePerMeter : dt * 2.2) * pivotStrideScale;
         p.walkPhase = (p.walkPhase ?? 0) + stepAdvance * phaseDir;
       }
       const yawDelta = Math.atan2(
@@ -11482,7 +11488,8 @@ export class GameEngine {
         const rMoveFwd = rMoving && moveDist > 1e-5 ? (rDx * rFwdX + rDz * rFwdZ) / moveDist : 0;
         const rMoveStrafe = rMoving && moveDist > 1e-5 ? (rDx * rRightX + rDz * rRightZ) / moveDist : 0;
         if (rMoving) {
-          e.walkPhase = (e.walkPhase ?? ai * 0.7) + moveDist * 2.65 * (rMoveFwd < -0.25 ? -1 : 1);
+          const rStrideRate = rSpeed > 6.5 ? 3.55 : 4.25;
+          e.walkPhase = (e.walkPhase ?? ai * 0.7) + moveDist * rStrideRate * (rMoveFwd < -0.25 ? -1 : 1);
           const remoteSprint = rSpeed > 6.4 && !e.remoteCr;
           const remotePeriod = e.remoteCr ? 0.52 : remoteSprint ? 0.29 : 0.40;
           if (distPlayerSq < 1764 && this.matchTime - e.fs > remotePeriod) {
@@ -12154,7 +12161,7 @@ export class GameEngine {
         const bSpeed = movedDist / Math.max(botDt, 0.001);
         const actuallyMoved = bSpeed > 0.38;
         if (actuallyMoved) {
-          e.walkPhase = (e.walkPhase ?? ai * 0.7) + movedDist * (bSpeed > 5.6 ? 2.25 : 2.75);
+          e.walkPhase = (e.walkPhase ?? ai * 0.7) + movedDist * (bSpeed > 6.0 ? 3.55 : 4.25);
         }
         e.L = actuallyMoved;
         e.g.position.set(e.x, e.y, e.z);
@@ -12659,7 +12666,7 @@ export class GameEngine {
       const botTacticalCrouch = e.hl > 0 || (!actuallyMovedA && Boolean(canSeeFireTarget) && activeFireDist > 22 && e.hp < 72);
       if (actuallyMovedA) {
         const bPhaseDir = bMoveFwd < -0.25 ? -1 : 1;
-        e.walkPhase = (e.walkPhase ?? ai * 0.7) + movedDistA * (botSprintA ? 2.2 : 2.75) * bPhaseDir;
+        e.walkPhase = (e.walkPhase ?? ai * 0.7) + movedDistA * (botSprintA ? 3.55 : 4.25) * bPhaseDir;
       }
       let yawDiffA = ((e.yaw - prevYawA + Math.PI) % (Math.PI * 2)) - Math.PI;
       if (yawDiffA < -Math.PI) yawDiffA += Math.PI * 2;
@@ -15471,45 +15478,45 @@ export class GameEngine {
       }
       useTwoHandLock = false;
     } else if (air) {
-      // Realistic human athletic jump arc: explosive takeoff knee drive -> mid-air tuck -> landing prep
+      // Realistic human athletic jump arc with anatomically neutral feet (zero ankle inversion!)
       const rising = vy > 1.8;
       const apex = Math.abs(vy) <= 1.8;
-      ubY = rising ? 0.95 : apex ? 0.93 : 0.91;
-      ubRx = rising ? -0.18 : apex ? -0.22 : -0.28;
-      ubRy = rising ? 0.08 : -0.04;
+      ubY = rising ? 0.94 : apex ? 0.92 : 0.90;
+      ubRx = rising ? -0.15 : apex ? -0.19 : -0.24;
+      ubRy = rising ? 0.06 : -0.04;
       ubRz = rising ? -0.04 : 0.03;
-      hdRx = rising ? 0.12 : 0.22;
-      lLegRx = rising ? 0.96 : apex ? 0.72 : 0.44;
-      lShinRx = rising ? -1.28 : apex ? -1.04 : -0.62;
-      lFootRx = rising ? -0.28 : 0.12;
-      rLegRx = rising ? -0.34 : apex ? 0.18 : 0.28;
-      rShinRx = rising ? -0.58 : apex ? -0.76 : -0.48;
-      rFootRx = rising ? 0.34 : 0.18;
+      hdRx = rising ? 0.10 : 0.18;
+      lLegRx = rising ? 0.76 : apex ? 0.58 : 0.38;
+      lShinRx = rising ? -1.04 : apex ? -0.84 : -0.54;
+      lFootRx = THREE.MathUtils.clamp(-(lLegRx + lShinRx) * 0.45 - (rising ? 0.12 : 0.04), -0.32, 0.24);
+      rLegRx = rising ? -0.24 : apex ? 0.14 : 0.24;
+      rShinRx = rising ? -0.46 : apex ? -0.62 : -0.42;
+      rFootRx = THREE.MathUtils.clamp(-(rLegRx + rShinRx) * 0.45 - (rising ? 0.10 : 0.04), -0.32, 0.24);
       if (hasWeapon) {
         rArmRx = rising ? 0.24 : 0.12;
         rArmRy = 0.52;
         gunRx = -0.08;
         gunRy = 0.12;
       } else {
-        lArmRx = rising ? 0.85 : 0.42;
-        lArmRz = rising ? -0.46 : -0.36;
-        rArmRx = rising ? -0.45 : 0.38;
-        rArmRz = rising ? 0.44 : 0.32;
+        lArmRx = rising ? 0.80 : 0.40;
+        lArmRz = rising ? -0.44 : -0.34;
+        rArmRx = rising ? -0.40 : 0.36;
+        rArmRz = rising ? 0.42 : 0.32;
       }
     } else if (moving) {
-      // Human biomechanical gait cycle: swing-phase knee flexion, grounded stance knee, flat-sole roll & natural hip bounce
+      // Human biomechanical gait cycle: swing-phase knee flexion, grounded stance knee, flat-sole roll & 1:1 speed sync
       const s = Math.sin(phase);
       const c = Math.cos(phase);
       const bounce2 = Math.cos(phase * 2);
-      const spdScale = Math.max(0.52, Math.min(1.18, ctx?.speedRatio ?? (sprint ? 1.06 : 0.8)));
+      const spdScale = Math.max(0.45, Math.min(1.48, ctx?.speedRatio ?? (sprint ? 1.24 : 0.82)));
       const mFwd = ctx?.moveForward ?? 1;
       const mStrafe = ctx?.moveStrafe ?? 0;
       const walkingBack = mFwd < -0.25;
       const swingDir = walkingBack ? -1 : 1;
-      const stride = amp * (0.62 + spdScale * 0.38) * (crouching ? 0.64 : sprint ? 1.14 : 0.94);
+      const stride = amp * (0.58 + spdScale * 0.44) * (crouching ? 0.62 : sprint ? 1.18 : 0.96);
 
-      lLegRx = s >= 0 ? s * stride * 1.1 : s * stride * 0.88;
-      rLegRx = -s >= 0 ? -s * stride * 1.1 : -s * stride * 0.88;
+      lLegRx = (s >= 0 ? s * stride * 1.12 : s * stride * 0.88) + (crouching ? 0.48 : 0);
+      rLegRx = (-s >= 0 ? -s * stride * 1.12 : -s * stride * 0.88) + (crouching ? 0.48 : 0);
 
       // Knee bends during SWING (c * swingDir > 0 for left, < 0 for right) and stays firm supporting weight during STANCE
       const lSwing = Math.max(0, c * swingDir);
@@ -15519,22 +15526,22 @@ export class GameEngine {
       const lStance = Math.max(0, -c * swingDir);
       const rStance = Math.max(0, c * swingDir);
 
-      const swingKneeAmp = (sprint ? 1.14 : 0.72) * (0.68 + spdScale * 0.32);
-      const toeOffFold = sprint ? 0.42 : 0.24;
-      lShinRx = -Math.min(1.38, 0.08 + lSwing * swingKneeAmp + lToeOff * toeOffFold + lStance * 0.08) - (crouching ? 0.52 : 0);
-      rShinRx = -Math.min(1.38, 0.08 + rSwing * swingKneeAmp + rToeOff * toeOffFold + rStance * 0.08) - (crouching ? 0.52 : 0);
+      const swingKneeAmp = (sprint ? 1.14 : 0.72) * (0.64 + Math.min(1.35, spdScale) * 0.36) * (crouching ? 0.58 : 1);
+      const toeOffFold = (sprint ? 0.40 : 0.24) * (crouching ? 0.55 : 1);
+      lShinRx = THREE.MathUtils.clamp(-(0.08 + lSwing * swingKneeAmp + lToeOff * toeOffFold + lStance * 0.08 + (crouching ? 0.82 : 0)), -1.42, -0.05);
+      rShinRx = THREE.MathUtils.clamp(-(0.08 + rSwing * swingKneeAmp + rToeOff * toeOffFold + rStance * 0.08 + (crouching ? 0.82 : 0)), -1.42, -0.05);
 
-      // Grounded boot pitch: flat on ground through stance, rolls off ball at toe-off, clears terrain during swing
+      // Grounded boot pitch: flat on ground through stance & crouch, rolls off ball at toe-off, clears terrain during swing
       const lFlat = -(lLegRx + lShinRx);
       const rFlat = -(rLegRx + rShinRx);
       lFootRx = THREE.MathUtils.clamp(
-        lStance * lFlat * 0.72 + lToeOff * 0.28 + lSwing * 0.18 - Math.max(0, s * swingDir) * 0.12,
-        -0.42,
+        crouching ? lFlat : lStance * lFlat * 0.78 + lToeOff * 0.28 + lSwing * 0.16 - Math.max(0, s * swingDir) * 0.12,
+        -0.40,
         0.52,
       );
       rFootRx = THREE.MathUtils.clamp(
-        rStance * rFlat * 0.72 + rToeOff * 0.28 + rSwing * 0.18 - Math.max(0, -s * swingDir) * 0.12,
-        -0.42,
+        crouching ? rFlat : rStance * rFlat * 0.78 + rToeOff * 0.28 + rSwing * 0.16 - Math.max(0, -s * swingDir) * 0.12,
+        -0.40,
         0.52,
       );
 
@@ -15711,10 +15718,12 @@ export class GameEngine {
       ubRy = hasWeapon ? (ads || firing ? -0.22 : -0.18) : 0;
       hdRx = crouching ? 0.18 : 0.03;
       hdRy = hasWeapon ? (ads || firing ? 0.20 : 0.16) : 0;
-      lLegRx = crouching ? 0.65 : 0.08;
-      rLegRx = crouching ? 0.25 : -0.07;
-      lShinRx = crouching ? -1.05 : -0.12;
-      rShinRx = crouching ? -0.82 : -0.06;
+      lLegRx = crouching ? 0.62 : 0.08;
+      rLegRx = crouching ? 0.48 : -0.07;
+      lShinRx = crouching ? -1.12 : -0.12;
+      rShinRx = crouching ? -0.96 : -0.06;
+      lFootRx = THREE.MathUtils.clamp(-(lLegRx + lShinRx), -0.34, 0.52);
+      rFootRx = THREE.MathUtils.clamp(-(rLegRx + rShinRx), -0.34, 0.52);
       if (hasWeapon) {
         if (ads || firing) {
           const fireKick = firing ? 0.095 : 0;

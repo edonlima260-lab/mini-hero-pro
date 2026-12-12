@@ -606,24 +606,24 @@ export const WEAPON_DEFAULT_PROFILES: WeaponDefaultProfile[] = [
 
 // Curated weapon skins per new firearm for ground loot, crates, bots & signature drops
 export const WEAPON_CURATED_SKINS: Record<number, number[]> = {
-  0: [10, 12, 33, 24],     // HK416A5
-  1: [9, 35, 10, 30],      // SIG MCX
-  2: [32, 12, 25, 1],      // ParaFAL 7.62
-  3: [37, 10, 11],         // MP7A1
-  4: [10, 11, 1],          // Glock 18C
-  5: [38, 10, 12],         // Benelli M4
-  6: [34, 27, 9, 48],      // CheyTac M200
-  7: [10, 12, 31],         // AS VAL
-  8: [12, 9, 29],          // M249 SAW
-  9: [10, 26, 22],         // FN P90
-  10: [10, 38, 44],        // AA-12
-  11: [39, 28, 20, 6],     // Barrett MRAD
-  12: [36, 11, 1],         // MK23 SOCOM
-  13: [10, 12, 22],        // Scorpion EVO 3
-  14: [9, 10, 45],         // KSG-12
-  15: [8, 4, 42],          // SVD Dragunov
-  16: [11, 10, 43],        // Mk14 EBR
-  17: [8, 12, 41],         // PKM Pecheneg
+  0: [50, 49, 54, 10, 12, 33, 24],     // HK416A5 (Canção Demoníaca Mítica + Dark Matter)
+  1: [51, 55, 9, 35, 10, 30],          // SIG MCX (Estrela da Manhã Mítica + Diamante CODM)
+  2: [54, 49, 32, 12, 25, 1],          // ParaFAL 7.62
+  3: [52, 49, 37, 10, 11],             // MP7A1 (Cyber Legend Mítica)
+  4: [55, 54, 10, 11, 1],              // Glock 18C
+  5: [54, 38, 10, 12],                 // Benelli M4
+  6: [53, 55, 34, 27, 9, 48],          // CheyTac M200 (Zealot Sombrio Mítica)
+  7: [49, 52, 10, 12, 31],             // AS VAL
+  8: [50, 54, 12, 9, 29],              // M249 SAW
+  9: [52, 55, 10, 26, 22],             // FN P90
+  10: [50, 10, 38, 44],                // AA-12
+  11: [53, 39, 28, 20, 6],             // Barrett MRAD
+  12: [55, 36, 11, 1],                 // MK23 SOCOM
+  13: [52, 10, 12, 22],                // Scorpion EVO 3
+  14: [54, 9, 10, 45],                 // KSG-12
+  15: [51, 8, 4, 42],                  // SVD Dragunov
+  16: [51, 11, 10, 43],                // Mk14 EBR
+  17: [50, 8, 12, 41],                 // PKM Pecheneg
 };
 
 // 29 Operadores Humanos Realistas 3D em GLB (rosto real, olhos 3D, mãos 5 dedos, roupas e calçados modernos)
@@ -1118,6 +1118,102 @@ export const HEROES: Partial<CharacterLook>[] = [
     regen: 2.0,
     ab: 'Operador humano 3D com jaqueta bomber ciano · +60 colete · +16% vel',
   },
+  // 5 Novos Operadores Realistas UE5: Pânico (Ghostface) + Operadores CODM
+  {
+    n: 'Pânico — Ghostface Realista',
+    subtitle: 'Máscara Branca & Capa Esfarrapada 3D',
+    glbModel: '/models/heroes/swat_bope.glb?v=human2026',
+    glbTint: { armorHex: 0x0a0b0f, clothHex: 0x08090d, accentHex: 0xef4444 },
+    customHeroStyle: 'panico_ghostface',
+    accentHex: '#ef4444',
+    s: 0x16181f,
+    t: 0x0b0c10,
+    p: 0x08090d,
+    h: 0x050608,
+    boot: 0x0c0d11,
+    emb: 0xef4444,
+    arm: 58,
+    spd: 1.15,
+    ice: 2,
+    ab: 'Máscara & Capa Realista Pânico com física 3D · +58 colete · +15% vel · +2 gelos',
+  },
+  {
+    n: 'Ghost — Jawbone CODM',
+    subtitle: 'Task Force 141 · Caveira & Capa Tática',
+    glbModel: '/models/heroes/swat_bope.glb?v=human2026',
+    glbTint: { armorHex: 0x141820, clothHex: 0x1b2029, accentHex: 0xe2e8f0 },
+    customHeroStyle: 'codm_ghost',
+    accentHex: '#e2e8f0',
+    s: 0x262930,
+    t: 0x191e26,
+    p: 0x13171e,
+    h: 0x0f1218,
+    armor: 1,
+    boot: 0x141416,
+    emb: 0xe2e8f0,
+    arm: 72,
+    spd: 1.14,
+    ice: 2,
+    ab: 'Operador CODM Task Force 141 · Máscara Caveira & Capa Poncho · +72 colete · +14% vel',
+  },
+  {
+    n: 'Capitão Price — TF141',
+    subtitle: 'CODM Bravo Six · Boonie & Rádio Tático',
+    glbModel: '/models/heroes/comandante_blindado.glb?v=human2026',
+    glbTint: { armorHex: 0x4b563c, clothHex: 0x5c533e, accentHex: 0xf59e0b },
+    customHeroStyle: 'codm_price',
+    accentHex: '#f59e0b',
+    s: 0xd4a483,
+    t: 0x515940,
+    p: 0x4b4333,
+    h: 0x3b2a1e,
+    armor: 1,
+    boot: 0x2f251b,
+    emb: 0xf59e0b,
+    arm: 80,
+    spd: 1.09,
+    regen: 2.5,
+    ab: 'Líder Bravo Six TF141 · Chapéu Boonie & Colete Pesado · +80 colete · +2.5 HP/s',
+  },
+  {
+    n: 'Krueger — Ceifador CODM',
+    subtitle: 'Operador Chimera · Véu Sniper Realista',
+    glbModel: '/models/heroes/sniper_ghillie.glb?v=human2026',
+    glbTint: { armorHex: 0x282e25, clothHex: 0x363d32, accentHex: 0x84cc16 },
+    customHeroStyle: 'codm_krueger',
+    accentHex: '#84cc16',
+    s: 0x282d25,
+    t: 0x30362b,
+    p: 0x242921,
+    h: 0x1d211b,
+    armor: 1,
+    boot: 0x1e1d19,
+    emb: 0x84cc16,
+    arm: 66,
+    spd: 1.13,
+    ice: 2,
+    ab: 'Operador Chimera CODM · Véu Furtivo & Colete Assalto · +66 colete · +13% vel',
+  },
+  {
+    n: 'Spectre — T-3 Mítico CODM',
+    subtitle: 'Exoesqueleto Cyber · Visor & Katana Neon',
+    glbModel: '/models/heroes/sombra_urbana.glb?v=human2026',
+    glbTint: { armorHex: 0x111621, clothHex: 0x171d2c, accentHex: 0x38bdf8 },
+    customHeroStyle: 'codm_spectre',
+    accentHex: '#38bdf8',
+    s: 0x121620,
+    t: 0x141b28,
+    p: 0x0e131d,
+    h: 0x0b0f17,
+    armor: 1,
+    boot: 0x11151f,
+    emb: 0x38bdf8,
+    glow: 0xef4444,
+    arm: 68,
+    spd: 1.18,
+    regen: 2.2,
+    ab: 'Operador Mítico T-3 CODM · Visor Neon & Katana nas Costas · +68 colete · +18% vel',
+  },
 ];
 
 export const WEAPON_SKINS: WeaponSkinDef[] = [
@@ -1174,6 +1270,14 @@ export const WEAPON_SKINS: WeaponSkinDef[] = [
   { n: 'HK416A5 Soberana Ígnea Royale', c: 0x1e130b, mt: 0.97, em: 0xff6a00, finish: 'fire', sub: 'Carbono 24K · Cano Térmico · Caveira Dourada no Abate', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xff8c00, pulseSpeed: 4.6, effectType: 'royale_inferno', trailColor: 0xff9500, muzzleColor: 0xfde047, effectLabel: 'LENDÁRIA ROYALE', isRoyaleLegendary: true, royaleSeason: 1, deathEffect: 'inferno_skull' },
   { n: 'ParaFAL 7.62 Fênix Royale', c: 0x260909, mt: 0.96, em: 0xff3d00, finish: 'fire', sub: 'Titânio Vulcânico · Traçante Magma · Caveira Dourada', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xff5722, pulseSpeed: 4.8, effectType: 'royale_inferno', trailColor: 0xff5722, muzzleColor: 0xffd54f, effectLabel: 'LENDÁRIA ROYALE', isRoyaleLegendary: true, royaleSeason: 2, deathEffect: 'phoenix_fire' },
   { n: 'CheyTac M200 Ceifador Royale', c: 0x1a1407, mt: 0.98, em: 0xf59e0b, finish: 'fire', sub: 'Ouro Solar CNC · Feixe Incandescente · Caveira Dourada', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xfbbf24, pulseSpeed: 4.7, effectType: 'royale_inferno', trailColor: 0xfbbf24, muzzleColor: 0xfff59d, effectLabel: 'LENDÁRIA ROYALE', isRoyaleLegendary: true, royaleSeason: 3, deathEffect: 'solar_reaper' },
+  // Skins Míticas & Maestria Estilo Call of Duty Mobile UE5 (ws49..ws55 · Shaders Animados em Tempo Real)
+  { n: 'Dark Matter Cósmica CODM', c: 0x1c0b2e, mt: 0.94, em: 0xa855f7, finish: 'dark_matter', sub: 'Nebulosa Cósmica Animada · Estrelas & Vórtice Mítico CODM', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xc084fc, pulseSpeed: 3.8, effectType: 'dark_matter_vortex', trailColor: 0xa855f7, muzzleColor: 0xd8b4fe, effectLabel: 'MÍTICA CODM', isRoyaleLegendary: true, deathEffect: 'inferno_skull' },
+  { n: 'HK416A5 Canção Demoníaca Mítica', c: 0x19090b, mt: 0.96, em: 0xef4444, finish: 'mythic_demon', sub: 'Demonsong CODM · Fissuras de Magma Pulsante & Núcleo Infernal', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xef4444, pulseSpeed: 4.4, effectType: 'mythic_demon_core', trailColor: 0xf97316, muzzleColor: 0xfef08a, effectLabel: 'MÍTICA CODM', isRoyaleLegendary: true, deathEffect: 'inferno_skull' },
+  { n: 'SIG MCX Estrela da Manhã Mítica', c: 0x1d170b, mt: 0.98, em: 0xf59e0b, finish: 'mythic_morningstar', sub: 'Morningstar CODM · Aço Celestial Ouro 24K & Halo Solar Animado', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xfbbf24, pulseSpeed: 4.0, effectType: 'mythic_morningstar_halo', trailColor: 0xfde047, muzzleColor: 0xfef9c3, effectLabel: 'MÍTICA CODM', isRoyaleLegendary: true, deathEffect: 'solar_reaper' },
+  { n: 'MP7A1 Cyber Legend Mítica', c: 0x091624, mt: 0.95, em: 0x22d3ee, finish: 'mythic_cyber', sub: 'Circuitos Holográficos Animados · Pulso Ciano/Magenta CODM', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0x22d3ee, pulseSpeed: 4.5, effectType: 'mythic_cyber_pulse', trailColor: 0x38bdf8, muzzleColor: 0xf472b6, effectLabel: 'MÍTICA CODM', isRoyaleLegendary: true, deathEffect: 'phoenix_fire' },
+  { n: 'CheyTac M200 Zealot Sombrio Mítica', c: 0x180a26, mt: 0.96, em: 0xec4899, finish: 'dark_matter', sub: 'Zealot CODM · Energia Sombria Animada & Traçante Violeta', isGlowing: true, isEvo: true, evoMaxLevel: 7, glowColor: 0xec4899, pulseSpeed: 4.2, effectType: 'dark_matter_vortex', trailColor: 0xd946ef, muzzleColor: 0xf43f5e, effectLabel: 'MÍTICA CODM', isRoyaleLegendary: true, deathEffect: 'inferno_skull' },
+  { n: 'Damasco Real CODM', c: 0x1d3b66, mt: 0.95, em: 0, finish: 'codm_damascus', sub: 'Camuflagem Maestria CODM · Ondas Azul Cobalto & Carmesim UE5' },
+  { n: 'Diamante Ouro 24K CODM', c: 0xfbbf24, mt: 0.99, em: 0xd97706, finish: 'diamond', sub: 'Camuflagem Maestria CODM · Diamante Lapidado & Cano Ouro 24K', isGlowing: true, glowColor: 0xfef08a, pulseSpeed: 3.2, effectType: 'diamond_sparkle', trailColor: 0xfef08a, muzzleColor: 0xfde047, effectLabel: 'DIAMANTE CODM' },
 ];
 
 export const PARACHUTE_SKINS: ParachuteSkinDef[] = [
@@ -1619,6 +1723,20 @@ export const SHOP_CATALOG: Record<string, [number, 'g' | 'd']> = {
   hr27: [360, 'd'],
   hr28: [340, 'd'],
   hr29: [380, 'd'],
+  // Novos Operadores CODM & Pânico Realista (Capa + Máscara 3D)
+  hr30: [360, 'd'],
+  hr31: [390, 'd'],
+  hr32: [320, 'd'],
+  hr33: [310, 'd'],
+  hr34: [420, 'd'],
+  // Skins Míticas & Maestria CODM UE5 (Animadas)
+  ws49: [340, 'd'],
+  ws50: [360, 'd'],
+  ws51: [360, 'd'],
+  ws52: [350, 'd'],
+  ws53: [370, 'd'],
+  ws54: [2200, 'g'],
+  ws55: [280, 'd'],
   // Skins de Armas Evolutivas HDR (Nv.1 → Nv.7 em partida)
   ws24: [190, 'd'],
   ws25: [210, 'd'],

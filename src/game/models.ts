@@ -962,6 +962,13 @@ export interface GunGroup extends THREE.Group {
   dragonRigGroup?: THREE.Group;
   dragonWings?: [THREE.Object3D, THREE.Object3D];
   dragonLightMat?: THREE.MeshBasicMaterial;
+  mythicUniforms?: {
+    uMythicTime: { value: number };
+    uMythicMode: { value: number };
+    uMythicColorA: { value: THREE.Color };
+    uMythicColorB: { value: THREE.Color };
+    uMythicIntensity: { value: number };
+  };
 }
 
 export interface CharacterGroup extends THREE.Group {
@@ -1312,29 +1319,109 @@ export function buildWeapon(): GunGroup {
   const basePbr = getWeaponPBRMaps('matte', 0x1a1e24);
   const furnPbr = getWeaponPBRMaps('matte', 0x22272f);
   const brushedMaps = getUe5ProceduralCanvasMaps('brushed_metal', 4, 2, 2);
-  // Anodized Gunmetal M4/AR-15 Receiver (MeshPhysicalMaterial with machined roughness/bump & clearcoat)
+  // UE5 / CODM Anodized Gunmetal Receiver (MeshPhysicalMaterial + animated CODM Mythic/Reactive shader hook)
+  const mythicUniforms = {
+    uMythicTime: { value: 0 },
+    uMythicMode: { value: 0 },
+    uMythicColorA: { value: new THREE.Color(0x9333ea) },
+    uMythicColorB: { value: new THREE.Color(0xec4899) },
+    uMythicIntensity: { value: 0 },
+  };
   const mat = new THREE.MeshPhysicalMaterial({
-    color: 0x1a1f26,
+    color: 0xffffff,
+    map: basePbr.map,
     normalMap: basePbr.normalMap,
-    normalScale: new THREE.Vector2(0.84, 0.84),
-    roughnessMap: brushedMaps.roughnessMap,
+    normalScale: new THREE.Vector2(0.95, 0.95),
+    roughnessMap: basePbr.roughnessMap,
+    metalnessMap: basePbr.metalnessMap,
     bumpMap: brushedMaps.bumpMap,
-    bumpScale: 0.006,
-    roughness: 0.28,
-    metalness: 0.86,
-    clearcoat: 0.38,
-    clearcoatRoughness: 0.24,
+    bumpScale: 0.0045,
+    roughness: 0.92,
+    metalness: 0.96,
+    clearcoat: 0.34,
+    clearcoatRoughness: 0.22,
     envMapIntensity: 1.52,
   });
+  mat.customProgramCacheKey = () => 'codm_mythic_weapon_pbr_v1';
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uMythicTime = mythicUniforms.uMythicTime;
+    shader.uniforms.uMythicMode = mythicUniforms.uMythicMode;
+    shader.uniforms.uMythicColorA = mythicUniforms.uMythicColorA;
+    shader.uniforms.uMythicColorB = mythicUniforms.uMythicColorB;
+    shader.uniforms.uMythicIntensity = mythicUniforms.uMythicIntensity;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vMythicLocalPos;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vMythicLocalPos = position;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uMythicTime;
+        uniform float uMythicMode;
+        uniform vec3 uMythicColorA;
+        uniform vec3 uMythicColorB;
+        uniform float uMythicIntensity;
+        varying vec3 vMythicLocalPos;`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        if (uMythicMode > 0.5 && uMythicIntensity > 0.001) {
+          vec3 mp = vMythicLocalPos * 14.0;
+          float t = uMythicTime;
+          if (uMythicMode < 1.5) {
+            // Mode 1: CODM Dark Matter Cosmic Nebula & Flowing Galactic Plasma
+            float w1 = sin(mp.z * 1.15 - t * 2.4 + sin(mp.y * 1.8 + t * 1.3) * 1.8);
+            float w2 = cos(mp.x * 2.1 + mp.z * 0.9 + t * 1.9 + sin(mp.y * 2.4 - t * 1.6));
+            float nebula = pow(clamp(0.5 + 0.5 * (w1 * 0.6 + w2 * 0.4), 0.0, 1.0), 2.1);
+            float star = pow(clamp(sin(mp.z * 11.0 + mp.y * 9.0 + t * 2.5) * cos(mp.x * 13.0 - mp.z * 7.0), 0.0, 1.0), 14.0);
+            vec3 dmCol = mix(uMythicColorA, uMythicColorB, clamp(0.5 + 0.5 * w2, 0.0, 1.0));
+            totalEmissiveRadiance += (dmCol * nebula * 1.45 + vec3(0.92, 0.96, 1.0) * star * 2.2) * uMythicIntensity;
+          } else if (uMythicMode < 2.5) {
+            // Mode 2: CODM Mythic Demonsong / Molten Hellfire Veins
+            float vein = sin(mp.z * 1.7 - t * 3.1 + sin(mp.y * 2.6 + mp.x * 1.9) * 1.7);
+            float crack = pow(clamp(1.0 - abs(vein) * 2.2, 0.0, 1.0), 2.2);
+            float pulse = 0.72 + 0.28 * sin(t * 4.5 - mp.z * 0.8);
+            vec3 lavaCol = mix(uMythicColorA, uMythicColorB, crack);
+            totalEmissiveRadiance += lavaCol * crack * pulse * 1.85 * uMythicIntensity;
+          } else if (uMythicMode < 3.5) {
+            // Mode 3: CODM Mythic Morningstar Celestial Energy Sweep
+            float sweep = pow(clamp(0.5 + 0.5 * sin(mp.z * 1.35 - t * 3.6), 0.0, 1.0), 3.6);
+            float facet = pow(clamp(abs(sin(mp.y * 3.2 + mp.z * 1.4 - t * 1.5)), 0.0, 1.0), 4.0);
+            vec3 solarCol = mix(uMythicColorA, uMythicColorB, sweep);
+            totalEmissiveRadiance += solarCol * (sweep * 1.35 + facet * 0.55) * uMythicIntensity;
+          } else {
+            // Mode 4: CODM Mythic Cyber Legend / Holographic Circuit Pulse
+            float scan = pow(clamp(0.5 + 0.5 * sin(mp.z * 2.4 - t * 4.8), 0.0, 1.0), 6.0);
+            float grid = pow(clamp(abs(sin(mp.z * 4.5) * cos(mp.y * 5.0 + t * 2.2)), 0.0, 1.0), 5.0);
+            vec3 cybCol = mix(uMythicColorA, uMythicColorB, clamp(0.5 + 0.5 * sin(t * 2.4 + mp.z), 0.0, 1.0));
+            totalEmissiveRadiance += cybCol * (scan * 1.55 + grid * 0.85) * uMythicIntensity;
+          }
+        }`,
+      );
+  };
+  G.mythicUniforms = mythicUniforms;
+
   const furnitureMat = new THREE.MeshPhysicalMaterial({
-    color: 0x22272f,
+    color: 0xffffff,
+    map: furnPbr.map,
     normalMap: furnPbr.normalMap,
-    normalScale: new THREE.Vector2(0.92, 0.92),
-    roughness: 0.56,
-    metalness: 0.32,
+    normalScale: new THREE.Vector2(0.95, 0.95),
+    roughnessMap: furnPbr.roughnessMap,
+    metalnessMap: furnPbr.metalnessMap,
+    roughness: 0.92,
+    metalness: 0.35,
     sheen: 0.14,
-    sheenRoughness: 0.7,
-    envMapIntensity: 1.15,
+    sheenRoughness: 0.65,
+    envMapIntensity: 1.24,
   });
   const glowMat = new THREE.MeshStandardMaterial({
     color: 0x38bdf8,
@@ -1890,19 +1977,21 @@ export function applyWeaponSkin(gun: GunGroup, weaponIndex: number, skinIndex: n
   const isDefaultSkin = !skinIndex || skinIndex === 0;
 
   if (isDefaultSkin) {
-    // Sleek Metallic Black M4/AR-15 Tactical Finish (metalness: 0.8, roughness: 0.3)
-    const pbr = getWeaponPBRMaps('matte', 0x1a1e24);
-    const hadMap = Boolean(gun.mat.map);
-    gun.mat.map = null;
-    gun.mat.normalMap = pbr.normalMap;
-    gun.mat.roughnessMap = null;
-    gun.mat.metalnessMap = null;
-    if (hadMap) gun.mat.needsUpdate = true;
-    gun.mat.color.setHex(0x1a1f26);
-    gun.mat.roughness = 0.3;
-    gun.mat.metalness = 0.8;
-    gun.mat.normalScale.set(0.75, 0.75);
-    gun.mat.envMapIntensity = 1.35;
+    // UE5 / CODM Per-Weapon Factory PBR Finish (real anodized steel, FDE Cerakote, walnut wood, carbon, chrome!)
+    const pbr = getWeaponPBRMaps(prof.receiverFinish, prof.receiverHex);
+    if (gun.mat.map !== pbr.map) {
+      const hadMap = Boolean(gun.mat.map);
+      gun.mat.map = pbr.map;
+      gun.mat.normalMap = pbr.normalMap;
+      gun.mat.roughnessMap = pbr.roughnessMap;
+      gun.mat.metalnessMap = pbr.metalnessMap;
+      if (!hadMap) gun.mat.needsUpdate = true;
+    }
+    gun.mat.color.setHex(0xffffff);
+    gun.mat.roughness = prof.receiverFinish === 'chrome' ? 0.76 : prof.receiverFinish === 'fde' ? 0.96 : 0.86;
+    gun.mat.metalness = Math.max(0.18, prof.receiverMetal);
+    gun.mat.normalScale.set(1.02, 1.02);
+    gun.mat.envMapIntensity = prof.receiverFinish === 'chrome' ? 1.72 : 1.48;
     gun.mat.emissive.setHex(0);
     gun.mat.emissiveIntensity = 0;
   } else {
@@ -1920,16 +2009,34 @@ export function applyWeaponSkin(gun: GunGroup, weaponIndex: number, skinIndex: n
     }
     gun.mat.color.setHex(0xffffff);
     const effMt = q.mt;
-    gun.mat.roughness = effMt > 0.72 || q.isGlowing ? 0.88 : 1.0;
+    gun.mat.roughness =
+      rFinish === 'diamond' || rFinish === 'gold' || rFinish === 'codm_damascus'
+        ? 0.76
+        : effMt > 0.72 || q.isGlowing
+          ? 0.86
+          : 0.98;
     gun.mat.metalness = 1.0;
-    const normalPower = rFinish === 'carbon' || rFinish === 'damascus' || rFinish === 'uru' ? 1.12 : 0.96;
+    const normalPower =
+      rFinish === 'carbon' ||
+      rFinish === 'damascus' ||
+      rFinish === 'codm_damascus' ||
+      rFinish === 'uru' ||
+      rFinish === 'mythic_demon' ||
+      rFinish === 'diamond'
+        ? 1.18
+        : 0.98;
     gun.mat.normalScale.set(normalPower, normalPower);
-    gun.mat.envMapIntensity = effMt > 0.72 || q.isGlowing ? 1.18 : 0.92;
+    gun.mat.envMapIntensity =
+      rFinish === 'diamond' || rFinish === 'gold' || rFinish === 'codm_damascus'
+        ? 1.68
+        : effMt > 0.72 || q.isGlowing
+          ? 1.32
+          : 1.04;
     gun.mat.emissive.setHex(q.em || 0);
-    gun.mat.emissiveIntensity = q.isGlowing ? 0.18 : q.em ? 0.1 : 0;
+    gun.mat.emissiveIntensity = q.isGlowing ? 0.22 : q.em ? 0.12 : 0;
   }
 
-  // Two-tone furniture material (stock, handguard, wood/sage/FDE grip)
+  // Two-tone furniture material (stock, handguard, oiled walnut, FDE polymer, carbon grip)
   let fFinish = prof.furnitureFinish;
   let fHex = prof.furnitureHex;
   let fMt = prof.furnitureMetal;
@@ -1938,7 +2045,6 @@ export function applyWeaponSkin(gun: GunGroup, weaponIndex: number, skinIndex: n
       fFinish = 'wood';
       fHex = 0x9e5e34;
       fMt = 0.04;
-      // Contrast steel receiver against wood furniture on "Madeira & Aço" skin
       const steelPbr = getWeaponPBRMaps('matte', 0x3b424c);
       const hadSteelMap = Boolean(gun.mat.map);
       gun.mat.map = steelPbr.map;
@@ -1949,7 +2055,19 @@ export function applyWeaponSkin(gun: GunGroup, weaponIndex: number, skinIndex: n
     } else if (q.finish === 'fde' || q.finish === 'camo') {
       fFinish = q.finish;
       fHex = q.c;
-      fMt = 0.15;
+      fMt = 0.18;
+    } else if (q.finish === 'diamond') {
+      fFinish = 'gold';
+      fHex = 0xfbbf24;
+      fMt = 0.96;
+    } else if (q.finish === 'codm_damascus') {
+      fFinish = 'carbon';
+      fHex = 0x1e3a8a;
+      fMt = 0.62;
+    } else if (q.finish === 'dark_matter' || q.finish === 'mythic_demon' || q.finish === 'mythic_morningstar' || q.finish === 'mythic_cyber') {
+      fFinish = q.finish;
+      fHex = q.c;
+      fMt = 0.78;
     } else if (q.finish === 'gold' || q.finish === 'chrome') {
       fFinish = prof.furnitureFinish === 'wood' ? 'wood' : 'carbon';
       fHex = prof.furnitureFinish === 'wood' ? prof.furnitureHex : 0x1d222b;
@@ -1960,34 +2078,59 @@ export function applyWeaponSkin(gun: GunGroup, weaponIndex: number, skinIndex: n
       fMt = 0.38;
     }
   }
-  if (isDefaultSkin) {
-    const fPbr = getWeaponPBRMaps('matte', 0x22272f);
+  const fPbr = getWeaponPBRMaps(fFinish, fHex);
+  if (gun.furnitureMat.map !== fPbr.map) {
     const hadFurnMap = Boolean(gun.furnitureMat.map);
-    gun.furnitureMat.map = null;
+    gun.furnitureMat.map = fPbr.map;
     gun.furnitureMat.normalMap = fPbr.normalMap;
-    gun.furnitureMat.roughnessMap = null;
-    gun.furnitureMat.metalnessMap = null;
-    if (hadFurnMap) gun.furnitureMat.needsUpdate = true;
-    gun.furnitureMat.color.setHex(0x22272f);
-    gun.furnitureMat.roughness = 0.34;
-    gun.furnitureMat.metalness = 0.72;
-    gun.furnitureMat.emissive.setHex(0);
-    gun.furnitureMat.emissiveIntensity = 0;
-  } else {
-    const fPbr = getWeaponPBRMaps(fFinish, fHex);
-    if (gun.furnitureMat.map !== fPbr.map) {
-      const hadFurnMap = Boolean(gun.furnitureMat.map);
-      gun.furnitureMat.map = fPbr.map;
-      gun.furnitureMat.normalMap = fPbr.normalMap;
-      gun.furnitureMat.roughnessMap = fPbr.roughnessMap;
-      gun.furnitureMat.metalnessMap = fPbr.metalnessMap;
-      if (!hadFurnMap) gun.furnitureMat.needsUpdate = true;
+    gun.furnitureMat.roughnessMap = fPbr.roughnessMap;
+    gun.furnitureMat.metalnessMap = fPbr.metalnessMap;
+    if (!hadFurnMap) gun.furnitureMat.needsUpdate = true;
+  }
+  gun.furnitureMat.color.setHex(0xffffff);
+  gun.furnitureMat.roughness = fFinish === 'wood' ? 0.88 : fFinish === 'gold' ? 0.76 : 0.94;
+  gun.furnitureMat.metalness = Math.max(0.05, fMt);
+  gun.furnitureMat.emissive.setHex(!isDefaultSkin && q.isGlowing ? q.em || 0 : 0);
+  gun.furnitureMat.emissiveIntensity = !isDefaultSkin && q.isGlowing ? 0.12 : 0;
+
+  // Configure Animated CODM Mythic Surface Shader Uniforms (zero-GC)
+  if (gun.mythicUniforms) {
+    const u = gun.mythicUniforms;
+    const eff = !isDefaultSkin ? q.effectType : undefined;
+    const fin = !isDefaultSkin ? q.finish : undefined;
+    if (fin === 'dark_matter' || eff === 'dark_matter_vortex') {
+      u.uMythicMode.value = 1;
+      u.uMythicColorA.value.setHex(0x7c3aed);
+      u.uMythicColorB.value.setHex(0xf43f5e);
+      u.uMythicIntensity.value = 1.25;
+    } else if (fin === 'mythic_demon' || eff === 'mythic_demon_core' || fin === 'fire' || eff === 'royale_inferno' || eff === 'dragon_fire') {
+      u.uMythicMode.value = 2;
+      u.uMythicColorA.value.setHex(q.glowColor ?? 0xef4444);
+      u.uMythicColorB.value.setHex(0xfbbf24);
+      u.uMythicIntensity.value = 1.35;
+    } else if (fin === 'mythic_morningstar' || eff === 'mythic_morningstar_halo' || eff === 'gold_ember') {
+      u.uMythicMode.value = 3;
+      u.uMythicColorA.value.setHex(q.glowColor ?? 0xf59e0b);
+      u.uMythicColorB.value.setHex(0xfffbeb);
+      u.uMythicIntensity.value = 1.28;
+    } else if (
+      fin === 'mythic_cyber' ||
+      eff === 'mythic_cyber_pulse' ||
+      eff === 'crimson_lightning' ||
+      eff === 'plasma_orbit' ||
+      eff === 'vibranium_pulse' ||
+      fin === 'plasma' ||
+      fin === 'energy' ||
+      fin === 'neon'
+    ) {
+      u.uMythicMode.value = 4;
+      u.uMythicColorA.value.setHex(q.glowColor ?? q.em ?? 0x38bdf8);
+      u.uMythicColorB.value.setHex(fin === 'mythic_cyber' ? 0xf472b6 : 0xe0f2fe);
+      u.uMythicIntensity.value = 1.18;
+    } else {
+      u.uMythicMode.value = 0;
+      u.uMythicIntensity.value = 0;
     }
-    gun.furnitureMat.color.setHex(0xffffff);
-    gun.furnitureMat.roughness = fFinish === 'wood' ? 0.92 : 0.98;
-    gun.furnitureMat.metalness = Math.max(0.05, fMt);
-    gun.furnitureMat.emissive.setHex(q.isGlowing ? q.em || 0 : 0);
-    gun.furnitureMat.emissiveIntensity = q.isGlowing ? 0.08 : 0;
   }
 
   const glowHex = q.glowColor ?? q.em ?? q.c;
@@ -1995,8 +2138,8 @@ export function applyWeaponSkin(gun: GunGroup, weaponIndex: number, skinIndex: n
   const isEvo = !isDefaultSkin && Boolean(q.isEvo || q.effectType);
   gun.glowMat.color.setHex(glowHex);
   gun.glowMat.emissive.setHex(glowHex);
-  // HDR emissive intensity (> 1.28 crosses Unity HDRP Selective Bloom threshold cleanly!)
-  gun.glowMat.emissiveIntensity = isEvo ? 2.15 : showGlow ? 1.18 : 0;
+  // HDR emissive intensity (> 1.28 crosses Selective Bloom threshold cleanly!)
+  gun.glowMat.emissiveIntensity = isEvo ? 2.25 : showGlow ? 1.25 : 0;
   for (const gp of gun.glowParts) {
     gp.visible = showGlow || isEvo;
   }
@@ -2004,22 +2147,31 @@ export function applyWeaponSkin(gun: GunGroup, weaponIndex: number, skinIndex: n
     gun.fxGroup.visible = isEvo || showGlow;
   }
 
-  // Toggle animated Fire, Ice, Sparkling Diamond, and Glowing Dragon 3D attachments
+  // Toggle animated Fire, Ice, Sparkling Diamond, and Glowing Dragon/Mythic 3D attachments
   const eff = !isDefaultSkin ? q.effectType : undefined;
-  const isRoyaleFire = eff === 'royale_inferno' || Boolean(q.isRoyaleLegendary);
+  const isRoyaleFire = eff === 'royale_inferno' || eff === 'mythic_demon_core' || Boolean(q.isRoyaleLegendary);
   const showFire =
-    isRoyaleFire || eff === 'fire_flame' || eff === 'dragon_fire' || (!isDefaultSkin && q.finish === 'fire');
+    isRoyaleFire || eff === 'fire_flame' || eff === 'dragon_fire' || (!isDefaultSkin && (q.finish === 'fire' || q.finish === 'mythic_demon'));
   const showIce = eff === 'frost_crystals' || (!isDefaultSkin && q.finish === 'ice');
-  const showDiamond = eff === 'diamond_sparkle' || (!isDefaultSkin && q.finish === 'diamond');
-  const showDragon = eff === 'dragon_lights' || eff === 'dragon_fire' || (!isDefaultSkin && q.finish === 'dragon');
+  const showDiamond =
+    eff === 'diamond_sparkle' ||
+    eff === 'mythic_morningstar_halo' ||
+    (!isDefaultSkin && (q.finish === 'diamond' || q.finish === 'mythic_morningstar'));
+  const showDragon =
+    eff === 'dragon_lights' ||
+    eff === 'dragon_fire' ||
+    eff === 'mythic_demon_core' ||
+    (!isDefaultSkin && q.finish === 'dragon');
 
   if (gun.fireAuraGroup) {
     gun.fireAuraGroup.visible = showFire;
     gun.fireAuraGroup.scale.setScalar(isRoyaleFire ? 1.18 : 1.0);
     if (showFire && gun.fireAuraMat) {
-      gun.fireAuraMat.uniforms.uColorOuter.value.setHex(isRoyaleFire ? 0xff4500 : glowHex);
+      gun.fireAuraMat.uniforms.uColorOuter.value.setHex(
+        eff === 'mythic_demon_core' ? 0xdc2626 : isRoyaleFire ? 0xff4500 : glowHex,
+      );
       gun.fireAuraMat.uniforms.uColorCore.value.setHex(
-        isRoyaleFire ? 0xfff3b0 : eff === 'dragon_fire' ? 0xfde047 : 0xfff7ed,
+        eff === 'mythic_demon_core' ? 0xfca5a5 : isRoyaleFire ? 0xfff3b0 : eff === 'dragon_fire' ? 0xfde047 : 0xfff7ed,
       );
     }
   }
@@ -2038,7 +2190,7 @@ export function applyWeaponSkin(gun: GunGroup, weaponIndex: number, skinIndex: n
 
   if (gun.muzzleFlashMat) {
     gun.muzzleFlashMat.color.setHex(!isDefaultSkin ? (q.muzzleColor ?? (showGlow ? glowHex : 0xffd54f)) : 0xffd54f);
-    gun.muzzleFlashMat.color.multiplyScalar(isRoyaleFire ? 2.2 : isEvo ? 1.85 : 1.45);
+    gun.muzzleFlashMat.color.multiplyScalar(isRoyaleFire ? 2.25 : isEvo ? 1.9 : 1.45);
   }
   setGunDimensions(gun, weaponIndex);
 }
@@ -2237,13 +2389,17 @@ export function updateWeaponGlow(
   const wave = 0.5 + 0.5 * Math.sin(timeSec * speed);
   const doubleWave = 0.5 + 0.5 * Math.sin(timeSec * speed * 1.9 + 0.8);
 
-  // True Unity HDRP emissive scaling: Evo Nv.3+ breaks the 1.25 bloom threshold for glowing energy!
+  // True Unity HDRP / UE5 emissive scaling + Animated CODM Mythic Surface Shader tick!
+  if (gun.mythicUniforms && gun.mythicUniforms.uMythicMode.value > 0.5) {
+    gun.mythicUniforms.uMythicTime.value = timeSec;
+    gun.mythicUniforms.uMythicIntensity.value = (isEvo ? 0.92 + evoNorm * 0.62 : 0.82) + wave * 0.35;
+  }
   if (isEvo) {
     gun.mat.emissiveIntensity = 0.22 + evoNorm * 0.42 + wave * (0.18 + evoNorm * 0.24);
-    gun.glowMat.emissiveIntensity = 1.24 + evoNorm * 1.55 + wave * (0.36 + evoNorm * 0.52);
+    gun.glowMat.emissiveIntensity = 1.28 + evoNorm * 1.55 + wave * (0.36 + evoNorm * 0.52);
   } else {
     gun.mat.emissiveIntensity = 0.16 + wave * 0.18;
-    gun.glowMat.emissiveIntensity = 0.92 + wave * 0.54;
+    gun.glowMat.emissiveIntensity = 0.96 + wave * 0.54;
   }
 
   // 1. Animated Fire Flame Shader tick (extra blazing intensity for Dimas Royale Legendary skins)

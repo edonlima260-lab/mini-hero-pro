@@ -161,7 +161,7 @@ export function getWeaponPBRMaps(finish: WeaponSkinFinish | undefined, baseHex: 
     return cached;
   }
 
-  const S = 128;
+  const S = 256;
   const total = S * S;
   const albedo = new Uint8Array(total * 4);
   const height = new Float32Array(total);
@@ -189,11 +189,12 @@ export function getWeaponPBRMaps(finish: WeaponSkinFinish | undefined, baseHex: 
       ];
 
   for (let py = 0; py < S; py++) {
-    const y = py * 2;
-    // Horizontal brushed streaks & CNC milling lines
-    const brushStreak = Math.sin(y * 1.45) * 0.45 + (hash2i(17, y, 256, 91) - 0.5);
+    const y = py;
+    // Fine anisotropic CNC brushing & receiver lathe streaks (256px UE5 detail)
+    const brushStreak = Math.sin(y * 1.45) * 0.42 + (hash2i(17, y, 256, 91) - 0.5) * 0.92;
+    const microMill = Math.sin(y * 3.14159) * 0.18;
     for (let px = 0; px < S; px++) {
-      const x = px * 2;
+      const x = px;
       const idx = py * S + px;
       const p4 = idx * 4;
 
@@ -202,7 +203,7 @@ export function getWeaponPBRMaps(finish: WeaponSkinFinish | undefined, baseHex: 
       const nMid = valueNoiseTile(x * 0.0625, y * 0.0625, 16, 809);
       const nFine = valueNoiseTile(x * 0.125, y * 0.125, 32, 991);
 
-      // Machined panel seams, recessed vents & Substance-style beveled edge wear (256px)
+      // Machined panel seams, recessed cooling vents, Picatinny rail grooves & Substance-style beveled edge wear
       const panelEdgeX = Math.min(x & 127, 128 - (x & 127));
       const panelEdgeY = Math.min(y & 127, 128 - (y & 127));
       const minBorder = Math.min(panelEdgeX, panelEdgeY);
@@ -211,7 +212,10 @@ export function getWeaponPBRMaps(finish: WeaponSkinFinish | undefined, baseHex: 
       // Cooling louver slots along top-left & bottom-right quadrants
       const inVentBand = (y >= 20 && y <= 34) || (y >= 148 && y <= 162);
       const isVentSlot = inVentBand && x >= 24 && x <= 232 && (x % 24) >= 4 && (x % 24) <= 13;
-      // Corner fastener rivets
+      // Knurled grip band along lower edge
+      const inKnurlBand = y >= 216 && y <= 246 && x >= 16 && x <= 240;
+      const knurlPat = inKnurlBand ? ((((x + y) & 7) < 4) !== (((x - y + 256) & 7) < 4) ? 1 : -1) : 0;
+      // Corner hex-socket receiver fasteners
       const rxLoc = (x & 127) - 10;
       const ryLoc = (y & 127) - 10;
       const rxLoc2 = (x & 127) - 118;
@@ -224,12 +228,12 @@ export function getWeaponPBRMaps(finish: WeaponSkinFinish | undefined, baseHex: 
       );
       const isRivet = rivetDist < 3.4;
 
-      // Edge wear noise mask (chips & scuffs concentrated on bevel edges + subtle surface scratches)
+      // Edge wear noise mask (bare brushed steel wear concentrated on bevels + fine combat micro-scratches)
       const scratchMask =
-        isBevelEdge && nMid > 0.42
-          ? (nMid - 0.42) * 1.85
-          : nFine > 0.87 && microGrain > 0.52
-            ? 0.46
+        isBevelEdge && nMid > 0.38
+          ? (nMid - 0.38) * 1.95
+          : nFine > 0.86 && microGrain > 0.50
+            ? 0.52
             : 0;
 
       let r = baseR;
@@ -240,16 +244,16 @@ export function getWeaponPBRMaps(finish: WeaponSkinFinish | undefined, baseHex: 
       let mt = 0.55;
 
       if (fKey === 'matte') {
-        // Parkerized steel / military anodized polymer honoring baseHex (gunmetal, olive sage, slate, charcoal)
-        const latheGroove = Math.sin(x * 0.55 + y * 0.1) * 2.2;
-        const lumDelta = brushStreak * 7.5 + latheGroove + (nLow - 0.5) * 18 + (microGrain - 0.5) * 11;
-        const boost = baseR < 60 && baseG < 60 && baseB < 60 ? 18 : 0;
+        // UE5 / CODM Parkerized MIL-SPEC Gunmetal & Anodized Aluminum Receiver
+        const latheGroove = Math.sin(x * 0.55 + y * 0.1) * 2.2 + microMill * 3.5;
+        const lumDelta = brushStreak * 8.5 + latheGroove + (nLow - 0.5) * 19 + (microGrain - 0.5) * 10 + knurlPat * 5.5;
+        const boost = baseR < 60 && baseG < 60 && baseB < 60 ? 22 : 4;
         r = baseR + boost + lumDelta;
-        g = baseG + boost + lumDelta + 1.5;
-        b = baseB + boost + lumDelta + 4;
-        h = 0.54 + brushStreak * 0.065 + latheGroove * 0.015 + (microGrain - 0.5) * 0.1;
-        rg = 0.42 + (1 - nMid) * 0.18 + (nFine - 0.5) * 0.08;
-        mt = baseG > baseR + 12 ? 0.18 + nLow * 0.1 : 0.58 + nLow * 0.22;
+        g = baseG + boost + lumDelta + 2.0;
+        b = baseB + boost + lumDelta + 5.2;
+        h = 0.54 + brushStreak * 0.075 + latheGroove * 0.018 + (microGrain - 0.5) * 0.11 + knurlPat * 0.09;
+        rg = (inKnurlBand ? 0.58 : 0.30) + (1 - nMid) * 0.17 + (nFine - 0.5) * 0.08;
+        mt = baseG > baseR + 12 ? 0.22 + nLow * 0.12 : 0.72 + nLow * 0.20;
       } else if (fKey === 'wood') {
         // Rich oiled American walnut / hardwood furniture honoring baseHex tone + diamond handguard checkering
         const warp = nLow * 18 + nMid * 7;
@@ -260,18 +264,18 @@ export function getWeaponPBRMaps(finish: WeaponSkinFinish | undefined, baseHex: 
         const ckU = ((x + y) & 7) / 8;
         const ckV = ((((x - y) & 7) + 8) % 8) / 8;
         const diamond = inCheckering ? Math.min(1 - Math.abs(ckU - 0.5) * 2, 1 - Math.abs(ckV - 0.5) * 2) : 0;
-        const shade = (ring - 0.5) * 50 + (microStreak - 0.5) * 24 - pore * 36 + (inCheckering ? (diamond - 0.45) * 32 : 0);
-        const wR = baseR > 60 ? baseR : 138;
-        const wG = baseG > 30 ? baseG : 82;
+        const shade = (ring - 0.5) * 52 + (microStreak - 0.5) * 26 - pore * 36 + (inCheckering ? (diamond - 0.45) * 34 : 0);
+        const wR = baseR > 60 ? baseR : 142;
+        const wG = baseG > 30 ? baseG : 84;
         const wB = baseB > 15 ? baseB : 42;
         r = wR + shade;
         g = wG + shade * 0.62;
         b = wB + shade * 0.36;
-        h = 0.56 + ring * 0.16 - pore * 0.28 + (inCheckering ? diamond * 0.34 - 0.15 : 0);
-        rg = (inCheckering ? 0.66 - diamond * 0.18 : 0.40 + (1 - ring) * 0.18 + pore * 0.26);
+        h = 0.56 + ring * 0.18 - pore * 0.28 + (inCheckering ? diamond * 0.36 - 0.15 : 0);
+        rg = (inCheckering ? 0.64 - diamond * 0.18 : 0.36 + (1 - ring) * 0.18 + pore * 0.26);
         mt = 0.04;
       } else if (fKey === 'carbon') {
-        // 3K diagonal 2x2 carbon fiber twill weave
+        // 3K diagonal 2x2 forged carbon fiber twill weave with clearcoat sheen
         const cellX = (x >> 2) & 3;
         const cellY = (y >> 2) & 3;
         const diag = (cellX + cellY) & 3;
@@ -279,22 +283,21 @@ export function getWeaponPBRMaps(finish: WeaponSkinFinish | undefined, baseHex: 
         const subX = (x & 3) / 4;
         const subY = (y & 3) / 4;
         const crown = isWarp ? Math.sin(subY * Math.PI) : Math.sin(subX * Math.PI);
-        const lum = isWarp ? 38 + crown * 30 : 24 + crown * 22;
+        const lum = isWarp ? 42 + crown * 34 : 24 + crown * 22;
         r = lum;
         g = lum + 4;
-        b = lum + 10;
-        // Optional racing accent stripe
+        b = lum + 11;
         if (baseR > 80 && (Math.abs(y - 64) < 3 || Math.abs(y - 192) < 3)) {
-          r = r * 0.45 + baseR * 0.65;
-          g = g * 0.45 + baseG * 0.65;
-          b = b * 0.45 + baseB * 0.65;
-          rg = 0.22;
-          mt = 0.64;
+          r = r * 0.42 + baseR * 0.68;
+          g = g * 0.42 + baseG * 0.68;
+          b = b * 0.42 + baseB * 0.68;
+          rg = 0.18;
+          mt = 0.68;
         } else {
-          rg = isWarp ? 0.20 + (1 - crown) * 0.14 : 0.36 + (1 - crown) * 0.16;
-          mt = isWarp ? 0.38 : 0.22;
+          rg = isWarp ? 0.18 + (1 - crown) * 0.12 : 0.34 + (1 - crown) * 0.14;
+          mt = isWarp ? 0.44 : 0.24;
         }
-        h = 0.48 + crown * 0.25 + (isWarp ? 0.06 : -0.04);
+        h = 0.48 + crown * 0.28 + (isWarp ? 0.06 : -0.04);
       } else if (fKey === 'camo') {
         const band = Math.floor((nLow * 3.8 + nMid * 1.8) % camoPalette.length);
         const col = camoPalette[band];
@@ -303,19 +306,97 @@ export function getWeaponPBRMaps(finish: WeaponSkinFinish | undefined, baseHex: 
         g = col[1] + grain;
         b = col[2] + grain;
         h = 0.54 + (microGrain - 0.5) * 0.1 + (nFine - 0.5) * 0.06;
-        rg = 0.66 + (nFine - 0.5) * 0.14; // Matte Cerakote tactical coating
-        mt = 0.12;
+        rg = 0.62 + (nFine - 0.5) * 0.14;
+        mt = 0.14;
       } else if (fKey === 'fde') {
-        const tone = (nLow - 0.5) * 18 + (nFine - 0.5) * 12 + (microGrain - 0.5) * 8;
-        const fR = baseR > 40 ? baseR : 184;
-        const fG = baseG > 40 ? baseG : 156;
+        // Authentic SOCOM Flat Dark Earth (FDE) Cerakote with subtle metallic flake & knurling
+        const tone = (nLow - 0.5) * 18 + (nFine - 0.5) * 11 + (microGrain - 0.5) * 8 + knurlPat * 5;
+        const fR = baseR > 40 ? baseR : 186;
+        const fG = baseG > 40 ? baseG : 158;
         const fB = baseB > 30 ? baseB : 114;
         r = fR + tone;
         g = fG + tone * 0.85;
-        b = fB + tone * 0.7;
-        h = 0.55 + (microGrain - 0.5) * 0.1;
-        rg = 0.62 + (nMid - 0.5) * 0.14;
-        mt = 0.16;
+        b = fB + tone * 0.72;
+        h = 0.55 + (microGrain - 0.5) * 0.10 + knurlPat * 0.08;
+        rg = 0.54 + (nMid - 0.5) * 0.14;
+        mt = 0.24;
+      } else if (fKey === 'codm_damascus') {
+        // Iconic Call of Duty Mobile Damascus Completionist Camo (anodized royal blue + crimson red forged waves!)
+        const wv =
+          Math.sin(x * 0.055 + Math.sin(y * 0.038) * 3.4 + nLow * 3.2) +
+          Math.cos(y * 0.048 - x * 0.022 + nMid * 2.1);
+        const topo = 0.5 + 0.5 * Math.sin(wv * 4.4);
+        const crimsonVein = Math.pow(Math.max(0, Math.sin(wv * 4.4 + 1.15)), 5.0);
+        const cobalt = 0.5 + 0.5 * Math.cos(wv * 3.1 - 0.5);
+        r = 18 + cobalt * 26 + crimsonVein * 228 + brushStreak * 6;
+        g = 34 + cobalt * 66 + topo * 32 + crimsonVein * 24;
+        b = 112 + cobalt * 138 + topo * 42 - crimsonVein * 40;
+        h = 0.44 + topo * 0.36 + crimsonVein * 0.14;
+        rg = 0.22 - topo * 0.10;
+        mt = 0.92;
+      } else if (fKey === 'dark_matter') {
+        // Iconic Call of Duty Dark Matter Cosmic Nebula Camo (deep void obsidian + glowing violet-magenta galaxy veins + stars)
+        const swirl =
+          Math.sin(x * 0.042 + nLow * 6.5 + Math.cos(y * 0.036 + nMid * 4.0) * 2.4) * 0.5 + 0.5;
+        const nebula = Math.pow(swirl, 1.85);
+        const plasmaRidge = Math.pow(Math.max(0, 1 - Math.abs(swirl - 0.52) * 4.2), 2.2);
+        const star = microGrain > 0.991 && nFine > 0.58 ? 1 : 0;
+        r = 16 + nebula * 142 + plasmaRidge * 115 + star * 210;
+        g = 8 + nebula * 24 + plasmaRidge * 72 + star * 195;
+        b = 34 + nebula * 198 + plasmaRidge * 145 + star * 235;
+        h = 0.52 + nebula * 0.22 + plasmaRidge * 0.18;
+        rg = 0.18 + (1 - nebula) * 0.24;
+        mt = 0.82 - plasmaRidge * 0.22;
+      } else if (fKey === 'mythic_demon') {
+        // CODM Mythic Kilo 141 Demonsong style: charred volcanic obsidian plates + glowing crimson hellfire fissures
+        const cell = Math.sin(x * 0.075 + nLow * 5.8) * Math.cos(y * 0.068 + nMid * 4.8);
+        const fissure = Math.pow(Math.max(0, 1 - Math.abs(cell) * 4.6), 2.1);
+        const ash = nFine * 22 + brushStreak * 7;
+        r = 22 + ash + fissure * 232;
+        g = 16 + ash * 0.7 + Math.pow(fissure, 1.55) * 92;
+        b = 20 + ash * 0.8 + Math.pow(fissure, 2.4) * 45;
+        h = 0.62 - fissure * 0.36 + (nFine - 0.5) * 0.14;
+        rg = 0.48 - fissure * 0.36;
+        mt = 0.78 - fissure * 0.28;
+      } else if (fKey === 'mythic_morningstar') {
+        // CODM Mythic M13 Morningstar style: faceted stealth titanium + radiant solar gold/white-amber energy channels
+        const triA = Math.abs(((x * 0.09 + y * 0.06 + nLow * 2.2) % 2) - 1);
+        const triB = Math.abs(((x * 0.06 - y * 0.11 + nMid * 2.0) % 2) - 1);
+        const ridge = Math.min(triA, triB);
+        const solarSeam = ridge < 0.09 ? (0.09 - ridge) / 0.09 : 0;
+        const plateShade = 32 + (triA * 0.6 + triB * 0.4) * 44 + brushStreak * 8;
+        r = plateShade * 0.94 + solarSeam * 240;
+        g = plateShade * 0.96 + solarSeam * 195;
+        b = plateShade * 1.08 + solarSeam * 90;
+        h = 0.56 + (triA - 0.5) * 0.24 - solarSeam * 0.26;
+        rg = 0.24 + (1 - triA) * 0.16 - solarSeam * 0.14;
+        mt = 0.92;
+      } else if (fKey === 'mythic_cyber') {
+        // CODM Mythic Switchblade / Spectre Cyber Legend: dark matte carbon + glowing cyan/magenta micro-circuit traces
+        const gx = x & 31;
+        const gy = y & 31;
+        const isTrace =
+          (gx === 6 && gy >= 4 && gy <= 26) ||
+          (gy === 16 && gx >= 6 && gx <= 24) ||
+          (Math.abs(gx - gy) <= 1 && gx >= 14 && gx <= 24);
+        const isNode = Math.hypot(gx - 24, gy - 16) < 2.6 || Math.hypot(gx - 6, gy - 4) < 2.2;
+        const altMag = ((x >> 5) + (y >> 5)) & 1;
+        const baseLum = 22 + (nMid - 0.5) * 14 + brushStreak * 6;
+        if (isTrace || isNode) {
+          r = altMag ? 236 : 38;
+          g = altMag ? 56 : 225;
+          b = altMag ? 205 : 255;
+          h = 0.34;
+          rg = 0.12;
+          mt = 0.94;
+        } else {
+          r = baseLum;
+          g = baseLum + 5;
+          b = baseLum + 14;
+          h = 0.58 + (microGrain - 0.5) * 0.06;
+          rg = 0.34 + (1 - nFine) * 0.12;
+          mt = 0.72;
+        }
       } else if (fKey === 'damascus' || fKey === 'vibranium') {
         const isGreen = (baseHex & 0x00ff00) > 0x003000 && baseR < 60;
         const wv =
@@ -360,18 +441,18 @@ export function getWeaponPBRMaps(finish: WeaponSkinFinish | undefined, baseHex: 
         const isGold = fKey === 'gold';
         const streak = brushStreak * 18 + (nLow - 0.5) * 16;
         if (isGold) {
-          r = 228 + streak * 0.7;
-          g = 178 + streak * 0.65;
-          b = 48 + streak * 0.45;
+          r = 232 + streak * 0.7;
+          g = 182 + streak * 0.65;
+          b = 52 + streak * 0.45;
         } else {
           const factor = 1 + streak / 210;
-          r = (baseR > 90 ? baseR : 196) * factor;
-          g = (baseG > 90 ? baseG : 204) * factor;
-          b = (baseB > 90 ? baseB : 214) * factor;
+          r = (baseR > 90 ? baseR : 202) * factor;
+          g = (baseG > 90 ? baseG : 210) * factor;
+          b = (baseB > 90 ? baseB : 220) * factor;
         }
         h = 0.58 + brushStreak * 0.09 + (microGrain - 0.5) * 0.03;
-        rg = 0.17 + Math.abs(brushStreak) * 0.08;
-        mt = 0.96;
+        rg = 0.14 + Math.abs(brushStreak) * 0.07;
+        mt = 0.97;
       } else if (fKey === 'fire') {
         // Volcanic obsidian & incandescent flowing magma veins
         const flow = Math.sin(x * 0.055 + nLow * 5.2 + Math.cos(y * 0.045) * 2.2) * 0.5 + 0.5;
@@ -397,21 +478,31 @@ export function getWeaponPBRMaps(finish: WeaponSkinFinish | undefined, baseHex: 
         rg = 0.12 + (1 - sheen) * 0.16;
         mt = 0.72 + sheen * 0.22;
       } else if (fKey === 'diamond') {
-        // Brilliant-cut geometric diamond crystal facets with rainbow prism specular highlights
-        const gx = ((x + y) & 31) / 32;
-        const gy = ((((x - y) & 31) + 32) % 32) / 32;
+        // CODM Completionist Studded Diamond & Gold Bezel Camo
+        const gx = ((x + y) & 15) / 16;
+        const gy = ((((x - y) & 15) + 16) % 16) / 16;
         const dx = Math.abs(gx - 0.5) * 2;
         const dy = Math.abs(gy - 0.5) * 2;
         const pyramid = 1 - Math.max(dx, dy);
-        const edge = Math.abs(dx - dy) < 0.12 || Math.max(dx, dy) > 0.88 ? 1 : 0;
-        const prism = Math.sin((x * 0.14 + y * 0.18) + nLow * 4.0) * 0.5 + 0.5;
-        const glint = (pyramid > 0.76 ? 1 : 0) * (0.65 + microGrain * 0.35);
-        r = 165 + pyramid * 65 + edge * 45 + glint * 55 + (prism - 0.5) * 34;
-        g = 205 + pyramid * 42 + edge * 38 + glint * 45 + (0.5 - Math.abs(prism - 0.5)) * 28;
-        b = 235 + pyramid * 20 + edge * 20 + glint * 20 + (1 - prism) * 22;
-        h = 0.38 + pyramid * 0.52 + edge * 0.1;
-        rg = 0.05 + (1 - pyramid) * 0.1;
-        mt = 0.98;
+        const isGoldBezel = Math.max(dx, dy) > 0.86;
+        const edge = Math.abs(dx - dy) < 0.12 ? 1 : 0;
+        const prism = Math.sin((x * 0.18 + y * 0.22) + nLow * 4.5) * 0.5 + 0.5;
+        const glint = (pyramid > 0.72 ? 1 : 0) * (0.68 + microGrain * 0.32);
+        if (isGoldBezel && baseHex === 0xfbbf24) {
+          r = 228 + brushStreak * 12;
+          g = 178 + brushStreak * 10;
+          b = 54 + brushStreak * 6;
+          h = 0.34;
+          rg = 0.16;
+          mt = 0.98;
+        } else {
+          r = 172 + pyramid * 62 + edge * 42 + glint * 55 + (prism - 0.5) * 34;
+          g = 208 + pyramid * 40 + edge * 36 + glint * 45 + (0.5 - Math.abs(prism - 0.5)) * 28;
+          b = 236 + pyramid * 18 + edge * 20 + glint * 20 + (1 - prism) * 22;
+          h = 0.42 + pyramid * 0.50 + edge * 0.08;
+          rg = 0.04 + (1 - pyramid) * 0.09;
+          mt = 0.98;
+        }
       } else if (fKey === 'dragon') {
         // Overlapping armored dragon scales with glowing energy channels between scales
         const row = y >> 4;
@@ -422,7 +513,6 @@ export function getWeaponPBRMaps(finish: WeaponSkinFinish | undefined, baseHex: 
         const isScaleRim = scaleDist >= 0.40 && scaleDist < 0.52;
         const dome = Math.max(0, 1 - scaleDist * 2.1);
         if (isScaleRim) {
-          // Luminous draconic vein seam between scales
           r = Math.min(255, baseR * 0.55 + 145);
           g = Math.min(255, baseG * 0.55 + 95);
           b = Math.min(255, baseB * 0.55 + 175);
@@ -452,36 +542,36 @@ export function getWeaponPBRMaps(finish: WeaponSkinFinish | undefined, baseHex: 
         g = baseG + streak;
         b = baseB + streak;
         h = 0.56 + brushStreak * 0.08 + (microGrain - 0.5) * 0.04;
-        rg = 0.24 + (1 - nMid) * 0.12;
-        mt = 0.84;
+        rg = 0.22 + (1 - nMid) * 0.12;
+        mt = 0.86;
       }
 
       // Apply CNC panel seams, vents, fasteners & Substance-style edge wear (except on wood stock)
       if (fKey !== 'wood') {
         if (isSeam || isVentSlot) {
-          r *= 0.48;
-          g *= 0.48;
-          b *= 0.48;
+          r *= 0.46;
+          g *= 0.46;
+          b *= 0.46;
           h -= 0.28;
-          rg = Math.min(0.92, rg + 0.3);
+          rg = Math.min(0.92, rg + 0.32);
           mt *= 0.65;
         } else if (isRivet) {
-          const bevel = rivetDist < 1.8 ? 1.2 : 0.65;
-          r = Math.min(255, r * bevel + 22);
-          g = Math.min(255, g * bevel + 22);
-          b = Math.min(255, b * bevel + 25);
-          h += rivetDist < 2.2 ? 0.19 : -0.11;
-          rg = 0.22;
-          mt = 0.94;
+          const bevel = rivetDist < 1.8 ? 1.22 : 0.64;
+          r = Math.min(255, r * bevel + 24);
+          g = Math.min(255, g * bevel + 24);
+          b = Math.min(255, b * bevel + 28);
+          h += rivetDist < 2.2 ? 0.20 : -0.12;
+          rg = 0.20;
+          mt = 0.95;
         } else if (scratchMask > 0.02) {
           // Exposed bare steel wear on bevel edges & micro-scratches
           const w = clamp01(scratchMask);
-          r = r * (1 - w * 0.55) + 178 * (w * 0.55);
-          g = g * (1 - w * 0.55) + 186 * (w * 0.55);
-          b = b * (1 - w * 0.55) + 198 * (w * 0.55);
+          r = r * (1 - w * 0.56) + 186 * (w * 0.56);
+          g = g * (1 - w * 0.56) + 194 * (w * 0.56);
+          b = b * (1 - w * 0.56) + 206 * (w * 0.56);
           h += w * 0.08;
-          rg = rg * (1 - w * 0.65) + 0.19 * (w * 0.65);
-          mt = Math.max(mt, 0.72 + w * 0.25);
+          rg = rg * (1 - w * 0.68) + 0.17 * (w * 0.68);
+          mt = Math.max(mt, 0.76 + w * 0.22);
         }
       }
 
@@ -497,7 +587,7 @@ export function getWeaponPBRMaps(finish: WeaponSkinFinish | undefined, baseHex: 
 
   const bundle: PbrTextureSet = {
     map: rgbaToAlbedoTex(albedo, S, 2, 2),
-    normalMap: heightToNormalDataTex(height, S, 2.2, 2, 2),
+    normalMap: heightToNormalDataTex(height, S, 2.4, 2, 2),
     roughnessMap: grayscaleToLinearTex(rough, S, 2, 2),
     metalnessMap: grayscaleToLinearTex(metal, S, 2, 2),
   };

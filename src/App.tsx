@@ -2,6 +2,7 @@ import { Component, ErrorInfo, ReactNode, Suspense, lazy, useCallback, useEffect
 import { AppUpdatePromptModal } from './components/AppUpdatePromptModal';
 import { ChristmasLoadingVideo } from './components/ChristmasLoadingVideo';
 import { ChristmasProgressBar, ChristmasSunsetBackdrop } from './components/ChristmasSunsetBackdrop';
+import { CodmLoadingEmblem } from './components/CodmLoadingEmblem';
 import { IntroDropOverlay } from './components/IntroDropOverlay';
 import { LoadScreen } from './components/LoadScreen';
 import { LobbyOverlay } from './components/LobbyOverlay';
@@ -10,6 +11,7 @@ import { LobbyVideoLoadScreen } from './components/LobbyVideoLoadScreen';
 import { MatchHud } from './components/MatchHud';
 import { ReturnLoadScreen } from './components/ReturnLoadScreen';
 import { isClientVersionOutdated } from './components/UpdateBanner';
+import type { CodmUiSfxVariant, LobbyMusicTrackInfo } from './game/audio';
 
 const BetaSitePage = lazy(() => import('./components/BetaSitePage').then((m) => ({ default: m.BetaSitePage })));
 const FriendsPanel = lazy(() => import('./components/FriendsPanel').then((m) => ({ default: m.FriendsPanel })));
@@ -291,6 +293,11 @@ export default function App() {
   const [appNotifications, setAppNotifications] = useState<AppNotificationItem[]>([]);
   const [notifInboxOpen, setNotifInboxOpen] = useState(false);
   const [pendingSquadLaunch, setPendingSquadLaunch] = useState<SquadMatchLaunchEvent | null>(null);
+  const [lobbyMusicTrack, setLobbyMusicTrack] = useState<LobbyMusicTrackInfo>({
+    title: 'Set do Natalzão (130 BPM)',
+    artist: 'MC Fejuca · Funk Natalino',
+    isCustom: false,
+  });
 
   const preferredRoomIdRef = useRef<string | null>(null);
   const prevOnlineFriendIdsRef = useRef<Set<string> | null>(null);
@@ -1522,6 +1529,7 @@ export default function App() {
               rankedDelta: matchSummary.rpDelta ?? 0,
             });
           }
+          engineRef.current?.sound.playCodmVictoryStinger(Boolean(matchSummary.victory));
           setSummary(matchSummary);
           setPhase('ended');
         },
@@ -1606,6 +1614,73 @@ export default function App() {
       }
     }
   }, [phase, christmasVideoDone, isLoadingOverlayActive]);
+
+  // Global Call of Duty Mobile tactile click SFX across EVERY button/tab in the entire app
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onGlobalPointerDown = (ev: PointerEvent) => {
+      if (!loadoutRef.current.sd) return;
+      const target = ev.target as HTMLElement | null;
+      if (!target) return;
+      const btn = target.closest('button, [role="button"], [role="tab"]') as HTMLElement | null;
+      if (!btn || btn.hasAttribute('disabled') || btn.getAttribute('aria-disabled') === 'true') return;
+      // Skip fire/joystick combat controls during active gameplay so gunshots stay crisp
+      if (btn.dataset.hudFire === 'true' || btn.dataset.codmSfx === 'none') return;
+
+      let variant: CodmUiSfxVariant = 'click';
+      const explicit = btn.dataset.codmSfx as CodmUiSfxVariant | undefined;
+      if (explicit && ['click', 'confirm', 'back', 'tab', 'equip', 'start'].includes(explicit)) {
+        variant = explicit;
+      } else {
+        const txt = (btn.textContent || btn.getAttribute('aria-label') || '').trim().toLowerCase();
+        if (txt === 'start' || txt.startsWith('start') || txt.includes('jogar') || txt.includes('entrar agora')) {
+          variant = 'start';
+        } else if (
+          txt.includes('voltar') ||
+          txt.includes('fechar') ||
+          txt.includes('cancelar') ||
+          txt.includes('sair')
+        ) {
+          variant = 'back';
+        } else if (txt.includes('equipar') || txt.includes('selecionar') || txt.includes('trocar')) {
+          variant = 'equip';
+        } else if (
+          txt.includes('comprar') ||
+          txt.includes('confirmar') ||
+          txt.includes('resgatar') ||
+          txt.includes('salvar') ||
+          txt.includes('entrar') ||
+          txt.includes('atualizar')
+        ) {
+          variant = 'confirm';
+        } else if (btn.getAttribute('role') === 'tab' || btn.closest('nav')) {
+          variant = 'tab';
+        }
+      }
+      engineRef.current?.sound.uiClick(variant);
+    };
+    document.addEventListener('pointerdown', onGlobalPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onGlobalPointerDown, true);
+  }, []);
+
+  const handleSelectLobbyMusicFile = useCallback((file: File) => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    try {
+      const objectUrl = URL.createObjectURL(file);
+      eng.sound.setCustomLobbyTrack(objectUrl, file.name);
+      setLobbyMusicTrack(eng.sound.getLobbyTrackInfo());
+    } catch {
+      // ignore invalid audio file
+    }
+  }, []);
+
+  const handleResetLobbyMusic = useCallback(() => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    eng.sound.setCustomLobbyTrack(null);
+    setLobbyMusicTrack(eng.sound.getLobbyTrackInfo());
+  }, []);
 
   const handleUpdateLoadout = useCallback(
     (next: LoadoutConfig) => {
@@ -3098,6 +3173,9 @@ export default function App() {
             serverAppVersion={serverAppVersion}
             onForceUpdate={handleForceUpdateClick}
             onManualCloudSync={handleManualCloudSync}
+            lobbyMusicTrack={lobbyMusicTrack}
+            onSelectLobbyMusicFile={handleSelectLobbyMusicFile}
+            onResetLobbyMusic={handleResetLobbyMusic}
             onUiClick={engineActions.uiClick}
           />
           {friendsOpen && (
@@ -3306,10 +3384,10 @@ export default function App() {
         <div
           role="alert"
           aria-live="assertive"
-          className="fixed top-4 left-1/2 -translate-x-1/2 z-[130] w-[min(92vw,460px)] px-4 py-3 rounded-xl bg-[#0b1322]/96 border-2 border-amber-400 shadow-2xl text-center space-y-1"
+          className="codm-modal-slam fixed top-4 left-1/2 -translate-x-1/2 z-[130] w-[min(92vw,460px)] px-4 py-3 rounded-xl bg-[#0b1322]/96 border-2 border-amber-400 shadow-2xl text-center space-y-1"
         >
           <div className="flex items-center justify-center gap-2 text-xs sm:text-sm font-display font-black text-amber-300 uppercase tracking-wide">
-            <span className="inline-block w-2 h-2 rounded-full bg-amber-400 shrink-0" />
+            <CodmLoadingEmblem size="xs" />
             <span>Servidor Reiniciando com Nova Atualização ({serverRestartCountdown.version})</span>
           </div>
           <p className="text-[11px] sm:text-xs text-slate-200 font-semibold">
@@ -3325,9 +3403,9 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[120] px-4 py-2.5 rounded-lg bg-[#0d1524]/95 border border-amber-400/60 shadow-2xl text-xs sm:text-sm font-display font-bold text-amber-200 flex items-center gap-2.5"
+          className="codm-panel-in fixed bottom-4 left-1/2 -translate-x-1/2 z-[120] px-4 py-2.5 rounded-lg bg-[#0d1524]/95 border border-amber-400/60 shadow-2xl text-xs sm:text-sm font-display font-bold text-amber-200 flex items-center gap-2.5"
         >
-          <span className="inline-block w-2 h-2 rounded-full bg-amber-400 shrink-0" />
+          <CodmLoadingEmblem size="xs" />
           <span>Servidor atualizado · Carregando {autoUpdatingLabel}…</span>
         </div>
       )}

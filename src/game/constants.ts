@@ -3213,18 +3213,18 @@ export function saveFriends(friends: FriendItem[]): void {
   }
 }
 
-export const APP_VERSION = 'v8.4.0';
+export const APP_VERSION = 'v8.5.0';
 export const LATEST_GAME_UPDATE = {
   version: APP_VERSION,
-  kicker: 'ATUALIZAÇÃO OFICIAL · SUPER OTIMIZAÇÃO GERAL & ZERO TRAVAMENTOS',
-  title: 'Mini Hero Pro v8.4.0 — Engine Ultra Leve, Carregamento Rápido e Correção Geral de Bugs',
+  kicker: 'ATUALIZAÇÃO OFICIAL · CALL OF DUTY MOTION, ÁUDIO TÁTICO & SET DO NATALZÃO',
+  title: 'Mini Hero Pro v8.5.0 — Carregamento CODM, Animações, Sons Táticos e Música do Lobby',
   summary:
-    'Otimização completa em todo o aplicativo e motor 3D: divisão inteligente de pacotes e telas sob demanda para abrir muito mais rápido, shaders PBR mais leves com menos chamadas de sombra, ajuste dinâmico de FPS/resolução (DRS) corrigido no avião e combate, animações de bots otimizadas e eliminação de gargalos de memória e travamentos.',
+    'Experiência audiovisual totalmente inspirada em Call of Duty: novos ícones táticos de carregamento em todas as telas, animações responsivas no Lobby e nas partidas, efeitos sonoros mecânicos de clique e combate em cada botão e eliminação, além do beat Set do Natalzão (Estilo MC Fejuca) tocando no Lobby.',
   highlights: [
-    'Aplicativo Muito Mais Leve & Rápido: divisão de pacotes (Three.js, Firebase, React) + carregamento sob demanda de Loja, Arsenal, Sorte Royale e modais do Lobby',
-    'FPS Estável em Android, iOS e PC: governador de desempenho corrigido para desligar sombras/reflexos pesados sob estresse, DRS adaptativo suave e menos consumo de VRAM',
-    'Shaders & Sombras Otimizados: removido custo duplo de bump+normal nas armas, menos 70% de draw calls de sombra em peças pequenas e texturas PBR otimizadas no celular',
-    'Zero Travamentos (Anti-Stutter): eliminadas alocações de memória por frame em animações 3D, minimapa e HUD, além de correção de vazamentos de GPU ao sair do lobby',
+    'Ícones de Carregamento Call of Duty: emblema tático giratório com duplo anel radar, barra dourada segmentada e selo de sincronização em todas as telas de carregamento e atualização',
+    'Animações Estilo Call of Duty: entrada dinâmica de painéis, impacto de medalhas e banners, hitmarker instantâneo, killfeed deslizante e feedback tátil em botões do Lobby e HUD',
+    'Sons Táticos CODM em Tudo: cliques mecânicos exclusivos para botões, abas, confirmação, voltar, equipar e iniciar partida, além de stingers de abate, início de partida, deslize e vitória',
+    'Música do Lobby — Set do Natalzão (MC Fejuca): batida Funk Paulista / Mandelão Natalino 130 BPM com equalizador animado no topo do Lobby e botão opcional para carregar MP3 do aparelho',
   ],
 } as const;
 export const GAME_SLUG = 'mini-hero-pro';

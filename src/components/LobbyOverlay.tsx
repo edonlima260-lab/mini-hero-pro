@@ -24,9 +24,11 @@ import {
   Loader2,
   Lock,
   Mail,
+  Music2,
   Newspaper,
   Play,
   Plus,
+  RotateCcw,
   Settings,
   Shield,
   ShoppingBag,
@@ -36,6 +38,7 @@ import {
   Sparkles,
   Swords,
   Trophy,
+  Upload,
   User,
   UserPlus,
   Users,
@@ -47,6 +50,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import type { LobbyMusicTrackInfo } from '../game/audio';
 import {
   APP_VERSION,
   BANNERS,
@@ -246,6 +250,9 @@ interface LobbyOverlayProps {
   serverAppVersion?: string | null;
   onForceUpdate?: () => void;
   onManualCloudSync?: () => Promise<void>;
+  lobbyMusicTrack?: LobbyMusicTrackInfo;
+  onSelectLobbyMusicFile?: (file: File) => void;
+  onResetLobbyMusic?: () => void;
   onUiClick: () => void;
 }
 
@@ -392,8 +399,12 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   serverAppVersion,
   onForceUpdate,
   onManualCloudSync,
+  lobbyMusicTrack,
+  onSelectLobbyMusicFile,
+  onResetLobbyMusic,
   onUiClick,
 }) => {
+  const musicFileInputRef = useRef<HTMLInputElement | null>(null);
   const {
     user: fbUser,
     signingIn: fbSigningIn,
@@ -1345,15 +1356,92 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
               </button>
             )}
 
+            {/* Set do Natalzão · MC Fejuca Lobby Music Bar */}
+            <div className="codm-panel-in flex items-center gap-1 h-7 sm:h-8 lg:h-9 px-1.5 sm:px-2 rounded-lg bg-[#0f141e]/90 border border-amber-400/35 shadow-[0_0_12px_rgba(250,204,21,0.14)] shrink-0">
+              <button
+                type="button"
+                data-codm-sfx="tab"
+                onClick={() => {
+                  const nextMu = !loadout.mu;
+                  update({ mu: nextMu, sd: nextMu ? true : loadout.sd });
+                }}
+                title={
+                  loadout.mu && loadout.sd
+                    ? `Pausar música do lobby: ${lobbyMusicTrack?.title ?? 'Set do Natalzão'}`
+                    : `Tocar música do lobby: ${lobbyMusicTrack?.title ?? 'Set do Natalzão · MC Fejuca'}`
+                }
+                className="codm-btn flex items-center gap-1.5 min-w-0 cursor-pointer"
+              >
+                {loadout.mu && loadout.sd ? (
+                  <span className="flex items-end gap-[2px] h-3.5 w-3.5 justify-center shrink-0" aria-hidden="true">
+                    <span className="codm-eq-bar w-[2.5px] h-full bg-amber-400 rounded-[1px]" style={{ animationDelay: '0ms' }} />
+                    <span className="codm-eq-bar w-[2.5px] h-full bg-yellow-300 rounded-[1px]" style={{ animationDelay: '160ms' }} />
+                    <span className="codm-eq-bar w-[2.5px] h-full bg-amber-500 rounded-[1px]" style={{ animationDelay: '310ms' }} />
+                  </span>
+                ) : (
+                  <Music2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                )}
+                <span className="hidden md:flex flex-col items-start leading-none max-w-[116px] lg:max-w-[144px] text-left">
+                  <span className="text-[9.5px] font-display font-bold uppercase tracking-wider text-amber-300 truncate w-full">
+                    {lobbyMusicTrack?.title ?? 'Set do Natalzão'}
+                  </span>
+                  <span className="text-[8px] font-semibold text-slate-300/90 truncate w-full mt-0.5">
+                    {lobbyMusicTrack?.artist ?? 'MC Fejuca · Funk Natal'}
+                  </span>
+                </span>
+              </button>
+              {onSelectLobbyMusicFile && (
+                <>
+                  <input
+                    ref={musicFileInputRef}
+                    type="file"
+                    accept="audio/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        onSelectLobbyMusicFile(file);
+                        if (!loadout.mu || !loadout.sd) {
+                          update({ mu: true, sd: true });
+                        }
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+                  <button
+                    type="button"
+                    data-codm-sfx="click"
+                    onClick={() => musicFileInputRef.current?.click()}
+                    title="Carregar MP3 do celular/PC para tocar no Lobby"
+                    className="codm-btn w-5 h-5 sm:w-6 sm:h-6 rounded bg-white/5 hover:bg-amber-400/20 text-slate-300 hover:text-amber-300 flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    <Upload className="w-3 h-3" />
+                  </button>
+                  {lobbyMusicTrack?.isCustom && onResetLobbyMusic && (
+                    <button
+                      type="button"
+                      data-codm-sfx="back"
+                      onClick={onResetLobbyMusic}
+                      title="Voltar para o beat Set do Natalzão (MC Fejuca)"
+                      className="codm-btn w-5 h-5 sm:w-6 sm:h-6 rounded bg-white/5 hover:bg-rose-500/25 text-slate-300 hover:text-rose-300 flex items-center justify-center cursor-pointer shrink-0"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+
             {/* Graphics & FPS Button (ALWAYS VISIBLE) */}
             <button
               type="button"
+              data-codm-sfx="tab"
               onClick={() => {
                 onUiClick();
                 setGraphicsOpen(true);
               }}
               title="Gráficos & FPS"
-              className="w-7 h-7 sm:w-8 sm:h-8 lg:w-9 lg:h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 hover:border-amber-400/50 text-slate-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              className="codm-btn w-7 h-7 sm:w-8 sm:h-8 lg:w-9 lg:h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 hover:border-amber-400/50 text-slate-200 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
             >
               <SlidersHorizontal className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
@@ -1361,13 +1449,14 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
             {/* Settings / Config Button (ALWAYS VISIBLE) */}
             <button
               type="button"
+              data-codm-sfx="tab"
               onClick={() => {
                 onUiClick();
                 setModeDrawerOpen(false);
                 setActiveTab('settings');
               }}
               title="Configurações & Controles"
-              className="w-7 h-7 sm:w-8 sm:h-8 lg:w-9 lg:h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 hover:border-amber-400/50 text-slate-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              className="codm-btn w-7 h-7 sm:w-8 sm:h-8 lg:w-9 lg:h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 hover:border-amber-400/50 text-slate-200 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
             >
               <Settings className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
@@ -1377,24 +1466,25 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
               type="button"
               onClick={() => update({ sd: !loadout.sd })}
               title={loadout.sd ? 'Silenciar áudio' : 'Ativar áudio'}
-              className="hidden sm:flex w-7 h-7 sm:w-8 sm:h-8 lg:w-9 lg:h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 text-slate-200 hover:text-white items-center justify-center transition-colors cursor-pointer shrink-0"
+              className="codm-btn hidden sm:flex w-7 h-7 sm:w-8 sm:h-8 lg:w-9 lg:h-9 rounded-lg bg-[#0f141e]/88 hover:bg-[#192336] border border-white/15 text-slate-200 hover:text-white items-center justify-center cursor-pointer shrink-0"
             >
               {loadout.sd ? <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> : <VolumeX className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-400" />}
             </button>
           </div>
         </header>
       ) : (
-        <header className="relative z-20 pointer-events-auto w-full min-w-0 flex items-center justify-between gap-2 lg:gap-4 px-3 sm:px-5 py-2 bg-[#0a111c]/95 border-b border-amber-400/20 shadow-[0_6px_24px_rgba(0,0,0,0.5)]">
+        <header className="codm-panel-in relative z-20 pointer-events-auto w-full min-w-0 flex items-center justify-between gap-2 lg:gap-4 px-3 sm:px-5 py-2 bg-[#0a111c]/95 border-b border-amber-400/20 shadow-[0_6px_24px_rgba(0,0,0,0.5)]">
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              data-codm-sfx="back"
               onClick={() => {
                 onUiClick();
                 onClearPreview?.();
                 setActiveTab('lobby');
                 onTriggerHeroPose?.();
               }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-amber-400/18 hover:bg-amber-400/30 border border-amber-400/50 text-amber-200 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              className="codm-btn flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-amber-400/18 hover:bg-amber-400/30 border border-amber-400/50 text-amber-200 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Voltar ao Lobby</span>
@@ -1411,13 +1501,14 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                 <button
                   key={t.id}
                   type="button"
+                  data-codm-sfx="tab"
                   onClick={() => {
                     onUiClick();
                     setActiveTab(t.id);
                   }}
-                  className={`px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  className={`codm-btn px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'bg-amber-400 text-slate-950'
+                      ? 'bg-amber-400 text-slate-950 shadow-[0_0_12px_rgba(250,204,21,0.35)]'
                       : 'text-slate-300 hover:text-white hover:bg-white/10'
                   }`}
                 >
@@ -4161,14 +4252,15 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
           </div>
 
           {/* Bottom Right: Compact Mobile Mode Selector + Glowing Amber START Focal Anchor */}
-          <div className="pointer-events-auto flex flex-col items-end gap-1 shrink-0">
+          <div className="codm-slide-right pointer-events-auto flex flex-col items-end gap-1 shrink-0">
             <button
               type="button"
+              data-codm-sfx="tab"
               onClick={() => {
                 onUiClick();
                 setModeDrawerOpen(true);
               }}
-              className="xl:hidden flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg bg-[#0b1220]/95 border border-white/16 hover:border-amber-400/60 text-left shadow-lg cursor-pointer transition-colors"
+              className="codm-btn xl:hidden flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg bg-[#0b1220]/95 border border-white/16 hover:border-amber-400/60 text-left shadow-lg cursor-pointer"
             >
               <Compass className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <div className="min-w-0 leading-tight">
@@ -4184,12 +4276,12 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
 
             <button
               type="button"
+              data-codm-sfx="start"
               onClick={() => {
-                onUiClick();
                 setModeDrawerOpen(false);
                 onStartMatch();
               }}
-              className="shrink-0 px-5 sm:px-9 lg:px-12 py-1.5 sm:py-2.5 rounded-[10px] bg-gradient-to-b from-[#fbbf24] to-[#ea580c] border-2 border-[#fde68a] text-white font-display font-black tracking-[1.5px] sm:tracking-[2px] shadow-[0_0_24px_rgba(245,158,11,0.5)] hover:brightness-110 hover:scale-[1.03] active:scale-[0.98] transition-all cursor-pointer flex flex-col items-center leading-none"
+              className="codm-btn codm-play-pulse shrink-0 px-5 sm:px-9 lg:px-12 py-1.5 sm:py-2.5 rounded-[10px] bg-gradient-to-b from-[#fbbf24] to-[#ea580c] border-2 border-[#fde68a] text-white font-display font-black tracking-[1.5px] sm:tracking-[2px] hover:scale-[1.03] cursor-pointer flex flex-col items-center leading-none"
             >
               <span className="text-base sm:text-xl lg:text-2xl">START</span>
               <span className="text-[8px] sm:text-[9px] font-bold tracking-[1.2px] text-amber-100/95 mt-0.5 uppercase">

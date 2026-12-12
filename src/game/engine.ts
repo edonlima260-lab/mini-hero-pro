@@ -3156,6 +3156,7 @@ export class GameEngine {
       this.setLobbyVisibility(false);
       this.sound.setLobbyMusic(false);
       this.sound.setAmbience(true);
+      this.sound.playCodmMatchStart();
 
       this.activeRoomId = onlineRoom?.roomId || null;
       this.localTeamId =
@@ -6764,6 +6765,7 @@ export class GameEngine {
           this.hitMarker = 'kill';
           this.hitMarkerTimer = 0.28;
           this.sound.hitMarker(isHead, armorAbsorbed, true, willBreakArmor);
+          this.sound.playCodmKillStinger(isHead, this.kills + 1);
           this.triggerCodmKillMedal(isHead);
         } else if (isHead) {
           this.hitMarker = 'head';
@@ -6834,6 +6836,7 @@ export class GameEngine {
         this.hitMarker = 'kill';
         this.hitMarkerTimer = 0.28;
         this.sound.hitMarker(isHead, enemyHadArmor, true, enemyArmorBroken);
+        this.sound.playCodmKillStinger(isHead, this.kills + 1);
         this.triggerCodmKillMedal(isHead);
       } else if (isHead) {
         this.hitMarker = 'head';
@@ -7675,6 +7678,7 @@ export class GameEngine {
     this.slideCooldown = 1.25;
     p.cr = 1;
     this.sound.playSlide();
+    this.sound.playCodmSlideWhoosh();
     this.haptics.enabled = Boolean(this.loadout.vb);
     this.haptics.movementAction();
     this.spawnParticles(_v2.set(p.x, p.y + 0.15, p.z), 0xcbd5e1, 9, 4.2);

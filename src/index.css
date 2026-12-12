@@ -2006,5 +2006,264 @@ html[data-landscape-rotated="1"] .match-hud-hide-short {
   will-change: transform, opacity;
 }
 
+/* ============================================================================
+ * CALL OF DUTY MOBILE (CODM / MW3) TACTICAL LOADING & UI MOTION SYSTEM (v8.5.0)
+ * 100% GPU-composited transform & opacity keyframes for silky 60/120 FPS
+ * ============================================================================ */
 
+@keyframes codmSpinCw {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
 
+@keyframes codmSpinCcw {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes codmCorePulse {
+  0%, 100% {
+    opacity: 0.78;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes codmScanSweep {
+  0% { transform: translate3d(-120%, 0, 0) skewX(-24deg); opacity: 0; }
+  20% { opacity: 0.85; }
+  80% { opacity: 0.85; }
+  100% { transform: translate3d(260%, 0, 0) skewX(-24deg); opacity: 0; }
+}
+
+@keyframes codmPanelIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes codmSlideLeftIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(-18px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes codmSlideRightIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes codmModalSlam {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.94);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(0, -2px, 0) scale(1.012);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes codmBannerSlam {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -14px, 0) scale(1.18);
+    letter-spacing: 0.24em;
+  }
+  55% {
+    opacity: 1;
+    transform: translate3d(0, 2px, 0) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    letter-spacing: inherit;
+  }
+}
+
+@keyframes codmKillfeedSlide {
+  0% {
+    opacity: 0;
+    transform: translate3d(26px, 0, 0) scale(0.94);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(-2px, 0, 0) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes codmHitSnap {
+  0% {
+    opacity: 1;
+    transform: scale(1.42) rotate(0deg);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(0.94) rotate(0deg);
+  }
+  100% {
+    opacity: 0.92;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes codmPlayCtaPulse {
+  0%, 100% {
+    box-shadow: 0 0 18px rgba(250, 204, 21, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 30px rgba(250, 204, 21, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  }
+}
+
+@keyframes codmEqBounce {
+  0%, 100% { transform: scaleY(0.24); }
+  35% { transform: scaleY(1); }
+  70% { transform: scaleY(0.45); }
+}
+
+.codm-spin-cw {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: codmSpinCw 2.2s linear infinite;
+  will-change: transform;
+}
+
+.codm-spin-ccw {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: codmSpinCcw 1.55s linear infinite;
+  will-change: transform;
+}
+
+.codm-core-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: codmCorePulse 1.35s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.codm-progress-fill {
+  background: repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.22) 0px,
+      rgba(255, 255, 255, 0.22) 2px,
+      transparent 2px,
+      transparent 10px
+    ),
+    linear-gradient(90deg, #b45309 0%, #f59e0b 40%, #facc15 80%, #fef08a 100%);
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.58);
+}
+
+.codm-progress-sweep {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.14) 30%,
+    rgba(255, 255, 255, 0.72) 50%,
+    rgba(254, 240, 138, 0.18) 70%,
+    transparent 100%
+  );
+  animation: codmScanSweep 1.65s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.codm-panel-in {
+  animation: codmPanelIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.codm-slide-left {
+  animation: codmSlideLeftIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.codm-slide-right {
+  animation: codmSlideRightIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.codm-modal-slam {
+  animation: codmModalSlam 260ms cubic-bezier(0.18, 0.96, 0.32, 1.06) both;
+}
+
+.codm-banner-slam {
+  animation: codmBannerSlam 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.codm-killfeed-in {
+  animation: codmKillfeedSlide 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.codm-hit-snap {
+  animation: codmHitSnap 145ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.codm-play-pulse {
+  animation: codmPlayCtaPulse 2.2s ease-in-out infinite;
+}
+
+.codm-btn {
+  position: relative;
+  transition: transform 110ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    background-color 140ms ease;
+}
+
+.codm-btn:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+
+.codm-btn:active:not(:disabled) {
+  transform: scale(0.955) translate3d(0, 1px, 0);
+}
+
+.codm-eq-bar {
+  transform-origin: bottom center;
+  animation: codmEqBounce 0.62s ease-in-out infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .codm-spin-cw,
+  .codm-spin-ccw,
+  .codm-core-pulse,
+  .codm-progress-sweep,
+  .codm-panel-in,
+  .codm-slide-left,
+  .codm-slide-right,
+  .codm-modal-slam,
+  .codm-banner-slam,
+  .codm-killfeed-in,
+  .codm-hit-snap,
+  .codm-play-pulse,
+  .codm-eq-bar {
+    animation: none !important;
+  }
+}

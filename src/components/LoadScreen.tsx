@@ -22,6 +22,7 @@ import {
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { EntryAuthCard } from './EntryAuthCard';
 import { ChristmasProgressBar, ChristmasSunsetBackdrop } from './ChristmasSunsetBackdrop';
+import { CodmCornerLoadingBadge } from './CodmLoadingEmblem';
 
 interface LoadScreenProps {
   engineReady: boolean;
@@ -270,9 +271,14 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
 
       {/* Balanced Lower-Docked Entry Auth Card & Progress Bar (zero clipping on short 360px landscape phones!) */}
       <footer className="relative z-10 mhp-safe-x mhp-safe-bottom pb-2 sm:px-6 sm:pb-3.5 mt-auto">
+        {!isReady && (
+          <div className="hidden sm:flex justify-end mb-2">
+            <CodmCornerLoadingBadge label="CARREGANDO" progress={progress} />
+          </div>
+        )}
         <div className="max-w-3xl mx-auto flex flex-col sm:flex-row items-center sm:items-end justify-center gap-2 sm:gap-3">
           {/* Entry Auth / Enter Lobby Card */}
-          <div className="w-full max-w-[290px] sm:max-w-[305px] shrink-0">
+          <div className="codm-panel-in w-full max-w-[290px] sm:max-w-[305px] shrink-0">
             <EntryAuthCard
               isReady={isReady}
               progress={progress}
@@ -283,8 +289,8 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
             />
           </div>
 
-          {/* AAA Glassmorphism Progress & Mode Dock */}
-          <div className="aaa-glass-hud w-full max-w-[290px] sm:max-w-[330px] rounded-xl px-3.5 py-2 space-y-1">
+          {/* CODM + AAA Glassmorphism Progress & Mode Dock */}
+          <div className="codm-panel-in aaa-glass-hud w-full max-w-[290px] sm:max-w-[330px] rounded-xl px-3.5 py-2 space-y-1 border border-amber-400/25">
             <ChristmasProgressBar
               progress={progress}
               label={isReady ? 'PRONTO PARA BATALHA' : 'CARREGANDO…'}

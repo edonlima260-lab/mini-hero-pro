@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ChevronRight, Play, Shield, Users, X } from 'lucide-react';
 import { APP_VERSION, TOTAL_MATCH_PLAYERS, formatKeyLabel } from '../game/constants';
 import { ChristmasProgressBar, ChristmasSunsetBackdrop } from './ChristmasSunsetBackdrop';
+import { CodmCornerLoadingBadge } from './CodmLoadingEmblem';
 
 interface LobbyVideoLoadScreenProps {
   mode: 'matchmaking' | 'preview' | 'backdrop';
@@ -125,9 +126,15 @@ export const LobbyVideoLoadScreen: React.FC<LobbyVideoLoadScreenProps> = ({
         </div>
       </header>
 
-      {/* Bottom Ultra-Compact AAA Glassmorphism Matchmaking Progress Dock */}
+      {/* Bottom Ultra-Compact CODM + AAA Glassmorphism Matchmaking Progress Dock */}
       <footer className="relative z-10 mhp-safe-x mhp-safe-bottom pb-2 sm:px-6 sm:pb-4">
-        <div className="aaa-glass-hud max-w-sm sm:max-w-md mx-auto rounded-xl px-3.5 py-2 space-y-1.5">
+        <div className="hidden sm:flex justify-end mb-2">
+          <CodmCornerLoadingBadge
+            label={mode === 'matchmaking' ? 'EMBARQUE TÁTICO' : 'CARREGANDO'}
+            progress={barPct}
+          />
+        </div>
+        <div className="codm-panel-in aaa-glass-hud max-w-sm sm:max-w-md mx-auto rounded-xl px-3.5 py-2 space-y-1.5 border border-amber-400/25">
           <ChristmasProgressBar
             progress={barPct}
             label={
@@ -156,8 +163,9 @@ export const LobbyVideoLoadScreen: React.FC<LobbyVideoLoadScreenProps> = ({
               {onCancelMatchmaking && (
                 <button
                   type="button"
+                  data-codm-sfx="back"
                   onClick={onCancelMatchmaking}
-                  className="h-7 px-2.5 rounded-md bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-[10px] font-semibold text-slate-200 whitespace-nowrap cursor-pointer"
+                  className="codm-btn h-7 px-2.5 rounded-md bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-[10px] font-semibold text-slate-200 whitespace-nowrap cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -165,8 +173,9 @@ export const LobbyVideoLoadScreen: React.FC<LobbyVideoLoadScreenProps> = ({
               {onLaunchNow && (
                 <button
                   type="button"
+                  data-codm-sfx="start"
                   onClick={onLaunchNow}
-                  className="h-7 px-3 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-bold text-[11px] tracking-wide flex items-center gap-1 whitespace-nowrap cursor-pointer shadow-[0_0_16px_rgba(251,191,36,0.3)]"
+                  className="codm-btn codm-play-pulse h-7 px-3 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-bold text-[11px] tracking-wide flex items-center gap-1 whitespace-nowrap cursor-pointer shadow-[0_0_16px_rgba(251,191,36,0.3)]"
                 >
                   <span>
                     {playersReady >= safeTotal
@@ -184,8 +193,9 @@ export const LobbyVideoLoadScreen: React.FC<LobbyVideoLoadScreenProps> = ({
               {onStartMatchFromPreview && (
                 <button
                   type="button"
+                  data-codm-sfx="start"
                   onClick={onStartMatchFromPreview}
-                  className="h-7 px-3 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-bold text-[11px] tracking-wide flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  className="codm-btn codm-play-pulse h-7 px-3 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-bold text-[11px] tracking-wide flex items-center gap-1 whitespace-nowrap cursor-pointer"
                 >
                   <Play className="w-3 h-3 fill-current" />
                   <span>JOGAR</span>

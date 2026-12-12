@@ -6,12 +6,12 @@ import {
   Download,
   FileCode2,
   HardDriveDownload,
-  Loader2,
   RefreshCw,
   ShieldCheck,
   Sparkles,
   X,
 } from 'lucide-react';
+import { CodmLoadingEmblem } from './CodmLoadingEmblem';
 import {
   type AppUpdateProgress,
   type AppUpdateState,
@@ -287,11 +287,11 @@ export const AppUpdatePromptModal: React.FC<AppUpdatePromptModalProps> = ({
           ) : (
             <div className="space-y-3.5 py-1">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-sky-500/20 border border-sky-400/45 flex items-center justify-center text-sky-300 shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-400/45 flex items-center justify-center shrink-0">
                   {progress?.stage === 'reloading' ? (
                     <CheckCircle2 className="w-5 h-5 text-emerald-400" />
                   ) : (
-                    <Loader2 className="w-5 h-5 animate-spin" />
+                    <CodmLoadingEmblem size="sm" />
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
@@ -359,7 +359,7 @@ export const AppUpdatePromptModal: React.FC<AppUpdatePromptModalProps> = ({
                             {isDone ? (
                               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                             ) : isActive ? (
-                              <Loader2 className="w-3.5 h-3.5 text-amber-300 animate-spin shrink-0" />
+                              <CodmLoadingEmblem size="xs" />
                             ) : (
                               <Circle className="w-3 h-3 text-slate-600 shrink-0" />
                             )}

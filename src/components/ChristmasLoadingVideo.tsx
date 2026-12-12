@@ -8,6 +8,7 @@ import {
   subscribeDomFullscreen,
 } from '../game/fullscreen';
 import { ChristmasProgressBar, ChristmasSunsetBackdrop } from './ChristmasSunsetBackdrop';
+import { CodmCornerLoadingBadge } from './CodmLoadingEmblem';
 
 interface ChristmasLoadingVideoProps {
   engineReady: boolean;
@@ -144,13 +145,14 @@ export const ChristmasLoadingVideo: React.FC<ChristmasLoadingVideoProps> = ({
           )}
           <button
             type="button"
+            data-codm-sfx="confirm"
             onClick={(e) => {
               e.stopPropagation();
               void enterFullscreen(true);
               finishIntro();
             }}
             disabled={paused}
-            className="h-7 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-display text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors shadow-[0_0_16px_rgba(251,191,36,0.3)]"
+            className="codm-btn h-7 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-display text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer shadow-[0_0_16px_rgba(251,191,36,0.3)]"
           >
             <span>Entrar</span>
             <FastForward className="w-3.5 h-3.5" />
@@ -158,9 +160,15 @@ export const ChristmasLoadingVideo: React.FC<ChristmasLoadingVideoProps> = ({
         </div>
       </header>
 
-      {/* Bottom Ultra-Compact AAA Glassmorphism Loading Bar Dock */}
+      {/* Bottom Ultra-Compact CODM + AAA Glassmorphism Loading Bar Dock */}
       <footer className="relative z-10 mhp-safe-x mhp-safe-bottom pb-2 sm:px-6 sm:pb-3.5">
-        <div className="aaa-glass-hud max-w-[300px] sm:max-w-sm mx-auto rounded-xl px-3.5 py-2">
+        <div className="hidden sm:flex justify-end mb-2">
+          <CodmCornerLoadingBadge
+            label={paused ? 'ATUALIZAÇÃO' : 'CARREGANDO'}
+            progress={progress}
+          />
+        </div>
+        <div className="codm-panel-in aaa-glass-hud max-w-[300px] sm:max-w-sm mx-auto rounded-xl px-3.5 py-2 border border-amber-400/25">
           <ChristmasProgressBar
             progress={progress}
             label={paused ? 'ATUALIZAÇÃO DISPONÍVEL' : 'INICIANDO ENGINE UE5…'}

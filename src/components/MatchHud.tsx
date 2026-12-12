@@ -694,7 +694,10 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
     const angles = [45, 135, 225, 315];
 
     return (
-      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+      <div
+        key={`${hud.hitMarker}`}
+        className="codm-hit-snap pointer-events-none absolute inset-0 flex items-center justify-center"
+      >
         {angles.map((deg) => (
           <div
             key={deg}
@@ -2247,7 +2250,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                 {killFeed.slice(-4).map((item) => (
                   <div
                     key={item.id}
-                    className={`flex items-center gap-1 px-2 py-0.5 rounded-xs text-[9.5px] sm:text-[10.5px] font-semibold leading-tight ${
+                    className={`codm-killfeed-in flex items-center gap-1 px-2 py-0.5 rounded-xs text-[9.5px] sm:text-[10.5px] font-semibold leading-tight ${
                       item.killerGoldenSkull
                         ? 'bg-amber-950/85 border border-amber-400/75 text-amber-100'
                         : item.isMe
@@ -2328,7 +2331,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
             {hud.codmMedal && !hud.killBannerActive && !isSpectating && (
               <div
                 key={hud.codmMedal.id}
-                className="pointer-events-none flex flex-col items-center px-5 py-1 border-y"
+                className="codm-banner-slam pointer-events-none flex flex-col items-center px-5 py-1 border-y"
                 style={{
                   borderColor:
                     hud.codmMedal.accent === 'gold'
@@ -2361,7 +2364,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
 
             {hud.killBannerActive && !isSpectating && (
               <div
-                className={`px-7 py-1 font-display text-lg sm:text-2xl font-black tracking-widest uppercase whitespace-nowrap pointer-events-none flex flex-col items-center gap-0.5 ${
+                className={`codm-banner-slam px-7 py-1 font-display text-lg sm:text-2xl font-black tracking-widest uppercase whitespace-nowrap pointer-events-none flex flex-col items-center gap-0.5 ${
                   hud.killBannerGoldenSkull ? 'text-amber-100' : 'text-white'
                 }`}
                 style={{
@@ -2389,14 +2392,14 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
             )}
 
             {!isSpectating && hud.bannerMessage && visibleNotifications.length === 0 && (
-              <div className="codm-plate rounded-xs px-2.5 py-0.5 max-w-[min(80vw,300px)] text-[10px] font-semibold text-white flex items-center gap-1.5">
+              <div className="codm-panel-in codm-plate rounded-xs px-2.5 py-0.5 max-w-[min(80vw,300px)] text-[10px] font-semibold text-white flex items-center gap-1.5">
                 <MiniHeroProOfficialLogo className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">{hud.bannerMessage}</span>
               </div>
             )}
 
             {hud.streakMessage && (
-              <div className="font-display text-lg sm:text-2xl font-black text-amber-300 drop-shadow-[0_2px_10px_rgba(245,158,11,0.85)] whitespace-nowrap">
+              <div className="codm-banner-slam font-display text-lg sm:text-2xl font-black text-amber-300 drop-shadow-[0_2px_10px_rgba(245,158,11,0.85)] whitespace-nowrap">
                 {hud.streakMessage}
               </div>
             )}
@@ -2424,8 +2427,9 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                     <button
                       type="button"
                       data-hud-interactive="true"
+                      data-codm-sfx="equip"
                       onClick={onInteract}
-                      className="pointer-events-auto min-h-[38px] sm:min-h-[40px] flex items-center gap-2 px-4 py-1.5 rounded-xs bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-display font-black text-xs uppercase tracking-wider shadow-[0_6px_20px_rgba(0,0,0,0.55)] cursor-pointer whitespace-nowrap border border-amber-100/80 transition-transform"
+                      className="codm-btn codm-panel-in pointer-events-auto min-h-[38px] sm:min-h-[40px] flex items-center gap-2 px-4 py-1.5 rounded-xs bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-black text-xs uppercase tracking-wider shadow-[0_6px_20px_rgba(0,0,0,0.55)] cursor-pointer whitespace-nowrap border border-amber-100/80"
                     >
                       {hud.promptText.includes('Porta') ? (
                         <DoorOpen className="w-3.5 h-3.5" />

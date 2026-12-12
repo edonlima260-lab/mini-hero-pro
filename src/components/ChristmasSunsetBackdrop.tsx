@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
-import { Snowflake } from 'lucide-react';
 import { getViewportSize, subscribeViewportResize } from '../utils/mobileMedia';
+import { CodmLoadingEmblem } from './CodmLoadingEmblem';
 
 export const NEW_LOADING_SCREEN_IMAGE =
   '/assets/aistudio/Carregando_o_Natal_em_Mini_Hero_Pro_bf431050.png';
@@ -287,9 +287,9 @@ export const ChristmasProgressBar: React.FC<ChristmasProgressBarProps> = ({
   return (
     <div className="w-full space-y-1.5">
       <div className="flex items-center justify-between gap-2 text-[10px] sm:text-[11px]">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <Snowflake className="w-3.5 h-3.5 text-sky-300 animate-spin shrink-0 [animation-duration:7s]" />
-          <span className="font-display font-bold tracking-wide text-white truncate drop-shadow">
+        <div className="flex items-center gap-2 min-w-0">
+          <CodmLoadingEmblem size="xs" />
+          <span className="font-display font-bold uppercase tracking-[0.08em] text-white truncate drop-shadow">
             {label}
           </span>
         </div>
@@ -298,22 +298,26 @@ export const ChristmasProgressBar: React.FC<ChristmasProgressBarProps> = ({
         </span>
       </div>
 
-      {/* AAA Minimalist Translucent Progress Track */}
-      <div className="relative h-2 sm:h-2.5 rounded-full bg-slate-950/85 border border-white/15 shadow-[0_0_14px_rgba(251,191,36,0.22)] overflow-hidden p-[1.5px]">
+      {/* Authentic Call of Duty Mobile Segmented Tactical Progress Track */}
+      <div className="relative h-2 sm:h-2.5 bg-[#060912]/90 border border-amber-400/35 shadow-[0_0_16px_rgba(250,204,21,0.22)] overflow-hidden p-[1.5px]">
         <div
           aria-hidden="true"
-          className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/40 to-transparent pointer-events-none"
+          className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-amber-200/45 to-transparent pointer-events-none"
         />
 
         <div
-          className={`mhp-xmas-progress-fill relative h-full rounded-full transition-[width] duration-150 ease-out ${
+          className={`codm-progress-fill relative h-full transition-[width] duration-150 ease-out overflow-hidden ${
             indeterminate ? 'w-1/2' : ''
           }`}
           style={indeterminate ? undefined : { width: `${Math.max(4, clamped)}%` }}
         >
           <span
             aria-hidden="true"
-            className="absolute right-0 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-white shadow-[0_0_8px_#fde047,0_0_14px_#ef4444]"
+            className="codm-progress-sweep absolute inset-y-0 left-0 w-1/3 pointer-events-none"
+          />
+          <span
+            aria-hidden="true"
+            className="absolute right-0 top-0 bottom-0 w-1.5 bg-white shadow-[0_0_10px_#fef08a,0_0_14px_#facc15]"
           />
         </div>
       </div>
@@ -329,3 +333,4 @@ export const ChristmasProgressBar: React.FC<ChristmasProgressBarProps> = ({
     </div>
   );
 };
+

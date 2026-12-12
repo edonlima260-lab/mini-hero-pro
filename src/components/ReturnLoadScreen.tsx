@@ -3,6 +3,7 @@ import { Map, Trophy } from 'lucide-react';
 import { APP_VERSION, CLASH_MATCH_PLAYERS, TOTAL_MATCH_PLAYERS, getMapMeta, isClashMapId } from '../game/constants';
 import { MapId, MatchMode } from '../game/types';
 import { ChristmasProgressBar, ChristmasSunsetBackdrop } from './ChristmasSunsetBackdrop';
+import { CodmCornerLoadingBadge } from './CodmLoadingEmblem';
 
 export interface ReturnLoadScreenProps {
   variant?: 'match_ending' | 'returning' | 'boarding';
@@ -135,9 +136,21 @@ export const ReturnLoadScreen: React.FC<ReturnLoadScreenProps> = ({
         </div>
       </header>
 
-      {/* Bottom Ultra-Compact Unified AAA Glassmorphism Progress Dock */}
+      {/* Bottom Ultra-Compact Unified CODM + AAA Glassmorphism Progress Dock */}
       <footer className="relative z-10 mhp-safe-x mhp-safe-bottom pb-2 sm:px-6 sm:pb-4">
-        <div className="aaa-glass-hud max-w-sm sm:max-w-md mx-auto rounded-xl px-3.5 py-2.5">
+        <div className="hidden sm:flex justify-end mb-2">
+          <CodmCornerLoadingBadge
+            label={
+              variant === 'boarding'
+                ? 'DECOLAGEM'
+                : variant === 'match_ending'
+                  ? 'EXTRAÇÃO'
+                  : 'LOBBY'
+            }
+            progress={progress}
+          />
+        </div>
+        <div className="codm-panel-in aaa-glass-hud max-w-sm sm:max-w-md mx-auto rounded-xl px-3.5 py-2.5 border border-amber-400/25">
           <ChristmasProgressBar
             progress={progress}
             label={label}

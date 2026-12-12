@@ -1,5 +1,13 @@
 export type FootstepSurface = 'grass' | 'road' | 'wood' | 'water' | 'sand' | 'snow' | 'metal';
 
+export type CodmUiSfxVariant = 'click' | 'confirm' | 'back' | 'tab' | 'equip' | 'start';
+
+export interface LobbyMusicTrackInfo {
+  title: string;
+  artist: string;
+  isCustom: boolean;
+}
+
 export interface SpatialVec3 {
   x: number;
   y: number;
@@ -94,6 +102,11 @@ export class SoundEngine {
   private hasListenerPos = false;
   private musicTimer: number | null = null;
   private musicGain: GainNode | null = null;
+  private lobbyMusicDesired = false;
+  private customMusicEl: HTMLAudioElement | null = null;
+  private customMusicUrl: string | null = null;
+  private customMusicTitle: string | null = null;
+  private lastUiClickMs = 0;
   private ambSrc: AudioBufferSourceNode | null = null;
   private ambLfo: OscillatorNode | null = null;
   private ambTimer: number | null = null;
@@ -347,6 +360,15 @@ export class SoundEngine {
           const resumeIfSuspended = () => {
             if (this.enabled && this.ctx && this.ctx.state === 'suspended') {
               void this.ctx.resume().catch(() => {});
+            }
+            if (
+              this.lobbyMusicDesired &&
+              this.enabled &&
+              this.musicEnabled &&
+              this.customMusicEl &&
+              this.customMusicEl.paused
+            ) {
+              void this.customMusicEl.play().catch(() => {});
             }
           };
           window.addEventListener('pointerdown', resumeIfSuspended, { passive: true });
@@ -3002,8 +3024,429 @@ export class SoundEngine {
     }
   }
 
-  public uiClick(): void {
-    this.tone(860, 0.032, 'triangle', 0.045);
+  /**
+   * Authentic Call of Duty Mobile / Modern Warfare tactile UI sound system.
+   * Deduplicated within 48ms so explicit handlers and global delegated clicks never double-fire.
+   */
+  public uiClick(variant: CodmUiSfxVariant = 'click'): void {
+    if (!this.enabled) return;
+    const nowPerf = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowPerf - this.lastUiClickMs < 48) return;
+    this.lastUiClickMs = nowPerf;
+
+    try {
+      const c = this.getCtx();
+      const dest = this.getDest();
+      const buf = this.getNoiseBuffer();
+      if (!c || !dest) return;
+      const t = c.currentTime;
+      const jitter = 0.975 + Math.random() * 0.05;
+
+      const fireNoiseTick = (
+        offset: number,
+        freq: number,
+        q: number,
+        dur: number,
+        vol: number,
+      ) => {
+        if (!buf) return;
+        const src = c.createBufferSource();
+        src.buffer = buf;
+        const flt = c.createBiquadFilter();
+        flt.type = 'bandpass';
+        flt.frequency.setValueAtTime(freq * jitter, t + offset);
+        flt.Q.value = q;
+        const g = c.createGain();
+        g.gain.setValueAtTime(vol, t + offset);
+        g.gain.exponentialRampToValueAtTime(0.0008, t + offset + dur);
+        src.connect(flt);
+        flt.connect(g);
+        g.connect(dest);
+        src.start(t + offset);
+        src.stop(t + offset + dur + 0.01);
+      };
+
+      const fireTone = (
+        offset: number,
+        fStart: number,
+        fEnd: number,
+        dur: number,
+        vol: number,
+        type: OscillatorType = 'triangle',
+      ) => {
+        const o = c.createOscillator();
+        const g = c.createGain();
+        o.type = type;
+        o.frequency.setValueAtTime(fStart * jitter, t + offset);
+        o.frequency.exponentialRampToValueAtTime(Math.max(40, fEnd * jitter), t + offset + dur);
+        g.gain.setValueAtTime(0.0008, t + offset);
+        g.gain.linearRampToValueAtTime(vol, t + offset + 0.004);
+        g.gain.exponentialRampToValueAtTime(0.0008, t + offset + dur);
+        o.connect(g);
+        g.connect(dest);
+        o.start(t + offset);
+        o.stop(t + offset + dur + 0.01);
+      };
+
+      switch (variant) {
+        case 'tab':
+          // Snappy metallic tactical ratchet + high micro-switch tick
+          fireNoiseTick(0, 3900, 3.2, 0.018, 0.09);
+          fireTone(0, 1460, 960, 0.028, 0.055, 'triangle');
+          fireTone(0.016, 2180, 1740, 0.024, 0.035, 'sine');
+          break;
+        case 'confirm':
+          // CODM golden tactile confirm: punchy low latch + ascending dual harmonic chime
+          fireNoiseTick(0, 3200, 2.4, 0.022, 0.11);
+          fireTone(0, 165, 68, 0.055, 0.11, 'sine');
+          fireTone(0.006, 1180, 1220, 0.045, 0.065, 'triangle');
+          fireTone(0.044, 1760, 1820, 0.075, 0.075, 'sine');
+          break;
+        case 'back':
+          // Crisp downward CODM close / cancel detent
+          fireNoiseTick(0, 2100, 2.0, 0.024, 0.075);
+          fireTone(0, 920, 460, 0.045, 0.055, 'triangle');
+          fireTone(0.018, 540, 310, 0.04, 0.04, 'sine');
+          break;
+        case 'equip':
+          // Heavy military weapon-rack / gear lock-in clack
+          fireNoiseTick(0, 2600, 2.2, 0.028, 0.12);
+          fireTone(0, 220, 74, 0.06, 0.13, 'sine');
+          fireTone(0.008, 1980, 1420, 0.035, 0.05, 'triangle');
+          fireNoiseTick(0.058, 4100, 3.4, 0.022, 0.1);
+          fireTone(0.058, 1520, 1180, 0.04, 0.06, 'sine');
+          break;
+        case 'start':
+          // Iconic CODM Match Deploy / Start button pulse
+          fireNoiseTick(0, 3400, 1.8, 0.032, 0.13);
+          fireTone(0, 128, 42, 0.19, 0.18, 'sine');
+          fireTone(0.012, 440, 440, 0.16, 0.07, 'sawtooth');
+          fireTone(0.012, 659.25, 659.25, 0.18, 0.065, 'triangle');
+          fireTone(0.065, 880, 920, 0.16, 0.07, 'sine');
+          break;
+        default:
+          // Signature CODM crisp tactical mechanical micro-switch click
+          fireNoiseTick(0, 3100, 2.6, 0.016, 0.085);
+          fireTone(0, 980, 540, 0.026, 0.05, 'triangle');
+          fireTone(0.004, 185, 92, 0.025, 0.045, 'sine');
+          break;
+      }
+    } catch {
+      // ignore audio lock
+    }
+  }
+
+  /**
+   * Call of Duty Mobile Kill Confirmation stinger (sub drop + crisp metallic double chime).
+   */
+  public playCodmKillStinger(isHeadshot = false, streak = 1): void {
+    if (!this.enabled) return;
+    try {
+      const c = this.getCtx();
+      const dest = this.getDest();
+      const buf = this.getNoiseBuffer();
+      if (!c || !dest) return;
+      const t = c.currentTime;
+      const pitchBoost = 1 + Math.min(4, Math.max(0, streak - 1)) * 0.06;
+
+      // Punchy sub confirmation drop
+      const sub = c.createOscillator();
+      const subG = c.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(160, t);
+      sub.frequency.exponentialRampToValueAtTime(46, t + 0.14);
+      subG.gain.setValueAtTime(0.2, t);
+      subG.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      sub.connect(subG);
+      subG.connect(dest);
+      sub.start(t);
+      sub.stop(t + 0.17);
+
+      // Crisp tactical metallic hit snap
+      if (buf) {
+        const nSrc = c.createBufferSource();
+        nSrc.buffer = buf;
+        const flt = c.createBiquadFilter();
+        flt.type = 'bandpass';
+        flt.frequency.value = isHeadshot ? 4200 : 3100;
+        flt.Q.value = 2.4;
+        const ng = c.createGain();
+        ng.gain.setValueAtTime(0.14, t);
+        ng.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+        nSrc.connect(flt);
+        flt.connect(ng);
+        ng.connect(dest);
+        nSrc.start(t);
+        nSrc.stop(t + 0.055);
+      }
+
+      // Signature ascending two-note CODM elimination chime
+      const notes = isHeadshot ? [1318.5, 1975.5, 2637] : [1046.5, 1568];
+      notes.forEach((hz, i) => {
+        const o = c.createOscillator();
+        const g = c.createGain();
+        o.type = i === 0 ? 'triangle' : 'sine';
+        o.frequency.setValueAtTime(hz * pitchBoost, t + i * 0.045);
+        g.gain.setValueAtTime(0.001, t + i * 0.045);
+        g.gain.linearRampToValueAtTime(i === notes.length - 1 ? 0.11 : 0.085, t + i * 0.045 + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.045 + 0.15);
+        o.connect(g);
+        g.connect(dest);
+        o.start(t + i * 0.045);
+        o.stop(t + i * 0.045 + 0.16);
+      });
+    } catch {
+      // ignore
+    }
+  }
+
+  /**
+   * Call of Duty deployment radio lock + cinematic brass start stinger.
+   */
+  public playCodmMatchStart(): void {
+    if (!this.enabled) return;
+    try {
+      const c = this.getCtx();
+      const dest = this.getDest();
+      const buf = this.getNoiseBuffer();
+      if (!c || !dest) return;
+      const t = c.currentTime;
+
+      // Low cinematic brass/sub swell
+      const sub = c.createOscillator();
+      const subG = c.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(92, t);
+      sub.frequency.exponentialRampToValueAtTime(46, t + 0.48);
+      subG.gain.setValueAtTime(0.22, t);
+      subG.gain.exponentialRampToValueAtTime(0.001, t + 0.52);
+      sub.connect(subG);
+      subG.connect(dest);
+      sub.start(t);
+      sub.stop(t + 0.55);
+
+      // Tactical fifth chord brass hit (D3 + A3 + D4)
+      [146.83, 220.0, 293.66].forEach((hz, idx) => {
+        const o = c.createOscillator();
+        const lpf = c.createBiquadFilter();
+        const g = c.createGain();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(hz, t + 0.02);
+        lpf.type = 'lowpass';
+        lpf.frequency.setValueAtTime(1600, t + 0.02);
+        lpf.frequency.exponentialRampToValueAtTime(420, t + 0.58);
+        g.gain.setValueAtTime(0.001, t + 0.02);
+        g.gain.linearRampToValueAtTime(idx === 0 ? 0.07 : 0.052, t + 0.055);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.62);
+        o.connect(lpf);
+        lpf.connect(g);
+        g.connect(dest);
+        o.start(t + 0.02);
+        o.stop(t + 0.65);
+      });
+
+      // Crisp radio mic squelch beep
+      if (buf) {
+        const rSrc = c.createBufferSource();
+        rSrc.buffer = buf;
+        const flt = c.createBiquadFilter();
+        flt.type = 'bandpass';
+        flt.frequency.value = 2600;
+        flt.Q.value = 3.0;
+        const rg = c.createGain();
+        rg.gain.setValueAtTime(0.06, t);
+        rg.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+        rSrc.connect(flt);
+        flt.connect(rg);
+        rg.connect(dest);
+        rSrc.start(t);
+        rSrc.stop(t + 0.07);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  /**
+   * Call of Duty Victory / Defeat post-match brass stinger.
+   */
+  public playCodmVictoryStinger(victory: boolean): void {
+    if (!this.enabled) return;
+    try {
+      const c = this.getCtx();
+      const dest = this.getDest();
+      if (!c || !dest) return;
+      const t = c.currentTime;
+
+      const seq = victory
+        ? [
+            { at: 0, hz: 293.66, dur: 0.22 },
+            { at: 0.14, hz: 369.99, dur: 0.24 },
+            { at: 0.28, hz: 440.0, dur: 0.34 },
+            { at: 0.44, hz: 587.33, dur: 0.62 },
+          ]
+        : [
+            { at: 0, hz: 293.66, dur: 0.28 },
+            { at: 0.22, hz: 261.63, dur: 0.32 },
+            { at: 0.44, hz: 220.0, dur: 0.58 },
+          ];
+
+      seq.forEach((n) => {
+        const o = c.createOscillator();
+        const lpf = c.createBiquadFilter();
+        const g = c.createGain();
+        o.type = victory ? 'sawtooth' : 'triangle';
+        o.frequency.setValueAtTime(n.hz, t + n.at);
+        lpf.type = 'lowpass';
+        lpf.frequency.setValueAtTime(victory ? 2200 : 980, t + n.at);
+        lpf.frequency.exponentialRampToValueAtTime(520, t + n.at + n.dur);
+        g.gain.setValueAtTime(0.001, t + n.at);
+        g.gain.linearRampToValueAtTime(victory ? 0.085 : 0.095, t + n.at + 0.025);
+        g.gain.exponentialRampToValueAtTime(0.001, t + n.at + n.dur);
+        o.connect(lpf);
+        lpf.connect(g);
+        g.connect(dest);
+        o.start(t + n.at);
+        o.stop(t + n.at + n.dur + 0.03);
+      });
+    } catch {
+      // ignore
+    }
+  }
+
+  /**
+   * Call of Duty tactical slide-cancel fabric/gravel whoosh + knee impact.
+   */
+  public playCodmSlideWhoosh(): void {
+    if (!this.enabled) return;
+    try {
+      const c = this.getCtx();
+      const dest = this.getDest();
+      const buf = this.getNoiseBuffer();
+      if (!c || !dest || !buf) return;
+      const t = c.currentTime;
+
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      const flt = c.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.Q.value = 1.4;
+      flt.frequency.setValueAtTime(1450, t);
+      flt.frequency.exponentialRampToValueAtTime(420, t + 0.34);
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.14, t + 0.045);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+      src.connect(flt);
+      flt.connect(g);
+      g.connect(dest);
+      src.start(t);
+      src.stop(t + 0.38);
+
+      const thump = c.createOscillator();
+      const tg = c.createGain();
+      thump.type = 'sine';
+      thump.frequency.setValueAtTime(120, t);
+      thump.frequency.exponentialRampToValueAtTime(48, t + 0.08);
+      tg.gain.setValueAtTime(0.13, t);
+      tg.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+      thump.connect(tg);
+      tg.connect(dest);
+      thump.start(t);
+      thump.stop(t + 0.1);
+    } catch {
+      // ignore
+    }
+  }
+
+  /**
+   * Call of Duty Warzone / CODM ceramic armor plate slide & lock-in snap.
+   */
+  public playCodmArmorSnap(): void {
+    if (!this.enabled) return;
+    try {
+      const c = this.getCtx();
+      const dest = this.getDest();
+      const buf = this.getNoiseBuffer();
+      if (!c || !dest) return;
+      const t = c.currentTime;
+
+      if (buf) {
+        const src = c.createBufferSource();
+        src.buffer = buf;
+        const flt = c.createBiquadFilter();
+        flt.type = 'bandpass';
+        flt.frequency.setValueAtTime(2200, t);
+        flt.frequency.exponentialRampToValueAtTime(3400, t + 0.11);
+        flt.Q.value = 2.6;
+        const g = c.createGain();
+        g.gain.setValueAtTime(0.08, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+        src.connect(flt);
+        flt.connect(g);
+        g.connect(dest);
+        src.start(t);
+        src.stop(t + 0.13);
+      }
+
+      const lock = c.createOscillator();
+      const lg = c.createGain();
+      lock.type = 'triangle';
+      lock.frequency.setValueAtTime(1480, t + 0.09);
+      lock.frequency.exponentialRampToValueAtTime(860, t + 0.16);
+      lg.gain.setValueAtTime(0.11, t + 0.09);
+      lg.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
+      lock.connect(lg);
+      lg.connect(dest);
+      lock.start(t + 0.09);
+      lock.stop(t + 0.18);
+    } catch {
+      // ignore
+    }
+  }
+
+  public getLobbyTrackInfo(): LobbyMusicTrackInfo {
+    if (this.customMusicUrl && this.customMusicTitle) {
+      return {
+        title: this.customMusicTitle,
+        artist: 'Áudio Local',
+        isCustom: true,
+      };
+    }
+    return {
+      title: 'Set do Natalzão (130 BPM)',
+      artist: 'MC Fejuca · Funk Natalino',
+      isCustom: false,
+    };
+  }
+
+  /**
+   * Allows the player to optionally load their own local MP3/WAV track for the Lobby,
+   * or pass null to return to the built-in Set do Natalzão Funk Natalino beat.
+   */
+  public setCustomLobbyTrack(url: string | null, title?: string): void {
+    const wasDesired = this.lobbyMusicDesired;
+    if (this.customMusicEl) {
+      try {
+        this.customMusicEl.pause();
+        this.customMusicEl.src = '';
+      } catch {
+        // ignore
+      }
+      this.customMusicEl = null;
+    }
+    if (this.customMusicUrl && this.customMusicUrl.startsWith('blob:')) {
+      try {
+        URL.revokeObjectURL(this.customMusicUrl);
+      } catch {
+        // ignore
+      }
+    }
+    this.customMusicUrl = url;
+    this.customMusicTitle = url ? (title || 'Set do Natalzão (MP3)').replace(/\.[^.]+$/, '') : null;
+    if (wasDesired) {
+      this.setLobbyMusic(true);
+    }
   }
 
   public playDropTransition(durationSec = 3.7): void {
@@ -3065,10 +3508,24 @@ export class SoundEngine {
     }
   }
 
+  /**
+   * Lobby Music Engine: "Set do Natalzão · Estilo MC Fejuca" (130 BPM Brazilian Funk Paulista / Mandelão Natalino).
+   * Features syncopated Tamborzão kick, gliding 808 sub-bass, snappy funk snare/rim, trap hi-hat rolls,
+   * sparkling Christmas sleigh bells, festive Natalino bell-chime hook, and funk brass stabs —
+   * or plays a user-selected local MP3 track cleanly on loop.
+   */
   public setLobbyMusic(on: boolean): void {
+    this.lobbyMusicDesired = on;
     if (this.musicTimer !== null) {
       window.clearInterval(this.musicTimer);
       this.musicTimer = null;
+    }
+    if (this.customMusicEl) {
+      try {
+        this.customMusicEl.pause();
+      } catch {
+        // ignore
+      }
     }
     if (this.musicGain) {
       const oldGain = this.musicGain;
@@ -3089,58 +3546,234 @@ export class SoundEngine {
     }
     if (!on || !this.musicEnabled || !this.enabled) return;
 
+    // Play user-loaded local audio file if configured
+    if (this.customMusicUrl && typeof Audio !== 'undefined') {
+      try {
+        if (!this.customMusicEl || this.customMusicEl.src !== this.customMusicUrl) {
+          this.customMusicEl = new Audio(this.customMusicUrl);
+          this.customMusicEl.loop = true;
+          this.customMusicEl.volume = 0.42;
+        }
+        void this.customMusicEl.play().catch(() => {});
+        return;
+      } catch {
+        // fall through to synthesized beat
+      }
+    }
+
     try {
       const c = this.getCtx();
       const dest = this.getDest();
+      const buf = this.getNoiseBuffer();
       if (!c || !dest) return;
+
       const master = c.createGain();
-      master.gain.value = 0.045;
+      master.gain.value = 0.16;
       master.connect(dest);
       this.musicGain = master;
 
-      const chords = [
-        [57, 60, 64],
-        [53, 57, 60],
-        [48, 52, 55],
-        [55, 59, 62],
-      ];
-      let step = 0;
+      const bpm = 130;
+      const stepDur = 60 / bpm / 4; // 16th-note = ~0.11538s
+      const midiToHz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
-      const playBar = () => {
-        if (!this.musicGain || !this.enabled || !this.musicEnabled || c.state !== 'running') return;
-        const t = c.currentTime;
-        const ch = chords[step++ % chords.length];
-        ch.forEach((m, i) => {
-          const o = c.createOscillator();
-          const e = c.createGain();
-          o.type = 'triangle';
-          o.frequency.value = 440 * Math.pow(2, (m - 69) / 12);
-          e.gain.setValueAtTime(0.0001, t);
-          e.gain.linearRampToValueAtTime(0.45, t + 0.4);
-          e.gain.linearRampToValueAtTime(0.0001, t + 3.5);
-          o.connect(e);
-          e.connect(master);
-          o.start(t);
-          o.stop(t + 3.6);
+      // 8-bar Funk Natalino chord roots in F# minor (F#1 -> D1 -> B0 -> C#1)
+      const bassRoots = [30, 30, 26, 26, 23, 23, 25, 25]; // MIDI notes
+      // Festive Natalino bell hook (16th-note pattern across 2 bars, 0 = rest)
+      const bellPatternA = [78, 0, 81, 0, 85, 0, 81, 0, 83, 0, 81, 78, 0, 76, 78, 0];
+      const bellPatternB = [78, 0, 85, 0, 88, 0, 86, 0, 85, 83, 81, 0, 78, 0, 76, 0];
 
-          const o2 = c.createOscillator();
-          const e2 = c.createGain();
-          o2.type = 'sine';
-          o2.frequency.value = 440 * Math.pow(2, (m + 12 - 69) / 12);
-          for (let j = 0; j < 4; j++) {
-            e2.gain.setValueAtTime(0, t + j * 0.9);
-            e2.gain.linearRampToValueAtTime(0.3, t + j * 0.9 + 0.05);
-            e2.gain.linearRampToValueAtTime(0, t + j * 0.9 + 0.8);
+      // Tamborzão / Mandelão syncopation (16 steps per bar)
+      const kickSteps = new Set([0, 3, 6, 10, 12]);
+      const kickStepsDrop = new Set([0, 3, 6, 8, 11, 14]);
+      const snareSteps = new Set([4, 12]);
+      const rimSteps = new Set([2, 7, 10, 15]);
+      const sleighSteps = new Set([2, 6, 10, 14]);
+
+      let stepIdx = 0;
+      let nextTime = c.currentTime + 0.05;
+
+      const scheduleStep = (idx: number, t: number) => {
+        const bar = Math.floor(idx / 16) % 8;
+        const s = idx % 16;
+        const isDropBar = bar >= 4;
+        const rootMidi = bassRoots[bar];
+        const isFill = bar === 7 && s >= 12;
+
+        // 1. Tamborzão / Mandelão Punchy Kick
+        const activeKick = isDropBar ? kickStepsDrop : kickSteps;
+        if (activeKick.has(s) || isFill) {
+          const ko = c.createOscillator();
+          const kg = c.createGain();
+          ko.type = 'sine';
+          ko.frequency.setValueAtTime(152, t);
+          ko.frequency.exponentialRampToValueAtTime(44, t + 0.095);
+          kg.gain.setValueAtTime(0.68, t);
+          kg.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+          ko.connect(kg);
+          kg.connect(master);
+          ko.start(t);
+          ko.stop(t + 0.15);
+        }
+
+        // 2. Heavy 808 Mandelão Sub-Bass Glide (hits on bar start + syncopated bounce)
+        if (s === 0 || s === 6 || s === 10) {
+          const bo = c.createOscillator();
+          const blpf = c.createBiquadFilter();
+          const bg = c.createGain();
+          bo.type = 'triangle';
+          const baseHz = midiToHz(rootMidi + (s === 10 && bar % 2 === 1 ? 12 : 0));
+          bo.frequency.setValueAtTime(baseHz * (s === 0 ? 1.0 : 1.04), t);
+          bo.frequency.exponentialRampToValueAtTime(baseHz, t + 0.08);
+          blpf.type = 'lowpass';
+          blpf.frequency.value = 240;
+          const dur = s === 0 ? stepDur * 5.2 : stepDur * 3.4;
+          bg.gain.setValueAtTime(0.001, t);
+          bg.gain.linearRampToValueAtTime(0.56, t + 0.015);
+          bg.gain.exponentialRampToValueAtTime(0.001, t + dur);
+          bo.connect(blpf);
+          blpf.connect(bg);
+          bg.connect(master);
+          bo.start(t);
+          bo.stop(t + dur + 0.02);
+        }
+
+        // 3. Funk Snare / Clap + Tamborzão Woody Rimshot
+        if (buf && (snareSteps.has(s) || isFill)) {
+          const nSrc = c.createBufferSource();
+          nSrc.buffer = buf;
+          const flt = c.createBiquadFilter();
+          flt.type = 'bandpass';
+          flt.frequency.value = 1850;
+          flt.Q.value = 1.1;
+          const sg = c.createGain();
+          sg.gain.setValueAtTime(isFill ? 0.24 : 0.34, t);
+          sg.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+          nSrc.connect(flt);
+          flt.connect(sg);
+          sg.connect(master);
+          nSrc.start(t);
+          nSrc.stop(t + 0.1);
+        }
+
+        if (rimSteps.has(s)) {
+          const ro = c.createOscillator();
+          const rg = c.createGain();
+          ro.type = 'triangle';
+          ro.frequency.setValueAtTime(s % 2 === 0 ? 480 : 390, t);
+          ro.frequency.exponentialRampToValueAtTime(175, t + 0.036);
+          rg.gain.setValueAtTime(0.24, t);
+          rg.gain.exponentialRampToValueAtTime(0.001, t + 0.042);
+          ro.connect(rg);
+          rg.connect(master);
+          ro.start(t);
+          ro.stop(t + 0.05);
+        }
+
+        // 4. Trap 16th Hi-Hat & Festive Christmas Sleigh-Bell Sparkle
+        if (buf) {
+          const isHat = s % 2 === 0 || (isDropBar && (s === 7 || s === 15));
+          if (isHat) {
+            const hSrc = c.createBufferSource();
+            hSrc.buffer = buf;
+            const hFlt = c.createBiquadFilter();
+            hFlt.type = 'highpass';
+            hFlt.frequency.value = 7800;
+            const hg = c.createGain();
+            hg.gain.setValueAtTime(s % 4 === 2 ? 0.14 : 0.08, t);
+            hg.gain.exponentialRampToValueAtTime(0.001, t + 0.032);
+            hSrc.connect(hFlt);
+            hFlt.connect(hg);
+            hg.connect(master);
+            hSrc.start(t);
+            hSrc.stop(t + 0.04);
           }
-          o2.connect(e2);
-          e2.connect(master);
-          o2.start(t + i * 0.3);
-          o2.stop(t + 3.6);
-        });
+
+          if (sleighSteps.has(s)) {
+            const jSrc = c.createBufferSource();
+            jSrc.buffer = buf;
+            const jFlt = c.createBiquadFilter();
+            jFlt.type = 'bandpass';
+            jFlt.frequency.value = 6400;
+            jFlt.Q.value = 3.2;
+            const jg = c.createGain();
+            jg.gain.setValueAtTime(0.11, t);
+            jg.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
+            jSrc.connect(jFlt);
+            jFlt.connect(jg);
+            jg.connect(master);
+            jSrc.start(t);
+            jSrc.stop(t + 0.095);
+          }
+        }
+
+        // 5. Natalino Glockenspiel / Bell Hook (enters on bar 2+ for Set do Natalzão groove)
+        if (bar >= 2) {
+          const melody = bar % 2 === 0 ? bellPatternA : bellPatternB;
+          const noteMidi = melody[s];
+          if (noteMidi > 0) {
+            const bell = c.createOscillator();
+            const overtone = c.createOscillator();
+            const bg = c.createGain();
+            const hz = midiToHz(noteMidi);
+            bell.type = 'sine';
+            bell.frequency.setValueAtTime(hz, t);
+            overtone.type = 'triangle';
+            overtone.frequency.setValueAtTime(hz * 2, t);
+            bg.gain.setValueAtTime(0.001, t);
+            bg.gain.linearRampToValueAtTime(isDropBar ? 0.19 : 0.14, t + 0.006);
+            bg.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+            bell.connect(bg);
+            overtone.connect(bg);
+            bg.connect(master);
+            bell.start(t);
+            overtone.start(t);
+            bell.stop(t + 0.26);
+            overtone.stop(t + 0.26);
+          }
+        }
+
+        // 6. Baile Funk Brass Horn Stab on Drop Downbeats
+        if (isDropBar && (s === 0 || s === 10)) {
+          const chord = [rootMidi + 24, rootMidi + 27, rootMidi + 31];
+          chord.forEach((cm) => {
+            const ho = c.createOscillator();
+            const hlpf = c.createBiquadFilter();
+            const hg = c.createGain();
+            ho.type = 'sawtooth';
+            ho.frequency.setValueAtTime(midiToHz(cm), t);
+            hlpf.type = 'lowpass';
+            hlpf.frequency.setValueAtTime(2200, t);
+            hlpf.frequency.exponentialRampToValueAtTime(680, t + 0.18);
+            hg.gain.setValueAtTime(0.001, t);
+            hg.gain.linearRampToValueAtTime(0.06, t + 0.014);
+            hg.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+            ho.connect(hlpf);
+            hlpf.connect(hg);
+            hg.connect(master);
+            ho.start(t);
+            ho.stop(t + 0.22);
+          });
+        }
       };
 
-      playBar();
-      this.musicTimer = window.setInterval(playBar, 3600);
+      const schedulerTick = () => {
+        if (!this.musicGain || !this.enabled || !this.musicEnabled) return;
+        if (c.state !== 'running') {
+          nextTime = c.currentTime + 0.05;
+          return;
+        }
+        // Catch up cleanly if tab was backgrounded
+        if (nextTime < c.currentTime - 0.25) {
+          nextTime = c.currentTime + 0.04;
+        }
+        while (nextTime < c.currentTime + 0.18) {
+          scheduleStep(stepIdx++, nextTime);
+          nextTime += stepDur;
+        }
+      };
+
+      schedulerTick();
+      this.musicTimer = window.setInterval(schedulerTick, 65);
     } catch {
       // ignore
     }
@@ -3779,6 +4412,23 @@ export class SoundEngine {
 
   public dispose(): void {
     this.setLobbyMusic(false);
+    if (this.customMusicEl) {
+      try {
+        this.customMusicEl.pause();
+        this.customMusicEl.src = '';
+      } catch {
+        // ignore
+      }
+      this.customMusicEl = null;
+    }
+    if (this.customMusicUrl && this.customMusicUrl.startsWith('blob:')) {
+      try {
+        URL.revokeObjectURL(this.customMusicUrl);
+      } catch {
+        // ignore
+      }
+      this.customMusicUrl = null;
+    }
     this.setAmbience(false);
     this.updateSkydiveWind(false, 0, false);
     this.updateVehicleEngine(null);

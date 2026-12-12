@@ -109,8 +109,20 @@ export const ChristmasLoadingVideo: React.FC<ChristmasLoadingVideoProps> = ({
         scrimStrength="light"
       />
 
+      {/* Top dark edge veil while Android status bar is still visible pre-tap */}
+      {showMobileFsHint && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-x-0 top-0 z-[12] h-7 bg-gradient-to-b from-[#050a14] via-[#050a14]/75 to-transparent"
+        />
+      )}
+
       {/* Compact Top Controls Bar (100% silent loading screen) */}
-      <header className="relative z-10 flex items-center justify-between gap-3 mhp-safe-top mhp-safe-x pt-2.5 sm:px-6 sm:pt-3">
+      <header
+        className={`relative z-10 flex items-center justify-between gap-3 mhp-safe-top mhp-safe-x sm:px-6 sm:pt-3 ${
+          showMobileFsHint ? 'pt-7' : 'pt-2.5'
+        }`}
+      >
         <div className="text-[11px] sm:text-xs font-semibold text-amber-200/95 drop-shadow truncate">
           Mini Hero Pro · {APP_VERSION}
         </div>
@@ -123,11 +135,11 @@ export const ChristmasLoadingVideo: React.FC<ChristmasLoadingVideoProps> = ({
                 e.stopPropagation();
                 void enterFullscreen(true);
               }}
-              className="h-7 px-2.5 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/65 text-emerald-100 text-[10.5px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
+              className="h-7 px-2.5 rounded-lg bg-emerald-500/30 hover:bg-emerald-500/45 border border-emerald-400/75 text-emerald-100 text-[10.5px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors shadow-[0_0_14px_rgba(16,185,129,0.35)]"
               title="Ocultar barra de status e ícones do celular"
             >
               <Maximize2 className="w-3 h-3 text-emerald-300" />
-              <span>Tela Cheia</span>
+              <span>Ocultar Barras</span>
             </button>
           )}
           <button
@@ -156,7 +168,7 @@ export const ChristmasLoadingVideo: React.FC<ChristmasLoadingVideoProps> = ({
               paused
                 ? 'Aguardando permissão para atualizar…'
                 : showMobileFsHint
-                  ? 'Toque na tela para ocultar os ícones do celular'
+                  ? 'Toque na tela para ocultar as barras do celular'
                   : STAGE_MESSAGES[stageIdx]
             }
             rightText={`${progress}%`}

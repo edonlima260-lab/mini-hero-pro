@@ -122,7 +122,14 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
           : 'Tudo pronto · Toque em Entrar para jogar!';
 
   return (
-    <div className="fixed inset-0 z-40 bg-[#050a14] text-white flex flex-col justify-between overflow-hidden select-none">
+    <div
+      onClick={() => {
+        if (showMobileFsBtn) {
+          void enterFullscreen(true);
+        }
+      }}
+      className="fixed inset-0 z-40 bg-[#050a14] text-white flex flex-col justify-between overflow-hidden select-none"
+    >
       <ChristmasSunsetBackdrop
         intensity="full"
         showStringLights
@@ -131,8 +138,19 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
         onImageReady={() => setImageReady(true)}
       />
 
+      {showMobileFsBtn && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-x-0 top-0 z-[12] h-7 bg-gradient-to-b from-[#050a14] via-[#050a14]/75 to-transparent"
+        />
+      )}
+
       {/* Compact Top Navigation / Quick Actions Bar */}
-      <header className="relative z-10 flex items-center justify-between gap-2 mhp-safe-top mhp-safe-x pt-2 pb-1 sm:px-6 sm:pt-3">
+      <header
+        className={`relative z-10 flex items-center justify-between gap-2 mhp-safe-top mhp-safe-x pb-1 sm:px-6 sm:pt-3 ${
+          showMobileFsBtn ? 'pt-7' : 'pt-2'
+        }`}
+      >
         <div className="aaa-glass-hud rounded-lg px-2.5 py-1 flex items-center gap-1.5 text-[11px] sm:text-xs text-amber-200 font-semibold min-w-0">
           <span className="font-display font-bold tracking-wide text-white whitespace-nowrap">
             Mini Hero Pro
@@ -145,12 +163,15 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
           {showMobileFsBtn && (
             <button
               type="button"
-              onClick={() => void enterFullscreen(true)}
-              className="h-7 px-2.5 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/60 text-emerald-100 text-[10.5px] font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
+              onClick={(e) => {
+                e.stopPropagation();
+                void enterFullscreen(true);
+              }}
+              className="h-7 px-2.5 rounded-lg bg-emerald-500/30 hover:bg-emerald-500/45 border border-emerald-400/75 text-emerald-100 text-[10.5px] font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors shadow-[0_0_14px_rgba(16,185,129,0.35)]"
               title="Ocultar ícones do celular e travar tela na horizontal"
             >
               <Maximize2 className="w-3 h-3 text-emerald-300" />
-              <span>Tela Cheia</span>
+              <span>Ocultar Barras</span>
             </button>
           )}
 

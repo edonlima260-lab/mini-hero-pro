@@ -3213,18 +3213,18 @@ export function saveFriends(friends: FriendItem[]): void {
   }
 }
 
-export const APP_VERSION = 'v8.2.0';
+export const APP_VERSION = 'v8.3.0';
 export const LATEST_GAME_UPDATE = {
   version: APP_VERSION,
-  kicker: 'ATUALIZAÇÃO OFICIAL 2027 · TELA CHEIA REAL, ROTAÇÃO AUTOMÁTICA & ZERO TRAVAMENTOS',
-  title: 'Mini Hero Pro v8.2.0 — Mapa A Ilha Corrigido, Lobby/Partida Ultra-Leve & Tela Cheia Imersiva',
+  kicker: 'ATUALIZAÇÃO OFICIAL · REALISMO UE5 CODM, PÂNICO & TELA CHEIA SEM BARRAS',
+  title: 'Mini Hero Pro v8.3.0 — Armas & Sons CODM UE5, Pânico, Ghost e Tela Cheia Real',
   summary:
-    'Atualização completa com lista em tempo real dos arquivos atualizados, correção definitiva da tela cheia imersiva no primeiro toque (ocultando barra de status e gestos do celular), rotação automática para paisagem, correção total de ruas e casas no mapa A Ilha e otimização pesada de FPS no lobby e partidas.',
+    'Correção definitiva da tela cheia sem conflito de toque (ocultando barras de status e navegação do Android no 1º toque), texturas PBR UE5 e shaders animados para armas míticas estilo CODM, sons balísticos individuais para todas as 18 armas, novos operadores (Pânico com capa e máscara 3D, Ghost, Price, Krueger e Spectre) e correção das animações de pulo, agachar e corrida.',
   highlights: [
-    'Atualizador com Nomes dos Arquivos ao Vivo: acompanhe exatamente cada arquivo baixado e aplicado durante a atualização do jogo',
-    'Tela Cheia Imersiva + Giro Automático no 1º Toque: oculta relógio, bateria, sinal e barra inferior do celular e trava em paisagem automaticamente',
-    'Mapa A Ilha 100% Nivelado: todas as 68 construções, 3 favelas, 2 bases aéreas, ruas com guias laterais e casa de 3 andares do píer corrigidos',
-    'Lobby & Partidas Ultra-Leves (Android, iOS e PC): árvores UE5 LOD1 otimizadas, pinheiros do lobby unificados e economia de VRAM sem travamentos',
+    'Tela Cheia Real no 1º Toque (Android / Samsung One UI): corrigido o conflito de toque que impedia de ocultar relógio, Wi-Fi, 5G e barra inferior',
+    'Armas UE5 & Skins Míticas CODM Animadas: Dark Matter, Canção Demoníaca, Estrela da Manhã, Cyber Legend, Damasco e Diamante 24K',
+    'Sons Reais em Todas as 18 Armas + Novos Operadores: Pânico (Ghostface) com capa física e máscara realista, Ghost Jawbone, Price, Krueger e Spectre T-3',
+    'Movimentação 3D Corrigida: pés e pernas perfeitos ao pular/agachar e corrida 100% sincronizada com a velocidade do jogo',
   ],
 } as const;
 export const GAME_SLUG = 'mini-hero-pro';

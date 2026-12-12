@@ -1,7 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { FastForward } from 'lucide-react';
+import { FastForward, Maximize2 } from 'lucide-react';
 import { APP_VERSION } from '../game/constants';
-import { enterFullscreen } from '../game/fullscreen';
+import {
+  enterFullscreen,
+  isFullscreenApiSupported,
+  isTouchOrMobileDevice,
+  subscribeDomFullscreen,
+} from '../game/fullscreen';
 import { ChristmasProgressBar, ChristmasSunsetBackdrop } from './ChristmasSunsetBackdrop';
 
 interface ChristmasLoadingVideoProps {
@@ -33,6 +38,10 @@ export const ChristmasLoadingVideo: React.FC<ChristmasLoadingVideoProps> = ({
   const [progress, setProgress] = useState(0);
   const [stageIdx, setStageIdx] = useState(0);
   const [exiting, setExiting] = useState(false);
+  const [domFullscreen, setDomFullscreen] = useState(false);
+  const showMobileFsHint = isTouchOrMobileDevice() && isFullscreenApiSupported() && !domFullscreen;
+
+  useEffect(() => subscribeDomFullscreen(setDomFullscreen), []);
 
   const finishIntro = useCallback(() => {
     if (finishedRef.current || pausedRef.current) return;
@@ -84,6 +93,11 @@ export const ChristmasLoadingVideo: React.FC<ChristmasLoadingVideoProps> = ({
 
   return (
     <div
+      onClick={() => {
+        if (!domFullscreen) {
+          void enterFullscreen(true);
+        }
+      }}
       className={`fixed inset-0 z-50 bg-[#050a14] text-white flex flex-col justify-between overflow-hidden select-none transition-opacity duration-300 ${
         exiting ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
@@ -102,9 +116,24 @@ export const ChristmasLoadingVideo: React.FC<ChristmasLoadingVideoProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {showMobileFsHint && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                void enterFullscreen(true);
+              }}
+              className="h-7 px-2.5 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/65 text-emerald-100 text-[10.5px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
+              title="Ocultar barra de status e ícones do celular"
+            >
+              <Maximize2 className="w-3 h-3 text-emerald-300" />
+              <span>Tela Cheia</span>
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => {
+            onClick={(e) => {
+              e.stopPropagation();
               void enterFullscreen(true);
               finishIntro();
             }}
@@ -123,7 +152,13 @@ export const ChristmasLoadingVideo: React.FC<ChristmasLoadingVideoProps> = ({
           <ChristmasProgressBar
             progress={progress}
             label={paused ? 'ATUALIZAÇÃO DISPONÍVEL' : 'INICIANDO ENGINE UE5…'}
-            sublabel={paused ? 'Aguardando permissão para atualizar…' : STAGE_MESSAGES[stageIdx]}
+            sublabel={
+              paused
+                ? 'Aguardando permissão para atualizar…'
+                : showMobileFsHint
+                  ? 'Toque na tela para ocultar os ícones do celular'
+                  : STAGE_MESSAGES[stageIdx]
+            }
             rightText={`${progress}%`}
           />
         </div>

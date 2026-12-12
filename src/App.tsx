@@ -63,7 +63,10 @@ import { GameEngine, IntroDropHudState } from './game/engine';
 import {
   enterFullscreen,
   installPermanentFullscreen,
+  isFullscreenApiSupported,
+  isTouchOrMobileDevice,
   setAutoLandscapeStageEnabled,
+  subscribeDomFullscreen,
 } from './game/fullscreen';
 import { MultiplayerClient } from './game/multiplayer';
 import {
@@ -849,10 +852,14 @@ export default function App() {
     setAutoLandscapeStageEnabled(phase !== 'website');
   }, [phase]);
 
+  const [domFullscreen, setDomFullscreen] = useState(false);
+
   useEffect(() => {
     const teardownPermanentFullscreen = installPermanentFullscreen();
+    const unsubscribeDomFs = subscribeDomFullscreen(setDomFullscreen);
     return () => {
       teardownPermanentFullscreen();
+      unsubscribeDomFs();
       Object.values(inviteTimersRef.current).forEach((id) => window.clearTimeout(id));
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
@@ -2925,6 +2932,20 @@ export default function App() {
           onComplete={() => setChristmasVideoDone(true)}
         />
       )}
+
+      {phase !== 'website' &&
+        phase !== 'loading' &&
+        !domFullscreen &&
+        isTouchOrMobileDevice() &&
+        isFullscreenApiSupported() && (
+          <button
+            type="button"
+            onClick={() => void enterFullscreen(true)}
+            className="fixed left-1/2 -translate-x-1/2 top-[calc(var(--sat)+4px)] z-[130] px-2.5 py-1 rounded-md bg-slate-950/88 hover:bg-slate-900 border border-emerald-400/65 text-emerald-200 text-[10px] font-bold tracking-wide shadow-lg cursor-pointer pointer-events-auto"
+          >
+            Tela Cheia · Ocultar ícones do celular
+          </button>
+        )}
 
       <AppUpdatePromptModal
         updateState={appUpdateState}

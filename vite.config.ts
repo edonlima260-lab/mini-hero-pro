@@ -20,7 +20,7 @@ export default defineConfig(() => {
           theme_color: '#080d14',
           background_color: '#080d14',
           display: 'fullscreen',
-          display_override: ['fullscreen', 'standalone'],
+          display_override: ['fullscreen'],
           orientation: 'landscape',
           start_url: '/',
           scope: '/',

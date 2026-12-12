@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   clientToElementNormalized,
   clientToStagePoint,
@@ -99,11 +99,16 @@ import {
   MiniHeroProOfficialLogo,
   NetworkSignalBarsSvg,
 } from './GameEventLogos';
-import { HudCustomizer } from './HudCustomizer';
 import { HudActionIcon } from './HudIcons';
 import { LootItemSvg } from './LootIcons';
-import { MatchInventoryModal } from './MatchInventoryModal';
 import { CodmCompassStrip } from './CodmCompassStrip';
+
+const HudCustomizer = lazy(() =>
+  import('./HudCustomizer').then((m) => ({ default: m.HudCustomizer })),
+);
+const MatchInventoryModal = lazy(() =>
+  import('./MatchInventoryModal').then((m) => ({ default: m.MatchInventoryModal })),
+);
 import { TacticalCombatVitalsHud } from './TacticalCombatVitalsHud';
 import { WeaponSvg } from './WeaponIcons';
 import weaponHk416AsvalUrl from '../assets/images/weapon_hk416_asval_1797022613015.jpg';
@@ -3780,12 +3785,14 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                 </button>
               </div>
               <div className="p-4 overflow-y-auto game-scroll">
-                <HudCustomizer
-                  loadout={loadout}
-                  onUpdateLoadout={onUpdateLoadout}
-                  onUiClick={() => onUiClick?.()}
-                  compact
-                />
+                <Suspense fallback={null}>
+                  <HudCustomizer
+                    loadout={loadout}
+                    onUpdateLoadout={onUpdateLoadout}
+                    onUiClick={() => onUiClick?.()}
+                    compact
+                  />
+                </Suspense>
               </div>
             </div>
           ) : (
@@ -4226,23 +4233,25 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
 
       {/* IN-MATCH TACTICAL INVENTORY / BACKPACK MODAL */}
       {inventoryOpen && !isSpectating && !hud.paused && !hud.activeDrop && (
-        <MatchInventoryModal
-          hud={hud}
-          loadout={loadout}
-          onClose={() => setInventoryVisible(false)}
-          onSwitchWeapon={(w) => onSwitchWeapon(w)}
-          onDropWeapon={(slotIdx) => onDropWeapon?.(slotIdx)}
-          onEquipScope={(sv) => onEquipScope?.(sv)}
-          onToggleSilencer={onToggleSilencer}
-          onDropAttachment={(kind) => onDropAttachment?.(kind)}
-          onDropSupply={(kind, cal, amt) => onDropSupply?.(kind, cal, amt)}
-          onPickupNearbyLoot={(uid) => onPickupNearbyLoot?.(uid)}
-          onUseMedkit={onUseMedkit}
-          onDeployIceWall={onDeployIceWall}
-          onThrowGrenade={onThrowGrenade}
-          onThrowSmokeGrenade={onThrowSmokeGrenade}
-          onToggleDrone={onToggleDrone}
-        />
+        <Suspense fallback={null}>
+          <MatchInventoryModal
+            hud={hud}
+            loadout={loadout}
+            onClose={() => setInventoryVisible(false)}
+            onSwitchWeapon={(w) => onSwitchWeapon(w)}
+            onDropWeapon={(slotIdx) => onDropWeapon?.(slotIdx)}
+            onEquipScope={(sv) => onEquipScope?.(sv)}
+            onToggleSilencer={onToggleSilencer}
+            onDropAttachment={(kind) => onDropAttachment?.(kind)}
+            onDropSupply={(kind, cal, amt) => onDropSupply?.(kind, cal, amt)}
+            onPickupNearbyLoot={(uid) => onPickupNearbyLoot?.(uid)}
+            onUseMedkit={onUseMedkit}
+            onDeployIceWall={onDeployIceWall}
+            onThrowGrenade={onThrowGrenade}
+            onThrowSmokeGrenade={onThrowSmokeGrenade}
+            onToggleDrone={onToggleDrone}
+          />
+        </Suspense>
       )}
     </div>
   );

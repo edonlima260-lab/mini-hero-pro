@@ -626,6 +626,44 @@ const _walkCtxRemote: WalkAnimCtx = {};
 const _walkCtxIdle: WalkAnimCtx = {};
 const _walkCtxLobbyHero: WalkAnimCtx = {};
 const _walkCtxLobbySquad: WalkAnimCtx = {};
+const MINIMAP_GRID_COLS = ['A', 'B', 'C', 'D', 'E', 'F'] as const;
+const _glbAnimStateScratch: Parameters<NonNullable<CharacterGroup['glbController']>['update']>[0] = {
+  dt: 0.016,
+  moving: false,
+  phase: 0,
+  speedRatio: 0,
+  moveForward: 0,
+  moveStrafe: 0,
+  turnRate: 0,
+  pivoting: 0,
+  pivotDir: 0,
+  landSquash: 0,
+  air: false,
+  freefall: false,
+  parachuting: false,
+  divingFast: false,
+  parachuteSteerX: 0,
+  parachuteSteerZ: 0,
+  parachuteOpenT: 1,
+  landingRoll: 0,
+  vy: 0,
+  firing: false,
+  reloading: false,
+  reloadProgress: 0,
+  ads: false,
+  sprint: false,
+  healing: false,
+  looting: false,
+  hasWeapon: false,
+  inVehicle: false,
+  crouched: false,
+  inLobby: false,
+  lobbyTime: undefined,
+  lobbyState: undefined,
+  lobbyStateTime: undefined,
+  emoteId: null,
+  emoteTime: 0,
+};
 
 const emptyAmmoReserve = (): Record<AmmoCaliber, number> => ({
   '5.56mm': 0,
@@ -1157,7 +1195,7 @@ export class GameEngine {
     // Always keep highp precision on 1800m open-world maps (mediump overflows past 256m causing black blotches!)
     // and keep smooth hardware MSAA active so aircraft, roads & buildings render razor-sharp without jagged pixels.
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
+      antialias: !this.isSoftwareGl && !this.isEntryMobile,
       powerPreference: 'high-performance',
       precision: 'highp',
       alpha: false,
@@ -1707,10 +1745,11 @@ export class GameEngine {
   }
 
   private getPixelRatioFloor(): number {
-    // Never crush the 3D canvas below 0.95x CSS pixels — prevents blocky pixelated 230p output on mobile!
+    // Keep crisp HD floor while allowing mobile DRS to protect 60 FPS during heavy firefights / skydiving
     if (this.isSoftwareGl) return 1.0;
-    if (this.isEntryMobile) return 0.95;
-    return 1.0;
+    if (this.isEntryMobile) return 0.80;
+    if (this.isCoarse || this.isAndroid || this.isIos) return 0.86;
+    return 0.95;
   }
 
   private getPixelRatioBase(): number {
@@ -1719,19 +1758,19 @@ export class GameEngine {
     const dpr = window.devicePixelRatio || 1;
     // Crisp, sharp HD Lobby rendering across Android, iOS & PC
     if (!this.inMatch && this.lobbyHangar?.isActive) {
-      return Math.min(dpr, this.isEntryMobile ? 1.10 : isMobileGpu ? 1.25 : 1.50);
+      return Math.min(dpr, this.isEntryMobile ? 1.05 : isMobileGpu ? 1.18 : 1.50);
     }
     const isHighHz = (this.loadout.targetFps ?? 120) >= 90;
     const caps = this.isEntryMobile
-      ? [1.0, 1.08, 1.18, 1.28]
+      ? [0.92, 1.0, 1.08, 1.15]
       : isMobileGpu
         ? isHighHz
-          ? [1.05, 1.16, 1.28, 1.38]
-          : [1.10, 1.22, 1.35, 1.45]
+          ? [0.98, 1.08, 1.18, 1.26]
+          : [1.0, 1.10, 1.22, 1.30]
         : isHighHz
           ? [1.0, 1.14, 1.28, 1.44]
           : [1.05, 1.20, 1.35, 1.52];
-    return Math.min(dpr, caps[this.loadout.q] ?? 1.15);
+    return Math.min(dpr, caps[this.loadout.q] ?? 1.12);
   }
 
   private applyDynamicScale(): void {
@@ -1879,6 +1918,37 @@ export class GameEngine {
         this.camera,
         this.getMobileCullTier(),
       );
+    }
+  }
+
+  private syncPerfAutoTierHardware(): void {
+    const q = this.loadout.q;
+    const isMobileGpu = this.isCoarse || this.isAndroid || this.isIos;
+    const wantShadows =
+      !this.isSoftwareGl &&
+      !this.isEntryMobile &&
+      this.loadout.sh &&
+      this.perfAutoTier < 2 &&
+      (isMobileGpu ? q >= 2 : q >= 1);
+    if (this.sunLight.castShadow !== wantShadows) {
+      this.sunLight.castShadow = wantShadows;
+      this.renderer.shadowMap.enabled = wantShadows;
+      this.renderer.shadowMap.autoUpdate = false;
+      if (wantShadows) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+    }
+    const wantReflections = this.loadout.unityReflections ?? true;
+    const useSceneEnv = wantReflections && this.perfAutoTier < 2 && q > 0 && !(this.isEntryMobile && q < 2);
+    const targetEnv = useSceneEnv ? this.unityPbrEnv : null;
+    if (this.scene.environment !== targetEnv) {
+      this.scene.environment = targetEnv;
+      this.scene.environmentIntensity = useSceneEnv ? this.baseEnvIntensity : 0;
+    }
+    if (this.perfAutoTier >= 1) {
+      if (this.ssaoPass) this.ssaoPass.enabled = false;
+      if (this.bloomPass) this.bloomPass.enabled = false;
+      if (this.tacticalPostPass && this.thermalBlend <= 0.01) this.tacticalPostPass.enabled = false;
     }
   }
 
@@ -12677,8 +12747,24 @@ export class GameEngine {
       if ((!tg || !canSeeFireTarget) && e.hl <= 0 && e.med > 0 && e.hp < 58) {
         e.hl = 2.0;
       }
-      if (e.g.visible && (e.inFrustum !== false || distCamSq < 324) && (botLod === 0 || (botLod === 1 && ((ai + this.aiTick) & 1) === 0))) {
-        _walkCtxBot.dt = botLod === 1 ? botDt * 2 : botDt;
+      const mobileAnimThrottle = this.isEntryMobile || this.isCoarse || this.perfAutoTier >= 1;
+      const animTickStep =
+        botLod === 0
+          ? mobileAnimThrottle && distCamSq > 1600
+            ? 2
+            : 1
+          : botLod === 1
+            ? mobileAnimThrottle
+              ? 4
+              : 2
+            : 0;
+      if (
+        animTickStep > 0 &&
+        e.g.visible &&
+        (e.inFrustum !== false || distCamSq < 324) &&
+        (animTickStep === 1 || ((ai + this.aiTick) & (animTickStep - 1)) === 0)
+      ) {
+        _walkCtxBot.dt = botDt * animTickStep;
         _walkCtxBot.air = false;
         _walkCtxBot.freefall = false;
         _walkCtxBot.vy = 0;
@@ -14732,7 +14818,6 @@ export class GameEngine {
 
     // Expanded Tactical Grid Overlay (A-F / 1-6)
     if (mb) {
-      const gridCols = ['A', 'B', 'C', 'D', 'E', 'F'];
       const step = cs / 6;
       mc.save();
       mc.strokeStyle = 'rgba(226, 232, 240, 0.16)';
@@ -14752,7 +14837,7 @@ export class GameEngine {
       mc.textAlign = 'left';
       mc.textBaseline = 'top';
       for (let g = 0; g < 6; g++) {
-        mc.fillText(gridCols[g], g * step + 5, 4);
+        mc.fillText(MINIMAP_GRID_COLS[g], g * step + 5, 4);
         if (g > 0) mc.fillText(String(g + 1), 5, g * step + 4);
       }
       mc.restore();
@@ -14793,8 +14878,16 @@ export class GameEngine {
       mc.restore();
     }
 
-    for (const box of this.deathLootBoxes) {
-      if (box.items.every((it) => it.taken)) continue;
+    for (let bi = 0; bi < this.deathLootBoxes.length; bi++) {
+      const box = this.deathLootBoxes[bi];
+      let hasLoot = false;
+      for (let ii = 0; ii < box.items.length; ii++) {
+        if (!box.items[ii].taken) {
+          hasLoot = true;
+          break;
+        }
+      }
+      if (!hasLoot) continue;
       const theme = TACTICAL_LOOT_THEMES[box.themeIdx] || TACTICAL_LOOT_THEMES[0];
       mc.fillStyle = theme.cssPrimary;
       mc.strokeStyle = theme.cssAccent;
@@ -15142,43 +15235,43 @@ export class GameEngine {
     if (g.glbController) {
       const lobbySt = ctx?.lobbyState;
       const inLobby = ctx?.lobbyTime !== undefined;
-      g.glbController.update({
-        dt,
-        moving: inLobby ? false : moving,
-        phase,
-        speedRatio: ctx?.speedRatio ?? (ctx?.sprint ? 1.0 : moving ? 0.72 : 0),
-        moveForward: ctx?.moveForward ?? (moving ? 1 : 0),
-        moveStrafe: ctx?.moveStrafe ?? 0,
-        turnRate: ctx?.turnRate ?? 0,
-        pivoting: ctx?.pivoting ?? 0,
-        pivotDir: ctx?.pivotDir ?? 0,
-        landSquash: ctx?.landSquash ?? 0,
-        air: Boolean(ctx?.air || ctx?.freefall || ctx?.parachuting || (inLobby && lobbySt === 'entering' && (ctx?.lobbyStateTime ?? 0) < 0.62)),
-        freefall: Boolean(ctx?.freefall),
-        parachuting: Boolean(ctx?.parachuting),
-        divingFast: Boolean(ctx?.divingFast),
-        parachuteSteerX: ctx?.parachuteSteerX ?? 0,
-        parachuteSteerZ: ctx?.parachuteSteerZ ?? 0,
-        parachuteOpenT: ctx?.parachuteOpenT ?? 1,
-        landingRoll: ctx?.landingRoll ?? 0,
-        vy: ctx?.vy ?? 0,
-        firing: Boolean(ctx?.firing),
-        reloading: Boolean(ctx?.reloading),
-        reloadProgress: ctx?.reloadProgress ?? 0,
-        ads: Boolean(ctx?.ads),
-        sprint: Boolean(ctx?.sprint),
-        healing: Boolean(ctx?.healing),
-        looting: (ctx?.looting ?? 0) > 0.01,
-        hasWeapon,
-        inVehicle: onVehicle,
-        crouched: Boolean(ctx?.crouching),
-        inLobby,
-        lobbyTime: ctx?.lobbyTime,
-        lobbyState: lobbySt,
-        lobbyStateTime: ctx?.lobbyStateTime,
-        emoteId: ctx?.emoteId ?? null,
-        emoteTime: ctx?.emoteTime ?? 0,
-      });
+      const s = _glbAnimStateScratch;
+      s.dt = dt;
+      s.moving = inLobby ? false : moving;
+      s.phase = phase;
+      s.speedRatio = ctx?.speedRatio ?? (ctx?.sprint ? 1.0 : moving ? 0.72 : 0);
+      s.moveForward = ctx?.moveForward ?? (moving ? 1 : 0);
+      s.moveStrafe = ctx?.moveStrafe ?? 0;
+      s.turnRate = ctx?.turnRate ?? 0;
+      s.pivoting = ctx?.pivoting ?? 0;
+      s.pivotDir = ctx?.pivotDir ?? 0;
+      s.landSquash = ctx?.landSquash ?? 0;
+      s.air = Boolean(ctx?.air || ctx?.freefall || ctx?.parachuting || (inLobby && lobbySt === 'entering' && (ctx?.lobbyStateTime ?? 0) < 0.62));
+      s.freefall = Boolean(ctx?.freefall);
+      s.parachuting = Boolean(ctx?.parachuting);
+      s.divingFast = Boolean(ctx?.divingFast);
+      s.parachuteSteerX = ctx?.parachuteSteerX ?? 0;
+      s.parachuteSteerZ = ctx?.parachuteSteerZ ?? 0;
+      s.parachuteOpenT = ctx?.parachuteOpenT ?? 1;
+      s.landingRoll = ctx?.landingRoll ?? 0;
+      s.vy = ctx?.vy ?? 0;
+      s.firing = Boolean(ctx?.firing);
+      s.reloading = Boolean(ctx?.reloading);
+      s.reloadProgress = ctx?.reloadProgress ?? 0;
+      s.ads = Boolean(ctx?.ads);
+      s.sprint = Boolean(ctx?.sprint);
+      s.healing = Boolean(ctx?.healing);
+      s.looting = (ctx?.looting ?? 0) > 0.01;
+      s.hasWeapon = hasWeapon;
+      s.inVehicle = onVehicle;
+      s.crouched = Boolean(ctx?.crouching);
+      s.inLobby = inLobby;
+      s.lobbyTime = ctx?.lobbyTime;
+      s.lobbyState = lobbySt;
+      s.lobbyStateTime = ctx?.lobbyStateTime;
+      s.emoteId = ctx?.emoteId ?? null;
+      s.emoteTime = ctx?.emoteTime ?? 0;
+      g.glbController.update(s);
       // GLB rigged heroes are fully driven by glbController; skip 700 lines of hidden procedural bone math!
       return;
     }
@@ -15991,14 +16084,20 @@ export class GameEngine {
     else if (p.veh) promptText = isTouchPrompt ? `Sair · ${Math.abs(Math.round(p.veh.sp * 3.6))} km/h` : `${ik}: Sair · ${Math.abs(Math.round(p.veh.sp * 3.6))} km/h`;
     else if (p.zip) promptText = isTouchPrompt ? 'Soltar da tirolesa' : `${ik}: Soltar da tirolesa`;
     else if (p.nDeathLoot) {
-      const iLeft = p.nDeathLoot.items.filter((it) => !it.taken).length;
+      let iLeft = 0;
+      for (let ii = 0; ii < p.nDeathLoot.items.length; ii++) {
+        if (!p.nDeathLoot.items[ii].taken) iLeft++;
+      }
       if (this.inspectingDeathBox === p.nDeathLoot) {
         promptText = `${ik}: Fechar Caixa Tática`;
       } else {
         promptText = `${ik}: Loot de ${p.nDeathLoot.ownerNick} (${iLeft} itens)`;
       }
     } else if (p.nd) {
-      const iLeft = p.nd.items.filter((it) => !it.taken).length;
+      let iLeft = 0;
+      for (let ii = 0; ii < p.nd.items.length; ii++) {
+        if (!p.nd.items[ii].taken) iLeft++;
+      }
       const themeLabel = TACTICAL_LOOT_THEMES[p.nd.themeIdx]?.label || 'Drop Tático';
       if (this.inspectingDrop === p.nd) {
         promptText = `${ik}: Fechar ${themeLabel}`;
@@ -17137,7 +17236,7 @@ export class GameEngine {
               : isHighHz
                 ? measuredFps >= Math.min(108, targetFpsGoal * 0.84) && avgWorkMs < 6.5
                 : measuredFps >= 58 && avgWorkMs < 8.0;
-            if ((this.player?.air && measuredFps >= 42) || (this.landingGraceTimer > 0 && measuredFps >= 42)) {
+            if (!severeLag && ((this.player?.air && measuredFps >= 42) || (this.landingGraceTimer > 0 && measuredFps >= 42))) {
               this.perfDropCount = 0;
               this.perfRecoverCount = 0;
             } else if (tierDropNeeded) {
@@ -17147,6 +17246,7 @@ export class GameEngine {
               if (this.perfAutoTier < 2 && this.perfDropCount >= dropThreshold) {
                 this.perfDropCount = 0;
                 this.perfAutoTier = (this.perfAutoTier + 1) as 0 | 1 | 2;
+                this.syncPerfAutoTierHardware();
               }
             } else {
               this.perfDropCount = 0;
@@ -17154,9 +17254,7 @@ export class GameEngine {
                 if (++this.perfRecoverCount >= 12) {
                   this.perfRecoverCount = 0;
                   this.perfAutoTier = (this.perfAutoTier - 1) as 0 | 1 | 2;
-                  if (this.perfAutoTier < 2 && this.sunLight.castShadow) {
-                    this.renderer.shadowMap.needsUpdate = true;
-                  }
+                  this.syncPerfAutoTierHardware();
                 }
               } else {
                 this.perfRecoverCount = 0;
@@ -17196,8 +17294,8 @@ export class GameEngine {
               this.applyDynamicScale();
             }
           } else if ((this.landingGraceTimer <= 0 || severeLag) && this.drsCooldown <= 0) {
-            // Keep crisp HD resolution floor (never crush into blocky pixels!) — optimize draw calls/LOD instead
-            const minDrs = !this.inMatch ? 0.92 : this.isEntryMobile ? 0.86 : isMobileGpu ? 0.88 : 0.88;
+            // Smooth adaptive HD resolution scaling under GPU stress (prevents 17 FPS drops on mobile!)
+            const minDrs = !this.inMatch ? 0.88 : this.isEntryMobile ? 0.76 : isMobileGpu ? 0.82 : 0.86;
             const fpsFloor = isMobileGpu ? (isHighHz ? 55 : 48) : isHighHz ? 72 : 52;
             const dropNeeded = this.inMatch
               ? measuredFps < fpsFloor ||
@@ -17213,8 +17311,8 @@ export class GameEngine {
               this.drsHighCount = 0;
               if (++this.drsLowCount >= (severeLag ? 1 : 2)) {
                 this.drsLowCount = 0;
-                this.drsCooldown = severeLag ? 1.4 : isMobileGpu ? 2.0 : 2.6;
-                this.drs = Math.max(minDrs, this.drs - (severeLag ? 0.10 : 0.07));
+                this.drsCooldown = severeLag ? 1.2 : isMobileGpu ? 1.8 : 2.5;
+                this.drs = Math.max(minDrs, this.drs - (severeLag ? 0.11 : 0.07));
                 this.applyDynamicScale();
               }
             } else {
@@ -17875,6 +17973,18 @@ export class GameEngine {
       this.scene.remove(this.glooPreviewGroup);
       this.glooPreviewGroup = null;
     }
+    if (this.lobbyPreview) {
+      this.disposeCharacterGroup(this.lobbyPreview);
+      this.scene.remove(this.lobbyPreview);
+      this.lobbyPreview = null;
+    }
+    for (let i = 0; i < this.lobbySquadActors.length; i++) {
+      this.disposeCharacterGroup(this.lobbySquadActors[i]);
+    }
+    while (this.lobbySquadGroup.children.length > 0) {
+      this.lobbySquadGroup.remove(this.lobbySquadGroup.children[0]);
+    }
+    this.lobbySquadActors = [];
     this.lobbyHangar?.dispose(this.scene);
     this.particleSystem.dispose();
     if (this.atmosphericParticles) {

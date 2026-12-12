@@ -87,10 +87,29 @@ export default defineConfig(() => {
     ],
     build: {
       target: 'es2018',
+      chunkSizeWarningLimit: 1200,
       rollupOptions: {
         input: {
           main: path.resolve(import.meta.dirname, 'index.html'),
           bermuda3d: path.resolve(import.meta.dirname, 'bermuda-3d/index.html'),
+        },
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('node_modules/three/')) return 'vendor-three';
+            if (id.includes('node_modules/firebase/') || id.includes('node_modules/@firebase/')) {
+              return 'vendor-firebase';
+            }
+            if (id.includes('node_modules/lucide-react/')) return 'vendor-icons';
+            if (
+              id.includes('node_modules/react/') ||
+              id.includes('node_modules/react-dom/') ||
+              id.includes('node_modules/scheduler/')
+            ) {
+              return 'vendor-react';
+            }
+            return undefined;
+          },
         },
       },
     },

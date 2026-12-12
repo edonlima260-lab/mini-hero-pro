@@ -799,6 +799,8 @@ export const SplitScreenArmory: React.FC<SplitScreenArmoryProps> = ({
                             <img
                               src={portrait}
                               alt={hero.n}
+                              loading="lazy"
+                              decoding="async"
                               referrerPolicy="no-referrer"
                               onError={() => setBrokenPortraits((prev) => ({ ...prev, [heroId]: true }))}
                               className="w-full h-full object-cover object-top"

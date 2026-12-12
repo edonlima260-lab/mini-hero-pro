@@ -58,6 +58,11 @@ function valueNoiseTile(x: number, y: number, period: number, seed = 1337): numb
   return (a * (1 - ux) + b * ux) * (1 - uy) + (c * (1 - ux) + d * ux) * uy;
 }
 
+const IS_MOBILE_PBR =
+  typeof window !== 'undefined' &&
+  (Boolean(window.matchMedia?.('(pointer:coarse)').matches) ||
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''));
+
 function configureTex(tex: THREE.DataTexture, srgb: boolean, rx: number, ry: number): THREE.DataTexture {
   tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
@@ -66,7 +71,7 @@ function configureTex(tex: THREE.DataTexture, srgb: boolean, rx: number, ry: num
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.generateMipmaps = true;
-  tex.anisotropy = 16;
+  tex.anisotropy = IS_MOBILE_PBR ? 4 : 8;
   tex.needsUpdate = true;
   return tex;
 }
@@ -613,10 +618,11 @@ function disposePbrSet(set: PbrTextureSet): void {
  */
 export function pruneUnusedWeaponPBRMaps(
   protectedKeys: ReadonlySet<string>,
-  maxIdleMs = 45_000,
-  maxCached = 22,
+  maxIdleMs = IS_MOBILE_PBR ? 30_000 : 45_000,
+  maxCached = IS_MOBILE_PBR ? 12 : 22,
 ): number {
-  if (_weaponPbrCache.size <= maxCached) return 0;
+  const effectiveMax = IS_MOBILE_PBR ? Math.min(maxCached, 12) : maxCached;
+  if (_weaponPbrCache.size <= effectiveMax) return 0;
   const now = performance.now();
   const candidates: Array<{ key: string; usedAt: number }> = [];
   for (const key of _weaponPbrCache.keys()) {
@@ -629,7 +635,7 @@ export function pruneUnusedWeaponPBRMaps(
   candidates.sort((a, b) => a.usedAt - b.usedAt);
   let evicted = 0;
   for (const c of candidates) {
-    if (_weaponPbrCache.size <= maxCached) break;
+    if (_weaponPbrCache.size <= effectiveMax) break;
     const bundle = _weaponPbrCache.get(c.key);
     if (bundle) {
       disposePbrSet(bundle);
@@ -659,7 +665,7 @@ export function disposeAllWeaponPBRMaps(): number {
 let _charPbrBundle: CharacterPbrBundle | null = null;
 
 function buildSkinPBR(): PbrTextureSet {
-  const S = 256;
+  const S = IS_MOBILE_PBR ? 128 : 256;
   const total = S * S;
   const albedo = new Uint8Array(total * 4);
   const height = new Float32Array(total);
@@ -695,7 +701,7 @@ function buildSkinPBR(): PbrTextureSet {
 }
 
 function buildClothPBR(): PbrTextureSet {
-  const S = 512;
+  const S = IS_MOBILE_PBR ? 256 : 512;
   const total = S * S;
   const albedo = new Uint8Array(total * 4);
   const height = new Float32Array(total);
@@ -735,7 +741,7 @@ function buildClothPBR(): PbrTextureSet {
 }
 
 function buildArmorPBR(): PbrTextureSet {
-  const S = 256;
+  const S = IS_MOBILE_PBR ? 128 : 256;
   const total = S * S;
   const albedo = new Uint8Array(total * 4);
   const height = new Float32Array(total);
@@ -786,7 +792,7 @@ function buildArmorPBR(): PbrTextureSet {
 }
 
 function buildLeatherPBR(): PbrTextureSet {
-  const S = 256;
+  const S = IS_MOBILE_PBR ? 128 : 256;
   const total = S * S;
   const albedo = new Uint8Array(total * 4);
   const height = new Float32Array(total);
@@ -819,7 +825,7 @@ function buildLeatherPBR(): PbrTextureSet {
 }
 
 function buildPolymerKnurlPBR(): PbrTextureSet {
-  const S = 256;
+  const S = IS_MOBILE_PBR ? 128 : 256;
   const total = S * S;
   const albedo = new Uint8Array(total * 4);
   const height = new Float32Array(total);

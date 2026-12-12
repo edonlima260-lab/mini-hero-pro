@@ -1122,56 +1122,97 @@ export function setVehicleLod(v: VehicleObject, level: 0 | 1): void {
 type PbrBucket = 'cloth' | 'skin' | 'armor' | 'leather' | 'goggle';
 type PartEntry = [THREE.BufferGeometry, number, PbrBucket?];
 
-let _charBucketMats: Record<PbrBucket, THREE.MeshPhysicalMaterial> | null = null;
-function getCharBucketMats(): Record<PbrBucket, THREE.MeshPhysicalMaterial> {
+const IS_MOBILE_MODELS =
+  typeof window !== 'undefined' &&
+  (Boolean(window.matchMedia?.('(pointer:coarse)').matches) ||
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''));
+
+let _charBucketMats: Record<PbrBucket, THREE.MeshStandardMaterial> | null = null;
+function getCharBucketMats(): Record<PbrBucket, THREE.MeshStandardMaterial> {
   if (_charBucketMats) return _charBucketMats;
   const pbr = getCharacterPBRBundle();
   _charBucketMats = {
-    // Matte Tactical Ripstop / Cordura Uniform & Balaclava with micro-fiber fabric sheen
-    cloth: new THREE.MeshPhysicalMaterial({
-      vertexColors: true,
-      normalMap: pbr.cloth.normalMap,
-      normalScale: new THREE.Vector2(0.88, 0.88),
-      roughness: 0.84,
-      metalness: 0.04,
-      sheen: 0.34,
-      sheenRoughness: 0.78,
-      sheenColor: new THREE.Color(0xcbd5e1),
-      envMapIntensity: 0.58,
-    }),
-    skin: new THREE.MeshPhysicalMaterial({
-      vertexColors: true,
-      normalMap: pbr.skin.normalMap,
-      normalScale: new THREE.Vector2(0.42, 0.42),
-      roughness: 0.64,
-      metalness: 0.0,
-      sheen: 0.22,
-      sheenRoughness: 0.65,
-      sheenColor: new THREE.Color(0xfdba74),
-      envMapIntensity: 0.4,
-    }),
-    // Ballistic Composite Polymer / Carbon Knuckle Armor / Helmet Shell with subtle clearcoat
-    armor: new THREE.MeshPhysicalMaterial({
-      vertexColors: true,
-      normalMap: pbr.armor.normalMap,
-      normalScale: new THREE.Vector2(0.78, 0.78),
-      roughness: 0.5,
-      metalness: 0.26,
-      clearcoat: 0.42,
-      clearcoatRoughness: 0.28,
-      envMapIntensity: 1.05,
-    }),
+    // Matte Tactical Ripstop / Cordura Uniform & Balaclava (MeshStandardMaterial on mobile to skip expensive sheen BRDF)
+    cloth: IS_MOBILE_MODELS
+      ? new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          normalMap: pbr.cloth.normalMap,
+          normalScale: new THREE.Vector2(0.88, 0.88),
+          roughness: 0.84,
+          metalness: 0.04,
+          envMapIntensity: 0.58,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          vertexColors: true,
+          normalMap: pbr.cloth.normalMap,
+          normalScale: new THREE.Vector2(0.88, 0.88),
+          roughness: 0.84,
+          metalness: 0.04,
+          sheen: 0.34,
+          sheenRoughness: 0.78,
+          sheenColor: new THREE.Color(0xcbd5e1),
+          envMapIntensity: 0.58,
+        }),
+    skin: IS_MOBILE_MODELS
+      ? new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          normalMap: pbr.skin.normalMap,
+          normalScale: new THREE.Vector2(0.42, 0.42),
+          roughness: 0.64,
+          metalness: 0.0,
+          envMapIntensity: 0.4,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          vertexColors: true,
+          normalMap: pbr.skin.normalMap,
+          normalScale: new THREE.Vector2(0.42, 0.42),
+          roughness: 0.64,
+          metalness: 0.0,
+          sheen: 0.22,
+          sheenRoughness: 0.65,
+          sheenColor: new THREE.Color(0xfdba74),
+          envMapIntensity: 0.4,
+        }),
+    // Ballistic Composite Polymer / Carbon Knuckle Armor / Helmet Shell
+    armor: IS_MOBILE_MODELS
+      ? new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          normalMap: pbr.armor.normalMap,
+          normalScale: new THREE.Vector2(0.78, 0.78),
+          roughness: 0.44,
+          metalness: 0.32,
+          envMapIntensity: 1.05,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          vertexColors: true,
+          normalMap: pbr.armor.normalMap,
+          normalScale: new THREE.Vector2(0.78, 0.78),
+          roughness: 0.5,
+          metalness: 0.26,
+          clearcoat: 0.42,
+          clearcoatRoughness: 0.28,
+          envMapIntensity: 1.05,
+        }),
     // Grained Tactical Combat Gloves, Battle Belt & Lugged Boots
-    leather: new THREE.MeshPhysicalMaterial({
-      vertexColors: true,
-      normalMap: pbr.leather.normalMap,
-      normalScale: new THREE.Vector2(0.84, 0.84),
-      roughness: 0.68,
-      metalness: 0.08,
-      clearcoat: 0.16,
-      clearcoatRoughness: 0.52,
-      envMapIntensity: 0.72,
-    }),
+    leather: IS_MOBILE_MODELS
+      ? new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          normalMap: pbr.leather.normalMap,
+          normalScale: new THREE.Vector2(0.84, 0.84),
+          roughness: 0.66,
+          metalness: 0.08,
+          envMapIntensity: 0.72,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          vertexColors: true,
+          normalMap: pbr.leather.normalMap,
+          normalScale: new THREE.Vector2(0.84, 0.84),
+          roughness: 0.68,
+          metalness: 0.08,
+          clearcoat: 0.16,
+          clearcoatRoughness: 0.52,
+          envMapIntensity: 0.72,
+        }),
     // Dark Reflective Ballistic Goggle Visor Lens
     goggle: new THREE.MeshPhysicalMaterial({
       vertexColors: true,
@@ -1318,8 +1359,7 @@ export function buildWeapon(): GunGroup {
   const A = getGunAssets();
   const basePbr = getWeaponPBRMaps('matte', 0x1a1e24);
   const furnPbr = getWeaponPBRMaps('matte', 0x22272f);
-  const brushedMaps = getUe5ProceduralCanvasMaps('brushed_metal', 4, 2, 2);
-  // UE5 / CODM Anodized Gunmetal Receiver (MeshPhysicalMaterial + animated CODM Mythic/Reactive shader hook)
+  // UE5 / CODM Anodized Gunmetal Receiver (Sobel normalMap provides CNC brushing — no redundant bumpMap derivative pass)
   const mythicUniforms = {
     uMythicTime: { value: 0 },
     uMythicMode: { value: 0 },
@@ -1334,11 +1374,9 @@ export function buildWeapon(): GunGroup {
     normalScale: new THREE.Vector2(0.95, 0.95),
     roughnessMap: basePbr.roughnessMap,
     metalnessMap: basePbr.metalnessMap,
-    bumpMap: brushedMaps.bumpMap,
-    bumpScale: 0.0045,
     roughness: 0.92,
     metalness: 0.96,
-    clearcoat: 0.34,
+    clearcoat: IS_MOBILE_MODELS ? 0.0 : 0.34,
     clearcoatRoughness: 0.22,
     envMapIntensity: 1.52,
   });
@@ -1410,7 +1448,7 @@ export function buildWeapon(): GunGroup {
   };
   G.mythicUniforms = mythicUniforms;
 
-  const furnitureMat = new THREE.MeshPhysicalMaterial({
+  const furnitureMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: furnPbr.map,
     normalMap: furnPbr.normalMap,
@@ -1419,8 +1457,6 @@ export function buildWeapon(): GunGroup {
     metalnessMap: furnPbr.metalnessMap,
     roughness: 0.92,
     metalness: 0.35,
-    sheen: 0.14,
-    sheenRoughness: 0.65,
     envMapIntensity: 1.24,
   });
   const glowMat = new THREE.MeshStandardMaterial({
@@ -1433,10 +1469,12 @@ export function buildWeapon(): GunGroup {
   const parts: Record<string, THREE.Mesh> = {};
   const glowParts: THREE.Mesh[] = [];
 
+  // Only primary weapon silhouette meshes cast shadows (cuts weapon shadow-map draw calls ~70%)
+  const SHADOW_PARTS = new Set(['body', 'upper', 'barrel', 'doubleBarrels', 'stock', 'hand', 'mag', 'lmgBoxMag', 'drumMag', 'scope', 'sil']);
   const ad = (k: string, geom: THREE.BufferGeometry, x: number, y: number, z: number, mt?: THREE.Material) => {
     const b = new THREE.Mesh(geom, mt || mat);
     b.position.set(x, y, z);
-    b.castShadow = true;
+    b.castShadow = SHADOW_PARTS.has(k);
     b.receiveShadow = true;
     G.add(b);
     parts[k] = b;
@@ -1458,7 +1496,7 @@ export function buildWeapon(): GunGroup {
   const mag = ad('mag', A.mag, 0, -0.155, -0.05, A.darkMetal);
   const magPlate = new THREE.Mesh(A.magPlate, A.polymerMat);
   magPlate.position.set(0, -0.115, 0.015);
-  magPlate.castShadow = true;
+  magPlate.castShadow = false;
   magPlate.receiveShadow = true;
   mag.add(magPlate);
 
@@ -1476,12 +1514,12 @@ export function buildWeapon(): GunGroup {
   scope.visible = false;
   const mountA = new THREE.Mesh(A.scopeMount, A.darkMetal);
   mountA.position.set(0, -0.032, -0.08);
-  mountA.castShadow = true;
+  mountA.castShadow = false;
   mountA.receiveShadow = true;
   scope.add(mountA);
   const mountB = new THREE.Mesh(A.scopeMount, A.darkMetal);
   mountB.position.set(0, -0.032, 0.07);
-  mountB.castShadow = true;
+  mountB.castShadow = false;
   mountB.receiveShadow = true;
   scope.add(mountB);
   const lensFront = new THREE.Mesh(A.scopeLens, A.lensMat);
@@ -2378,7 +2416,7 @@ export function updateWeaponGlow(
   skinIndex: number,
   evoLevel = 7,
 ): void {
-  if (!gun || !gun.visible) return;
+  if (!gun || !gun.visible || skinIndex <= 0) return;
   const q = WEAPON_SKINS[skinIndex];
   if (!q || (!q.isGlowing && !q.effectType && !q.isEvo)) return;
 

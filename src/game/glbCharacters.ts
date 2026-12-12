@@ -3724,10 +3724,11 @@ export function attachGlbHeroController(
           applyHostSpaceBoneDelta(hostGroup, chestBone, curSpineX * 0.35, curSpineY * 0.45, curSpineZ * 0.4, 1);
         }
         applyHostSpaceBoneDelta(hostGroup, headBone, curHeadX, curHeadY, curHeadZ, 1);
+        // Refresh only the cloned skeletal hierarchy (skip traversing weapon/canopy subtrees twice)
+        cloned.updateMatrixWorld(true);
       }
 
       // Measure actual shoulder height/side in hostGroup metric space once for natural arm/weapon proportions
-      hostGroup.updateMatrixWorld(true);
       _extInvHost.copy(hostGroup.matrixWorld).invert();
       let shoulderSide = 1;
       let measuredShoulderY = 1.40 - crouchDrop;

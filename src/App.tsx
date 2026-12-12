@@ -1,19 +1,20 @@
-import { Component, ErrorInfo, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, ErrorInfo, ReactNode, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppUpdatePromptModal } from './components/AppUpdatePromptModal';
-import { BetaSitePage } from './components/BetaSitePage';
 import { ChristmasLoadingVideo } from './components/ChristmasLoadingVideo';
 import { ChristmasProgressBar, ChristmasSunsetBackdrop } from './components/ChristmasSunsetBackdrop';
-import { FriendsPanel } from './components/FriendsPanel';
 import { IntroDropOverlay } from './components/IntroDropOverlay';
 import { LoadScreen } from './components/LoadScreen';
 import { LobbyOverlay } from './components/LobbyOverlay';
 import type { RechargeCreditReward } from './components/DiamondStoreModal';
 import { LobbyVideoLoadScreen } from './components/LobbyVideoLoadScreen';
 import { MatchHud } from './components/MatchHud';
-import { MatchSummaryModal } from './components/MatchSummaryModal';
-import { NotificationCenter } from './components/NotificationCenter';
 import { ReturnLoadScreen } from './components/ReturnLoadScreen';
 import { isClientVersionOutdated } from './components/UpdateBanner';
+
+const BetaSitePage = lazy(() => import('./components/BetaSitePage').then((m) => ({ default: m.BetaSitePage })));
+const FriendsPanel = lazy(() => import('./components/FriendsPanel').then((m) => ({ default: m.FriendsPanel })));
+const MatchSummaryModal = lazy(() => import('./components/MatchSummaryModal').then((m) => ({ default: m.MatchSummaryModal })));
+const NotificationCenter = lazy(() => import('./components/NotificationCenter').then((m) => ({ default: m.NotificationCenter })));
 import { useFirebase } from './contexts/FirebaseContext';
 import {
   type AppUpdateState,
@@ -2905,54 +2906,58 @@ export default function App() {
 
       {/* Advanced Real-Time Notification Center & Lobby Inbox (Hidden on entry/loading screens) */}
       {phase === 'lobby' && (
-        <NotificationCenter
-          toastMessage={serverToast}
-          onDismissToast={() => setServerToast(null)}
-          urlInviterId={urlInviterId}
-          onlinePlayers={onlinePlayers}
-          incomingFriendReqs={incomingFriendReqs}
-          incomingSquadInvites={incomingSquadInvites}
-          pendingLaunch={pendingSquadLaunch}
-          feedItems={appNotifications}
-          inboxOpen={notifInboxOpen}
-          onToggleInbox={(open) => {
-            setNotifInboxOpen(open);
-            if (open) {
-              setAppNotifications((prev) => prev.map((n) => (n.read ? n : { ...n, read: true })));
+        <Suspense fallback={null}>
+          <NotificationCenter
+            toastMessage={serverToast}
+            onDismissToast={() => setServerToast(null)}
+            urlInviterId={urlInviterId}
+            onlinePlayers={onlinePlayers}
+            incomingFriendReqs={incomingFriendReqs}
+            incomingSquadInvites={incomingSquadInvites}
+            pendingLaunch={pendingSquadLaunch}
+            feedItems={appNotifications}
+            inboxOpen={notifInboxOpen}
+            onToggleInbox={(open) => {
+              setNotifInboxOpen(open);
+              if (open) {
+                setAppNotifications((prev) => prev.map((n) => (n.read ? n : { ...n, read: true })));
+              }
+            }}
+            onAcceptUrlInvite={handleAcceptUrlInvite}
+            onDismissUrlInvite={clearUrlInviteQuery}
+            onRespondFriendRequest={handleRespondFriendRequest}
+            onRespondSquadInvite={handleRespondSquadInvite}
+            onJoinSquadLaunch={handleJoinSquadLaunch}
+            onDismissSquadLaunch={() => setPendingSquadLaunch(null)}
+            onInviteFriendById={handleInviteFriend}
+            onOpenUpdatePrompt={() => reopenAppUpdatePrompt()}
+            onDismissFeedItem={(id) =>
+              setAppNotifications((prev) => prev.filter((item) => item.id !== id))
             }
-          }}
-          onAcceptUrlInvite={handleAcceptUrlInvite}
-          onDismissUrlInvite={clearUrlInviteQuery}
-          onRespondFriendRequest={handleRespondFriendRequest}
-          onRespondSquadInvite={handleRespondSquadInvite}
-          onJoinSquadLaunch={handleJoinSquadLaunch}
-          onDismissSquadLaunch={() => setPendingSquadLaunch(null)}
-          onInviteFriendById={handleInviteFriend}
-          onOpenUpdatePrompt={() => reopenAppUpdatePrompt()}
-          onDismissFeedItem={(id) =>
-            setAppNotifications((prev) => prev.filter((item) => item.id !== id))
-          }
-          onClearFeed={() => setAppNotifications([])}
-          onUiClick={() => engineRef.current?.sound.uiClick()}
-        />
+            onClearFeed={() => setAppNotifications([])}
+            onUiClick={() => engineRef.current?.sound.uiClick()}
+          />
+        </Suspense>
       )}
 
       {phase === 'website' && (
-        <BetaSitePage
-          playerName={loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Jogador'}
-          onlinePlayersCount={Math.max(1, onlinePlayers.length)}
-          engineReady={engineReady}
-          initialGuide={initialRoute.initialGuide}
-          serverAppVersion={serverAppVersion}
-          autoUpdatingLabel={autoUpdatingLabel}
-          onPlayWeb={() => {
-            engineRef.current?.sound.uiClick();
-            void enterFullscreen(true);
-            setChristmasVideoDone(false);
-            setPhase('loading');
-          }}
-          onForceUpdate={() => handleForceUpdate()}
-        />
+        <Suspense fallback={null}>
+          <BetaSitePage
+            playerName={loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Jogador'}
+            onlinePlayersCount={Math.max(1, onlinePlayers.length)}
+            engineReady={engineReady}
+            initialGuide={initialRoute.initialGuide}
+            serverAppVersion={serverAppVersion}
+            autoUpdatingLabel={autoUpdatingLabel}
+            onPlayWeb={() => {
+              engineRef.current?.sound.uiClick();
+              void enterFullscreen(true);
+              setChristmasVideoDone(false);
+              setPhase('loading');
+            }}
+            onForceUpdate={() => handleForceUpdate()}
+          />
+        </Suspense>
       )}
 
       {phase === 'loading' && !christmasVideoDone && (
@@ -3096,37 +3101,39 @@ export default function App() {
             onUiClick={engineActions.uiClick}
           />
           {friendsOpen && (
-            <FriendsPanel
-              friends={friends}
-              onlinePlayers={onlinePlayers}
-              incomingFriendReqs={incomingFriendReqs}
-              incomingSquadInvites={incomingSquadInvites}
-              localPlayerId={localPlayerId}
-              squadLeaderId={squadLeaderId}
-              activeGameFormat={loadout.gameFormat}
-              activeMapId={loadout.mapId}
-              mpConnected={mpConnected}
-              squadIds={squadIds}
-              pendingInviteIds={pendingInviteIds}
-              playerNick={loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Você'}
-              playerVerified={Boolean(loadout.vf)}
-              hasElitePass={inventory.prem}
-              likedIds={inventory.likedIds ?? []}
-              shareInviteUrl={shareInviteUrl}
-              onCopyInviteLink={handleCopyInviteLink}
-              onClose={() => setFriendsOpen(false)}
-              onAddFriend={handleAddFriend}
-              onAddOnlinePlayer={handleAddOnlinePlayer}
-              onRespondFriendRequest={handleRespondFriendRequest}
-              onRespondSquadInvite={handleRespondSquadInvite}
-              onRemoveFriend={handleRemoveFriend}
-              onInviteFriend={handleInviteFriend}
-              onInviteOnlinePlayer={handleInviteOnlinePlayer}
-              onCancelInvite={handleCancelInvite}
-              onKickSquadMember={handleKickSquadMember}
-              onGiveLike={handleGiveLike}
-              onUiClick={() => engineRef.current?.sound.uiClick()}
-            />
+            <Suspense fallback={null}>
+              <FriendsPanel
+                friends={friends}
+                onlinePlayers={onlinePlayers}
+                incomingFriendReqs={incomingFriendReqs}
+                incomingSquadInvites={incomingSquadInvites}
+                localPlayerId={localPlayerId}
+                squadLeaderId={squadLeaderId}
+                activeGameFormat={loadout.gameFormat}
+                activeMapId={loadout.mapId}
+                mpConnected={mpConnected}
+                squadIds={squadIds}
+                pendingInviteIds={pendingInviteIds}
+                playerNick={loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Você'}
+                playerVerified={Boolean(loadout.vf)}
+                hasElitePass={inventory.prem}
+                likedIds={inventory.likedIds ?? []}
+                shareInviteUrl={shareInviteUrl}
+                onCopyInviteLink={handleCopyInviteLink}
+                onClose={() => setFriendsOpen(false)}
+                onAddFriend={handleAddFriend}
+                onAddOnlinePlayer={handleAddOnlinePlayer}
+                onRespondFriendRequest={handleRespondFriendRequest}
+                onRespondSquadInvite={handleRespondSquadInvite}
+                onRemoveFriend={handleRemoveFriend}
+                onInviteFriend={handleInviteFriend}
+                onInviteOnlinePlayer={handleInviteOnlinePlayer}
+                onCancelInvite={handleCancelInvite}
+                onKickSquadMember={handleKickSquadMember}
+                onGiveLike={handleGiveLike}
+                onUiClick={() => engineRef.current?.sound.uiClick()}
+              />
+            </Suspense>
           )}
         </>
       )}
@@ -3284,14 +3291,16 @@ export default function App() {
       )}
 
       {phase === 'ended' && summary && (
-        <MatchSummaryModal
-          summary={summary}
-          hasElitePass={inventory.prem}
-          killerLiked={Boolean(summary.killerId && (inventory.likedIds ?? []).includes(summary.killerId))}
-          onGiveKillerLike={handleGiveLike}
-          onPlayAgain={() => startMatchFlow()}
-          onReturnLobby={handleReturnLobby}
-        />
+        <Suspense fallback={null}>
+          <MatchSummaryModal
+            summary={summary}
+            hasElitePass={inventory.prem}
+            killerLiked={Boolean(summary.killerId && (inventory.likedIds ?? []).includes(summary.killerId))}
+            onGiveKillerLike={handleGiveLike}
+            onPlayAgain={() => startMatchFlow()}
+            onReturnLobby={handleReturnLobby}
+          />
+        </Suspense>
       )}
       {serverRestartCountdown && (
         <div

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Award,
@@ -103,16 +103,13 @@ import {
 } from '../game/updateNotifications';
 import { AnimatedAvatar } from './AnimatedAvatar';
 import { BannerPlate, WarBannerEffect } from './BannerPlate';
-import { CinematicModeSelectorModal } from './CinematicModeSelectorModal';
 import { ControlsSettings } from './ControlsSettings';
-import { DiamondStoreModal, type RechargeCreditReward } from './DiamondStoreModal';
-import { DimasRoyaleModal, type DimasRoyaleSpinResult } from './DimasRoyaleModal';
+import type { RechargeCreditReward } from './DiamondStoreModal';
+import type { DimasRoyaleSpinResult } from './DimasRoyaleModal';
 import { GoldenSkullBadgeSvg, NetworkSignalBarsSvg } from './GameEventLogos';
 import { getActiveDimasRoyaleState } from '../game/dimasRoyale';
 import { GraphicsSettings } from './GraphicsSettings';
-import { HudCustomizer } from './HudCustomizer';
 import { PlayerProfile } from './PlayerProfile';
-import { SplitScreenArmory } from './SplitScreenArmory';
 import { UpdateBanner } from './UpdateBanner';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { CloudAccountModal, GoogleLogoSvg } from './CloudAccountModal';
@@ -128,12 +125,6 @@ import storeEventTacticalPassImg from '../assets/images/store_event_tactical_pas
 import lobbyNewsUpdateImg from '../assets/images/lobby_news_update_villa_1795876482860.jpg';
 import lobbyNewsPassImg from '../assets/images/lobby_news_tactical_pass_1795876485295.jpg';
 import lobbyNewsOutfitsImg from '../assets/images/lobby_news_new_outfits_1795876484709.jpg';
-import { CustomRoomModal } from './CustomRoomModal';
-import { ClanModal } from './ClanModal';
-import { DailyCheckinModal } from './DailyCheckinModal';
-import { LobbyLeaderboardModal } from './LobbyLeaderboardModal';
-import { MailboxCodiguinModal } from './MailboxCodiguinModal';
-import { SquadTeamModal } from './SquadTeamModal';
 import { LobbyPhotoModeDock } from './LobbyPhotoModeDock';
 import {
   OFFICIAL_MAILBOX_ITEMS,
@@ -150,9 +141,50 @@ import {
   saveLobbyMailboxState,
 } from '../game/lobbySystems';
 import type { CustomRoomRules } from '../game/types';
-import { FreeFire2026Shop, type FF2026ShopCategory } from './FreeFire2026Shop';
-import { SorteRoyale2026Modal } from './SorteRoyale2026Modal';
-import { LobbyVaultAndEventsModal } from './LobbyVaultAndEventsModal';
+import type { FF2026ShopCategory } from './FreeFire2026Shop';
+
+const CinematicModeSelectorModal = lazy(() =>
+  import('./CinematicModeSelectorModal').then((m) => ({ default: m.CinematicModeSelectorModal })),
+);
+const DiamondStoreModal = lazy(() =>
+  import('./DiamondStoreModal').then((m) => ({ default: m.DiamondStoreModal })),
+);
+const DimasRoyaleModal = lazy(() =>
+  import('./DimasRoyaleModal').then((m) => ({ default: m.DimasRoyaleModal })),
+);
+const HudCustomizer = lazy(() =>
+  import('./HudCustomizer').then((m) => ({ default: m.HudCustomizer })),
+);
+const SplitScreenArmory = lazy(() =>
+  import('./SplitScreenArmory').then((m) => ({ default: m.SplitScreenArmory })),
+);
+const CustomRoomModal = lazy(() =>
+  import('./CustomRoomModal').then((m) => ({ default: m.CustomRoomModal })),
+);
+const ClanModal = lazy(() =>
+  import('./ClanModal').then((m) => ({ default: m.ClanModal })),
+);
+const DailyCheckinModal = lazy(() =>
+  import('./DailyCheckinModal').then((m) => ({ default: m.DailyCheckinModal })),
+);
+const LobbyLeaderboardModal = lazy(() =>
+  import('./LobbyLeaderboardModal').then((m) => ({ default: m.LobbyLeaderboardModal })),
+);
+const MailboxCodiguinModal = lazy(() =>
+  import('./MailboxCodiguinModal').then((m) => ({ default: m.MailboxCodiguinModal })),
+);
+const SquadTeamModal = lazy(() =>
+  import('./SquadTeamModal').then((m) => ({ default: m.SquadTeamModal })),
+);
+const FreeFire2026Shop = lazy(() =>
+  import('./FreeFire2026Shop').then((m) => ({ default: m.FreeFire2026Shop })),
+);
+const SorteRoyale2026Modal = lazy(() =>
+  import('./SorteRoyale2026Modal').then((m) => ({ default: m.SorteRoyale2026Modal })),
+);
+const LobbyVaultAndEventsModal = lazy(() =>
+  import('./LobbyVaultAndEventsModal').then((m) => ({ default: m.LobbyVaultAndEventsModal })),
+);
 import { ShopItemThumb } from './ShopItemThumb';
 import { SHOP_ART } from '../game/shopItemImages';
 import {
@@ -1735,59 +1767,63 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
         {/* SPLIT-SCREEN 3D ARMORY & HERO SHOWCASE (Layout 4: Unobstructed Left 3D Hangar + Right Translucent Drawer) */}
         {activeTab === 'armory' && (
           <div className="absolute inset-0 pointer-events-none">
-            <SplitScreenArmory
-              loadout={loadout}
-              inventory={inventory}
-              onUpdateLoadout={update}
-              onOpenShopSection={(sec) => {
-                setShopSection(sec);
-                const mapped: FF2026ShopCategory =
-                  sec === 'heroes'
-                    ? 'heroes'
-                    : sec === 'evo_weapons' || sec === 'realistic_weapons'
-                    ? 'weapons'
-                    : 'collection';
-                setShopInitialCategory(mapped);
-                setActiveTab('shop');
-              }}
-              onCameraModeChange={onLobbyCameraModeChange}
-              onTriggerHeroPose={onTriggerHeroPose}
-              onPreviewEvoWeapon={onPreviewEvoWeapon}
-              onPreviewHero={onPreviewHero}
-              onClearPreview={onClearPreview}
-              onUiClick={onUiClick}
-            />
+            <Suspense fallback={null}>
+              <SplitScreenArmory
+                loadout={loadout}
+                inventory={inventory}
+                onUpdateLoadout={update}
+                onOpenShopSection={(sec) => {
+                  setShopSection(sec);
+                  const mapped: FF2026ShopCategory =
+                    sec === 'heroes'
+                      ? 'heroes'
+                      : sec === 'evo_weapons' || sec === 'realistic_weapons'
+                      ? 'weapons'
+                      : 'collection';
+                  setShopInitialCategory(mapped);
+                  setActiveTab('shop');
+                }}
+                onCameraModeChange={onLobbyCameraModeChange}
+                onTriggerHeroPose={onTriggerHeroPose}
+                onPreviewEvoWeapon={onPreviewEvoWeapon}
+                onPreviewHero={onPreviewHero}
+                onClearPreview={onClearPreview}
+                onUiClick={onUiClick}
+              />
+            </Suspense>
           </div>
         )}
 
         {/* SPLIT-SCREEN 3D FREE FIRE 2026 SHOP (Unobstructed 3D Center + Left Category Rail + Right Interactive Showcase) */}
         {activeTab === 'shop' && (
-          <FreeFire2026Shop
-            initialCategory={shopInitialCategory}
-            loadout={loadout}
-            inventory={inventory}
-            friends={friends}
-            onClose={() => {
-              onClearPreview?.();
-              onLobbyCameraModeChange?.('lobby');
-              setActiveTab('lobby');
-              onTriggerHeroPose?.();
-            }}
-            onUpdateLoadout={update}
-            onShopTransaction={handleShopTxFallback}
-            onOpenRecharge={() => openRechargeModal('diamonds')}
-            onOpenSorteRoyale={() => {
-              onClearPreview?.();
-              setSorteRoyaleOpen(true);
-            }}
-            onPreviewHero={onPreviewHero}
-            onPreviewEvoWeapon={onPreviewEvoWeapon}
-            onClearPreview={onClearPreview}
-            onCameraModeChange={onLobbyCameraModeChange}
-            onRotateLobbyHero={onRotateLobbyHero}
-            onAdjustLobbyZoom={onAdjustLobbyZoom}
-            onUiClick={onUiClick}
-          />
+          <Suspense fallback={null}>
+            <FreeFire2026Shop
+              initialCategory={shopInitialCategory}
+              loadout={loadout}
+              inventory={inventory}
+              friends={friends}
+              onClose={() => {
+                onClearPreview?.();
+                onLobbyCameraModeChange?.('lobby');
+                setActiveTab('lobby');
+                onTriggerHeroPose?.();
+              }}
+              onUpdateLoadout={update}
+              onShopTransaction={handleShopTxFallback}
+              onOpenRecharge={() => openRechargeModal('diamonds')}
+              onOpenSorteRoyale={() => {
+                onClearPreview?.();
+                setSorteRoyaleOpen(true);
+              }}
+              onPreviewHero={onPreviewHero}
+              onPreviewEvoWeapon={onPreviewEvoWeapon}
+              onClearPreview={onClearPreview}
+              onCameraModeChange={onLobbyCameraModeChange}
+              onRotateLobbyHero={onRotateLobbyHero}
+              onAdjustLobbyZoom={onAdjustLobbyZoom}
+              onUiClick={onUiClick}
+            />
+          </Suspense>
         )}
 
         {/* Drawer Panel for Other Non-Lobby Tabs */}
@@ -3766,11 +3802,13 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   )}
 
                   {settingsSubTab === 'hud' && (
-                    <HudCustomizer
-                      loadout={loadout}
-                      onUpdateLoadout={onUpdateLoadout}
-                      onUiClick={onUiClick}
-                    />
+                    <Suspense fallback={null}>
+                      <HudCustomizer
+                        loadout={loadout}
+                        onUpdateLoadout={onUpdateLoadout}
+                        onUiClick={onUiClick}
+                      />
+                    </Suspense>
                   )}
                 </div>
               )}
@@ -4164,17 +4202,19 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
 
       {/* CINEMATIC WIDESCREEN MODE & MAP SELECTOR MODAL (Layout 5) */}
       {modeDrawerOpen && activeTab === 'lobby' && (
-        <CinematicModeSelectorModal
-          loadout={loadout}
-          rankLabel={rankInfo.fullLabel}
-          onlinePlayersCount={onlinePlayersCount}
-          mpConnected={mpConnected}
-          mpLatencyMs={mpLatencyMs}
-          onUpdateLoadout={update}
-          onStartMatch={onStartMatch}
-          onClose={() => setModeDrawerOpen(false)}
-          onUiClick={onUiClick}
-        />
+        <Suspense fallback={null}>
+          <CinematicModeSelectorModal
+            loadout={loadout}
+            rankLabel={rankInfo.fullLabel}
+            onlinePlayersCount={onlinePlayersCount}
+            mpConnected={mpConnected}
+            mpLatencyMs={mpLatencyMs}
+            onUpdateLoadout={update}
+            onStartMatch={onStartMatch}
+            onClose={() => setModeDrawerOpen(false)}
+            onUiClick={onUiClick}
+          />
+        </Suspense>
       )}
 
       {/* Lobby News & Updates Showcase Modal */}
@@ -4402,203 +4442,235 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
       )}
       {/* Dimas Royale Modal (Free Fire Luck Royale with 30-Day Automatic Legendary Rotation) */}
       {dimasRoyaleOpen && (
-        <DimasRoyaleModal
-          loadout={loadout}
-          inventory={inventory}
-          onSpin={(count) =>
-            onDimasRoyaleSpin
-              ? onDimasRoyaleSpin(count)
-              : { ok: false, message: 'Dimas Royale indisponível no momento.' }
-          }
-          onEquipSkin={(weaponIndex, skinIndex) => {
-            update({ pri: weaponIndex, ws: skinIndex });
-            showToast(`Arma Lendária equipada: ${WEAPON_SKINS[skinIndex]?.n || 'Dimas Royale'}!`);
+        <Suspense fallback={null}>
+          <DimasRoyaleModal
+            loadout={loadout}
+            inventory={inventory}
+            onSpin={(count) =>
+              onDimasRoyaleSpin
+                ? onDimasRoyaleSpin(count)
+                : { ok: false, message: 'Dimas Royale indisponível no momento.' }
+            }
+            onEquipSkin={(weaponIndex, skinIndex) => {
+              update({ pri: weaponIndex, ws: skinIndex });
+              showToast(`Arma Lendária equipada: ${WEAPON_SKINS[skinIndex]?.n || 'Dimas Royale'}!`);
+            }}
+            onOpenRecharge={() => {
+              setDimasRoyaleOpen(false);
+              openRechargeModal('diamonds');
+            }}
+            onPreviewWeapon3D={onPreviewEvoWeapon}
+            onLobbyCameraModeChange={onLobbyCameraModeChange}
+            onClose={() => setDimasRoyaleOpen(false)}
+            onUiClick={onUiClick}
+          />
+        </Suspense>
+      )}
+
+      {/* Diamond, Coins & VIP Plans Brazilian Checkout Modal (only mounted when open!) */}
+      {rechargeModalOpen && (
+        <div className="pointer-events-auto">
+          <Suspense fallback={null}>
+            <DiamondStoreModal
+              open={rechargeModalOpen}
+              initialCategory={rechargeCategory}
+              playerId={_localPlayerId || 'MHP-PLAYER'}
+              playerNick={displayNick}
+              currentDiamonds={inventory.d}
+              currentCoins={inventory.g}
+              activeVipPlan={inventory.vipPlan ?? null}
+              onClose={() => setRechargeModalOpen(false)}
+              onCreditPurchase={(reward) => {
+                onCreditRecharge?.(reward);
+                if (reward.diamonds > 0) {
+                  const extras = loadShopWalletExtras();
+                  saveShopWalletExtras({
+                    ...extras,
+                    cumulativeRechargeDiamonds: extras.cumulativeRechargeDiamonds + reward.diamonds,
+                  });
+                }
+                showToast(
+                  `Recarga creditada! +${reward.diamonds.toLocaleString('pt-BR')} Dimas${
+                    reward.coins > 0 ? ` +${reward.coins.toLocaleString('pt-BR')} Moedas` : ''
+                  }`,
+                );
+              }}
+              onUiClick={onUiClick}
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {/* Sorte Royale Hub (Ouro Royale, Arma Royale, Escolha Royale) */}
+      {sorteRoyaleOpen && (
+        <Suspense fallback={null}>
+          <SorteRoyale2026Modal
+            open={sorteRoyaleOpen}
+            inventory={inventory}
+            onClose={() => setSorteRoyaleOpen(false)}
+            onOpenDimasRoyale={() => {
+              setSorteRoyaleOpen(false);
+              setActiveTab('lobby');
+              setDimasRoyaleOpen(true);
+            }}
+            onShopTransaction={handleShopTxFallback}
+            onUiClick={onUiClick}
+          />
+        </Suspense>
+      )}
+
+      {/* Cofre & Presets 1/2/3 + Central de Eventos 2026 */}
+      {vaultEventsModal.open && (
+        <Suspense fallback={null}>
+          <LobbyVaultAndEventsModal
+            open={vaultEventsModal.open}
+            initialMode={vaultEventsModal.mode}
+            loadout={loadout}
+            inventory={inventory}
+            onClose={() => setVaultEventsModal((prev) => ({ ...prev, open: false }))}
+            onUpdateLoadout={update}
+            onShopTransaction={handleShopTxFallback}
+            onOpenDailyCheckin={() => {
+              setVaultEventsModal((prev) => ({ ...prev, open: false }));
+              setDailyCheckinOpen(true);
+            }}
+            onOpenRecharge={() => {
+              setVaultEventsModal((prev) => ({ ...prev, open: false }));
+              openRechargeModal('diamonds');
+            }}
+            onPlayEmote={onPlayEmote}
+            onTriggerHeroPose={onTriggerHeroPose}
+            onUiClick={onUiClick}
+          />
+        </Suspense>
+      )}
+
+      {cloudModalOpen && (
+        <CloudAccountModal
+          open={cloudModalOpen}
+          localPlayerId={_localPlayerId || 'MHP-PLAYER'}
+          onClose={() => setCloudModalOpen(false)}
+          onManualSync={async () => {
+            if (onManualCloudSync) await onManualCloudSync();
           }}
-          onOpenRecharge={() => {
-            setDimasRoyaleOpen(false);
-            openRechargeModal('diamonds');
-          }}
-          onPreviewWeapon3D={onPreviewEvoWeapon}
-          onLobbyCameraModeChange={onLobbyCameraModeChange}
-          onClose={() => setDimasRoyaleOpen(false)}
-          onUiClick={onUiClick}
         />
       )}
 
-      {/* Diamond, Coins & VIP Plans Brazilian Checkout Modal (PIX 70581140214 / Cartão / Bancos / Boleto) */}
-      <div className="pointer-events-auto">
-        <DiamondStoreModal
-          open={rechargeModalOpen}
-          initialCategory={rechargeCategory}
-          playerId={_localPlayerId || 'MHP-PLAYER'}
-          playerNick={displayNick}
-          currentDiamonds={inventory.d}
-          currentCoins={inventory.g}
-          activeVipPlan={inventory.vipPlan ?? null}
-          onClose={() => setRechargeModalOpen(false)}
-          onCreditPurchase={(reward) => {
-            onCreditRecharge?.(reward);
-            if (reward.diamonds > 0) {
-              const extras = loadShopWalletExtras();
-              saveShopWalletExtras({
-                ...extras,
-                cumulativeRechargeDiamonds: extras.cumulativeRechargeDiamonds + reward.diamonds,
+      {customRoomOpen && (
+        <Suspense fallback={null}>
+          <CustomRoomModal
+            open={customRoomOpen}
+            onClose={() => setCustomRoomOpen(false)}
+            playerId={_localPlayerId || 'MHP-PLAYER'}
+            playerNick={displayNick}
+            onLaunchCustomRoom={(rules, mapId, format) => {
+              if (onLaunchCustomRoom) {
+                onLaunchCustomRoom(rules, mapId, format);
+              } else {
+                update({ mapId, gameFormat: format });
+                onStartMatch();
+              }
+            }}
+            onUiClick={onUiClick}
+          />
+        </Suspense>
+      )}
+
+      {clanModalOpen && (
+        <Suspense fallback={null}>
+          <ClanModal
+            open={clanModalOpen}
+            onClose={() => setClanModalOpen(false)}
+            playerNick={displayNick}
+            rankedPoints={currentRp}
+            currentClanId={loadout.clanId ?? undefined}
+            onClanChanged={(clanInfo) => {
+              update({
+                clanId: clanInfo.clanId,
+                clanTag: clanInfo.clanTag,
+                clanName: clanInfo.clanName,
               });
-            }
-            showToast(
-              `Recarga creditada! +${reward.diamonds.toLocaleString('pt-BR')} Dimas${
-                reward.coins > 0 ? ` +${reward.coins.toLocaleString('pt-BR')} Moedas` : ''
-              }`,
-            );
-          }}
-          onUiClick={onUiClick}
-        />
-      </div>
-
-      {/* Sorte Royale Hub (Ouro Royale, Arma Royale, Escolha Royale) */}
-      <SorteRoyale2026Modal
-        open={sorteRoyaleOpen}
-        inventory={inventory}
-        onClose={() => setSorteRoyaleOpen(false)}
-        onOpenDimasRoyale={() => {
-          setSorteRoyaleOpen(false);
-          setActiveTab('lobby');
-          setDimasRoyaleOpen(true);
-        }}
-        onShopTransaction={handleShopTxFallback}
-        onUiClick={onUiClick}
-      />
-
-      {/* Cofre & Presets 1/2/3 + Central de Eventos 2026 */}
-      <LobbyVaultAndEventsModal
-        open={vaultEventsModal.open}
-        initialMode={vaultEventsModal.mode}
-        loadout={loadout}
-        inventory={inventory}
-        onClose={() => setVaultEventsModal((prev) => ({ ...prev, open: false }))}
-        onUpdateLoadout={update}
-        onShopTransaction={handleShopTxFallback}
-        onOpenDailyCheckin={() => {
-          setVaultEventsModal((prev) => ({ ...prev, open: false }));
-          setDailyCheckinOpen(true);
-        }}
-        onOpenRecharge={() => {
-          setVaultEventsModal((prev) => ({ ...prev, open: false }));
-          openRechargeModal('diamonds');
-        }}
-        onPlayEmote={onPlayEmote}
-        onTriggerHeroPose={onTriggerHeroPose}
-        onUiClick={onUiClick}
-      />
-
-      <CloudAccountModal
-        open={cloudModalOpen}
-        localPlayerId={_localPlayerId || 'MHP-PLAYER'}
-        onClose={() => setCloudModalOpen(false)}
-        onManualSync={async () => {
-          if (onManualCloudSync) await onManualCloudSync();
-        }}
-      />
-
-      <CustomRoomModal
-        open={customRoomOpen}
-        onClose={() => setCustomRoomOpen(false)}
-        playerId={_localPlayerId || 'MHP-PLAYER'}
-        playerNick={displayNick}
-        onLaunchCustomRoom={(rules, mapId, format) => {
-          if (onLaunchCustomRoom) {
-            onLaunchCustomRoom(rules, mapId, format);
-          } else {
-            update({ mapId, gameFormat: format });
-            onStartMatch();
-          }
-        }}
-        onUiClick={onUiClick}
-      />
-
-      <ClanModal
-        open={clanModalOpen}
-        onClose={() => setClanModalOpen(false)}
-        playerNick={displayNick}
-        rankedPoints={currentRp}
-        currentClanId={loadout.clanId ?? undefined}
-        onClanChanged={(clanInfo) => {
-          update({
-            clanId: clanInfo.clanId,
-            clanTag: clanInfo.clanTag,
-            clanName: clanInfo.clanName,
-          });
-        }}
-        onOpenCloudAuth={() => setCloudModalOpen(true)}
-        onUiClick={onUiClick}
-      />
+            }}
+            onOpenCloudAuth={() => setCloudModalOpen(true)}
+            onUiClick={onUiClick}
+          />
+        </Suspense>
+      )}
 
       {dailyCheckinOpen && (
-        <DailyCheckinModal
-          checkinState={checkinState}
-          onClaimToday={handleClaimDailyToday}
-          onClose={() => setDailyCheckinOpen(false)}
-          onUiClick={onUiClick}
-        />
+        <Suspense fallback={null}>
+          <DailyCheckinModal
+            checkinState={checkinState}
+            onClaimToday={handleClaimDailyToday}
+            onClose={() => setDailyCheckinOpen(false)}
+            onUiClick={onUiClick}
+          />
+        </Suspense>
       )}
 
       {leaderboardOpen && (
-        <LobbyLeaderboardModal
-          localPlayerId={_localPlayerId || 'MHP-PLAYER'}
-          localNick={displayNick}
-          localLevel={passLevel}
-          localRp={currentRp}
-          localWins={inventory.st.w}
-          localKills={inventory.st.k}
-          localMatches={inventory.st.p}
-          localVerified={Boolean(loadout.vf)}
-          onlinePlayers={onlinePlayers}
-          onOpenCloudLogin={() => setCloudModalOpen(true)}
-          onClose={() => setLeaderboardOpen(false)}
-          onUiClick={onUiClick}
-        />
+        <Suspense fallback={null}>
+          <LobbyLeaderboardModal
+            localPlayerId={_localPlayerId || 'MHP-PLAYER'}
+            localNick={displayNick}
+            localLevel={passLevel}
+            localRp={currentRp}
+            localWins={inventory.st.w}
+            localKills={inventory.st.k}
+            localMatches={inventory.st.p}
+            localVerified={Boolean(loadout.vf)}
+            onlinePlayers={onlinePlayers}
+            onOpenCloudLogin={() => setCloudModalOpen(true)}
+            onClose={() => setLeaderboardOpen(false)}
+            onUiClick={onUiClick}
+          />
+        </Suspense>
       )}
 
       {mailboxOpen && (
-        <MailboxCodiguinModal
-          mailboxState={mailboxState}
-          initialTab={mailboxInitialTab}
-          onClaimMail={handleClaimMailItem}
-          onClaimAllMail={handleClaimAllMail}
-          onRedeemCodiguin={handleRedeemCodiguin}
-          onClose={() => setMailboxOpen(false)}
-          onUiClick={onUiClick}
-        />
+        <Suspense fallback={null}>
+          <MailboxCodiguinModal
+            mailboxState={mailboxState}
+            initialTab={mailboxInitialTab}
+            onClaimMail={handleClaimMailItem}
+            onClaimAllMail={handleClaimAllMail}
+            onRedeemCodiguin={handleRedeemCodiguin}
+            onClose={() => setMailboxOpen(false)}
+            onUiClick={onUiClick}
+          />
+        </Suspense>
       )}
 
       {squadTeamOpen && (
-        <SquadTeamModal
-          localPlayerId={_localPlayerId || 'MHP-PLAYER'}
-          localNick={displayNick}
-          localLevel={passLevel}
-          localHeroLabel={activeHeroName}
-          localReady={localSquadReady}
-          squadFriends={squadFriends}
-          squadLeaderId={_squadLeaderId ?? null}
-          onToggleLocalReady={() => {
-            const nextReady = !localSquadReady;
-            setLocalSquadReady(nextReady);
-            if (nextReady) {
-              onTriggerHeroPose?.();
-              showToast('Você está PRONTO para a partida!');
+        <Suspense fallback={null}>
+          <SquadTeamModal
+            localPlayerId={_localPlayerId || 'MHP-PLAYER'}
+            localNick={displayNick}
+            localLevel={passLevel}
+            localHeroLabel={activeHeroName}
+            localReady={localSquadReady}
+            squadFriends={squadFriends}
+            squadLeaderId={_squadLeaderId ?? null}
+            onToggleLocalReady={() => {
+              const nextReady = !localSquadReady;
+              setLocalSquadReady(nextReady);
+              if (nextReady) {
+                onTriggerHeroPose?.();
+                showToast('Você está PRONTO para a partida!');
+              }
+            }}
+            onJoinByTeamCode={(code) =>
+              onJoinByTeamCode
+                ? onJoinByTeamCode(code)
+                : { ok: false, message: 'Conexão multiplayer indisponível no momento.' }
             }
-          }}
-          onJoinByTeamCode={(code) =>
-            onJoinByTeamCode
-              ? onJoinByTeamCode(code)
-              : { ok: false, message: 'Conexão multiplayer indisponível no momento.' }
-          }
-          onKickSquadMember={onKickSquadMember}
-          onOpenFriends={onOpenFriends}
-          onCopyInviteLink={onCopyInviteLink}
-          onClose={() => setSquadTeamOpen(false)}
-          onUiClick={onUiClick}
-        />
+            onKickSquadMember={onKickSquadMember}
+            onOpenFriends={onOpenFriends}
+            onCopyInviteLink={onCopyInviteLink}
+            onClose={() => setSquadTeamOpen(false)}
+            onUiClick={onUiClick}
+          />
+        </Suspense>
       )}
 
       {hideLobbyHud && (

@@ -744,6 +744,8 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
                   <img
                     src={SHOP_ART.mysteryBanner}
                     alt="Destaque Loja Misteriosa"
+                    loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="absolute inset-0 w-full h-full object-cover"
                   />
@@ -942,6 +944,8 @@ export const FreeFire2026Shop: React.FC<FreeFire2026ShopProps> = ({
                   <img
                     src={SHOP_ART.mysteryBanner}
                     alt="Loja Misteriosa"
+                    loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="absolute inset-0 w-full h-full object-cover opacity-55"
                   />

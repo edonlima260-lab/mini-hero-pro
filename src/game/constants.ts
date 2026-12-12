@@ -3213,18 +3213,18 @@ export function saveFriends(friends: FriendItem[]): void {
   }
 }
 
-export const APP_VERSION = 'v8.3.0';
+export const APP_VERSION = 'v8.4.0';
 export const LATEST_GAME_UPDATE = {
   version: APP_VERSION,
-  kicker: 'ATUALIZAÇÃO OFICIAL · REALISMO UE5 CODM, PÂNICO & TELA CHEIA SEM BARRAS',
-  title: 'Mini Hero Pro v8.3.0 — Armas & Sons CODM UE5, Pânico, Ghost e Tela Cheia Real',
+  kicker: 'ATUALIZAÇÃO OFICIAL · SUPER OTIMIZAÇÃO GERAL & ZERO TRAVAMENTOS',
+  title: 'Mini Hero Pro v8.4.0 — Engine Ultra Leve, Carregamento Rápido e Correção Geral de Bugs',
   summary:
-    'Correção definitiva da tela cheia sem conflito de toque (ocultando barras de status e navegação do Android no 1º toque), texturas PBR UE5 e shaders animados para armas míticas estilo CODM, sons balísticos individuais para todas as 18 armas, novos operadores (Pânico com capa e máscara 3D, Ghost, Price, Krueger e Spectre) e correção das animações de pulo, agachar e corrida.',
+    'Otimização completa em todo o aplicativo e motor 3D: divisão inteligente de pacotes e telas sob demanda para abrir muito mais rápido, shaders PBR mais leves com menos chamadas de sombra, ajuste dinâmico de FPS/resolução (DRS) corrigido no avião e combate, animações de bots otimizadas e eliminação de gargalos de memória e travamentos.',
   highlights: [
-    'Tela Cheia Real no 1º Toque (Android / Samsung One UI): corrigido o conflito de toque que impedia de ocultar relógio, Wi-Fi, 5G e barra inferior',
-    'Armas UE5 & Skins Míticas CODM Animadas: Dark Matter, Canção Demoníaca, Estrela da Manhã, Cyber Legend, Damasco e Diamante 24K',
-    'Sons Reais em Todas as 18 Armas + Novos Operadores: Pânico (Ghostface) com capa física e máscara realista, Ghost Jawbone, Price, Krueger e Spectre T-3',
-    'Movimentação 3D Corrigida: pés e pernas perfeitos ao pular/agachar e corrida 100% sincronizada com a velocidade do jogo',
+    'Aplicativo Muito Mais Leve & Rápido: divisão de pacotes (Three.js, Firebase, React) + carregamento sob demanda de Loja, Arsenal, Sorte Royale e modais do Lobby',
+    'FPS Estável em Android, iOS e PC: governador de desempenho corrigido para desligar sombras/reflexos pesados sob estresse, DRS adaptativo suave e menos consumo de VRAM',
+    'Shaders & Sombras Otimizados: removido custo duplo de bump+normal nas armas, menos 70% de draw calls de sombra em peças pequenas e texturas PBR otimizadas no celular',
+    'Zero Travamentos (Anti-Stutter): eliminadas alocações de memória por frame em animações 3D, minimapa e HUD, além de correção de vazamentos de GPU ao sair do lobby',
   ],
 } as const;
 export const GAME_SLUG = 'mini-hero-pro';

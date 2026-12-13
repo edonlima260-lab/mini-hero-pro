@@ -32,12 +32,21 @@
   html:-webkit-full-screen,
   html:-moz-full-screen,
   body:fullscreen,
-  body:-webkit-full-screen {
-    width: 100%;
-    height: 100%;
-    margin: 0;
-    padding: 0;
-    overflow: hidden;
+  body:-webkit-full-screen,
+  #mhp-landscape-stage:fullscreen,
+  #mhp-landscape-stage:-webkit-full-screen,
+  html[data-dom-fullscreen="1"],
+  html[data-dom-fullscreen="1"] body,
+  html[data-dom-fullscreen="1"] #root,
+  html[data-dom-fullscreen="1"] #mhp-landscape-stage {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    min-height: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
     background-color: #080d14;
   }
 }

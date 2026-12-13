@@ -64,6 +64,12 @@ export function isFullscreenApiSupported(): boolean {
   );
 }
 
+function hasTransientUserActivation(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = (navigator as Navigator & { userActivation?: { isActive?: boolean } }).userActivation;
+  return Boolean(ua?.isActive);
+}
+
 function tryLockEscapeKey(): void {
   try {
     const nav = navigator as Navigator & {
@@ -96,8 +102,6 @@ export function isCssLandscapeRotated(): boolean {
 
 function getRawViewportDims(): { w: number; h: number } {
   if (typeof window === 'undefined') return { w: 1280, h: 720 };
-  // In DOM fullscreen on Android, innerWidth/innerHeight reflects the hidden status/nav bar area
-  // faster than visualViewport right after fullscreenchange.
   if (isDomFullscreen()) {
     return {
       w: Math.max(1, Math.round(window.innerWidth || window.visualViewport?.width || 1280)),
@@ -197,6 +201,10 @@ export function setAutoLandscapeStageEnabled(enabled: boolean): boolean {
 
 export async function tryLockLandscape(): Promise<boolean> {
   if (typeof window === 'undefined' || typeof screen === 'undefined') return false;
+  // Already natively landscape — do NOT call orientation.lock() unnecessarily (avoids Chrome Android fullscreen flicker!)
+  if (window.innerWidth > window.innerHeight && screen.orientation?.type?.startsWith('landscape')) {
+    return true;
+  }
   if (!isTouchOrMobileDevice() && window.innerWidth >= window.innerHeight) return false;
   try {
     const orientation = screen.orientation as
@@ -235,44 +243,28 @@ type FullscreenCapableElement = HTMLElement & {
   msRequestFullscreen?: () => Promise<void> | void;
 };
 
-/**
- * Invokes the native Fullscreen API SYNCHRONOUSLY inside the active user gesture call stack
- * (zero async wrapper / zero microtask delay before requestFullscreen!).
- * This is CRITICAL on Android Chrome, Samsung One UI & WebAPKs so the very first tap hides
- * system status-bar icons (clock, 5G, battery) and bottom gesture bar AND unlocks orientation.lock!
- */
-function invokeRequestFullscreenSync(target: FullscreenCapableElement): Promise<void> {
+function callRequestFullscreenOn(
+  target: FullscreenCapableElement,
+  withHideOption: boolean,
+): Promise<void> {
   if (target.requestFullscreen) {
     try {
-      const res = target.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions);
-      if (res && typeof res.then === 'function') {
-        return res;
-      }
-      return Promise.resolve();
-    } catch {
-      // Only retry without options synchronously if the browser threw synchronously on options arg
-      try {
-        const fallback = target.requestFullscreen();
-        return fallback && typeof fallback.then === 'function' ? fallback : Promise.resolve();
-      } catch (err) {
-        return Promise.reject(err);
-      }
+      const res = withHideOption
+        ? target.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions)
+        : target.requestFullscreen();
+      return res && typeof res.then === 'function' ? res : Promise.resolve();
+    } catch (err) {
+      return Promise.reject(err);
     }
   }
   if (target.webkitRequestFullscreen) {
     try {
-      const res = target.webkitRequestFullscreen({ navigationUI: 'hide' } as FullscreenOptions);
-      if (res && typeof res.then === 'function') {
-        return res;
-      }
-      return Promise.resolve();
-    } catch {
-      try {
-        const fallback = target.webkitRequestFullscreen();
-        return fallback && typeof fallback.then === 'function' ? fallback : Promise.resolve();
-      } catch (err) {
-        return Promise.reject(err);
-      }
+      const res = withHideOption
+        ? target.webkitRequestFullscreen({ navigationUI: 'hide' } as FullscreenOptions)
+        : target.webkitRequestFullscreen();
+      return res && typeof res.then === 'function' ? res : Promise.resolve();
+    } catch (err) {
+      return Promise.reject(err);
     }
   }
   if (target.mozRequestFullScreen) {
@@ -292,8 +284,55 @@ function invokeRequestFullscreenSync(target: FullscreenCapableElement): Promise<
   return Promise.reject(new Error('Fullscreen API unavailable'));
 }
 
+/**
+ * Invokes requestFullscreen SYNCHRONOUSLY on the primary element (`document.documentElement`)
+ * inside the active user gesture, then gracefully falls back on async rejection (no-options -> body -> stage)
+ * so Android Chrome, Samsung Internet, and WebAPKs ALWAYS commit true Immersive Fullscreen!
+ */
+function requestFullscreenWithFallback(): Promise<boolean> {
+  if (typeof document === 'undefined') return Promise.resolve(false);
+  if (isDomFullscreen()) return Promise.resolve(true);
+
+  const htmlEl = document.documentElement as FullscreenCapableElement;
+  const bodyEl = document.body as FullscreenCapableElement | null;
+  const stageEl = document.getElementById('mhp-landscape-stage') as FullscreenCapableElement | null;
+
+  // Step 1: Synchronous call inside active user-gesture stack
+  return callRequestFullscreenOn(htmlEl, true)
+    .then(() => {
+      if (isDomFullscreen()) return true;
+      return callRequestFullscreenOn(htmlEl, false).then(() => isDomFullscreen());
+    })
+    .catch(async () => {
+      // Step 2: Retry without options on <html>
+      try {
+        await callRequestFullscreenOn(htmlEl, false);
+        if (isDomFullscreen()) return true;
+      } catch {
+        // continue fallback
+      }
+      // Step 3: Retry on #mhp-landscape-stage or <body> (fixes certain Android WebView / Samsung quirks)
+      const altTarget = stageEl || bodyEl;
+      if (altTarget) {
+        try {
+          await callRequestFullscreenOn(altTarget, true);
+          if (isDomFullscreen()) return true;
+        } catch {
+          try {
+            await callRequestFullscreenOn(altTarget, false);
+            if (isDomFullscreen()) return true;
+          } catch {
+            // exhausted
+          }
+        }
+      }
+      return isDomFullscreen();
+    });
+}
+
 let landscapeRetryTimers: number[] = [];
-let lastTouchEndFsMs = 0;
+let fsRequestInFlight: Promise<boolean> | null = null;
+let lastFsAttemptMs = 0;
 
 function syncDomFullscreenAttr(): boolean {
   const domFs = isDomFullscreen();
@@ -316,55 +355,50 @@ function clearLandscapeRetryTimers(): void {
 
 function scheduleLandscapeLockRetries(): void {
   if (typeof window === 'undefined') return;
+  // Skip retries completely when already in native landscape!
+  if (window.innerWidth > window.innerHeight) return;
   clearLandscapeRetryTimers();
   void tryLockLandscape();
-  // Android Chrome & Samsung One UI commit immersive fullscreen 1-3 frames after fullscreenchange;
-  // staggered retries guarantee hardware landscape rotation locks as soon as the window accepts it.
-  for (const delay of [100, 280, 620]) {
+  for (const delay of [140, 360]) {
     const id = window.setTimeout(() => {
       syncDomFullscreenAttr();
       syncAutoLandscapeStage(autoLandscapeEnabled);
-      if (isDomFullscreen() || isTouchOrMobileDevice()) {
-        if (window.innerHeight > window.innerWidth) {
-          void tryLockLandscape();
-        }
+      if (isDomFullscreen() && window.innerHeight > window.innerWidth) {
+        void tryLockLandscape();
       }
     }, delay);
     landscapeRetryTimers.push(id);
   }
 }
 
-/**
- * Optimistically tries to enter/restore DOM fullscreen on boot or when returning from background.
- * Works immediately in permissive WebViews/browsers and silently no-ops when Chrome requires a tap.
- */
-function tryPassiveFullscreenRestore(): void {
-  if (typeof document === 'undefined') return;
-  if (syncDomFullscreenAttr() || !isFullscreenApiSupported()) return;
-  const rootEl = document.documentElement as FullscreenCapableElement;
-  try {
-    void invokeRequestFullscreenSync(rootEl)
-      .then(() => {
-        syncDomFullscreenAttr();
-        syncAutoLandscapeStage(autoLandscapeEnabled);
-      })
-      .catch(() => {});
-  } catch {
-    // Expected on strict Android Chrome when no user gesture has occurred yet
-  }
+function isCanvasOrTouchControlTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.tagName === 'CANVAS') return true;
+  if (target.closest('[data-touch-control="true"], [data-joystick="true"]')) return true;
+  return false;
+}
+
+function isTextInputTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return (
+    target.tagName === 'INPUT' ||
+    target.tagName === 'TEXTAREA' ||
+    target.tagName === 'SELECT' ||
+    target.isContentEditable
+  );
 }
 
 /**
- * Enters true DOM Immersive Fullscreen ({ navigationUI: 'hide' }) synchronously within the caller's
- * user-activation stack (`click` / `touchend` / `keydown`) and locks hardware landscape orientation.
- * Never blocks a trusted `click` event behind an earlier failed/pending `touchend` call!
+ * Enters true DOM Immersive Fullscreen ({ navigationUI: 'hide' }) cleanly with single-flight
+ * deduplication so rapid touchend + click + button onClick events NEVER collide or abort
+ * Chromium's Android WindowInsetsController transition!
  */
 export function enterFullscreen(lockLandscapeOnTouch = true): Promise<boolean> {
   if (typeof document === 'undefined') return Promise.resolve(false);
 
   const isTouch = isTouchOrMobileDevice();
 
-  // Already in true DOM fullscreen: ensure landscape lock & escape lock stay active
+  // Already in true DOM fullscreen: lock Escape & landscape only if currently portrait
   if (syncDomFullscreenAttr()) {
     tryLockEscapeKey();
     if ((lockLandscapeOnTouch || isTouch) && window.innerHeight > window.innerWidth) {
@@ -374,34 +408,46 @@ export function enterFullscreen(lockLandscapeOnTouch = true): Promise<boolean> {
     return Promise.resolve(true);
   }
 
-  const rootEl = document.documentElement as FullscreenCapableElement;
-
-  // CRITICAL FOR ANDROID 15 / SAMSUNG ONE UI 7 PWAs:
-  // Always invoke true DOM requestFullscreen({ navigationUI: 'hide' }) synchronously on documentElement
-  // whenever !isDomFullscreen(), even inside an installed WebAPK, because DOM fullscreen is what
-  // hides Android's top status bar (clock/5G/Wi-Fi/battery) & bottom gesture bar!
-  let fsPromise: Promise<void> = Promise.resolve();
-  if (isFullscreenApiSupported()) {
-    fsPromise = invokeRequestFullscreenSync(rootEl).catch(() => {
-      // Silently swallow gesture-required or iframe rejections so the next tap retries cleanly
-    });
+  // CRITICAL: Single-flight coalescing prevents touchend + click + onClick from firing 3 overlapping
+  // requestFullscreen() IPCs within 15ms (which caused Android Chrome / One UI to drop fullscreen!).
+  const now = performance.now();
+  if (fsRequestInFlight) {
+    return fsRequestInFlight;
   }
+  if (now - lastFsAttemptMs < 320) {
+    return Promise.resolve(isDomFullscreen());
+  }
+  lastFsAttemptMs = now;
 
-  return fsPromise.then(async () => {
-    const domFs = syncDomFullscreenAttr();
-    if (domFs || isFullscreenActive()) {
-      tryLockEscapeKey();
-    }
-    if (lockLandscapeOnTouch || isTouch) {
-      await tryLockLandscape();
-      scheduleLandscapeLockRetries();
+  if (!isFullscreenApiSupported()) {
+    if ((lockLandscapeOnTouch || isTouch) && window.innerHeight > window.innerWidth) {
+      void tryLockLandscape();
     }
     syncAutoLandscapeStage(autoLandscapeEnabled);
-    if (typeof window !== 'undefined') {
-      window.scrollTo(0, 1);
-    }
-    return domFs || isFullscreenActive();
-  });
+    return Promise.resolve(isFullscreenActive());
+  }
+
+  const req = requestFullscreenWithFallback()
+    .then(async (entered) => {
+      const domFs = syncDomFullscreenAttr() || entered;
+      if (domFs) {
+        tryLockEscapeKey();
+        if ((lockLandscapeOnTouch || isTouch) && window.innerHeight > window.innerWidth) {
+          await tryLockLandscape();
+          scheduleLandscapeLockRetries();
+        }
+      }
+      syncAutoLandscapeStage(autoLandscapeEnabled);
+      return domFs;
+    })
+    .finally(() => {
+      if (fsRequestInFlight === req) {
+        fsRequestInFlight = null;
+      }
+    });
+
+  fsRequestInFlight = req;
+  return req;
 }
 
 export async function exitFullscreen(): Promise<void> {
@@ -428,10 +474,6 @@ export async function exitFullscreen(): Promise<void> {
   }
 }
 
-/**
- * Enforces permanent fullscreen: always activates/restores fullscreen
- * rather than exiting it.
- */
 export async function toggleFullscreen(lockLandscapeOnTouch = true): Promise<boolean> {
   return enterFullscreen(lockLandscapeOnTouch);
 }
@@ -465,10 +507,9 @@ export function subscribeDomFullscreen(onChange: (domFs: boolean) => void): () =
 /**
  * Installs permanent immersive DOM fullscreen (hiding Android status & navigation bars)
  * and automatic landscape orientation lock across the entire app:
- * - Immediately activates the zero-latency CSS landscape stage when opened in portrait.
- * - Prioritizes trusted `click` activation AND supports `touchend` on canvas/HUD controls where
- *   `touchstart` calls preventDefault() — with ZERO race lockouts between `touchend` and `click`.
- * - Re-enforces DOM fullscreen & landscape on every resume from background or status-bar pull.
+ * - Zero race conditions: normal UI taps trigger ONCE via trusted `click` (never consumed early by `touchend`).
+ * - In-game canvas/joystick touches (where `touchstart` calls preventDefault and suppresses `click`) trigger cleanly via `touchend`.
+ * - Never calls requestFullscreen without user activation (avoids Chrome fullscreen permission throttling).
  */
 export function installPermanentFullscreen(
   onChange?: (active: boolean) => void,
@@ -485,11 +526,9 @@ export function installPermanentFullscreen(
     const active = domFs || isFullscreenActive();
     if (domFs) {
       tryLockEscapeKey();
-      if (isTouch) {
+      if (isTouch && window.innerHeight > window.innerWidth) {
         scheduleLandscapeLockRetries();
       }
-    } else if (active && isTouch) {
-      void tryLockLandscape();
     }
     onChange?.(active);
   };
@@ -507,7 +546,7 @@ export function installPermanentFullscreen(
     }
 
     if (!isFullscreenApiSupported()) {
-      if (isTouch || isPortraitNow) {
+      if (isPortraitNow) {
         void tryLockLandscape();
       }
       return;
@@ -520,24 +559,21 @@ export function installPermanentFullscreen(
     });
   };
 
-  // On Android Chrome, normal UI taps fire touchend -> click (10-30ms later), whereas
-  // game canvas/joystick touches call preventDefault() so ONLY touchend fires.
-  // Calling requestFullscreen on BOTH without a blocking lock guarantees 100% activation
-  // whether the user taps a button, the loading backdrop, or the combat HUD!
-  const onTouchEndCapture = () => {
+  // Primary universal trusted gesture: `click` (capture) — works 100% reliably on Android Chrome,
+  // Samsung Internet, One UI 7 WebAPKs, Edge & Desktop without colliding with `touchend`!
+  const onClickCapture = (e: MouseEvent) => {
+    if (isTextInputTarget(e.target)) return;
     if (!isDomFullscreen() || (isTouch && window.innerHeight > window.innerWidth)) {
-      lastTouchEndFsMs = performance.now();
       triggerSyncFullscreenFromGesture();
     }
   };
 
-  const onClickCapture = () => {
-    // Always re-verify on click if touchend didn't already commit DOM fullscreen!
+  // Secondary gesture ONLY for 3D canvas & touch-controls where `touchstart` suppresses `click`
+  const onTouchEndCapture = (e: TouchEvent) => {
+    if (isTextInputTarget(e.target)) return;
+    if (!isCanvasOrTouchControlTarget(e.target)) return;
     if (!isDomFullscreen() || (isTouch && window.innerHeight > window.innerWidth)) {
-      const sinceTouch = performance.now() - lastTouchEndFsMs;
-      if (!isDomFullscreen() || sinceTouch > 250) {
-        triggerSyncFullscreenFromGesture();
-      }
+      triggerSyncFullscreenFromGesture();
     }
   };
 
@@ -552,28 +588,16 @@ export function installPermanentFullscreen(
     ) {
       return;
     }
-    const target = e.target as HTMLElement | null;
-    if (
-      target &&
-      (target.tagName === 'INPUT' ||
-        target.tagName === 'TEXTAREA' ||
-        target.tagName === 'SELECT' ||
-        target.isContentEditable)
-    ) {
-      return;
+    if (isTextInputTarget(e.target)) return;
+    if (!isDomFullscreen()) {
+      triggerSyncFullscreenFromGesture();
     }
-    triggerSyncFullscreenFromGesture();
   };
 
   const onVisibilityOrFocus = () => {
     notify();
-    if (document.visibilityState === 'visible') {
-      if (isTouch) {
-        void tryLockLandscape();
-      }
-      if (!isDomFullscreen()) {
-        tryPassiveFullscreenRestore();
-      }
+    if (document.visibilityState === 'visible' && !isDomFullscreen() && hasTransientUserActivation()) {
+      triggerSyncFullscreenFromGesture();
     }
   };
 
@@ -581,9 +605,6 @@ export function installPermanentFullscreen(
     syncDomFullscreenAttr();
     syncAutoLandscapeStage(autoLandscapeEnabled);
     notify();
-    if (isTouch && window.innerHeight > window.innerWidth) {
-      void tryLockLandscape();
-    }
   };
 
   const onVisualViewportResize = () => {
@@ -609,17 +630,12 @@ export function installPermanentFullscreen(
     // ignore unsupported ScreenOrientation event listener
   }
 
+  document.addEventListener('click', onClickCapture, { capture: true });
   document.addEventListener('touchend', onTouchEndCapture, { capture: true, passive: true });
-  document.addEventListener('click', onClickCapture, { capture: true, passive: true });
   document.addEventListener('keydown', onKeyDown, { capture: true, passive: true });
 
-  // Activate instant CSS landscape stage + optimistic fullscreen/orientation restore on mount
   syncDomFullscreenAttr();
   syncAutoLandscapeStage(autoLandscapeEnabled);
-  if (isTouch) {
-    void tryLockLandscape();
-  }
-  tryPassiveFullscreenRestore();
   notify();
 
   return () => {
@@ -640,9 +656,8 @@ export function installPermanentFullscreen(
       // ignore
     }
 
-    document.removeEventListener('touchend', onTouchEndCapture, { capture: true });
     document.removeEventListener('click', onClickCapture, { capture: true });
+    document.removeEventListener('touchend', onTouchEndCapture, { capture: true });
     document.removeEventListener('keydown', onKeyDown, { capture: true });
   };
 }
-

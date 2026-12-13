@@ -3073,8 +3073,11 @@ export default function App() {
         isFullscreenApiSupported() && (
           <button
             type="button"
-            onClick={() => void enterFullscreen(true)}
-            className="fixed left-1/2 -translate-x-1/2 top-[calc(var(--sat)+4px)] z-[130] px-2.5 py-1 rounded-md bg-slate-950/88 hover:bg-slate-900 border border-emerald-400/65 text-emerald-200 text-[10px] font-bold tracking-wide shadow-lg cursor-pointer pointer-events-auto"
+            onClick={(e) => {
+              e.stopPropagation();
+              void enterFullscreen(true);
+            }}
+            className="fixed left-1/2 -translate-x-1/2 top-[calc(var(--sat)+6px)] z-[130] px-2.5 py-1 rounded-md bg-slate-950/90 hover:bg-slate-900 border border-emerald-400/70 text-emerald-200 text-[10px] font-bold tracking-wide shadow-lg cursor-pointer pointer-events-auto"
           >
             Tela Cheia · Ocultar ícones do celular
           </button>

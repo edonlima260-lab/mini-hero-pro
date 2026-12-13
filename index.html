@@ -59,9 +59,6 @@
               h.style.setProperty('--mhp-stage-w', ph + 'px');
               h.style.setProperty('--mhp-stage-h', pw + 'px');
             }
-            if (window.screen && window.screen.orientation && typeof window.screen.orientation.lock === 'function') {
-              window.screen.orientation.lock('landscape').catch(function () {});
-            }
           }
         } catch (e) {}
       })();

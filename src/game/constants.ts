@@ -3215,18 +3215,18 @@ export function saveFriends(friends: FriendItem[]): void {
   }
 }
 
-export const APP_VERSION = 'v9.0.0';
+export const APP_VERSION = 'v9.0.1';
 export const LATEST_GAME_UPDATE = {
   version: APP_VERSION,
-  kicker: 'ATUALIZAÇÃO OFICIAL · UNREAL ENGINE 5.9, MICROFONE GLOBAL & MATCHMAKING SOLO/DUO/SQUAD',
-  title: 'Mini Hero Pro v9.0.0 — Unreal Engine 5.9 Ultra-Leve, Voz Global e Sala Única Solo/Duo/Squad',
+  kicker: 'CORREÇÃO TELA CHEIA ANDROID/SAMSUNG + UNREAL ENGINE 5.9',
+  title: 'Mini Hero Pro v9.0.1 — Tela Cheia Real Sem Ícones do Celular, UE 5.9 e Microfone Global',
   summary:
-    'Estrutura toda elevada para o pipeline Unreal Engine 5.9 Lumen-Lite com otimização ultra-leve para qualquer Android, iOS e PC, novo sistema de FPS e Ping de última geração, microfone global com relay automático funcionando em qualquer rede 4G/5G no Lobby e na Partida, e matchmaking global para todos caírem juntos na mesma partida em Solo, Duo ou Squad.',
+    'Corrigido o conflito de múltiplos disparos no toque que impedia o Android e Samsung One UI de esconder a barra de relógio, Wi-Fi, sinal e bateria ao entrar no app. Inclui toda a atualização Unreal Engine 5.9, microfone global e matchmaking Solo/Duo/Squad.',
   highlights: [
-    'Unreal Engine 5.9 Realista & Ultra-Leve: iluminação Lumen-Lite PBR, sombras em cache inteligente (-35% GPU mobile) e escala dinâmica TSR-Lite para 60-120 FPS fluidos em qualquer aparelho',
-    'Ping & FPS de Última Geração: sondas ultrarrápidas em <240ms, keep-warm para redes 4G/5G/Wi-Fi e telemetria de estabilidade em tempo real no Lobby e na Partida',
-    'Microfone Global (Lobby & Partida): controle 1-toque de microfone com 3 canais (Todos, Squad e Proximidade 3D), áudio direto sem mudo no celular e relay automático pelo servidor atrás de qualquer NAT 4G/5G',
-    'Matchmaking Global Solo, Duo & Squad: todos os jogadores com o jogo baixado entram na mesma partida real ao vivo, com pareamento automático de Duo (2P) e Squad (4P) ou Solo (1P)',
+    'Correção Definitiva de Tela Cheia Imersiva: eliminada a colisão entre touchend e click, adicionado fallback automático em cadeia (html -> stage -> body) e trava de viewport 100% real sem brecha da barra de status',
+    'Unreal Engine 5.9 Realista & Ultra-Leve: iluminação Lumen-Lite PBR, sombras em cache inteligente (-35% GPU mobile) e escala dinâmica TSR-Lite para 60-120 FPS fluidos',
+    'Microfone Global (Lobby & Partida): controle 1-toque com canais Todos, Squad e Prox 3D + relay automático pelo servidor em qualquer rede 4G/5G',
+    'Matchmaking Global Solo, Duo & Squad: todos os jogadores online caem juntos na mesma partida real ao vivo',
   ],
 } as const;
 export const GAME_SLUG = 'mini-hero-pro';

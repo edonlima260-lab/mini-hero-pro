@@ -1646,6 +1646,8 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                       : 'text-rose-300';
                 return (
                   <div className="flex items-center gap-2 px-1 text-[10px] font-mono-num font-bold leading-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
+                    <span className="text-amber-300/90 tracking-wider">UE 5.9</span>
+                    <span className="text-white/30">·</span>
                     <span className={`${fpsTone} tabular-nums`}>{hud.fps} FPS</span>
                     <span className="text-white/30">·</span>
                     <span className={`inline-flex items-center gap-1 tabular-nums ${pingTone}`}>
@@ -1921,9 +1923,34 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                     <Pause className="w-3.5 h-3.5" />
                   </button>
 
-                  {/* Mic / Voice Toggle + Popover Trigger */}
+                  {/* 1-Tap Mic Toggle + Tactical Voice Channel Popover */}
                   {hudLayout.voice.visible && (
-                    <div className="relative">
+                    <div className="relative flex items-center gap-1">
+                      <button
+                        type="button"
+                        data-hud-interactive="true"
+                        onClick={() => {
+                          onUiClick?.();
+                          onToggleMic();
+                        }}
+                        onPointerDown={() => {
+                          if (hud.voice.micMode === 'ptt') onPushToTalk(true);
+                        }}
+                        onPointerUp={() => {
+                          if (hud.voice.micMode === 'ptt') onPushToTalk(false);
+                        }}
+                        className={`pointer-events-auto w-8 h-8 rounded-sm border flex items-center justify-center transition-colors cursor-pointer ${
+                          hud.voice.micEnabled
+                            ? hud.voice.speaking
+                              ? 'bg-emerald-500/35 border-emerald-400 text-emerald-100 shadow-[0_0_10px_rgba(16,185,129,0.5)]'
+                              : 'bg-emerald-500/20 border-emerald-400/75 text-emerald-200'
+                            : 'codm-plate text-slate-300 hover:text-white'
+                        }`}
+                        title={hud.voice.micEnabled ? 'Microfone Ligado (clique para silenciar)' : 'Ligar Microfone'}
+                      >
+                        {hud.voice.micEnabled ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+                      </button>
+
                       <button
                         type="button"
                         data-hud-interactive="true"
@@ -1932,26 +1959,33 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                           setVoicePopoverOpen((prev) => !prev);
                           setEmoteWheelOpen(false);
                         }}
-                        className={`pointer-events-auto w-8 h-8 rounded-sm border flex items-center justify-center transition-colors cursor-pointer ${
-                          hud.voice.micEnabled
-                            ? hud.voice.speaking
-                              ? 'bg-emerald-500/30 border-emerald-400 text-emerald-200'
-                              : 'bg-amber-400/20 border-amber-300/70 text-amber-200'
-                            : 'codm-plate text-slate-300 hover:text-white'
+                        className={`pointer-events-auto h-8 px-1.5 rounded-sm border text-[9px] font-display font-bold uppercase tracking-wider flex items-center gap-1 transition-colors cursor-pointer ${
+                          hud.voice.voiceChannel === 'all'
+                            ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                            : hud.voice.voiceChannel === 'squad'
+                              ? 'bg-sky-500/20 border-sky-400/60 text-sky-200'
+                              : 'bg-amber-500/20 border-amber-400/60 text-amber-200'
                         }`}
-                        title="Chat de Voz & Microfone"
+                        title="Configurar Canal de Voz (Todos / Squad / Prox 3D)"
                       >
-                        {hud.voice.micEnabled ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+                        <Radio className="w-3 h-3 shrink-0" />
+                        <span className="hidden sm:inline">
+                          {hud.voice.voiceChannel === 'all'
+                            ? 'Todos'
+                            : hud.voice.voiceChannel === 'squad'
+                              ? 'Squad'
+                              : 'Prox'}
+                        </span>
                       </button>
 
                       {voicePopoverOpen && (
                         <div
                           data-hud-interactive="true"
-                          className="pointer-events-auto absolute top-9 right-0 z-50 w-[216px] rounded-sm codm-plate-active p-2.5 space-y-2 shadow-2xl"
+                          className="pointer-events-auto absolute top-9 right-0 z-50 w-[236px] rounded-sm codm-plate-active p-2.5 space-y-2 shadow-2xl"
                         >
                           <div className="flex items-center justify-between border-b border-white/10 pb-1">
                             <span className="font-display text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                              Áudio Tático
+                              Chat de Voz Global
                             </span>
                             <button
                               type="button"
@@ -1979,7 +2013,7 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                               }`}
                             >
                               {hud.voice.micEnabled ? <Mic className="w-3 h-3" /> : <MicOff className="w-3 h-3" />}
-                              <span>{hud.voice.micMode === 'off' ? 'Off' : hud.voice.micMode === 'ptt' ? 'PTT' : 'On'}</span>
+                              <span>{hud.voice.micMode === 'off' ? 'Off' : hud.voice.micMode === 'ptt' ? 'PTT' : 'Aberto'}</span>
                             </button>
                             <button
                               type="button"
@@ -1992,13 +2026,21 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                               type="button"
                               onClick={onToggleVoiceChannel}
                               className={`h-7 px-1.5 rounded-xs border text-[10px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
-                                hud.voice.voiceChannel === 'proximity'
-                                  ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
-                                  : 'bg-sky-500/20 border-sky-400/60 text-sky-200'
+                                hud.voice.voiceChannel === 'all'
+                                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                                  : hud.voice.voiceChannel === 'squad'
+                                    ? 'bg-sky-500/20 border-sky-400/60 text-sky-200'
+                                    : 'bg-amber-500/20 border-amber-400/60 text-amber-200'
                               }`}
                             >
                               <Radio className="w-3 h-3" />
-                              <span>{hud.voice.voiceChannel === 'proximity' ? 'Prox' : 'Squad'}</span>
+                              <span>
+                                {hud.voice.voiceChannel === 'all'
+                                  ? 'Todos'
+                                  : hud.voice.voiceChannel === 'squad'
+                                    ? 'Squad'
+                                    : 'Prox'}
+                              </span>
                             </button>
                           </div>
                           <div className="flex items-center gap-2 text-[9.5px] text-slate-300">
@@ -2010,17 +2052,18 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                             </div>
                             <span className="font-mono-num shrink-0">
                               {hud.voice.micPermission === 'denied'
-                                ? 'Sem mic'
+                                ? 'Permita o mic'
                                 : hud.voice.wsConnected
-                                  ? `${hud.voice.connectedPeersCount} online`
-                                  : 'Offline'}
+                                  ? `${hud.voice.connectedPeersCount} na voz${hud.voice.relayActive ? ' · Relay' : ''}`
+                                  : 'Conectando…'}
                             </span>
                           </div>
                           {hud.voice.nearbySpeakers.length > 0 && (
-                            <div className="pt-1 border-t border-white/10 space-y-1">
+                            <div className="pt-1 border-t border-white/10 space-y-1 max-h-28 overflow-y-auto">
                               {hud.voice.nearbySpeakers.map((sp) => (
                                 <div key={sp.peerId} className="flex items-center justify-between gap-2 text-[10px]">
                                   <span className={`truncate font-semibold ${sp.muted ? 'text-slate-500 line-through' : sp.speaking ? 'text-emerald-300' : 'text-slate-200'}`}>
+                                    {sp.isSquad ? '★ ' : ''}
                                     {sp.nick}
                                   </span>
                                   <button

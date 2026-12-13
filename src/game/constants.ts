@@ -2614,6 +2614,8 @@ export const DEFAULT_LOADOUT: LoadoutConfig = {
   keybinds: { ...DEFAULT_KEYBINDS },
   touchHud: isCoarsePointer,
   gameFormat: 'br',
+  brTeamSize: 'squad',
+  autoFillTeam: true,
   matchMode: 'classic',
   mapId: 'a_ilha',
   hudLayout: cloneDefaultHudLayout(),
@@ -3213,18 +3215,18 @@ export function saveFriends(friends: FriendItem[]): void {
   }
 }
 
-export const APP_VERSION = 'v8.5.0';
+export const APP_VERSION = 'v9.0.0';
 export const LATEST_GAME_UPDATE = {
   version: APP_VERSION,
-  kicker: 'ATUALIZAÇÃO OFICIAL · CALL OF DUTY MOTION, ÁUDIO TÁTICO & SET DO NATALZÃO',
-  title: 'Mini Hero Pro v8.5.0 — Carregamento CODM, Animações, Sons Táticos e Música do Lobby',
+  kicker: 'ATUALIZAÇÃO OFICIAL · UNREAL ENGINE 5.9, MICROFONE GLOBAL & MATCHMAKING SOLO/DUO/SQUAD',
+  title: 'Mini Hero Pro v9.0.0 — Unreal Engine 5.9 Ultra-Leve, Voz Global e Sala Única Solo/Duo/Squad',
   summary:
-    'Experiência audiovisual totalmente inspirada em Call of Duty: novos ícones táticos de carregamento em todas as telas, animações responsivas no Lobby e nas partidas, efeitos sonoros mecânicos de clique e combate em cada botão e eliminação, além do beat Set do Natalzão (Estilo MC Fejuca) tocando no Lobby.',
+    'Estrutura toda elevada para o pipeline Unreal Engine 5.9 Lumen-Lite com otimização ultra-leve para qualquer Android, iOS e PC, novo sistema de FPS e Ping de última geração, microfone global com relay automático funcionando em qualquer rede 4G/5G no Lobby e na Partida, e matchmaking global para todos caírem juntos na mesma partida em Solo, Duo ou Squad.',
   highlights: [
-    'Ícones de Carregamento Call of Duty: emblema tático giratório com duplo anel radar, barra dourada segmentada e selo de sincronização em todas as telas de carregamento e atualização',
-    'Animações Estilo Call of Duty: entrada dinâmica de painéis, impacto de medalhas e banners, hitmarker instantâneo, killfeed deslizante e feedback tátil em botões do Lobby e HUD',
-    'Sons Táticos CODM em Tudo: cliques mecânicos exclusivos para botões, abas, confirmação, voltar, equipar e iniciar partida, além de stingers de abate, início de partida, deslize e vitória',
-    'Música do Lobby — Set do Natalzão (MC Fejuca): batida Funk Paulista / Mandelão Natalino 130 BPM com equalizador animado no topo do Lobby e botão opcional para carregar MP3 do aparelho',
+    'Unreal Engine 5.9 Realista & Ultra-Leve: iluminação Lumen-Lite PBR, sombras em cache inteligente (-35% GPU mobile) e escala dinâmica TSR-Lite para 60-120 FPS fluidos em qualquer aparelho',
+    'Ping & FPS de Última Geração: sondas ultrarrápidas em <240ms, keep-warm para redes 4G/5G/Wi-Fi e telemetria de estabilidade em tempo real no Lobby e na Partida',
+    'Microfone Global (Lobby & Partida): controle 1-toque de microfone com 3 canais (Todos, Squad e Proximidade 3D), áudio direto sem mudo no celular e relay automático pelo servidor atrás de qualquer NAT 4G/5G',
+    'Matchmaking Global Solo, Duo & Squad: todos os jogadores com o jogo baixado entram na mesma partida real ao vivo, com pareamento automático de Duo (2P) e Squad (4P) ou Solo (1P)',
   ],
 } as const;
 export const GAME_SLUG = 'mini-hero-pro';

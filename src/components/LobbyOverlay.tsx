@@ -24,10 +24,13 @@ import {
   Loader2,
   Lock,
   Mail,
+  Mic,
+  MicOff,
   Music2,
   Newspaper,
   Play,
   Plus,
+  Radio,
   RotateCcw,
   Settings,
   Shield,
@@ -79,6 +82,7 @@ import {
 import { getRankEmblemImage } from '../game/rankAssets';
 import { EMOTES, isEmoteOwned } from '../game/emotes';
 import {
+  BrTeamSize,
   EmoteId,
   FriendItem,
   GameFormat,
@@ -88,6 +92,7 @@ import {
   MapId,
   OnlinePlayerSummary,
   PlayerInventory,
+  VoiceStateHud,
 } from '../game/types';
 import {
   ElitePassEmblemSvg,
@@ -253,6 +258,11 @@ interface LobbyOverlayProps {
   lobbyMusicTrack?: LobbyMusicTrackInfo;
   onSelectLobbyMusicFile?: (file: File) => void;
   onResetLobbyMusic?: () => void;
+  lobbyVoice?: VoiceStateHud | null;
+  onToggleMic?: () => void;
+  onCycleVoiceMode?: () => void;
+  onToggleVoiceChannel?: () => void;
+  onToggleMuteVoicePeer?: (id: string) => void;
   onUiClick: () => void;
 }
 
@@ -402,9 +412,15 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   lobbyMusicTrack,
   onSelectLobbyMusicFile,
   onResetLobbyMusic,
+  lobbyVoice,
+  onToggleMic,
+  onCycleVoiceMode,
+  onToggleVoiceChannel,
+  onToggleMuteVoicePeer,
   onUiClick,
 }) => {
   const musicFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [lobbyVoicePopoverOpen, setLobbyVoicePopoverOpen] = useState(false);
   const {
     user: fbUser,
     signingIn: fbSigningIn,
@@ -1185,7 +1201,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                     : 'RECON';
               return (
                 <div
-                  title={`UE5 Stat Unit · ${lobbyFps} FPS (${lobbyFrameMs}ms · ${gfxLabel}) · ${
+                  title={`Unreal Engine 5.9 · ${lobbyFps} FPS (${lobbyFrameMs}ms · ${gfxLabel}) · ${
                     netReachable
                       ? `Servidor Ultra-Low Latency · ${onlinePlayersCount} jogadores${
                           typeof mpLatencyMs === 'number'
@@ -1196,6 +1212,10 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                   }`}
                   className="flex items-center gap-1.5 h-8 lg:h-9 px-2 rounded-lg bg-[#080e1a]/92 border border-white/15 font-mono-num text-[10px] font-bold select-none shrink-0"
                 >
+                  <span className="hidden lg:inline text-[8.5px] font-display font-bold tracking-wider text-amber-300/95">
+                    UE 5.9
+                  </span>
+                  <span className="hidden lg:inline h-3 w-px bg-white/15" />
                   <span className={`inline-flex items-center gap-0.5 ${fpsTone}`}>
                     <span>{lobbyFps}</span>
                     <span className="text-[8.5px] opacity-80">FPS</span>
@@ -1431,6 +1451,155 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                 </>
               )}
             </div>
+
+            {/* Global Lobby Voice Chat / Microphone Control */}
+            {onToggleMic && (
+              <div className="relative flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  data-codm-sfx="click"
+                  onClick={() => {
+                    onUiClick();
+                    onToggleMic();
+                  }}
+                  title={
+                    lobbyVoice?.micEnabled
+                      ? 'Microfone Ligado (clique para silenciar)'
+                      : 'Ligar Microfone para falar com todos no Lobby e na Partida'
+                  }
+                  className={`codm-btn h-7 sm:h-8 lg:h-9 px-1.5 sm:px-2 rounded-lg border flex items-center gap-1 text-[10px] font-bold transition-colors cursor-pointer ${
+                    lobbyVoice?.micEnabled
+                      ? lobbyVoice.speaking
+                        ? 'bg-emerald-500/30 border-emerald-400 text-emerald-100 shadow-[0_0_12px_rgba(16,185,129,0.45)]'
+                        : 'bg-emerald-500/20 border-emerald-400/70 text-emerald-200'
+                      : 'bg-[#0f141e]/90 border-white/15 hover:border-amber-400/50 text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {lobbyVoice?.micEnabled ? (
+                    <Mic className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <MicOff className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span className="hidden sm:inline font-display uppercase tracking-wider text-[9.5px]">
+                    {lobbyVoice?.micEnabled ? 'VOZ ON' : 'MIC'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  data-codm-sfx="tab"
+                  onClick={() => {
+                    onUiClick();
+                    setLobbyVoicePopoverOpen((v) => !v);
+                  }}
+                  title="Configurar Microfone & Canal de Voz"
+                  className={`codm-btn h-7 sm:h-8 lg:h-9 px-1.5 rounded-lg border flex items-center gap-1 text-[9.5px] font-bold cursor-pointer ${
+                    lobbyVoicePopoverOpen
+                      ? 'bg-amber-400/20 border-amber-400/70 text-amber-200'
+                      : 'bg-[#0f141e]/90 border-white/15 hover:border-amber-400/50 text-slate-300 hover:text-white'
+                  }`}
+                >
+                  <Radio className="w-3.5 h-3.5 shrink-0" />
+                  <span className="font-mono-num text-[9px]">
+                    {lobbyVoice ? lobbyVoice.connectedPeersCount : 0}
+                  </span>
+                </button>
+
+                {lobbyVoicePopoverOpen && (
+                  <div className="codm-panel-in absolute top-10 right-0 z-50 w-[238px] rounded-lg bg-[#0b1220]/98 border border-amber-400/40 p-2.5 space-y-2 shadow-2xl">
+                    <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
+                      <span className="font-display text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                        Microfone Global
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setLobbyVoicePopoverOpen(false)}
+                        className="text-slate-400 hover:text-white cursor-pointer"
+                        aria-label="Fechar controle de microfone"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                      <button
+                        type="button"
+                        onClick={onToggleMic}
+                        className={`h-7 px-1.5 rounded border text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer ${
+                          lobbyVoice?.micEnabled
+                            ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+                            : 'bg-slate-900 border-white/15 text-slate-300'
+                        }`}
+                      >
+                        {lobbyVoice?.micEnabled ? <Mic className="w-3 h-3" /> : <MicOff className="w-3 h-3" />}
+                        <span>{lobbyVoice?.micMode === 'off' ? 'Off' : lobbyVoice?.micMode === 'ptt' ? 'PTT' : 'Aberto'}</span>
+                      </button>
+                      {onCycleVoiceMode && (
+                        <button
+                          type="button"
+                          onClick={onCycleVoiceMode}
+                          className="h-7 px-1.5 rounded bg-slate-900 border border-white/15 text-[10px] font-semibold text-slate-200 cursor-pointer"
+                        >
+                          Modo
+                        </button>
+                      )}
+                      {onToggleVoiceChannel && (
+                        <button
+                          type="button"
+                          onClick={onToggleVoiceChannel}
+                          className={`h-7 px-1.5 rounded border text-[10px] font-semibold flex items-center justify-center gap-1 cursor-pointer ${
+                            lobbyVoice?.voiceChannel === 'squad'
+                              ? 'bg-sky-500/20 border-sky-400/60 text-sky-200'
+                              : 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                          }`}
+                        >
+                          <Radio className="w-3 h-3" />
+                          <span>{lobbyVoice?.voiceChannel === 'squad' ? 'Squad' : 'Todos'}</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 text-[9.5px] text-slate-300">
+                      <div className="flex-1 h-1.5 bg-black/75 rounded overflow-hidden">
+                        <div
+                          className={`h-full transition-all duration-75 ${lobbyVoice?.speaking ? 'bg-emerald-400' : 'bg-amber-300'}`}
+                          style={{ width: `${Math.round((lobbyVoice?.micLevel ?? 0) * 100)}%` }}
+                        />
+                      </div>
+                      <span className="font-mono-num shrink-0">
+                        {lobbyVoice?.micPermission === 'denied'
+                          ? 'Permita o mic'
+                          : lobbyVoice?.wsConnected
+                            ? `${lobbyVoice.connectedPeersCount} na voz${lobbyVoice.relayActive ? ' · Relay' : ''}`
+                            : 'Conectando…'}
+                      </span>
+                    </div>
+                    {lobbyVoice && lobbyVoice.nearbySpeakers.length > 0 && (
+                      <div className="pt-1 border-t border-white/10 space-y-1 max-h-28 overflow-y-auto">
+                        {lobbyVoice.nearbySpeakers.map((sp) => (
+                          <div key={sp.peerId} className="flex items-center justify-between gap-2 text-[10px]">
+                            <span
+                              className={`truncate font-semibold ${
+                                sp.muted ? 'text-slate-500 line-through' : sp.speaking ? 'text-emerald-300' : 'text-slate-200'
+                              }`}
+                            >
+                              {sp.isSquad ? '★ ' : ''}
+                              {sp.nick}
+                            </span>
+                            {onToggleMuteVoicePeer && (
+                              <button
+                                type="button"
+                                onClick={() => onToggleMuteVoicePeer(sp.peerId)}
+                                className="p-0.5 text-slate-300 hover:text-white cursor-pointer"
+                              >
+                                {sp.muted ? <VolumeX className="w-3 h-3 text-rose-400" /> : <Volume2 className="w-3 h-3" />}
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Graphics & FPS Button (ALWAYS VISIBLE) */}
             <button
@@ -4251,8 +4420,34 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
             </div>
           </div>
 
-          {/* Bottom Right: Compact Mobile Mode Selector + Glowing Amber START Focal Anchor */}
+          {/* Bottom Right: Solo/Duo/Squad Selector + Compact Mobile Mode Selector + Glowing Amber START Focal Anchor */}
           <div className="codm-slide-right pointer-events-auto flex flex-col items-end gap-1 shrink-0">
+            {!isClashFormat(loadout.gameFormat) && (
+              <div className="flex items-center gap-1 bg-[#09101d]/94 border border-white/15 rounded-lg p-0.5 shadow-lg">
+                {(['solo', 'duo', 'squad'] as BrTeamSize[]).map((sz) => {
+                  const active = (loadout.brTeamSize || 'squad') === sz;
+                  return (
+                    <button
+                      key={sz}
+                      type="button"
+                      data-codm-sfx="tab"
+                      onClick={() => {
+                        onUiClick();
+                        update({ brTeamSize: sz });
+                      }}
+                      className={`codm-btn px-2 sm:px-2.5 py-0.5 sm:py-1 rounded text-[9px] sm:text-[10px] font-display font-extrabold uppercase tracking-wider transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-gradient-to-b from-amber-400 to-orange-500 text-slate-950 shadow'
+                          : 'text-slate-300 hover:text-white hover:bg-white/8'
+                      }`}
+                    >
+                      {sz === 'solo' ? 'SOLO' : sz === 'duo' ? 'DUO' : 'SQUAD'}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             <button
               type="button"
               data-codm-sfx="tab"
@@ -4285,6 +4480,9 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
             >
               <span className="text-base sm:text-xl lg:text-2xl">START</span>
               <span className="text-[8px] sm:text-[9px] font-bold tracking-[1.2px] text-amber-100/95 mt-0.5 uppercase">
+                {!isClashFormat(loadout.gameFormat)
+                  ? `${(loadout.brTeamSize || 'squad').toUpperCase()} · `
+                  : ''}
                 {loadout.matchMode === 'ranked' ? 'RANKEADA' : 'CLÁSSICA'} · {modeTotalPlayers}P
               </span>
             </button>

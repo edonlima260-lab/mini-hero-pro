@@ -106,6 +106,7 @@ import {
   OnlinePlayerSummary,
   PlayerInventory,
   SquadMatchLaunchEvent,
+  VoiceStateHud,
   WeeklyMissionProgress,
 } from './game/types';
 
@@ -298,6 +299,7 @@ export default function App() {
     artist: 'MC Fejuca · Funk Natalino',
     isCustom: false,
   });
+  const [lobbyVoice, setLobbyVoice] = useState<VoiceStateHud | null>(null);
 
   const preferredRoomIdRef = useRef<string | null>(null);
   const prevOnlineFriendIdsRef = useRef<Set<string> | null>(null);
@@ -1546,8 +1548,22 @@ export default function App() {
       engine.sound.setAmbience(false);
       engine.setRenderPaused(phase === 'website' || phase === 'loading');
       engineRef.current = engine;
+      const unsubVoice = engine.subscribeVoice(setLobbyVoice);
       setEngineInitError(null);
       setEngineReady(true);
+      return () => {
+        unsubVoice();
+        if (damageFlushTimerRef.current !== null) {
+          window.clearTimeout(damageFlushTimerRef.current);
+          damageFlushTimerRef.current = null;
+        }
+        if (damagePruneTimerRef.current !== null) {
+          window.clearInterval(damagePruneTimerRef.current);
+          damagePruneTimerRef.current = null;
+        }
+        engine?.dispose();
+        engineRef.current = null;
+      };
     } catch (err) {
       console.error('[MiniHeroPro] Engine init failed:', err);
       setEngineInitError(err instanceof Error ? err.message : 'Falha ao inicializar motor 3D WebGL');
@@ -1590,6 +1606,9 @@ export default function App() {
         } else {
           eng.sound.setLobbyMusic(false);
         }
+        const lobbyVoiceRoom = activeSquadId ? `lobby-sq-${activeSquadId}` : 'lobby-global-br';
+        const nick = loadoutRef.current.nick || BASE_CHARACTERS[loadoutRef.current.sel]?.n || 'Jogador';
+        eng.joinLobbyVoice(lobbyVoiceRoom, nick, activeSquadId || 'solo');
       }
     }
     if (typeof window !== 'undefined' && !window.location.search.includes('convite=')) {
@@ -2529,7 +2548,7 @@ export default function App() {
         if (pendingJoinPromiseRef.current && !activeOnlineRoomRef.current) {
           await Promise.race([
             pendingJoinPromiseRef.current,
-            new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 750)),
+            new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1500)),
           ]);
         }
         if (phaseRef.current !== 'matchmaking') return;
@@ -2633,11 +2652,15 @@ export default function App() {
             matchMode: effectiveMode,
           });
         }
+        const effectiveTeamSize = currentLoadout.brTeamSize || 'squad';
+        const effectiveAutoFill = currentLoadout.autoFillTeam !== false;
         const joinPromise = mpRef.current
           .joinOnlineMatch({
             mapId: effectiveMap,
             gameFormat: effectiveFormat,
             matchMode: effectiveMode,
+            teamSize: effectiveTeamSize,
+            autoFill: effectiveAutoFill,
             squadId: activeSquadId,
             squadMemberIds: squadIds,
             preferredRoomId: roomToUse,
@@ -3176,6 +3199,11 @@ export default function App() {
             lobbyMusicTrack={lobbyMusicTrack}
             onSelectLobbyMusicFile={handleSelectLobbyMusicFile}
             onResetLobbyMusic={handleResetLobbyMusic}
+            lobbyVoice={lobbyVoice}
+            onToggleMic={engineActions.toggleMic}
+            onCycleVoiceMode={engineActions.cycleVoiceMode}
+            onToggleVoiceChannel={engineActions.toggleVoiceChannel}
+            onToggleMuteVoicePeer={engineActions.toggleMutePeer}
             onUiClick={engineActions.uiClick}
           />
           {friendsOpen && (

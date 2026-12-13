@@ -454,6 +454,57 @@ export const CinematicModeSelectorModal: React.FC<CinematicModeSelectorModalProp
               </div>
             </div>
           </div>
+
+          {!isClashFormat(activeFormat) && (
+            <div className="rounded-xl bg-[#091224]/95 border border-amber-400/25 p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-display font-bold uppercase tracking-wider text-amber-300">
+                  Formação Global Battle Royale (Todos na Mesma Sala)
+                </div>
+                <div className="text-[11px] text-slate-300 mt-0.5">
+                  Todos os jogadores online caem na mesma partida real em Solo, Duo ou Squad.
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {(['solo', 'duo', 'squad'] as const).map((sz) => {
+                  const active = (loadout.brTeamSize || 'squad') === sz;
+                  return (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => {
+                        onUiClick();
+                        onUpdateLoadout({ brTeamSize: sz });
+                      }}
+                      className={`px-3.5 py-1.5 rounded-lg text-xs font-display font-extrabold uppercase tracking-wider border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-gradient-to-b from-amber-400 to-orange-500 border-amber-200 text-slate-950 shadow'
+                          : 'bg-slate-950/85 border-white/15 text-slate-300 hover:border-amber-400/50 hover:text-white'
+                      }`}
+                    >
+                      {sz === 'solo' ? 'Solo (1P)' : sz === 'duo' ? 'Duo (2P)' : 'Squad (4P)'}
+                    </button>
+                  );
+                })}
+                {(loadout.brTeamSize || 'squad') !== 'solo' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUiClick();
+                      onUpdateLoadout({ autoFillTeam: loadout.autoFillTeam === false });
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                      loadout.autoFillTeam !== false
+                        ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                        : 'bg-slate-950/85 border-white/15 text-slate-400'
+                    }`}
+                  >
+                    Auto-Preencher: {loadout.autoFillTeam !== false ? 'ON' : 'OFF'}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Footer Action Bar */}
@@ -462,8 +513,11 @@ export const CinematicModeSelectorModal: React.FC<CinematicModeSelectorModalProp
             <Users className="w-4 h-4 text-amber-400 shrink-0" />
             <span className="truncate">
               <strong className="text-white">{activeMapMeta.name}</strong> ·{' '}
-              {MODE_OPTIONS.find((m) => m.format === activeFormat)?.title || 'Battle Royale'} ·{' '}
-              {loadout.matchMode === 'ranked' ? 'Rankeada' : 'Clássica'} · {totalPlayers}P
+              {MODE_OPTIONS.find((m) => m.format === activeFormat)?.title || 'Battle Royale'}
+              {!isClashFormat(activeFormat)
+                ? ` (${(loadout.brTeamSize || 'squad').toUpperCase()})`
+                : ''}{' '}
+              · {loadout.matchMode === 'ranked' ? 'Rankeada' : 'Clássica'} · {totalPlayers}P
             </span>
           </div>
           <div className="flex items-center gap-2.5">

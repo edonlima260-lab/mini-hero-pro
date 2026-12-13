@@ -171,7 +171,7 @@ export const ChristmasLoadingVideo: React.FC<ChristmasLoadingVideoProps> = ({
         <div className="codm-panel-in aaa-glass-hud max-w-[300px] sm:max-w-sm mx-auto rounded-xl px-3.5 py-2 border border-amber-400/25">
           <ChristmasProgressBar
             progress={progress}
-            label={paused ? 'ATUALIZAÇÃO DISPONÍVEL' : 'INICIANDO ENGINE UE5…'}
+            label={paused ? 'ATUALIZAÇÃO DISPONÍVEL' : 'INICIANDO ENGINE UE 5.9…'}
             sublabel={
               paused
                 ? 'Aguardando permissão para atualizar…'

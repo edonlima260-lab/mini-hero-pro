@@ -38,7 +38,7 @@ interface LoadScreenProps {
 }
 
 const LOADING_TIPS: string[] = [
-  'UE5 + GTA 6 · 120 FPS: Shaders pré-compilados e asfalto com reflexos dinâmicos.',
+  'Unreal Engine 5.9 · 120 FPS: Lumen-Lite PBR, microfone global e partidas Solo, Duo ou Squad.',
   'Dica: Pressione [TAB] ou [I] na partida para gerenciar sua mochila e equipar miras.',
   'Dica: Use Deslize Tático [Shift + C], Flashbang [Y] e Molotov [U] nos confrontos.',
   'Dica: Paredes de gelo bloqueiam disparos inimigos imediatamente em campo aberto.',
@@ -115,7 +115,7 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
 
   const statusText =
     progress < 45
-      ? 'Carregando estradas, postes natalinos e iluminação UE5…'
+      ? 'Carregando estradas, postes natalinos e iluminação Unreal Engine 5.9…'
       : progress < 82
         ? 'Preparando heróis 3D, arsenal PBR e 120 FPS…'
         : progress < 100

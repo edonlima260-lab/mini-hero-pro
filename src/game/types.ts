@@ -10,6 +10,8 @@ export type ClashMapId =
   | 'cs_arena';
 export type MapId = 'a_ilha' | 'bermuda' | 'ilha_tropical' | 'novo_recomeco' | ClashMapId;
 export type GameFormat = 'br' | 'clash1v1' | 'clash2v2' | 'clash4v4' | 'training';
+export type BrTeamSize = 'solo' | 'duo' | 'squad';
+export type VoiceChannelMode = 'all' | 'proximity' | 'squad';
 export type ClashRoundPhase = 'buy' | 'combat' | 'round_end';
 export type EmoteId = 'booyah' | 'samba' | 'moonwalk' | 'pushup' | 'salute' | 'dab';
 export type GyroMode = 'off' | 'scope_only' | 'always';
@@ -418,6 +420,8 @@ export interface LoadoutConfig {
   touchHud: boolean;
   gameFormat: GameFormat;
   matchMode: MatchMode;
+  brTeamSize?: BrTeamSize;
+  autoFillTeam?: boolean;
   mapId: MapId;
   hudLayout: HudLayoutMap;
   hudCustom?: HudCustomStyle;
@@ -672,6 +676,7 @@ export interface OnlineMatchRoomInfo {
   roomId: string;
   mapId: MapId;
   matchMode: MatchMode;
+  teamSize?: BrTeamSize;
   planeAngle: number;
   planeOffset: number;
   zoneSeed: number;
@@ -737,12 +742,13 @@ export interface VoicePeerHud {
 export interface VoiceStateHud {
   micEnabled: boolean;
   micMode: 'open' | 'ptt' | 'off';
-  voiceChannel: 'proximity' | 'squad';
+  voiceChannel: VoiceChannelMode;
   micLevel: number;
   speaking: boolean;
   pttActive: boolean;
   micPermission: 'prompt' | 'granted' | 'denied' | 'unsupported';
   wsConnected: boolean;
+  relayActive?: boolean;
   roomId: string;
   connectedPeersCount: number;
   nearbySpeakers: VoicePeerHud[];

@@ -432,16 +432,16 @@ export const GraphicsSettings: React.FC<GraphicsSettingsProps> = ({
           </button>
         </div>
 
-        {/* Unreal Engine 5 + GTA 6 Ultra-Realismo — PBR · Reflexo Molhado · 120 FPS */}
+        {/* Unreal Engine 5.9 Ultra-Realismo — Lumen-Lite PBR · Shadow Cache · 120 FPS */}
         <div className="sm:col-span-2 bg-slate-950/80 border border-cyan-400/35 rounded-lg p-3 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-xs font-semibold text-white flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                <span>Unreal Engine 5 Avançada (PBR Físico · Reflexos · 120 FPS)</span>
+                <span>Unreal Engine 5.9 (Lumen-Lite PBR · Ultra-Leve · 120 FPS)</span>
               </div>
               <div className="text-[10px] font-mono-num text-cyan-300/90 mt-0.5">
-                ACES Filmic · Asfalto Molhado · Vida Costeira · Shaders Pré-Compilados · Auto-FPS
+                ACES Filmic · Shadow Cache · TSR-Lite · Shaders Pré-Compilados · Auto-FPS
               </div>
             </div>
             <button

@@ -42,6 +42,12 @@ function normalizeServerMapId(raw: unknown): ServerMapId {
 }
 
 type ServerGameFormat = 'br' | 'clash1v1' | 'clash2v2' | 'clash4v4' | 'training';
+type ServerTeamSize = 'solo' | 'duo' | 'squad';
+
+function normalizeServerTeamSize(raw: unknown): ServerTeamSize {
+  if (raw === 'solo' || raw === 'duo' || raw === 'squad') return raw;
+  return 'squad';
+}
 
 function normalizeServerGameFormat(raw: unknown, mapId: ServerMapId): ServerGameFormat {
   if (raw === 'training') return 'training';
@@ -713,6 +719,54 @@ function assignClashTeamId(
   return 'clash_a';
 }
 
+/**
+ * Assigns a Battle Royale teamId supporting Solo, Duo (2p), and Squad (4p):
+ * - Pre-made Lobby Squads ALWAYS stay together on their squadId.
+ * - Solo queues get their own solo_<playerId> team.
+ * - Duo / Squad queues with autoFill enabled automatically pair live online players
+ *   into shared 2-player (Duo) or 4-player (Squad) teams in the exact same match!
+ */
+function assignBrTeamId(
+  room: MatchRoomRecord,
+  playerId: string,
+  teamSize: ServerTeamSize,
+  autoFill: boolean,
+  squadId: string | null,
+  squadMemberIds: string[],
+): string {
+  // 1. Keep real pre-made Lobby Squad teammates together on the exact same team
+  if (squadId) return squadId;
+  if (squadMemberIds.length > 0) {
+    for (const memberId of squadMemberIds) {
+      const existing = room.players.get(memberId);
+      if (existing && existing.teamId && !existing.teamId.startsWith('solo_')) {
+        return existing.teamId;
+      }
+    }
+  }
+
+  // 2. Solo queue or auto-fill disabled
+  if (teamSize === 'solo' || !autoFill) {
+    return `solo_${playerId}`;
+  }
+
+  // 3. Auto-fill Duo (max 2) or Squad (max 4): pair with any open live team in this match!
+  const cap = teamSize === 'duo' ? 2 : 4;
+  const prefix = teamSize === 'duo' ? 'duo_' : 'sq_';
+  const teamCounts = new Map<string, number>();
+  for (const p of room.players.values()) {
+    if (p.teamId.startsWith(prefix)) {
+      teamCounts.set(p.teamId, (teamCounts.get(p.teamId) || 0) + 1);
+    }
+  }
+  for (const [tid, count] of teamCounts.entries()) {
+    if (count < cap) {
+      return tid;
+    }
+  }
+  return `${prefix}${room.roomId}_${teamCounts.size + 1}`;
+}
+
 function pickOrCreateMatchRoom(
   mapId: ServerMapId,
   gameFormat: ServerGameFormat,
@@ -723,14 +777,13 @@ function pickOrCreateMatchRoom(
 ): MatchRoomRecord {
   const maxPlayers = getRoomMaxPlayers(mapId, gameFormat);
 
-  // 0. Honor explicit pre-allocated squad room if valid for this exact mode
+  // 0. Honor explicit pre-allocated squad room if valid for this format
   if (preferredRoomId) {
     const pref = matchRooms.get(preferredRoomId);
     if (
       pref &&
       pref.mapId === mapId &&
       pref.gameFormat === gameFormat &&
-      pref.matchMode === matchMode &&
       pref.players.size < maxPlayers
     ) {
       return pref;
@@ -746,7 +799,6 @@ function pickOrCreateMatchRoom(
         sqRoom &&
         sqRoom.mapId === mapId &&
         sqRoom.gameFormat === gameFormat &&
-        sqRoom.matchMode === matchMode &&
         sqRoom.players.size < maxPlayers
       ) {
         return sqRoom;
@@ -763,7 +815,6 @@ function pickOrCreateMatchRoom(
           sqRoom &&
           sqRoom.mapId === mapId &&
           sqRoom.gameFormat === gameFormat &&
-          sqRoom.matchMode === matchMode &&
           sqRoom.players.size < maxPlayers
         ) {
           return sqRoom;
@@ -772,36 +823,43 @@ function pickOrCreateMatchRoom(
     }
   }
 
-  // 2. Always pool ALL online players of the same (mapId, gameFormat, matchMode) into the SAME active shared room!
-  // Prioritize the open room with the MOST real players so nobody gets split across empty rooms in Ranked, Classic, 2v2, 4v4, or CS.
-  let bestRoom: MatchRoomRecord | null = null;
+  // 2. Global Unified Matchmaking: pool ALL online players queuing for the same (mapId, gameFormat, matchMode)
+  // AND if no exact-mode room has players yet, pool ALL live BR/Clash players on the same format/map together
+  // so EVERYONE with the game installed drops into the SAME live match whether Solo, Duo, or Squad!
+  let bestExactRoom: MatchRoomRecord | null = null;
+  let bestGlobalRoom: MatchRoomRecord | null = null;
   for (const room of matchRooms.values()) {
-    if (
-      room.mapId === mapId &&
-      room.gameFormat === gameFormat &&
-      room.matchMode === matchMode &&
-      room.players.size < maxPlayers
-    ) {
-      if (!bestRoom || room.players.size > bestRoom.players.size) {
-        bestRoom = room;
+    if (room.gameFormat !== gameFormat || room.players.size >= maxPlayers) continue;
+    if (room.mapId === mapId && room.matchMode === matchMode) {
+      if (!bestExactRoom || room.players.size > bestExactRoom.players.size) {
+        bestExactRoom = room;
+      }
+    }
+    if (room.mapId === mapId && room.players.size > 0) {
+      if (!bestGlobalRoom || room.players.size > bestGlobalRoom.players.size) {
+        bestGlobalRoom = room;
       }
     }
   }
 
-  if (bestRoom) {
-    bestRoom.createdAt = Date.now();
+  const chosenRoom =
+    bestExactRoom && bestExactRoom.players.size > 0
+      ? bestExactRoom
+      : bestGlobalRoom || bestExactRoom;
+
+  if (chosenRoom) {
+    chosenRoom.createdAt = Date.now();
     if (squadId) {
       const sq = squads.get(squadId);
-      if (sq) sq.activeRoomId = bestRoom.roomId;
+      if (sq) sq.activeRoomId = chosenRoom.roomId;
     }
-    return bestRoom;
+    return chosenRoom;
   }
 
-  // 3. Create the shared canonical room for this mode (e.g. sala-bermuda-br-ranked-1, sala-bermuda-br-classic-1, sala-bermuda-clash4v4-ranked-1)
-  const modeTag = matchMode === 'ranked' ? 'rank' : 'classica';
-  const canonicalId = `sala-${mapId}-${gameFormat}-${modeTag}-1`;
+  // 3. Create the shared canonical global room for this map & format
+  const canonicalId = `sala-global-${mapId}-${gameFormat}-1`;
   const roomId = matchRooms.has(canonicalId)
-    ? `sala-${mapId}-${gameFormat}-${modeTag}-${roomSeq++}`
+    ? `sala-global-${mapId}-${gameFormat}-${roomSeq++}`
     : canonicalId;
   const room: MatchRoomRecord = {
     roomId,
@@ -2403,6 +2461,32 @@ export class ErrorOverlay extends BaseOverlay {
         return;
       }
 
+      if (type === 'voice:audio') {
+        // Ultra-low-latency server audio relay fallback (guarantees voice works on strict 4G/5G carrier NATs)
+        const pcmB64 = typeof msg.data === 'string' ? msg.data : '';
+        if (!pcmB64 || pcmB64.length > 6400) return;
+        const sampleRate = Number(msg.sr) || 12000;
+        const room = voiceRooms.get(activePeer.roomId);
+        if (!room || room.size <= 1) return;
+        const serialized = JSON.stringify({
+          type: 'voice:audio',
+          fromPeerId: activePeer.peerId,
+          sr: sampleRate,
+          data: pcmB64,
+        });
+        for (const [pid, peer] of room.entries()) {
+          if (pid === activePeer.peerId) continue;
+          if (peer.ws.readyState === peer.ws.OPEN && peer.ws.bufferedAmount < 12288) {
+            try {
+              peer.ws.send(serialized, { compress: false });
+            } catch {
+              // ignore closed socket
+            }
+          }
+        }
+        return;
+      }
+
       if (type === 'voice:leave') {
         removePeerFromVoiceRoom(activePeer);
         activePeer = null;
@@ -2947,6 +3031,8 @@ export class ErrorOverlay extends BaseOverlay {
         const mapId = normalizeServerMapId(msg.mapId);
         const gameFormat: ServerGameFormat = normalizeServerGameFormat(msg.gameFormat, mapId);
         const matchMode = msg.matchMode === 'ranked' ? 'ranked' : 'classic';
+        const teamSize: ServerTeamSize = normalizeServerTeamSize(msg.teamSize);
+        const autoFill = msg.autoFill !== false;
         const squadId = activePlayer.squadId || (msg.squadId ? String(msg.squadId) : null);
         const squadMemberIds = Array.isArray(msg.squadMemberIds)
           ? (msg.squadMemberIds as unknown[]).map((x) => String(x))
@@ -2960,7 +3046,7 @@ export class ErrorOverlay extends BaseOverlay {
           gameFormat === 'clash1v1' || gameFormat === 'clash2v2' || gameFormat === 'clash4v4' || mapId.startsWith('cs_');
         const localTeamId = isClashArena
           ? assignClashTeamId(room, squadId, squadMemberIds)
-          : squadId || `solo_${activePlayer.playerId}`;
+          : assignBrTeamId(room, activePlayer.playerId, teamSize, autoFill, squadId, squadMemberIds);
 
         const dx = Math.cos(room.planeAngle);
         const dz = Math.sin(room.planeAngle);
@@ -3006,6 +3092,7 @@ export class ErrorOverlay extends BaseOverlay {
             mapId: room.mapId,
             gameFormat: room.gameFormat,
             matchMode: room.matchMode,
+            teamSize,
             planeAngle: room.planeAngle,
             planeOffset: room.planeOffset,
             zoneSeed: room.zoneSeed,

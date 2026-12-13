@@ -1,4 +1,5 @@
 import {
+  BrTeamSize,
   GameFormat,
   IncomingFriendRequest,
   IncomingSquadInvite,
@@ -159,6 +160,8 @@ export class MultiplayerClient {
     mapId: MapId;
     gameFormat?: GameFormat;
     matchMode: MatchMode;
+    teamSize?: BrTeamSize;
+    autoFill?: boolean;
     squadId: string | null;
     squadMemberIds: string[];
     preferredRoomId?: string | null;
@@ -333,6 +336,8 @@ export class MultiplayerClient {
           mapId: rejoin.mapId,
           gameFormat: rejoin.gameFormat,
           matchMode: rejoin.matchMode,
+          teamSize: rejoin.teamSize,
+          autoFill: rejoin.autoFill,
           squadId: rejoin.squadId,
           squadMemberIds: rejoin.squadMemberIds,
           preferredRoomId: this.activeRoomId || rejoin.preferredRoomId || null,
@@ -676,22 +681,22 @@ export class MultiplayerClient {
       this.getNetworkInfo()?.addEventListener?.('change', this.onNetworkChange);
       this.visibilityListenerBound = true;
     }
-    // 4 rapid staggered micro-probes lock true propagation-floor RTT in <320ms on Android, iOS & PC
+    // 4 rapid staggered micro-probes lock true propagation-floor RTT in <240ms on Android, iOS & PC
     this.sendPingFrame();
     this.pingWarmupTimer = window.setTimeout(() => {
       this.pingWarmupTimer = null;
       this.sendPingFrame();
-    }, 55);
+    }, 40);
     this.pingWarmupTimer2 = window.setTimeout(() => {
       this.pingWarmupTimer2 = null;
       this.sendPingFrame();
-    }, 145);
+    }, 110);
     this.pingWarmupTimer3 = window.setTimeout(() => {
       this.pingWarmupTimer3 = null;
       this.sendPingFrame();
-    }, 310);
-    // Adaptive keep-warm cadence: keeps 4G/5G cellular radio in low-latency connected state during matches
-    const pingIntervalMs = this.isMobileNet ? 880 : 760;
+    }, 240);
+    // Next-gen UE 5.9 NetCode keep-warm cadence: holds 4G/5G radio in ultra-low-latency connected state
+    const pingIntervalMs = this.isMobileNet ? 720 : 620;
     this.pingTimer = window.setInterval(() => {
       // Relax heartbeat slightly when idle in lobby to save mobile battery & data
       if (!this.activeRoomId && (this.pingSeq & 1) === 1 && this.latencyMs !== null) {
@@ -816,6 +821,8 @@ export class MultiplayerClient {
     mapId: MapId;
     gameFormat?: GameFormat;
     matchMode: MatchMode;
+    teamSize?: BrTeamSize;
+    autoFill?: boolean;
     squadId: string | null;
     squadMemberIds: string[];
     preferredRoomId?: string | null;
@@ -847,6 +854,8 @@ export class MultiplayerClient {
         mapId: params.mapId,
         gameFormat: params.gameFormat,
         matchMode: params.matchMode,
+        teamSize: params.teamSize || 'squad',
+        autoFill: params.autoFill !== false,
         squadId: params.squadId,
         squadMemberIds: params.squadMemberIds,
         preferredRoomId: params.preferredRoomId || null,

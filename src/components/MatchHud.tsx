@@ -97,7 +97,6 @@ import {
   GameNotificationEmblem,
   GoldenSkullBadgeSvg,
   MiniHeroProOfficialLogo,
-  NetworkSignalBarsSvg,
 } from './GameEventLogos';
 import { HudActionIcon } from './HudIcons';
 import { LootItemSvg } from './LootIcons';
@@ -1626,59 +1625,23 @@ export const MatchHud: React.FC<MatchHudProps> = React.memo(({
                 </div>
               </div>
 
-              {/* Clean Unboxed Micro FPS & Ping Line (CODM style, zero pill clutter) */}
-              {(() => {
-                const targetGoal = hud.fpsTarget ?? loadout.targetFps ?? 120;
-                const hasPing = typeof hud.pingMs === 'number';
-                const isConnectedNet = Boolean(hud.netConnected || hasPing);
-                const fpsTone =
-                  hud.fps >= (targetGoal >= 120 ? 85 : 55)
-                    ? 'text-emerald-300'
-                    : hud.fps >= 40
-                      ? 'text-amber-300'
-                      : 'text-rose-300';
-                const pingTone = !isConnectedNet
-                  ? 'text-slate-300/80'
-                  : hasPing && hud.pingMs! <= 60
-                    ? 'text-emerald-300'
-                    : hasPing && hud.pingMs! <= 120
-                      ? 'text-amber-300'
-                      : 'text-rose-300';
-                return (
-                  <div className="flex items-center gap-2 px-1 text-[10px] font-mono-num font-bold leading-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
-                    <span className="text-amber-300/90 tracking-wider">UE 5.9</span>
-                    <span className="text-white/30">·</span>
-                    <span className={`${fpsTone} tabular-nums`}>{hud.fps} FPS</span>
-                    <span className="text-white/30">·</span>
-                    <span className={`inline-flex items-center gap-1 tabular-nums ${pingTone}`}>
-                      <NetworkSignalBarsSvg
-                        pingMs={hasPing ? hud.pingMs! : null}
-                        connected={isConnectedNet}
-                        className="w-3 h-2.5 shrink-0"
-                      />
-                      <span>{hasPing ? `${hud.pingMs}ms` : 'LOCAL'}</span>
+              {((!hud.clash?.active && typeof hud.matchTokens === 'number' && hud.matchTokens > 0) ||
+                hud.spectatorsCount > 0) && (
+                <div className="flex items-center gap-2 px-1 text-[10px] font-mono-num font-bold leading-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
+                  {!hud.clash?.active && typeof hud.matchTokens === 'number' && hud.matchTokens > 0 && (
+                    <span className="inline-flex items-center gap-0.5 text-amber-300 tabular-nums" title="Créditos Táticos">
+                      <Coins className="w-2.5 h-2.5 shrink-0" />
+                      {hud.matchTokens}
                     </span>
-                    {!hud.clash?.active && typeof hud.matchTokens === 'number' && hud.matchTokens > 0 && (
-                      <>
-                        <span className="text-white/30">·</span>
-                        <span className="inline-flex items-center gap-0.5 text-amber-300 tabular-nums" title="Créditos Táticos">
-                          <Coins className="w-2.5 h-2.5 shrink-0" />
-                          {hud.matchTokens}
-                        </span>
-                      </>
-                    )}
-                    {hud.spectatorsCount > 0 && (
-                      <>
-                        <span className="text-white/30">·</span>
-                        <span className="inline-flex items-center gap-0.5 text-sky-300 tabular-nums" title="Espectadores">
-                          <Eye className="w-2.5 h-2.5 shrink-0" />
-                          {hud.spectatorsCount}
-                        </span>
-                      </>
-                    )}
-                  </div>
-                );
-              })()}
+                  )}
+                  {hud.spectatorsCount > 0 && (
+                    <span className="inline-flex items-center gap-0.5 text-sky-300 tabular-nums" title="Espectadores">
+                      <Eye className="w-2.5 h-2.5 shrink-0" />
+                      {hud.spectatorsCount}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

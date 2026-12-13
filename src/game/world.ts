@@ -2937,18 +2937,19 @@ export function buildWorld(
     const z1 = z - d / 2;
     const z2 = z + d / 2;
     const wallBucket: BucketKey = brickWalls ? 'brick' : 'cement';
-    const sidingTints = [0xffffff, 0xfaf6ee, 0xf4eee2, 0xf2f4f8, 0xfff8eb];
+    // UE 5.9 Real-Life Residential Architectural Stucco & Natural Stone Palette
+    const sidingTints = [0xe8e2d6, 0xddd6c8, 0xd4cdc0, 0xcfd4d8, 0xe2d8c7, 0xc8c3b8];
     const randomHouseColor = sidingTints[(Math.random() * sidingTints.length) | 0];
-    const wallColor = brickWalls ? 0xffffff : randomHouseColor;
+    const wallColor = brickWalls ? 0xf2ece4 : randomHouseColor;
     const muroColor = HOUSE_MURO_PALETTE[(Math.random() * HOUSE_MURO_PALETTE.length) | 0];
     const fabricColor = HOUSE_FABRIC_PALETTE[(Math.random() * HOUSE_FABRIC_PALETTE.length) | 0];
     const bedFabricColor = HOUSE_FABRIC_PALETTE[(Math.random() * HOUSE_FABRIC_PALETTE.length) | 0];
     const rugColor = HOUSE_FABRIC_PALETTE[(Math.random() * HOUSE_FABRIC_PALETTE.length) | 0];
-    const cementColor = 0xc2beb6;
-    const plinthColor = 0x8f8a80; // Grounded dark concrete weathering skirt at house base
-    const ironColor = 0x33261d; // Dark architectural walnut/bronze window & door framing
-    const woodDark = 0x5c3a21;
-    const woodLight = 0x9b6b43;
+    const cementColor = 0xa8a39b;
+    const plinthColor = 0x726e66; // Grounded dark weathered concrete skirt at house foundation
+    const ironColor = 0x24262b; // Anodized charcoal-bronze real architectural window & door framing
+    const woodDark = 0x4b311e;
+    const woodLight = 0x825937;
 
     // Helper: Breakable Glass Window (batched into 1 single InstancedMesh draw call for the entire map!)
     const addBreakableWindow = (wx: number, wy: number, wz: number, alongZ: boolean, sillDir: number) => {
@@ -4019,32 +4020,35 @@ export function buildWorld(
     const x2 = cx + w * 0.5;
     const z1 = cz - d * 0.5;
     const z2 = cz + d * 0.5;
-    const ironDark = 0x1e293b;
-    const steelRoof = 0x3b4858;
+    const ironDark = 0x222933;
+    const steelRoof = 0x46505c;
 
-    // Grounded concrete apron + hillside skirt
+    // Grounded weathered concrete tarmac apron + hillside foundation skirt
     if (yBase > 0.1) {
-      addBox('cement', w + 4.8, 2.6, d + 4.8, cx, yBase - 1.25, cz, 0x64748b, 4.0);
+      addBox('cement', w + 4.8, 2.6, d + 4.8, cx, yBase - 1.25, cz, 0x62676d, 4.0);
     }
-    addBox('cement', w + 4.2, 0.24, d + 4.2, cx, yBase + 0.12, cz, 0x94a3b8, 4.0);
-    // Yellow aviation guide taxi line running straight through the open hangar bay
-    addBox('roads', 0.55, 0.08, d + 3.4, cx, yBase + 0.26, cz, 0xfacc15);
+    addBox('cement', w + 4.2, 0.24, d + 4.2, cx, yBase + 0.12, cz, 0x8d9196, 4.0);
+    // Muted weathered aviation yellow guide taxi line running straight through the open hangar bay
+    addBox('roads', 0.48, 0.08, d + 3.4, cx, yBase + 0.26, cz, 0xc9a332);
 
-    // Side structural walls + giant drive-through open bay doors on BOTH north & south ends!
+    // Side structural reinforced-concrete walls + giant drive-through open bay doors on BOTH north & south ends!
     const sideWallH = h * 0.74;
     const doorHalfOpen = Math.min(7.2, w * 0.34);
-    wlSeg('cement', x1, z1, x1 + 0.72, z2, sideWallH, 0x9aa4b0, yBase);
-    wlSeg('cement', x2 - 0.72, z1, x2, z2, sideWallH, 0x9aa4b0, yBase);
-    // Front & rear side sliding bay door wings (leaving a massive 14m+ clear center portal!)
+    wlSeg('cement', x1, z1, x1 + 0.72, z2, sideWallH, 0x8e9296, yBase);
+    wlSeg('cement', x2 - 0.72, z1, x2, z2, sideWallH, 0x8e9296, yBase);
+    // Ground-level concrete weathering plinth along hangar exterior walls
+    addBox('cement', 0.92, 0.85, d + 0.2, x1 + 0.36, yBase + 0.42, cz, 0x5d6166);
+    addBox('cement', 0.92, 0.85, d + 0.2, x2 - 0.36, yBase + 0.42, cz, 0x5d6166);
+    // Front & rear galvanized industrial sliding bay door wings (leaving a massive 14m+ clear center portal!)
     for (const endZ of [z1, z2 - 0.72]) {
-      wlSeg('iron', x1, endZ, cx - doorHalfOpen, endZ + 0.72, sideWallH, 0x334155, yBase);
-      wlSeg('iron', cx + doorHalfOpen, endZ, x2, endZ + 0.72, sideWallH, 0x334155, yBase);
-      // Aviation yellow/amber hazard portal header beam above the open bay
-      addBox('iron', doorHalfOpen * 2 + 1.2, 0.62, 0.85, cx, yBase + sideWallH - 0.22, endZ + 0.36, 0xf59e0b);
+      wlSeg('iron', x1, endZ, cx - doorHalfOpen, endZ + 0.72, sideWallH, 0x3b444e, yBase);
+      wlSeg('iron', cx + doorHalfOpen, endZ, x2, endZ + 0.72, sideWallH, 0x3b444e, yBase);
+      // Weathered aviation safety-ochre steel lintel beam above the open bay
+      addBox('iron', doorHalfOpen * 2 + 1.2, 0.58, 0.85, cx, yBase + sideWallH - 0.22, endZ + 0.36, 0xb88628);
     }
-    // Clerestory panoramic glass window ribbons along upper left & right walls
-    addBox('glass', 0.22, 1.55, d - 3.6, x1 + 0.52, yBase + sideWallH - 1.35, cz, 0x7dd3fc);
-    addBox('glass', 0.22, 1.55, d - 3.6, x2 - 0.52, yBase + sideWallH - 1.35, cz, 0x7dd3fc);
+    // Realistic tinted industrial clerestory glass ribbons along upper left & right walls
+    addBox('glass', 0.22, 1.55, d - 3.6, x1 + 0.52, yBase + sideWallH - 1.35, cz, 0x56748e);
+    addBox('glass', 0.22, 1.55, d - 3.6, x2 - 0.52, yBase + sideWallH - 1.35, cz, 0x56748e);
 
     // 5-Step Vaulted Curved-Arch Steel Hangar Roof + Heavy Exterior Arch Ribs
     const archRise = h - sideWallH + 1.4;
@@ -4718,13 +4722,13 @@ export function buildWorld(
       map: brickTex,
       roughnessMap: canvasBrick.roughnessMap,
       bumpMap: canvasBrick.bumpMap,
-      bumpScale: 0.072,
+      bumpScale: 0.084,
       vertexColors: true,
-      roughness: 0.92,
-      metalness: 0.03,
+      roughness: 0.90,
+      metalness: 0.02,
       clearcoat: 0,
       sheen: 0,
-      envMapIntensity: 0.78,
+      envMapIntensity: 0.88,
     },
     maxAniso,
   );
@@ -4735,13 +4739,13 @@ export function buildWorld(
       map: favelaBrickTex,
       roughnessMap: canvasFavela.roughnessMap,
       bumpMap: canvasFavela.bumpMap,
-      bumpScale: 0.078,
+      bumpScale: 0.088,
       vertexColors: true,
-      roughness: 0.94,
-      metalness: 0.03,
+      roughness: 0.92,
+      metalness: 0.02,
       clearcoat: 0,
       sheen: 0,
-      envMapIntensity: 0.74,
+      envMapIntensity: 0.84,
     },
     maxAniso,
   );
@@ -4752,13 +4756,13 @@ export function buildWorld(
       map: cementTex,
       roughnessMap: canvasConcrete.roughnessMap,
       bumpMap: canvasConcrete.bumpMap,
-      bumpScale: 0.052,
+      bumpScale: 0.062,
       vertexColors: true,
-      roughness: 0.92,
-      metalness: 0.05,
+      roughness: 0.88,
+      metalness: 0.04,
       clearcoat: 0,
       sheen: 0,
-      envMapIntensity: 0.82,
+      envMapIntensity: 0.90,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -4772,13 +4776,13 @@ export function buildWorld(
       map: roofTex,
       roughnessMap: canvasRoof.roughnessMap,
       bumpMap: canvasRoof.bumpMap,
-      bumpScale: 0.068,
+      bumpScale: 0.080,
       vertexColors: true,
-      roughness: 0.88,
-      metalness: 0.06,
+      roughness: 0.84,
+      metalness: 0.05,
       clearcoat: 0,
       sheen: 0,
-      envMapIntensity: 0.86,
+      envMapIntensity: 0.92,
     },
     maxAniso,
   );
@@ -4789,14 +4793,14 @@ export function buildWorld(
       map: canvasSteel.map,
       roughnessMap: canvasSteel.roughnessMap,
       bumpMap: canvasSteel.bumpMap,
-      bumpScale: 0.044,
+      bumpScale: 0.052,
       metalnessMap: steelPbr.metalnessMap,
       vertexColors: true,
-      roughness: 0.72,
-      metalness: 0.94,
-      clearcoat: 0.34,
-      clearcoatRoughness: 0.24,
-      envMapIntensity: 1.56,
+      roughness: 0.62,
+      metalness: 0.90,
+      clearcoat: 0.26,
+      clearcoatRoughness: 0.28,
+      envMapIntensity: 1.48,
     },
     maxAniso,
   );

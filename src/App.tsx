@@ -1,9 +1,7 @@
 import { Component, ErrorInfo, ReactNode, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppUpdatePromptModal } from './components/AppUpdatePromptModal';
-import { ChristmasLoadingVideo } from './components/ChristmasLoadingVideo';
 import { ChristmasProgressBar, ChristmasSunsetBackdrop } from './components/ChristmasSunsetBackdrop';
 import { CodmLoadingEmblem } from './components/CodmLoadingEmblem';
-import { IntroDropOverlay } from './components/IntroDropOverlay';
 import { LoadScreen } from './components/LoadScreen';
 import { LobbyOverlay } from './components/LobbyOverlay';
 import type { RechargeCreditReward } from './components/DiamondStoreModal';
@@ -11,7 +9,7 @@ import { LobbyVideoLoadScreen } from './components/LobbyVideoLoadScreen';
 import { MatchHud } from './components/MatchHud';
 import { ReturnLoadScreen } from './components/ReturnLoadScreen';
 import { isClientVersionOutdated } from './components/UpdateBanner';
-import type { CodmUiSfxVariant, LobbyMusicTrackInfo } from './game/audio';
+import type { CodmUiSfxVariant } from './game/audio';
 
 const BetaSitePage = lazy(() => import('./components/BetaSitePage').then((m) => ({ default: m.BetaSitePage })));
 const FriendsPanel = lazy(() => import('./components/FriendsPanel').then((m) => ({ default: m.FriendsPanel })));
@@ -62,7 +60,7 @@ import {
   saveInventory,
   saveLoadout,
 } from './game/constants';
-import { GameEngine, IntroDropHudState } from './game/engine';
+import { GameEngine } from './game/engine';
 import {
   enterFullscreen,
   installPermanentFullscreen,
@@ -262,13 +260,6 @@ export default function App() {
     };
   }, [initialInviteParams.inviterId, postUpdateLaunch]);
   const [phase, setPhase] = useState<GamePhase>(initialRoute.startPhase);
-  const [christmasVideoDone, setChristmasVideoDone] = useState(false);
-  const [introDropState, setIntroDropState] = useState<IntroDropHudState>({
-    progress: 0,
-    altitudeM: 4200,
-    speedKmh: 680,
-    stageLabel: 'Sobrevoo · Aeronave Tática',
-  });
   const [matchmakingCount, setMatchmakingCount] = useState(1);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [killFeed, setKillFeed] = useState<KillFeedItem[]>([]);
@@ -283,7 +274,6 @@ export default function App() {
   const [mpJitterMs, setMpJitterMs] = useState(0);
   const [mpStabilityPct, setMpStabilityPct] = useState(100);
   const [mpFallbackHttp, setMpFallbackHttp] = useState(false);
-  const [lobbyFps, setLobbyFps] = useState(60);
   const [onlinePlayers, setOnlinePlayers] = useState<OnlinePlayerSummary[]>([]);
   const [incomingFriendReqs, setIncomingFriendReqs] = useState<IncomingFriendRequest[]>([]);
   const [incomingSquadInvites, setIncomingSquadInvites] = useState<IncomingSquadInvite[]>([]);
@@ -294,11 +284,6 @@ export default function App() {
   const [appNotifications, setAppNotifications] = useState<AppNotificationItem[]>([]);
   const [notifInboxOpen, setNotifInboxOpen] = useState(false);
   const [pendingSquadLaunch, setPendingSquadLaunch] = useState<SquadMatchLaunchEvent | null>(null);
-  const [lobbyMusicTrack, setLobbyMusicTrack] = useState<LobbyMusicTrackInfo>({
-    title: 'Set do Natalzão (130 BPM)',
-    artist: 'MC Fejuca · Funk Natalino',
-    isCustom: false,
-  });
   const [lobbyVoice, setLobbyVoice] = useState<VoiceStateHud | null>(null);
 
   const preferredRoomIdRef = useRef<string | null>(null);
@@ -907,20 +892,6 @@ export default function App() {
       clearMatchmakingTimers();
     };
   }, [clearMatchmakingTimers]);
-
-  // Sample live engine FPS smoothly while in the Lobby (zero overhead during matches)
-  useEffect(() => {
-    if (phase !== 'lobby') return;
-    const sample = () => {
-      const val = engineRef.current?.getCurrentFps();
-      if (typeof val === 'number' && val > 0) {
-        setLobbyFps((prev) => (prev === val ? prev : val));
-      }
-    };
-    sample();
-    const id = window.setInterval(sample, 1000);
-    return () => window.clearInterval(id);
-  }, [phase]);
 
   // Multiplayer WebSocket Client (/ws/game)
   useEffect(() => {
@@ -1536,7 +1507,6 @@ export default function App() {
           setPhase('ended');
         },
         onContextLost: (lost) => setContextLost(lost),
-        onIntroDropProgress: (dropHud) => setIntroDropState(dropHud),
         onIntroDropComplete: () => setPhase((cur) => (cur === 'intro_drop' ? 'lobby' : cur)),
       });
 
@@ -1601,11 +1571,8 @@ export default function App() {
         eng.sound.setLobbyMusic(false);
         eng.sound.setAmbience(false);
       } else if (phase === 'lobby') {
-        if (loadoutRef.current.mu && loadoutRef.current.sd) {
-          eng.sound.setLobbyMusic(true);
-        } else {
-          eng.sound.setLobbyMusic(false);
-        }
+        // Ultra-lightweight Lobby: zero background music playback
+        eng.sound.setLobbyMusic(false);
         const lobbyVoiceRoom = activeSquadId ? `lobby-sq-${activeSquadId}` : 'lobby-global-br';
         const nick = loadoutRef.current.nick || BASE_CHARACTERS[loadoutRef.current.sel]?.n || 'Jogador';
         eng.joinLobbyVoice(lobbyVoiceRoom, nick, activeSquadId || 'solo');
@@ -1632,7 +1599,7 @@ export default function App() {
         // ignore URL edge cases
       }
     }
-  }, [phase, christmasVideoDone, isLoadingOverlayActive]);
+  }, [phase, isLoadingOverlayActive]);
 
   // Global Call of Duty Mobile tactile click SFX across EVERY button/tab in the entire app
   useEffect(() => {
@@ -1680,25 +1647,6 @@ export default function App() {
     };
     document.addEventListener('pointerdown', onGlobalPointerDown, true);
     return () => document.removeEventListener('pointerdown', onGlobalPointerDown, true);
-  }, []);
-
-  const handleSelectLobbyMusicFile = useCallback((file: File) => {
-    const eng = engineRef.current;
-    if (!eng) return;
-    try {
-      const objectUrl = URL.createObjectURL(file);
-      eng.sound.setCustomLobbyTrack(objectUrl, file.name);
-      setLobbyMusicTrack(eng.sound.getLobbyTrackInfo());
-    } catch {
-      // ignore invalid audio file
-    }
-  }, []);
-
-  const handleResetLobbyMusic = useCallback(() => {
-    const eng = engineRef.current;
-    if (!eng) return;
-    eng.sound.setCustomLobbyTrack(null);
-    setLobbyMusicTrack(eng.sound.getLobbyTrackInfo());
   }, []);
 
   const handleUpdateLoadout = useCallback(
@@ -3050,7 +2998,6 @@ export default function App() {
             onPlayWeb={() => {
               engineRef.current?.sound.uiClick();
               void enterFullscreen(true);
-              setChristmasVideoDone(false);
               setPhase('loading');
             }}
             onForceUpdate={() => handleForceUpdate()}
@@ -3058,16 +3005,9 @@ export default function App() {
         </Suspense>
       )}
 
-      {phase === 'loading' && !christmasVideoDone && (
-        <ChristmasLoadingVideo
-          engineReady={engineReady}
-          paused={Boolean(appUpdateState.updateAvailable && appUpdateState.promptOpen)}
-          onComplete={() => setChristmasVideoDone(true)}
-        />
-      )}
-
       {phase !== 'website' &&
         phase !== 'loading' &&
+        !isLoadingOverlayActive &&
         !domFullscreen &&
         isTouchOrMobileDevice() &&
         isFullscreenApiSupported() && (
@@ -3083,66 +3023,34 @@ export default function App() {
           </button>
         )}
 
-      <AppUpdatePromptModal
-        updateState={appUpdateState}
-        inActiveMatch={phase === 'playing' || phase === 'intro_drop' || phase === 'matchmaking'}
-        onUpdateReadyToStart={() => {
-          setAutoUpdatingLabel(null);
-          if (phaseRef.current === 'website') {
-            setChristmasVideoDone(false);
-            setPhase('loading');
-          }
-          setServerToast('Atualização aplicada! Iniciando o jogo normalmente.');
-          if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-          toastTimerRef.current = window.setTimeout(() => {
-            toastTimerRef.current = null;
-            setServerToast(null);
-          }, 3400);
-        }}
-      />
-
-      {phase === 'loading' && christmasVideoDone && (
-        <LoadScreen
-          engineReady={engineReady}
-          playerName={loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Jogador'}
-          playerId={localPlayerId}
-          onlineCount={Math.max(1, onlinePlayers.length)}
-          mpConnected={mpConnected}
-          hasElitePass={inventory.prem}
-          appUpdateState={appUpdateState}
-          onApplyNickname={(nextNick) => {
-            const cleaned = nextNick.trim().slice(0, 20);
-            if (!cleaned) return;
-            handleUpdateLoadout({ ...loadoutRef.current, nick: cleaned });
-          }}
-          onOpenWebsite={() => {
-            engineRef.current?.sound.setLobbyMusic(false);
-            setPhase('website');
-          }}
-          onEnterLobby={() => {
-            engineRef.current?.sound.uiClick();
-            engineRef.current?.sound.setLobbyMusic(false);
-            void enterFullscreen(true);
-            setIntroDropState({
-              progress: 0,
-              altitudeM: 4200,
-              speedKmh: 680,
-              stageLabel: 'Sobrevoo · Aeronave Tática',
-            });
-            setPhase('intro_drop');
-            engineRef.current?.startIntroDrop();
-          }}
-        />
-      )}
-
-      {phase === 'intro_drop' && (
-        <IntroDropOverlay
-          playerName={loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Jogador'}
-          hasElitePass={inventory.prem}
-          mapId={loadout.mapId}
-          dropState={introDropState}
-          onSkip={() => engineRef.current?.finishIntroDrop()}
-        />
+      {/* Unified First Entry Screen: Miniheropro Logo + All Permissions + Updates ONLY on this screen */}
+      {phase === 'loading' && (
+        <>
+          <LoadScreen
+            engineReady={engineReady}
+            playerName={loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Jogador'}
+            playerId={localPlayerId}
+            appUpdateState={appUpdateState}
+            onApplyNickname={(nextNick) => {
+              const cleaned = nextNick.trim().slice(0, 20);
+              if (!cleaned) return;
+              handleUpdateLoadout({ ...loadoutRef.current, nick: cleaned });
+            }}
+            onEnterLobby={() => {
+              engineRef.current?.sound.uiClick();
+              engineRef.current?.sound.setLobbyMusic(false);
+              void enterFullscreen(true);
+              setPhase('lobby');
+            }}
+          />
+          <AppUpdatePromptModal
+            updateState={appUpdateState}
+            inActiveMatch={false}
+            onUpdateReadyToStart={() => {
+              setAutoUpdatingLabel(null);
+            }}
+          />
+        </>
       )}
 
       {phase === 'lobby' && (
@@ -3163,7 +3071,6 @@ export default function App() {
             mpJitterMs={mpJitterMs}
             mpStabilityPct={mpStabilityPct}
             mpFallbackHttp={mpFallbackHttp}
-            lobbyFps={lobbyFps}
             onOpenNotifications={handleOpenNotifications}
             onCopyInviteLink={handleCopyInviteLink}
             onUpdateLoadout={handleUpdateLoadout}
@@ -3199,9 +3106,6 @@ export default function App() {
             serverAppVersion={serverAppVersion}
             onForceUpdate={handleForceUpdateClick}
             onManualCloudSync={handleManualCloudSync}
-            lobbyMusicTrack={lobbyMusicTrack}
-            onSelectLobbyMusicFile={handleSelectLobbyMusicFile}
-            onResetLobbyMusic={handleResetLobbyMusic}
             lobbyVoice={lobbyVoice}
             onToggleMic={engineActions.toggleMic}
             onCycleVoiceMode={engineActions.cycleVoiceMode}
@@ -3264,7 +3168,7 @@ export default function App() {
         />
       )}
 
-      {phase === 'playing' && hud && (
+      {phase === 'playing' && hud && !hud.prematch?.boarding && (
         <HudErrorBoundary onReset={handleReturnLobby}>
           <MatchHud
             hud={hud}
@@ -3359,7 +3263,7 @@ export default function App() {
       )}
 
       {phase === 'playing' && !hud && (
-        <div className="fixed inset-0 z-40 bg-[#050a14] text-white flex flex-col justify-end overflow-hidden select-none">
+        <div className="fixed inset-0 z-[95] bg-[#060b14] text-white flex flex-col justify-end overflow-hidden select-none">
           <ChristmasSunsetBackdrop
             intensity="full"
             showStringLights
@@ -3411,7 +3315,7 @@ export default function App() {
           />
         </Suspense>
       )}
-      {serverRestartCountdown && (
+      {phase === 'loading' && serverRestartCountdown && (
         <div
           role="alert"
           aria-live="assertive"
@@ -3430,7 +3334,7 @@ export default function App() {
           </p>
         </div>
       )}
-      {autoUpdatingLabel && !serverRestartCountdown && (
+      {phase === 'loading' && autoUpdatingLabel && !serverRestartCountdown && (
         <div
           role="status"
           aria-live="polite"

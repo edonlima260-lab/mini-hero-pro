@@ -1,10 +1,21 @@
-import React, { useEffect, useState } from 'react';
-import { Bell, BellRing, Download, Globe, Maximize2, RefreshCw, Shield, Smartphone, Wifi } from 'lucide-react';
-import { APP_VERSION, TOTAL_MATCH_PLAYERS } from '../game/constants';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Bell,
+  BellRing,
+  CheckCircle2,
+  Download,
+  Maximize2,
+  Mic,
+  MicOff,
+  Play,
+  RefreshCw,
+  ShieldCheck,
+  Smartphone,
+} from 'lucide-react';
+import { APP_VERSION } from '../game/constants';
 import {
   enterFullscreen,
   isFullscreenApiSupported,
-  isTouchOrMobileDevice,
   subscribeDomFullscreen,
 } from '../game/fullscreen';
 import {
@@ -16,295 +27,444 @@ import {
   type UpdateNotificationState,
   getUpdateNotificationState,
   requestGameNotificationsPermission,
-  sendTestUpdateNotification,
   subscribeUpdateNotificationState,
 } from '../game/updateNotifications';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import { EntryAuthCard } from './EntryAuthCard';
-import { ChristmasProgressBar, ChristmasSunsetBackdrop } from './ChristmasSunsetBackdrop';
-import { CodmCornerLoadingBadge } from './CodmLoadingEmblem';
+import { CodmLoadingEmblem } from './CodmLoadingEmblem';
 
 interface LoadScreenProps {
   engineReady: boolean;
   playerName: string;
   playerId?: string;
-  onlineCount?: number;
-  mpConnected?: boolean;
-  hasElitePass?: boolean;
   appUpdateState?: AppUpdateState;
   onEnterLobby: () => void;
-  onOpenWebsite?: () => void;
   onApplyNickname?: (nick: string) => void;
 }
 
-const LOADING_TIPS: string[] = [
-  'Unreal Engine 5.9 · 120 FPS: Lumen-Lite PBR, microfone global e partidas Solo, Duo ou Squad.',
-  'Dica: Pressione [TAB] ou [I] na partida para gerenciar sua mochila e equipar miras.',
-  'Dica: Use Deslize Tático [Shift + C], Flashbang [Y] e Molotov [U] nos confrontos.',
-  'Dica: Paredes de gelo bloqueiam disparos inimigos imediatamente em campo aberto.',
-  'Entre com sua conta para salvar skins, clã, Dimas e patente na nuvem.',
-];
+type MicPermStatus = 'prompt' | 'granted' | 'denied' | 'unsupported';
+
+const MIC_PERM_STORAGE_KEY = 'mhp_mic_perm_granted_v1';
 
 export const LoadScreen: React.FC<LoadScreenProps> = ({
   engineReady,
   playerName,
   playerId,
-  onlineCount = 1,
-  mpConnected = false,
-  hasElitePass = false,
   appUpdateState,
   onEnterLobby,
-  onOpenWebsite,
   onApplyNickname,
 }) => {
   const { isInstallable, isInstalled, install } = usePWAInstall();
 
-  const [imageReady, setImageReady] = useState(false);
-  const [progress, setProgress] = useState(() => (engineReady ? 84 : 24));
-  const [tipIndex, setTipIndex] = useState(0);
+  const [progress, setProgress] = useState(() => (engineReady ? 86 : 26));
   const [domFullscreen, setDomFullscreen] = useState(false);
   const [notifState, setNotifState] = useState<UpdateNotificationState>(() =>
     getUpdateNotificationState(),
   );
-  const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
+  const [micStatus, setMicStatus] = useState<MicPermStatus>(() => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      return 'unsupported';
+    }
+    try {
+      if (localStorage.getItem(MIC_PERM_STORAGE_KEY) === '1') return 'granted';
+    } catch {
+      // ignore storage errors
+    }
+    return 'prompt';
+  });
+  const [micBusy, setMicBusy] = useState(false);
+  const [permFeedback, setPermFeedback] = useState<string | null>(null);
+  const [nickInput, setNickInput] = useState(playerName);
 
-  const showMobileFsBtn =
-    isTouchOrMobileDevice() && isFullscreenApiSupported() && !domFullscreen;
+  useEffect(() => {
+    setNickInput(playerName);
+  }, [playerName]);
 
   useEffect(() => subscribeDomFullscreen(setDomFullscreen), []);
   useEffect(() => subscribeUpdateNotificationState(setNotifState), []);
 
-  const handleNotificationBtn = async () => {
-    if (notifState.permission === 'granted' && notifState.enabled) {
-      const ok = await sendTestUpdateNotification();
-      setNotifFeedback(ok ? 'Avisos de atualização ativos!' : 'Notificações já permitidas.');
-    } else {
-      const res = await requestGameNotificationsPermission();
-      setNotifFeedback(res.message);
-    }
-    window.setTimeout(() => setNotifFeedback(null), 4200);
-  };
-
-  // Fallback timer if image decode event is delayed
+  // Query real browser microphone permission state if supported
   useEffect(() => {
-    const fallback = window.setTimeout(() => setImageReady(true), 450);
-    return () => window.clearTimeout(fallback);
+    let active = true;
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setMicStatus('unsupported');
+      return;
+    }
+    const perms = (navigator as Navigator & {
+      permissions?: { query?: (desc: { name: string }) => Promise<{ state: string; onchange: (() => void) | null }> };
+    }).permissions;
+    if (!perms?.query) return;
+    void perms
+      .query({ name: 'microphone' })
+      .then((res) => {
+        if (!active) return;
+        const apply = () => {
+          if (res.state === 'granted') {
+            setMicStatus('granted');
+            try {
+              localStorage.setItem(MIC_PERM_STORAGE_KEY, '1');
+            } catch {
+              // ignore
+            }
+          } else if (res.state === 'denied') {
+            setMicStatus('denied');
+          } else {
+            setMicStatus('prompt');
+          }
+        };
+        apply();
+        res.onchange = apply;
+      })
+      .catch(() => {
+        // Safari/iOS may not support permissions.query('microphone') — handled on click
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
-  // Smooth fast live progress ramp to 100%
+  // Fast, smooth progress ramp to 100%
   useEffect(() => {
     const iv = window.setInterval(() => {
       setProgress((prev) => {
-        const cap = engineReady && imageReady ? 100 : engineReady ? 96 : 88;
+        const cap = engineReady ? 100 : 88;
         if (prev >= cap) return prev;
-        return Math.min(cap, prev + (engineReady ? 16 : 8));
+        return Math.min(cap, prev + (engineReady ? 14 : 6));
       });
-    }, 40);
+    }, 36);
     return () => window.clearInterval(iv);
-  }, [engineReady, imageReady]);
+  }, [engineReady]);
 
-  // Rotate tactical tips
-  useEffect(() => {
-    const iv = window.setInterval(() => {
-      setTipIndex((i) => (i + 1) % LOADING_TIPS.length);
-    }, 4200);
-    return () => window.clearInterval(iv);
+  const showFeedback = useCallback((msg: string) => {
+    setPermFeedback(msg);
+    window.setTimeout(() => {
+      setPermFeedback((cur) => (cur === msg ? null : cur));
+    }, 3600);
   }, []);
 
-  const isReady = progress >= 100 && engineReady;
+  const requestNotifications = useCallback(async () => {
+    const res = await requestGameNotificationsPermission();
+    showFeedback(res.message);
+  }, [showFeedback]);
 
-  const statusText =
-    progress < 45
-      ? 'Carregando estradas, postes natalinos e iluminação Unreal Engine 5.9…'
-      : progress < 82
-        ? 'Preparando heróis 3D, arsenal PBR e 120 FPS…'
-        : progress < 100
-          ? 'Sincronizando esquadrão, clãs e servidores…'
-          : 'Tudo pronto · Toque em Entrar para jogar!';
+  const requestMicrophone = useCallback(async () => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setMicStatus('unsupported');
+      showFeedback('Microfone não disponível neste navegador.');
+      return;
+    }
+    setMicBusy(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      // Immediately release hardware tracks after permission confirmation
+      stream.getTracks().forEach((t) => t.stop());
+      setMicStatus('granted');
+      try {
+        localStorage.setItem(MIC_PERM_STORAGE_KEY, '1');
+      } catch {
+        // ignore
+      }
+      showFeedback('Microfone permitido! Chat de voz global pronto.');
+    } catch {
+      setMicStatus('denied');
+      showFeedback('Permissão de microfone recusada. Libere nas configurações do aparelho.');
+    } finally {
+      setMicBusy(false);
+    }
+  }, [showFeedback]);
+
+  const requestFullscreenMode = useCallback(async () => {
+    await enterFullscreen(true);
+    showFeedback('Tela cheia imersiva solicitada.');
+  }, [showFeedback]);
+
+  const handleAllowAll = useCallback(async () => {
+    if (isFullscreenApiSupported() && !domFullscreen) {
+      void enterFullscreen(true);
+    }
+    if (notifState.supported && notifState.permission !== 'granted') {
+      await requestGameNotificationsPermission();
+    }
+    if (micStatus === 'prompt') {
+      await requestMicrophone();
+    } else {
+      showFeedback('Permissões configuradas!');
+    }
+  }, [domFullscreen, micStatus, notifState.permission, notifState.supported, requestMicrophone, showFeedback]);
+
+  const isReady = progress >= 100 && engineReady;
+  const notifGranted = notifState.permission === 'granted' && notifState.enabled;
+  const fsSupported = isFullscreenApiSupported();
+  const hasUpdate = Boolean(appUpdateState?.updateAvailable);
+
+  const handleEnter = () => {
+    if (!isReady) return;
+    const cleaned = nickInput.trim().slice(0, 20);
+    if (cleaned && cleaned !== playerName && onApplyNickname) {
+      onApplyNickname(cleaned);
+    }
+    if (fsSupported && !domFullscreen) {
+      void enterFullscreen(true);
+    }
+    onEnterLobby();
+  };
 
   return (
-    <div
-      onClick={() => {
-        if (showMobileFsBtn) {
-          void enterFullscreen(true);
-        }
-      }}
-      className="fixed inset-0 z-40 bg-[#050a14] text-white flex flex-col justify-between overflow-hidden select-none"
-    >
-      <ChristmasSunsetBackdrop
-        intensity="full"
-        showStringLights
-        showGiftDrops
-        scrimStrength="light"
-        onImageReady={() => setImageReady(true)}
+    <div className="fixed inset-0 z-[95] bg-[#060b14] text-slate-100 flex flex-col items-center justify-center overflow-y-auto select-none">
+      {/* Subtle, zero-cost atmospheric gradient backdrop */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top,rgba(245,158,11,0.12)_0%,rgba(14,24,42,0.55)_42%,rgba(6,11,20,1)_100%)]"
       />
 
-      {showMobileFsBtn && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none fixed inset-x-0 top-0 z-[12] h-7 bg-gradient-to-b from-[#050a14] via-[#050a14]/75 to-transparent"
-        />
-      )}
-
-      {/* Compact Top Navigation / Quick Actions Bar */}
-      <header
-        className={`relative z-10 flex items-center justify-between gap-2 mhp-safe-top mhp-safe-x pb-1 sm:px-6 sm:pt-3 ${
-          showMobileFsBtn ? 'pt-7' : 'pt-2'
-        }`}
-      >
-        <div className="aaa-glass-hud rounded-lg px-2.5 py-1 flex items-center gap-1.5 text-[11px] sm:text-xs text-amber-200 font-semibold min-w-0">
-          <span className="font-display font-bold tracking-wide text-white whitespace-nowrap">
-            Mini Hero Pro
-          </span>
-          <span className="text-white/35" aria-hidden="true">·</span>
-          <span className="text-amber-300/95 truncate">{APP_VERSION}</span>
-        </div>
-
-        <div className="flex items-center gap-1.5 text-[11px] text-slate-200 font-semibold shrink-0">
-          {showMobileFsBtn && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                void enterFullscreen(true);
-              }}
-              className="h-7 px-2.5 rounded-lg bg-emerald-500/30 hover:bg-emerald-500/45 border border-emerald-400/75 text-emerald-100 text-[10.5px] font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors shadow-[0_0_14px_rgba(16,185,129,0.35)]"
-              title="Ocultar ícones do celular e travar tela na horizontal"
-            >
-              <Maximize2 className="w-3 h-3 text-emerald-300" />
-              <span>Ocultar Barras</span>
-            </button>
-          )}
-
-          {appUpdateState?.updateAvailable ? (
-            <button
-              type="button"
-              onClick={reopenAppUpdatePrompt}
-              className="h-7 px-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer shadow-[0_0_14px_rgba(251,191,36,0.45)] transition-colors"
-              title="Permitir atualização e carregar novos arquivos"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Atualizar</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void checkForAppUpdate({ openPromptIfAvailable: true })}
-              className="h-7 px-2 rounded-lg aaa-glass-hud hover:border-sky-400/60 text-[11px] font-bold text-slate-200 hover:text-white flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
-              title="Verificar novas atualizações do jogo"
-            >
-              <RefreshCw className={`w-3 h-3 text-sky-400 ${appUpdateState?.checking ? 'animate-spin' : ''}`} />
-              <span className="hidden lg:inline">Atualizações</span>
-            </button>
-          )}
-
-          {notifState.supported && (
-            <button
-              type="button"
-              onClick={() => void handleNotificationBtn()}
-              className={`h-7 px-2 rounded-lg text-[10.5px] font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors ${
-                notifState.permission === 'granted' && notifState.enabled
-                  ? 'bg-emerald-500/20 border border-emerald-400/55 text-emerald-200 hover:bg-emerald-500/30'
-                  : 'bg-amber-400/20 border border-amber-400/60 text-amber-200 hover:bg-amber-400/30'
-              }`}
-              title={
-                notifState.permission === 'granted' && notifState.enabled
-                  ? 'Notificações de atualizações ativadas (toque para testar)'
-                  : 'Permitir notificações para receber avisos de atualizações do jogo'
-              }
-            >
-              {notifState.permission === 'granted' && notifState.enabled ? (
-                <Bell className="w-3 h-3 text-emerald-300" />
-              ) : (
-                <BellRing className="w-3 h-3 text-amber-300" />
-              )}
-              <span className="hidden sm:inline">
-                {notifState.permission === 'granted' && notifState.enabled ? 'Avisos ON' : 'Ativar Avisos'}
-              </span>
-            </button>
-          )}
-
-          {isInstallable && !isInstalled && (
-            <button
-              type="button"
-              onClick={() => void install()}
-              className="h-7 px-2.5 rounded-lg bg-emerald-500/20 border border-emerald-400/55 hover:bg-emerald-500/30 text-[11px] font-bold text-emerald-200 flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
-              title="Baixar e instalar o aplicativo Mini Hero Pro no seu aparelho"
-            >
-              <Smartphone className="w-3.5 h-3.5 text-emerald-300" />
-              <span className="hidden sm:inline">Instalar</span>
-            </button>
-          )}
-
-          {onOpenWebsite && (
-            <button
-              type="button"
-              onClick={onOpenWebsite}
-              className="h-7 px-2 rounded-lg aaa-glass-hud hover:border-amber-400/70 text-[11px] font-bold text-slate-200 hover:text-white flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
-              title="Abrir site oficial e download Beta Android/iOS"
-            >
-              <Globe className="w-3.5 h-3.5 text-amber-400" />
-              <span className="hidden md:inline">Site Beta</span>
-            </button>
-          )}
-
-          <span className="hidden lg:inline-flex items-center gap-1 text-emerald-300 whitespace-nowrap">
-            <Wifi className="w-3 h-3" />
-            {mpConnected ? `${onlineCount} online` : 'Local'}
-          </span>
-
-          <span className="hidden sm:inline-flex items-center gap-1 text-slate-100 whitespace-nowrap">
-            <Shield className="w-3 h-3 text-amber-400" />
-            <span className={hasElitePass ? 'elite-pass-name font-bold' : ''}>{playerName}</span>
-            {playerId && (
-              <span className="hidden xl:inline font-mono-num text-[10px] text-sky-300">{playerId}</span>
-            )}
-          </span>
-        </div>
-      </header>
-
-      {notifFeedback && (
-        <div className="relative z-20 mx-auto mt-1.5 px-3 py-1.5 rounded-lg bg-[#0b1424]/92 border border-amber-400/50 text-[11px] font-semibold text-amber-100 shadow-lg max-w-[92vw] text-center">
-          {notifFeedback}
-        </div>
-      )}
-
-      {/* Balanced Lower-Docked Entry Auth Card & Progress Bar (zero clipping on short 360px landscape phones!) */}
-      <footer className="relative z-10 mhp-safe-x mhp-safe-bottom pb-2 sm:px-6 sm:pb-3.5 mt-auto">
-        {!isReady && (
-          <div className="hidden sm:flex justify-end mb-2">
-            <CodmCornerLoadingBadge label="CARREGANDO" progress={progress} />
-          </div>
-        )}
-        <div className="max-w-3xl mx-auto flex flex-col sm:flex-row items-center sm:items-end justify-center gap-2 sm:gap-3">
-          {/* Entry Auth / Enter Lobby Card */}
-          <div className="codm-panel-in w-full max-w-[290px] sm:max-w-[305px] shrink-0">
-            <EntryAuthCard
-              isReady={isReady}
-              progress={progress}
-              playerName={playerName}
-              playerId={playerId}
-              onApplyNickname={onApplyNickname}
-              onEnterLobby={onEnterLobby}
-            />
-          </div>
-
-          {/* CODM + AAA Glassmorphism Progress & Mode Dock */}
-          <div className="codm-panel-in aaa-glass-hud w-full max-w-[290px] sm:max-w-[330px] rounded-xl px-3.5 py-2 space-y-1 border border-amber-400/25">
-            <ChristmasProgressBar
-              progress={progress}
-              label={isReady ? 'PRONTO PARA BATALHA' : 'CARREGANDO…'}
-              sublabel={statusText}
-              rightText={`${progress}%`}
-              tip={LOADING_TIPS[tipIndex]}
-            />
-            <div className="text-[9px] text-slate-300/80 font-medium text-center tracking-wide">
-              BR {TOTAL_MATCH_PLAYERS}P · 5 Arenas 4v4 · Treino · Salas X1
+      <div className="relative z-10 w-full max-w-[780px] mhp-safe-top mhp-safe-bottom mhp-safe-x px-3 py-2.5 sm:px-6 sm:py-4 flex flex-col gap-2.5 sm:gap-3.5">
+        {/* Top Row: Official Game Logo + Miniheropro Name + Updates Control (Updates ONLY on this screen!) */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/10 pb-2.5 sm:pb-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="relative w-12 h-12 sm:w-14 sm:h-14 rounded-xl overflow-hidden border border-amber-400/50 bg-[#0c1526] shadow-[0_0_24px_rgba(245,158,11,0.22)] shrink-0">
+              <img
+                src="/pwa-512x512.png"
+                alt="Logo Miniheropro"
+                className="w-full h-full object-cover"
+                decoding="async"
+              />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h1 className="font-display font-extrabold text-xl sm:text-2xl tracking-wider text-white leading-none">
+                  Miniheropro
+                </h1>
+                <span className="font-mono-num text-[10px] font-bold text-amber-300/90 bg-amber-400/12 border border-amber-400/30 px-1.5 py-0.5 rounded">
+                  {APP_VERSION}
+                </span>
+              </div>
+              <p className="text-[11px] sm:text-xs text-slate-400 mt-1 truncate">
+                Battle Royale 3D · Mapas Realistas UE 5.9{playerId ? ` · ID ${playerId}` : ''}
+              </p>
             </div>
           </div>
+
+          {/* Update Check / Install Area (ONLY visible on this initial boot screen) */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {hasUpdate ? (
+              <button
+                type="button"
+                onClick={reopenAppUpdatePrompt}
+                className="h-8 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-extrabold text-xs tracking-wide flex items-center gap-1.5 cursor-pointer shadow-[0_0_18px_rgba(251,191,36,0.4)] transition-colors"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Atualizar {appUpdateState?.latestVersion || ''}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void checkForAppUpdate({ openPromptIfAvailable: true })}
+                className="h-8 px-2.5 rounded-lg bg-[#0d1627] hover:bg-[#132038] border border-white/15 text-slate-200 text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                title="Verificar atualizações do jogo"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 text-sky-400 ${appUpdateState?.checking ? 'animate-spin' : ''}`}
+                />
+                <span>{appUpdateState?.checking ? 'Verificando…' : 'Atualizações'}</span>
+              </button>
+            )}
+
+            {isInstallable && !isInstalled && (
+              <button
+                type="button"
+                onClick={() => void install()}
+                className="h-8 px-2.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-emerald-200 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Smartphone className="w-3.5 h-3.5 text-emerald-300" />
+                <span className="hidden sm:inline">Instalar App</span>
+              </button>
+            )}
+          </div>
         </div>
-      </footer>
+
+        {/* Permissions Card — All Game Permissions Clearly Presented on First Screen */}
+        <section className="rounded-xl bg-[#0b1322] border border-white/12 p-3 sm:p-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
+              <h2 className="font-display font-bold text-xs sm:text-sm uppercase tracking-wider text-white">
+                Permissões do Jogo
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleAllowAll()}
+              className="h-7 px-2.5 rounded-md bg-amber-400/18 hover:bg-amber-400/30 border border-amber-400/50 text-amber-200 text-[11px] font-bold cursor-pointer transition-colors"
+            >
+              Permitir Tudo
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {/* 1. Microphone Permission */}
+            <div className="flex sm:flex-col items-center sm:items-stretch justify-between gap-2 rounded-lg bg-[#080e1a] border border-white/10 px-3 py-2">
+              <div className="flex items-center gap-2 min-w-0">
+                {micStatus === 'granted' ? (
+                  <Mic className="w-4 h-4 text-emerald-400 shrink-0" />
+                ) : (
+                  <MicOff className="w-4 h-4 text-amber-300 shrink-0" />
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-white leading-tight">Microfone</div>
+                  <div className="text-[10px] text-slate-400 truncate">
+                    {micStatus === 'granted'
+                      ? 'Voz global ativa'
+                      : micStatus === 'denied'
+                        ? 'Bloqueado no navegador'
+                        : micStatus === 'unsupported'
+                          ? 'Indisponível'
+                          : 'Falar com seu squad'}
+                  </div>
+                </div>
+              </div>
+              {micStatus === 'granted' ? (
+                <span className="inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-md bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 text-[10.5px] font-bold shrink-0">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Permitido
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={micBusy || micStatus === 'unsupported'}
+                  onClick={() => void requestMicrophone()}
+                  className="h-7 px-2.5 rounded-md bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 text-[10.5px] font-bold cursor-pointer disabled:opacity-45 shrink-0 transition-colors"
+                >
+                  {micBusy ? 'Abrindo…' : 'Permitir'}
+                </button>
+              )}
+            </div>
+
+            {/* 2. Notifications Permission */}
+            <div className="flex sm:flex-col items-center sm:items-stretch justify-between gap-2 rounded-lg bg-[#080e1a] border border-white/10 px-3 py-2">
+              <div className="flex items-center gap-2 min-w-0">
+                {notifGranted ? (
+                  <Bell className="w-4 h-4 text-emerald-400 shrink-0" />
+                ) : (
+                  <BellRing className="w-4 h-4 text-amber-300 shrink-0" />
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-white leading-tight">Notificações</div>
+                  <div className="text-[10px] text-slate-400 truncate">
+                    {notifGranted
+                      ? 'Avisos ativados'
+                      : !notifState.supported
+                        ? 'Indisponível'
+                        : 'Atualizações e convites'}
+                  </div>
+                </div>
+              </div>
+              {notifGranted ? (
+                <span className="inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-md bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 text-[10.5px] font-bold shrink-0">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Permitido
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!notifState.supported}
+                  onClick={() => void requestNotifications()}
+                  className="h-7 px-2.5 rounded-md bg-amber-400/20 hover:bg-amber-400/35 border border-amber-400/50 text-amber-200 text-[10.5px] font-bold cursor-pointer disabled:opacity-45 shrink-0 transition-colors"
+                >
+                  Permitir
+                </button>
+              )}
+            </div>
+
+            {/* 3. Immersive Fullscreen Permission */}
+            <div className="flex sm:flex-col items-center sm:items-stretch justify-between gap-2 rounded-lg bg-[#080e1a] border border-white/10 px-3 py-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Maximize2
+                  className={`w-4 h-4 shrink-0 ${domFullscreen ? 'text-emerald-400' : 'text-amber-300'}`}
+                />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-white leading-tight">Tela Cheia</div>
+                  <div className="text-[10px] text-slate-400 truncate">
+                    {domFullscreen ? 'Modo imersivo ativo' : 'Ocultar barras do sistema'}
+                  </div>
+                </div>
+              </div>
+              {domFullscreen ? (
+                <span className="inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-md bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 text-[10.5px] font-bold shrink-0">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Ativo
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!fsSupported}
+                  onClick={() => void requestFullscreenMode()}
+                  className="h-7 px-2.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/50 text-emerald-200 text-[10.5px] font-bold cursor-pointer disabled:opacity-45 shrink-0 transition-colors"
+                >
+                  Ativar
+                </button>
+              )}
+            </div>
+          </div>
+
+          {permFeedback && (
+            <div className="text-[11px] font-semibold text-amber-200 bg-amber-500/12 border border-amber-400/35 rounded-md px-2.5 py-1.5 text-center">
+              {permFeedback}
+            </div>
+          )}
+        </section>
+
+        {/* Bottom Dock: Nickname + Loading Progress Bar + Enter Game CTA */}
+        <section className="rounded-xl bg-[#0b1322] border border-white/12 p-3 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <div className="flex-1 min-w-0 space-y-2">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <div className="flex items-center gap-2 min-w-0">
+                {!isReady && <CodmLoadingEmblem size="xs" />}
+                <span className="font-display font-bold uppercase tracking-wider text-slate-200 truncate">
+                  {isReady
+                    ? 'Motor UE 5.9 Pronto · Toque para Entrar'
+                    : progress < 55
+                      ? 'Carregando mapas realistas, casas e hangares…'
+                      : 'Preparando personagens e servidores…'}
+                </span>
+              </div>
+              <span className="font-mono-num font-bold text-amber-300 shrink-0">{progress}%</span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-slate-900 overflow-hidden border border-white/10">
+              <div
+                className="h-full bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-300 transition-[width] duration-150"
+                style={{ width: `${progress}%` }}
+              />
+            </div>
+            {onApplyNickname && (
+              <div className="flex items-center gap-2 pt-0.5">
+                <label htmlFor="mhp-boot-nick" className="text-[10.5px] font-semibold text-slate-400 shrink-0">
+                  Operador:
+                </label>
+                <input
+                  id="mhp-boot-nick"
+                  type="text"
+                  maxLength={20}
+                  value={nickInput}
+                  onChange={(e) => setNickInput(e.target.value)}
+                  placeholder="Seu nome no jogo"
+                  className="h-7 flex-1 max-w-[210px] px-2 rounded-md bg-[#070c17] border border-white/15 focus:border-amber-400/70 outline-none text-xs font-semibold text-white"
+                />
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            disabled={!isReady}
+            onClick={handleEnter}
+            className="h-11 sm:h-12 px-6 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-display font-extrabold text-sm tracking-wider uppercase flex items-center justify-center gap-2 shrink-0 cursor-pointer disabled:cursor-not-allowed shadow-[0_0_24px_rgba(251,191,36,0.3)] transition-colors"
+          >
+            <Play className="w-4 h-4 fill-current" />
+            <span>{isReady ? 'Entrar no Jogo' : 'Carregando…'}</span>
+          </button>
+        </section>
+      </div>
     </div>
   );
 };
-

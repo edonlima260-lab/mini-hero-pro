@@ -3215,18 +3215,18 @@ export function saveFriends(friends: FriendItem[]): void {
   }
 }
 
-export const APP_VERSION = 'v9.0.1';
+export const APP_VERSION = 'v9.1.0';
 export const LATEST_GAME_UPDATE = {
   version: APP_VERSION,
-  kicker: 'CORREÇÃO TELA CHEIA ANDROID/SAMSUNG + UNREAL ENGINE 5.9',
-  title: 'Mini Hero Pro v9.0.1 — Tela Cheia Real Sem Ícones do Celular, UE 5.9 e Microfone Global',
+  kicker: 'MAPAS REALISTAS UE 5.9 + NOVA TELA INICIAL MINIHEROPRO + LOBBY ULTRA-LEVE',
+  title: 'Miniheropro v9.1.0 — Mapas Vida Real UE 5.9, Personagem Firme no Analógico e Lobby Ultra-Leve',
   summary:
-    'Corrigido o conflito de múltiplos disparos no toque que impedia o Android e Samsung One UI de esconder a barra de relógio, Wi-Fi, sinal e bateria ao entrar no app. Inclui toda a atualização Unreal Engine 5.9, microfone global e matchmaking Solo/Duo/Squad.',
+    'Casas, hangares, ruas e materiais dos mapas atualizados para realismo Unreal Engine 5.9 de vida real; removidos giros e inclinações no analógico; nova tela inicial Miniheropro com logo, todas as permissões e atualizações centralizadas; lobby ultra-leve sem música ou contadores de FPS/ping e personagem com brilho no gráfico Ultra-Leve.',
   highlights: [
-    'Correção Definitiva de Tela Cheia Imersiva: eliminada a colisão entre touchend e click, adicionado fallback automático em cadeia (html -> stage -> body) e trava de viewport 100% real sem brecha da barra de status',
-    'Unreal Engine 5.9 Realista & Ultra-Leve: iluminação Lumen-Lite PBR, sombras em cache inteligente (-35% GPU mobile) e escala dinâmica TSR-Lite para 60-120 FPS fluidos',
-    'Microfone Global (Lobby & Partida): controle 1-toque com canais Todos, Squad e Prox 3D + relay automático pelo servidor em qualquer rede 4G/5G',
-    'Matchmaking Global Solo, Duo & Squad: todos os jogadores online caem juntos na mesma partida real ao vivo',
+    'Mapas Realistas UE 5.9: tijolos reais com rejunte, reboco/concreto real, telhas cerâmicas, hangares industriais e asfalto realista em todos os mapas',
+    'Movimento Firme no Analógico: removidos o giro automático de corpo e a inclinação lateral ao correr e mudar de direção',
+    'Tela Inicial Miniheropro Unificada: logo oficial, permissões de microfone, notificações e tela cheia + atualizações apenas na entrada, sem telas piscando',
+    'Lobby Ultra-Leve e Brilho no Ultra-Leve: removidas música, seletor de faixas e medidores de FPS/ping, com destaque luminoso no personagem no gráfico Ultra-Leve',
   ],
 } as const;
 export const GAME_SLUG = 'mini-hero-pro';

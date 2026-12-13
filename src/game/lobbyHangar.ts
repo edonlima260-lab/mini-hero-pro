@@ -70,6 +70,7 @@ export class LobbyHangarStage {
   private readonly cameraLookSmooth = new THREE.Vector3(0.72, 1.24, 0);
   private cameraInitialized = false;
   private readonly isMobileLobby: boolean;
+  private ultraLightMode = false;
   private snowFrameTick = 0;
 
   private trackGeo<T extends THREE.BufferGeometry>(g: T): T {
@@ -1116,9 +1117,20 @@ void main(){
       this.portraitFill.intensity = 0.48 * boost;
     }
 
-    const showSnow = this.christmasEnabled || this.climateWxIndex === 4;
+    const ultraBoost = this.ultraLightMode ? 1.24 : 1.0;
+    this.spotKey.intensity *= ultraBoost;
+    this.spotRim.intensity *= ultraBoost;
+    this.portraitFill.intensity *= this.ultraLightMode ? 1.45 : 1.0;
+
+    // Keep Lobby ultra-lightweight: hide snowfall particles on Ultra-Leve or mobile
+    const showSnow = !this.ultraLightMode && !this.isMobileLobby && (this.christmasEnabled || this.climateWxIndex === 4);
     this.snowPoints.visible = showSnow;
-    this.lobbySnowIntensityUniform.value = this.climateWxIndex === 4 ? 0.85 : this.christmasEnabled ? 0.55 : 0.0;
+    this.lobbySnowIntensityUniform.value = showSnow ? (this.climateWxIndex === 4 ? 0.85 : 0.45) : 0.0;
+  }
+
+  public setUltraLightMode(enabled: boolean): void {
+    this.ultraLightMode = enabled;
+    this.setClimateMood(this.climateWxIndex, this.climateMaxGraphics);
   }
 
   public show(): void {
@@ -1243,9 +1255,9 @@ void main(){
 
   public setChristmasMode(enabled: boolean): void {
     this.christmasEnabled = enabled;
-    const showSnow = enabled || this.climateWxIndex === 4;
+    const showSnow = !this.ultraLightMode && !this.isMobileLobby && (enabled || this.climateWxIndex === 4);
     this.snowPoints.visible = showSnow;
-    this.lobbySnowIntensityUniform.value = this.climateWxIndex === 4 ? 0.85 : enabled ? 0.55 : 0.0;
+    this.lobbySnowIntensityUniform.value = showSnow ? (this.climateWxIndex === 4 ? 0.85 : 0.45) : 0.0;
     this.christmasDecorGroup.visible = enabled;
   }
 

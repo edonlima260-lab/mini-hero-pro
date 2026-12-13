@@ -79,7 +79,7 @@ export const LobbyVideoLoadScreen: React.FC<LobbyVideoLoadScreenProps> = ({
   const barPct = mode === 'matchmaking' ? matchmakingPct : previewProgress;
 
   return (
-    <div className="fixed inset-0 z-[35] bg-[#050a14] text-white flex flex-col justify-between overflow-hidden select-none">
+    <div className="fixed inset-0 z-[95] bg-[#060b14] text-white flex flex-col justify-between overflow-hidden select-none">
       <ChristmasSunsetBackdrop
         intensity="full"
         showStringLights

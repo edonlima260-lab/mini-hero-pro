@@ -1630,7 +1630,7 @@ export class GameEngine {
     this.sound.musicEnabled = next.mu;
 
     if (prev.mu !== next.mu || prev.sd !== next.sd) {
-      this.sound.setLobbyMusic(!this.inMatch && next.mu && next.sd);
+      this.sound.setLobbyMusic(false);
     }
     if (prev.gyroMode !== next.gyroMode) {
       if (next.gyroMode && next.gyroMode !== 'off') {
@@ -1837,8 +1837,45 @@ export class GameEngine {
     }
   }
 
+  /**
+   * Subtle brightness & emissive rim lift on the player hero so the character stands out clearly
+   * even on Ultra-Leve (q === 0) where shadows and PMREM environment maps are disabled.
+   */
+  private applyHeroUltraLightGlow(group: THREE.Object3D | null | undefined): void {
+    if (!group) return;
+    const isUltraLight = this.loadout.q === 0;
+    const liftHex = isUltraLight ? 0x3b4f6e : 0x162030;
+    const liftIntensity = isUltraLight ? 0.34 : 0.08;
+    group.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.material) return;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        const std = m as THREE.MeshStandardMaterial;
+        if (!std || !std.emissive) continue;
+        if (std.userData._baseEmissiveHex === undefined) {
+          std.userData._baseEmissiveHex = std.emissive.getHex();
+          std.userData._baseEmissiveInt = std.emissiveIntensity ?? 0;
+        }
+        const baseHex = std.userData._baseEmissiveHex as number;
+        const baseInt = std.userData._baseEmissiveInt as number;
+        // Preserve already-glowing visors/evo accents while brightening matte clothing/armor/skin
+        if (baseInt >= 0.45 && baseHex !== 0) {
+          std.emissive.setHex(baseHex);
+          std.emissiveIntensity = isUltraLight ? Math.max(baseInt, 0.72) : baseInt;
+        } else {
+          std.emissive.setHex(liftHex);
+          std.emissiveIntensity = liftIntensity;
+        }
+      }
+    });
+  }
+
   private applyQuality(): void {
     const q = this.loadout.q;
+    this.lobbyHangar?.setUltraLightMode(q === 0);
+    this.applyHeroUltraLightGlow(this.lobbyPreview);
+    this.applyHeroUltraLightGlow(this.player?.g ?? null);
     const isCoarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer:coarse)').matches;
     const isHighHz = (this.loadout.targetFps ?? 120) >= 120;
     if (this.loadout.dynamicRes === false) {
@@ -2610,6 +2647,7 @@ export class GameEngine {
     }
     this.lobbyPreview.position.set(0.8, 0, 0);
     this.lobbyPreview.rotation.y = this.lobbyYaw;
+    this.applyHeroUltraLightGlow(this.lobbyPreview);
     this.scene.add(this.lobbyPreview);
     if (this.sunLight.castShadow) {
       this.renderer.shadowMap.needsUpdate = true;
@@ -2862,7 +2900,7 @@ export class GameEngine {
     if (!this.inMatch) {
       this.setLobbyVisibility(true);
       this.applyTimeAndWeather();
-      this.sound.setLobbyMusic(true);
+      this.sound.setLobbyMusic(false);
     }
     this.callbacks.onIntroDropComplete?.();
   }
@@ -3950,6 +3988,7 @@ export class GameEngine {
     this.setHeroBodyYawImmediate(this.player.yaw);
     this.playerPrevYaw = this.player.yaw;
     this.player.g.quaternion.copy(this.playerBodyQuat);
+    this.applyHeroUltraLightGlow(this.player.g);
     this.playerTurnRate = 0;
     this.playerVelX = 0;
     this.playerVelZ = 0;
@@ -10821,51 +10860,18 @@ export class GameEngine {
       const normDx = intentMag > 1e-4 ? intentDx / intentMag : 0;
       const normDz = intentMag > 1e-4 ? intentDz / intentMag : 0;
 
-      // Quaternion Slerp hero rotation controller: smoothly aligns character body to the exact analog movement vector
-      const isFiringNow = this.matchTime - p.ls <= 0.34;
-      const isCombatAlign = this.effectiveMode() === 0 || Boolean(p.ads) || isFiringNow || Boolean(p.zip);
+      // Stable upright tactical shooter orientation: keep character body aligned cleanly to camera aim yaw
+      // (no erratic 360-degree analog-stick spinning or off-balance pivot leaning!)
+      const isCombatAlign = true;
       if (this.effectiveMode() === 0) {
         this.setHeroBodyYawImmediate(p.yaw);
-        this.playerPivotBlend = 0;
-        this.playerPivotDir = 0;
-      } else if (isCombatAlign) {
-        this._heroTargetQuat.setFromAxisAngle(this._heroAxisY, p.yaw);
-        const combatAlpha = 1 - Math.exp(-22 * dt);
-        this.playerBodyQuat.slerp(this._heroTargetQuat, combatAlpha);
-        this.playerPivotBlend = THREE.MathUtils.damp(this.playerPivotBlend, 0, 16, dt);
-        this.playerPivotDir = THREE.MathUtils.damp(this.playerPivotDir, 0, 14, dt);
-      } else if (hasInput) {
-        const targetMoveYaw = Math.atan2(-normDx, -normDz);
-        this._heroTargetQuat.setFromAxisAngle(this._heroAxisY, targetMoveYaw);
-        const rotDiff = Math.atan2(
-          Math.sin(targetMoveYaw - this.playerBodyYaw),
-          Math.cos(targetMoveYaw - this.playerBodyYaw),
-        );
-        const angleErr = this.playerBodyQuat.angleTo(this._heroTargetQuat);
-        const pivotTarget = THREE.MathUtils.smoothstep(angleErr, 0.56, 1.52);
-        this.playerPivotBlend = THREE.MathUtils.damp(
-          this.playerPivotBlend,
-          pivotTarget,
-          pivotTarget > this.playerPivotBlend ? 20 : 11,
-          dt,
-        );
-        this.playerPivotDir = THREE.MathUtils.damp(
-          this.playerPivotDir,
-          pivotTarget > 0.05 ? Math.sign(rotDiff) * pivotTarget : 0,
-          14,
-          dt,
-        );
-        if (angleErr > 0.0005) {
-          // Adaptive Quaternion Slerp with smooth angular-speed cap so sharp 180° analog reversals never snap
-          const expAlpha = 1 - Math.exp(-11.5 * dt);
-          const maxAngStep = (angleErr > 0.95 ? 9.8 : 13.2) * dt;
-          const slerpT = Math.min(1, Math.min(expAlpha, maxAngStep / angleErr));
-          this.playerBodyQuat.slerp(this._heroTargetQuat, slerpT);
-        }
       } else {
-        this.playerPivotBlend = THREE.MathUtils.damp(this.playerPivotBlend, 0, 12, dt);
-        this.playerPivotDir = THREE.MathUtils.damp(this.playerPivotDir, 0, 12, dt);
+        this._heroTargetQuat.setFromAxisAngle(this._heroAxisY, p.yaw);
+        const alignAlpha = 1 - Math.exp(-20 * dt);
+        this.playerBodyQuat.slerp(this._heroTargetQuat, alignAlpha);
       }
+      this.playerPivotBlend = 0;
+      this.playerPivotDir = 0;
 
       // Extract exact forward/right basis & yaw directly from the slerped hero quaternion
       this._heroFwdScratch.set(0, 0, -1).applyQuaternion(this.playerBodyQuat);
@@ -15688,17 +15694,14 @@ export class GameEngine {
         0.52,
       );
 
-      const strideDrop = Math.abs(s) * stride * 0.045;
-      ubY = (crouching ? 0.75 : 0.895) + bounce2 * (sprint ? 0.046 : 0.026) * spdScale - strideDrop - (sprint ? 0.024 : 0);
-      ubRx = walkingBack ? 0.05 : sprint ? -0.26 : crouching ? -0.28 : -0.11;
-      ubRy =
-        -s * (hasWeapon ? (ads ? 0.04 : sprint ? 0.12 : 0.09) : sprint ? 0.22 : 0.15) +
-        (hasWeapon ? -0.14 : 0) -
-        mStrafe * 0.12;
-      const turnBank = THREE.MathUtils.clamp((ctx?.turnRate ?? 0) * (sprint ? 0.08 : 0.045), -0.18, 0.18);
-      ubRz = c * (sprint ? 0.045 : 0.028) - mStrafe * 0.1 - turnBank;
-      hdRx = -ubRx * 0.82 + bounce2 * 0.018;
-      hdRy = -ubRy * 0.78 + mStrafe * 0.08 + turnBank * 0.45;
+      const strideDrop = Math.abs(s) * stride * 0.032;
+      ubY = (crouching ? 0.76 : 0.895) + bounce2 * (sprint ? 0.028 : 0.018) * spdScale - strideDrop - (sprint ? 0.014 : 0);
+      // Rock-solid upright tactical posture while running/strafing (zero off-balance tilting or falling lean)
+      ubRx = walkingBack ? 0.02 : sprint ? -0.10 : crouching ? -0.22 : -0.05;
+      ubRy = hasWeapon ? -0.14 : -s * 0.08;
+      ubRz = 0;
+      hdRx = -ubRx * 0.72;
+      hdRy = -ubRy * 0.72;
 
       if (hasWeapon) {
         if (ads || firing) {
@@ -15939,28 +15942,8 @@ export class GameEngine {
       rArmRy += snap * 0.16;
     }
 
-    // Additive turn-in-place, abrupt direction-reversal pivot plant & running turn banking
-    const turnRate = ctx?.turnRate ?? 0;
-    const pivot = Math.max(0, Math.min(1, ctx?.pivoting ?? 0));
-    if ((!moving || pivot > 0.2) && !air && (Math.abs(turnRate) > 0.22 || pivot > 0.2)) {
-      const turnLead = Math.max(-0.42, Math.min(0.42, turnRate * (0.11 + pivot * 0.05)));
-      const pivotWave = Math.sin((lobbyTime ?? this.matchTime) * 7.2) * Math.min(1, Math.max(Math.abs(turnRate) * 0.28, pivot));
-      ubY -= pivot * 0.055;
-      ubRx -= pivot * 0.06;
-      hdRy += turnLead * 0.72;
-      ubRy += turnLead * (0.3 + pivot * 0.2);
-      ubRz += -turnLead * 0.14;
-      lLegRx += pivotWave * (0.1 + pivot * 0.09) + pivot * 0.16;
-      rLegRx -= pivotWave * (0.1 + pivot * 0.09) - pivot * 0.14;
-      lShinRx -= Math.max(0, pivotWave) * 0.14 + pivot * 0.28;
-      rShinRx -= Math.max(0, -pivotWave) * 0.14 + pivot * 0.26;
-    } else if (moving && !air && Math.abs(turnRate) > 0.2) {
-      const runBank = Math.max(-0.16, Math.min(0.16, -turnRate * 0.048));
-      ubRz += runBank;
-      hdRy += Math.max(-0.28, Math.min(0.28, turnRate * 0.09));
-    }
-
-    const strafeSplay = moving && !air ? (ctx?.moveStrafe ?? 0) * 0.14 * Math.sin(phase) : 0;
+    // Keep torso and legs upright and grounded (no pivot sway, no sideways banking, no leg splay)
+    const strafeSplay = 0;
 
     if (g.upperBody) {
       g.upperBody.position.y = THREE.MathUtils.damp(g.upperBody.position.y, ubY, smooth, dt);

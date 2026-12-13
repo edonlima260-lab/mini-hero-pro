@@ -122,17 +122,30 @@ const ss = (a: number, b: number, t: number): number => {
 export const FORTNITE_TEX_GENERATORS: Record<FortniteTextureId, () => HTMLCanvasElement> = {
   grass() {
     seed = 11;
-    const c = paint((u, v) => mix([38, 104, 26], [98, 170, 40], fbm(u, v, 4, 4, 4, 1)));
+    // UE 5.9 Real-Life Natural Pasture & Soil Turf (organic earth + muted olive/emerald chlorophyll variation)
+    const c = paint((u, v) => {
+      const macro = fbm(u, v, 3, 3, 4, 1);
+      const patch = fbm(u, v, 8, 8, 4, 19);
+      const soil = ss(0.62, 0.86, fbm(u, v, 5, 5, 3, 27));
+      const base = mix([46, 68, 34], [84, 106, 52], macro);
+      const dry = mix(base, [104, 98, 60], patch * 0.34);
+      const col = mix(dry, [76, 64, 46], soil * 0.32);
+      return [col[0], col[1], col[2]];
+    });
     const x = c.getContext('2d')!;
     x.lineCap = 'round';
-    for (let n = 0; n < 4200; n++) {
+    for (let n = 0; n < 4600; n++) {
       const px = rnd() * N;
       const py = rnd() * N;
-      const l = 12 + rnd() * 20;
-      const a = -Math.PI / 2 + (rnd() - 0.5) * 0.9;
-      const bx = (rnd() - 0.5) * 8;
-      x.strokeStyle = `hsl(${80 + rnd() * 40},${60 + rnd() * 20}%,${18 + (n / 4200) * 40 + rnd() * 8}%)`;
-      x.lineWidth = 1.6 + rnd() * 1.6;
+      const l = 9 + rnd() * 16;
+      const a = -Math.PI / 2 + (rnd() - 0.5) * 1.1;
+      const bx = (rnd() - 0.5) * 6;
+      const dryBlade = rnd() < 0.16;
+      const hue = dryBlade ? 42 + rnd() * 14 : 74 + rnd() * 34;
+      const sat = dryBlade ? 22 + rnd() * 14 : 26 + rnd() * 20;
+      const lit = 16 + (n / 4600) * 24 + rnd() * 7;
+      x.strokeStyle = `hsl(${hue},${sat}%,${lit}%)`;
+      x.lineWidth = 1.1 + rnd() * 1.3;
       at(
         (X, Y) => {
           x.beginPath();
@@ -142,55 +155,52 @@ export const FORTNITE_TEX_GENERATORS: Record<FortniteTextureId, () => HTMLCanvas
         },
         px,
         py,
-        30,
+        24,
       );
     }
-    for (let n = 0; n < 40; n++) {
-      x.fillStyle = rnd() < 0.5 ? '#ffe45c' : '#fff';
-      at(
-        (X, Y) => {
-          x.beginPath();
-          x.arc(X, Y, 2.2, 0, 6.3);
-          x.fill();
-        },
-        rnd() * N,
-        rnd() * N,
-        4,
-      );
-    }
+    grain(c, 12);
     return c;
   },
 
   sand() {
     seed = 21;
+    // UE 5.9 Real-Life Coastal Quartz Sand (natural mineral specks + fine wind ripples)
     const c = paint((u, v) => {
       const w = fbm(u, v, 3, 3, 3, 7);
-      const r = Math.sin((v * 10 + w * 2.2) * 6.2832) * 0.5 + 0.5;
+      const r = Math.sin((v * 12 + w * 2.4) * 6.2832) * 0.5 + 0.5;
       const t = fbm(u, v, 6, 6, 4, 8);
-      const col = mix([214, 182, 128], [242, 218, 168], t);
-      const k = 0.9 + r * 0.12;
+      const damp = fbm(u, v, 2, 2, 3, 14);
+      const col = mix([182, 162, 130], [216, 198, 166], t);
+      const k = (0.91 + r * 0.09) * (0.92 + damp * 0.09);
       return [col[0] * k, col[1] * k, col[2] * k];
     });
-    grain(c, 26);
+    grain(c, 22);
     return c;
   },
 
   street() {
     seed = 5;
+    // UE 5.9 Real-Life Highway Asphalt (charcoal mineral aggregate, realistic tire-wear tracks, fine bitumen cracks & weathered road paint)
     const c = paint((u, v) => {
-      const g = 60 + fbm(u, v, 6, 6, 4, 3) * 30;
-      return [g, g + 1, g + 5];
+      const agg = fbm(u, v, 10, 10, 4, 3);
+      const macro = fbm(u, v, 3, 3, 3, 17);
+      const trackL = Math.exp(-Math.pow((u - 0.28) * 7.2, 2));
+      const trackR = Math.exp(-Math.pow((u - 0.72) * 7.2, 2));
+      const wear = Math.min(1, trackL + trackR) * 9;
+      const g = 50 + agg * 22 + macro * 10 - wear;
+      return [g, g + 1, g + 3];
     });
     const x = c.getContext('2d')!;
-    x.strokeStyle = 'rgba(18,18,20,.55)';
-    x.lineWidth = 1.6;
-    for (let k = 0; k < 5; k++) {
+    // Realistic fine tar-sealed bitumen cracks
+    x.strokeStyle = 'rgba(20,21,24,.62)';
+    x.lineWidth = 1.4;
+    for (let k = 0; k < 7; k++) {
       const pts: [number, number][] = [[rnd() * N, rnd() * N]];
       let a = rnd() * 6.3;
-      for (let i = 0; i < 12; i++) {
-        a += (rnd() - 0.5) * 1.2;
+      for (let i = 0; i < 14; i++) {
+        a += (rnd() - 0.5) * 1.15;
         const p = pts[i];
-        pts.push([p[0] + Math.cos(a) * 14, p[1] + Math.sin(a) * 14]);
+        pts.push([p[0] + Math.cos(a) * 13, p[1] + Math.sin(a) * 13]);
       }
       at(
         (X, Y) => {
@@ -208,44 +218,51 @@ export const FORTNITE_TEX_GENERATORS: Record<FortniteTextureId, () => HTMLCanvas
         N,
       );
     }
-    x.fillStyle = 'rgba(236,236,236,.92)';
-    x.fillRect(22, 0, 8, N);
-    x.fillRect(N - 30, 0, 8, N);
-    x.fillStyle = 'rgba(255,205,40,.94)';
-    for (let k = 0; k < 4; k++) x.fillRect(N / 2 - 4, k * 128 + 20, 8, 76);
-    for (let n = 0; n < 3000; n++) {
-      x.fillStyle = `rgba(${58 + rnd() * 14},${58 + rnd() * 14},${62 + rnd() * 14},.65)`;
-      x.fillRect(rnd() * N, rnd() * N, 1 + rnd() * 2.5, 1 + rnd() * 2.5);
+    // Weathered realistic road edge lines & muted highway center dashes
+    x.fillStyle = 'rgba(210,208,200,.72)';
+    x.fillRect(22, 0, 7, N);
+    x.fillRect(N - 29, 0, 7, N);
+    x.fillStyle = 'rgba(208,168,58,.78)';
+    for (let k = 0; k < 4; k++) x.fillRect(N / 2 - 3.5, k * 128 + 20, 7, 74);
+    // Fine crushed stone aggregate grit across asphalt & over weathered paint
+    for (let n = 0; n < 4800; n++) {
+      const shade = 44 + rnd() * 42;
+      x.fillStyle = `rgba(${shade},${shade},${shade + 2},.55)`;
+      x.fillRect(rnd() * N, rnd() * N, 1 + rnd() * 2.1, 1 + rnd() * 2.1);
     }
-    grain(c, 14);
+    grain(c, 16);
     return c;
   },
 
   bark() {
     seed = 31;
+    // UE 5.9 Real-Life Furrowed Timber Bark
     const c = paint((u, v) => {
-      const t = fbm(u, v, 14, 3, 4, 2);
-      const g = fbm(u, v, 5, 2, 3, 4);
-      const k = 0.55 + 0.45 * ss(0.35, 0.5, g);
-      const col = mix([50, 33, 21], [150, 108, 66], t);
+      const t = fbm(u, v, 16, 4, 4, 2);
+      const g = fbm(u, v, 6, 2, 3, 4);
+      const moss = ss(0.68, 0.88, fbm(u, v, 5, 5, 3, 29));
+      const k = 0.48 + 0.52 * ss(0.32, 0.54, g);
+      const wood = mix([48, 38, 30], [118, 96, 74], t);
+      const col = mix(wood, [62, 74, 46], moss * 0.25);
       return [col[0] * k, col[1] * k, col[2] * k];
     });
-    grain(c, 14);
+    grain(c, 16);
     return c;
   },
 
   leaves() {
     seed = 41;
-    const c = paint((u, v) => mix([22, 78, 30], [40, 110, 40], fbm(u, v, 4, 4, 3, 5)));
+    // UE 5.9 Real-Life Natural Forest Canopy Foliage
+    const c = paint((u, v) => mix([24, 52, 24], [48, 78, 36], fbm(u, v, 4, 4, 3, 5)));
     const x = c.getContext('2d')!;
-    for (let n = 0; n < 1100; n++) {
+    for (let n = 0; n < 1250; n++) {
       const px = rnd() * N;
       const py = rnd() * N;
       const a = rnd() * 6.3;
-      const rx = 11 + rnd() * 6;
-      const ry = 5 + rnd() * 3;
-      const L = 20 + (n / 1100) * 38 + rnd() * 8;
-      const f = `hsl(${85 + rnd() * 45},${55 + rnd() * 20}%,${L}%)`;
+      const rx = 10 + rnd() * 5.5;
+      const ry = 4.5 + rnd() * 2.8;
+      const L = 16 + (n / 1250) * 26 + rnd() * 7;
+      const f = `hsl(${82 + rnd() * 34},${28 + rnd() * 18}%,${L}%)`;
       at(
         (X, Y) => {
           x.save();
@@ -255,8 +272,8 @@ export const FORTNITE_TEX_GENERATORS: Record<FortniteTextureId, () => HTMLCanvas
           x.beginPath();
           x.ellipse(0, 0, rx, ry, 0, 0, 6.3);
           x.fill();
-          x.strokeStyle = 'rgba(0,40,0,.35)';
-          x.lineWidth = 1;
+          x.strokeStyle = 'rgba(10,24,10,.36)';
+          x.lineWidth = 0.9;
           x.beginPath();
           x.moveTo(-rx, 0);
           x.lineTo(rx, 0);
@@ -273,25 +290,58 @@ export const FORTNITE_TEX_GENERATORS: Record<FortniteTextureId, () => HTMLCanvas
 
   brick() {
     seed = 51;
+    // UE 5.9 Real-Life Kiln-Fired Architectural Brick Masonry with recessed sandy-grey mortar & weathering
     const c = mk();
     const x = c.getContext('2d')!;
-    x.fillStyle = '#c9bdaa';
+    // Natural lime-cement mortar bed
+    x.fillStyle = '#aba499';
     x.fillRect(0, 0, N, N);
-    for (let r = 0; r < 8; r++) {
-      for (let k = 0; k < 5; k++) {
-        const x0 = k * 128 + (r % 2) * 64 - 64;
-        const y0 = r * 64;
-        x.fillStyle = `hsl(${8 + rnd() * 14},${48 + rnd() * 14}%,${34 + rnd() * 12}%)`;
-        for (const dx of [0, N]) x.fillRect(x0 + dx + 4, y0 + 4, 120, 56);
+    const rows = 12;
+    const cols = 6;
+    const bh = N / rows;
+    const bw = N / cols;
+    const mortar = 3.2;
+    for (let r = 0; r < rows; r++) {
+      for (let k = -1; k <= cols; k++) {
+        const x0 = k * bw + (r % 2) * (bw * 0.5);
+        const y0 = r * bh;
+        // Authentic real-world fired clay spectrum (terracotta, burnt umber, dusty russet, kiln-charred bricks)
+        const kilnDark = rnd() < 0.14;
+        const hue = 11 + rnd() * 14;
+        const sat = kilnDark ? 20 + rnd() * 12 : 34 + rnd() * 18;
+        const lit = kilnDark ? 22 + rnd() * 8 : 30 + rnd() * 15;
+        const fillCol = `hsl(${hue},${sat}%,${lit}%)`;
+        for (const dx of [0, N]) {
+          const rx = x0 + dx + mortar * 0.5;
+          const ry = y0 + mortar * 0.5;
+          const rw = bw - mortar;
+          const rh = bh - mortar;
+          if (rx + rw < -4 || rx > N + 4) continue;
+          x.fillStyle = fillCol;
+          x.fillRect(rx, ry, rw, rh);
+          // Subtle top sun-catch bevel & bottom recessed shadow per brick
+          x.fillStyle = 'rgba(255,244,230,0.08)';
+          x.fillRect(rx, ry, rw, 2.2);
+          x.fillStyle = 'rgba(18,12,8,0.22)';
+          x.fillRect(rx, ry + rh - 2.6, rw, 2.6);
+        }
       }
     }
+    // Real-world rainwater weathering & micro-spalling grain
     const id = x.getImageData(0, 0, N, N);
     const d = id.data;
-    for (let i = 0; i < d.length; i += 4) {
-      const n = (rnd() - 0.5) * 26;
-      d[i] += n;
-      d[i + 1] += n;
-      d[i + 2] += n;
+    for (let j = 0; j < N; j++) {
+      const v = j / N;
+      for (let i = 0; i < N; i++) {
+        const u = i / N;
+        const wNoise = fbm(u, v, 5, 3, 3, 59);
+        const shade = 0.86 + wNoise * 0.22;
+        const grit = (rnd() - 0.5) * 20;
+        const o = (j * N + i) * 4;
+        d[o] = Math.min(255, Math.max(0, d[o] * shade + grit));
+        d[o + 1] = Math.min(255, Math.max(0, d[o + 1] * shade + grit));
+        d[o + 2] = Math.min(255, Math.max(0, d[o + 2] * shade + grit));
+      }
     }
     x.putImageData(id, 0, 0);
     return c;
@@ -299,67 +349,93 @@ export const FORTNITE_TEX_GENERATORS: Record<FortniteTextureId, () => HTMLCanvas
 
   siding() {
     seed = 61;
-    return paint((u, v) => {
-      const b = (v * 8) % 1;
-      const sh = b < 0.08 ? 0.55 : b > 0.92 ? 0.8 : 0.86 + 0.14 * b;
-      const gr = 0.94 + 0.06 * fbm(u, v, 2, 40, 3, 9);
-      const k = sh * gr;
-      const col = mix([232, 216, 182], [246, 234, 206], fbm(u, v, 3, 8, 3, 6));
-      return [col[0] * k, col[1] * k, col[2] * k];
+    // UE 5.9 Real-Life Architectural Stucco Plaster & Weathered Cast Concrete (used on real houses, walls & hangars)
+    const c = paint((u, v) => {
+      const macro = fbm(u, v, 3, 3, 4, 6);
+      const trowel = fbm(u, v, 14, 14, 4, 9);
+      const rainStreak = fbm(u, v, 18, 3, 3, 43);
+      // Subtle architectural concrete/plaster form-panel seam lines every 1/4 height
+      const panelV = (v * 4) % 1;
+      const seam = panelV < 0.014 || panelV > 0.986 ? 0.84 : 1.0;
+      const base = mix([198, 192, 182], [224, 219, 210], macro);
+      const weathered = mix(base, [164, 158, 148], ss(0.58, 0.88, rainStreak) * 0.34);
+      const k = seam * (0.91 + trowel * 0.14);
+      return [weathered[0] * k, weathered[1] * k, weathered[2] * k];
     });
+    grain(c, 14);
+    return c;
   },
 
   roof() {
     seed = 71;
-    return paint((u, v) => {
-      const rr = v * 8;
+    // UE 5.9 Real-Life Weathered Ceramic Terracotta Canal Roof Tiles (deep overlap AO + natural kiln variation + lichen patina)
+    const c = paint((u, v) => {
+      const rows = 10;
+      const cols = 12;
+      const rr = v * rows;
       const r = Math.floor(rr);
       const fy = rr - r;
-      const cc = u * 8 + (r % 2) * 0.5;
+      const cc = u * cols + (r % 2) * 0.5;
       const ci = Math.floor(cc);
       const fx = cc - ci;
-      const h = hash(((ci % 8) + 8) % 8, r, 3);
-      const col = mix([150, 56, 40], [190, 90, 58], h);
-      let k = 0.7 + 0.35 * (1 - fy);
-      if (fy > 0.86) k *= 0.55;
-      if (fx < 0.05 || fx > 0.96) k *= 0.6;
-      k *= 0.95 + 0.1 * fbm(u, v, 16, 16, 2, 4);
-      return [col[0] * k, col[1] * k, col[2] * k];
+      const h = hash(((ci % cols) + cols) % cols, r, 3);
+      const weather = fbm(u, v, 4, 4, 3, 79);
+      // Cylindrical ceramic barrel curvature shading across each tile
+      const barrel = 0.78 + 0.28 * Math.sin(fx * Math.PI);
+      const overlapShadow = fy > 0.84 ? 0.52 : 0.78 + 0.24 * (1 - fy);
+      const edgeGroove = fx < 0.07 || fx > 0.93 ? 0.58 : 1.0;
+      const kiln = mix([118, 56, 40], [164, 86, 56], h);
+      const patinated = mix(kiln, [92, 76, 62], ss(0.58, 0.86, weather) * 0.42);
+      const k = barrel * overlapShadow * edgeGroove * (0.92 + 0.12 * fbm(u, v, 18, 18, 2, 4));
+      return [patinated[0] * k, patinated[1] * k, patinated[2] * k];
     });
+    grain(c, 12);
+    return c;
   },
 
   window() {
     seed = 81;
+    // UE 5.9 Real-Life Architectural Double-Glazed Window (dark anodized aluminum mullion frame + realistic sky-reflecting dark glazing)
     const c = mk();
     const x = c.getContext('2d')!;
-    x.fillStyle = '#f4f1ea';
+    // Anodized dark charcoal-bronze aluminum outer surround
+    x.fillStyle = '#252a32';
     x.fillRect(0, 0, N, N);
-    const g = x.createLinearGradient(0, 0, N, N);
-    g.addColorStop(0, '#bfe6ff');
-    g.addColorStop(0.5, '#6fb4ec');
-    g.addColorStop(1, '#3a78c4');
-    for (const [px, py] of [
-      [44, 44],
-      [272, 44],
-      [44, 272],
-      [272, 272],
-    ]) {
+    // Subtle brushed aluminum inner frame bevel
+    x.fillStyle = '#363d47';
+    x.fillRect(14, 14, N - 28, N - 28);
+    // Deep realistic architectural double-pane glass (dark interior depth + subtle horizon sky reflection)
+    const panes: [number, number, number, number][] = [
+      [34, 34, 212, 212],
+      [266, 34, 212, 212],
+      [34, 266, 212, 212],
+      [266, 266, 212, 212],
+    ];
+    for (const [px, py, pw, ph] of panes) {
+      const g = x.createLinearGradient(px, py, px + pw * 0.4, py + ph);
+      g.addColorStop(0, '#4f6d88');
+      g.addColorStop(0.32, '#2d455b');
+      g.addColorStop(0.68, '#172534');
+      g.addColorStop(1, '#0d1620');
       x.fillStyle = g;
-      x.fillRect(px, py, 196, 196);
-      x.fillStyle = 'rgba(255,255,255,.35)';
-      x.beginPath();
-      x.moveTo(px, py + 110);
-      x.lineTo(px + 110, py);
-      x.lineTo(px + 160, py);
-      x.lineTo(px, py + 160);
-      x.fill();
-      x.strokeStyle = 'rgba(0,0,0,.25)';
-      x.lineWidth = 3;
-      x.strokeRect(px, py, 196, 196);
+      x.fillRect(px, py, pw, ph);
+      // Soft realistic sky/cloud reflection gradient across upper glass
+      const refl = x.createLinearGradient(px, py, px + pw, py + ph * 0.75);
+      refl.addColorStop(0, 'rgba(205,226,246,0.22)');
+      refl.addColorStop(0.45, 'rgba(170,202,230,0.06)');
+      refl.addColorStop(1, 'rgba(0,0,0,0)');
+      x.fillStyle = refl;
+      x.fillRect(px, py, pw, ph);
+      // Rubber weatherstrip gasket border around each pane
+      x.strokeStyle = 'rgba(8,10,14,0.85)';
+      x.lineWidth = 4;
+      x.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
     }
-    x.strokeStyle = 'rgba(0,0,0,.3)';
-    x.lineWidth = 4;
-    x.strokeRect(2, 2, N - 4, N - 4);
+    // Central transom & mullion shadow lines
+    x.strokeStyle = 'rgba(255,255,255,0.12)';
+    x.lineWidth = 2;
+    x.strokeRect(16, 16, N - 32, N - 32);
+    grain(c, 8);
     return c;
   },
 };

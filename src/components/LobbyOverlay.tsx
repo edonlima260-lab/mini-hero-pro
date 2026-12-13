@@ -26,12 +26,10 @@ import {
   Mail,
   Mic,
   MicOff,
-  Music2,
   Newspaper,
   Play,
   Plus,
   Radio,
-  RotateCcw,
   Settings,
   Shield,
   ShoppingBag,
@@ -41,7 +39,6 @@ import {
   Sparkles,
   Swords,
   Trophy,
-  Upload,
   User,
   UserPlus,
   Users,
@@ -53,7 +50,6 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import type { LobbyMusicTrackInfo } from '../game/audio';
 import {
   APP_VERSION,
   BANNERS,
@@ -115,11 +111,10 @@ import { BannerPlate, WarBannerEffect } from './BannerPlate';
 import { ControlsSettings } from './ControlsSettings';
 import type { RechargeCreditReward } from './DiamondStoreModal';
 import type { DimasRoyaleSpinResult } from './DimasRoyaleModal';
-import { GoldenSkullBadgeSvg, NetworkSignalBarsSvg } from './GameEventLogos';
+import { GoldenSkullBadgeSvg } from './GameEventLogos';
 import { getActiveDimasRoyaleState } from '../game/dimasRoyale';
 import { GraphicsSettings } from './GraphicsSettings';
 import { PlayerProfile } from './PlayerProfile';
-import { UpdateBanner } from './UpdateBanner';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { CloudAccountModal, GoogleLogoSvg } from './CloudAccountModal';
 import { LobbyGlobalChat } from './LobbyGlobalChat';
@@ -219,7 +214,6 @@ interface LobbyOverlayProps {
   mpJitterMs?: number;
   mpStabilityPct?: number;
   mpFallbackHttp?: boolean;
-  lobbyFps?: number;
   onOpenNotifications?: () => void;
   onCopyInviteLink?: () => void;
   onUpdateLoadout: (next: LoadoutConfig) => void;
@@ -255,9 +249,6 @@ interface LobbyOverlayProps {
   serverAppVersion?: string | null;
   onForceUpdate?: () => void;
   onManualCloudSync?: () => Promise<void>;
-  lobbyMusicTrack?: LobbyMusicTrackInfo;
-  onSelectLobbyMusicFile?: (file: File) => void;
-  onResetLobbyMusic?: () => void;
   lobbyVoice?: VoiceStateHud | null;
   onToggleMic?: () => void;
   onCycleVoiceMode?: () => void;
@@ -370,10 +361,6 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   unreadNotificationsCount = 0,
   mpConnected = false,
   mpLatencyMs = null,
-  mpJitterMs = 0,
-  mpStabilityPct = 100,
-  mpFallbackHttp = false,
-  lobbyFps = 60,
   onOpenNotifications,
   onCopyInviteLink,
   onUpdateLoadout,
@@ -409,9 +396,6 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   serverAppVersion,
   onForceUpdate,
   onManualCloudSync,
-  lobbyMusicTrack,
-  onSelectLobbyMusicFile,
-  onResetLobbyMusic,
   lobbyVoice,
   onToggleMic,
   onCycleVoiceMode,
@@ -419,7 +403,6 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
   onToggleMuteVoicePeer,
   onUiClick,
 }) => {
-  const musicFileInputRef = useRef<HTMLInputElement | null>(null);
   const [lobbyVoicePopoverOpen, setLobbyVoicePopoverOpen] = useState(false);
   const {
     user: fbUser,
@@ -1165,77 +1148,8 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
             </div>
           </div>
 
-          {/* Top Right: Compact Hangar Utility Icons — Notifications, Graphics & Config ALWAYS Visible Inside Viewport */}
+          {/* Top Right: Compact Hangar Utility Icons — Ultra-Light Header */}
           <div className="pointer-events-auto flex items-center justify-end gap-1 sm:gap-1.5 min-w-0 shrink-0">
-            {(() => {
-              const netReachable = mpConnected || (mpFallbackHttp && typeof mpLatencyMs === 'number');
-              const gfxLabel = ['BAIXO', 'MÉDIO', 'ALTO', 'ULTRA'][loadout.q] ?? 'ALTO';
-              const targetGoal = loadout.targetFps ?? 120;
-              const lobbyFrameMs = (1000 / Math.max(1, lobbyFps)).toFixed(1);
-              const fpsTone =
-                lobbyFps >= (targetGoal >= 120 ? 85 : 55)
-                  ? 'text-emerald-300'
-                  : lobbyFps >= (targetGoal >= 120 ? 52 : 42)
-                    ? 'text-sky-300'
-                    : lobbyFps >= 32
-                      ? 'text-amber-300'
-                      : 'text-rose-300';
-              const pingTone = !netReachable
-                ? typeof mpLatencyMs === 'number'
-                  ? 'text-amber-300'
-                  : 'text-rose-300'
-                : typeof mpLatencyMs === 'number'
-                  ? mpLatencyMs <= 55
-                    ? 'text-emerald-300'
-                    : mpLatencyMs <= 110
-                      ? 'text-sky-300'
-                      : mpLatencyMs <= 175
-                        ? 'text-amber-300'
-                        : 'text-rose-300'
-                  : 'text-emerald-300';
-              const pingLabel =
-                typeof mpLatencyMs === 'number'
-                  ? `${mpLatencyMs}ms`
-                  : mpConnected
-                    ? 'OK'
-                    : 'RECON';
-              return (
-                <div
-                  title={`Unreal Engine 5.9 · ${lobbyFps} FPS (${lobbyFrameMs}ms · ${gfxLabel}) · ${
-                    netReachable
-                      ? `Servidor Ultra-Low Latency · ${onlinePlayersCount} jogadores${
-                          typeof mpLatencyMs === 'number'
-                            ? ` · Ping ${mpLatencyMs}ms (±${mpJitterMs}ms · ${mpStabilityPct}% estável)`
-                            : ''
-                        }${mpFallbackHttp ? ' · Rota HTTP Ativa' : ''}`
-                      : 'Reconectando automaticamente ao servidor...'
-                  }`}
-                  className="flex items-center gap-1.5 h-8 lg:h-9 px-2 rounded-lg bg-[#080e1a]/92 border border-white/15 font-mono-num text-[10px] font-bold select-none shrink-0"
-                >
-                  <span className="hidden lg:inline text-[8.5px] font-display font-bold tracking-wider text-amber-300/95">
-                    UE 5.9
-                  </span>
-                  <span className="hidden lg:inline h-3 w-px bg-white/15" />
-                  <span className={`inline-flex items-center gap-0.5 ${fpsTone}`}>
-                    <span>{lobbyFps}</span>
-                    <span className="text-[8.5px] opacity-80">FPS</span>
-                    <span className="hidden sm:inline text-[8.5px] text-slate-300/80 ml-1">{lobbyFrameMs}ms</span>
-                    <span className="hidden xl:inline text-[8px] px-1 py-0.2 rounded bg-white/8 text-slate-200/90 ml-0.5 tracking-wider">
-                      {gfxLabel}
-                    </span>
-                  </span>
-                  <span className="h-3 w-px bg-white/15" />
-                  <span className={`inline-flex items-center gap-1 ${pingTone}`}>
-                    <NetworkSignalBarsSvg pingMs={mpLatencyMs ?? null} connected={netReachable} className="w-3.5 h-3 shrink-0" />
-                    <span>{pingLabel}</span>
-                    {netReachable && typeof mpLatencyMs === 'number' && (
-                      <span className="hidden xl:inline text-[8.5px] opacity-75">±{mpJitterMs}</span>
-                    )}
-                  </span>
-                </div>
-              );
-            })()}
-
             {/* Google Auth & Cloud Sync Account Control */}
             <button
               type="button"
@@ -1375,82 +1289,6 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                 )}
               </button>
             )}
-
-            {/* Set do Natalzão · MC Fejuca Lobby Music Bar */}
-            <div className="codm-panel-in flex items-center gap-1 h-7 sm:h-8 lg:h-9 px-1.5 sm:px-2 rounded-lg bg-[#0f141e]/90 border border-amber-400/35 shadow-[0_0_12px_rgba(250,204,21,0.14)] shrink-0">
-              <button
-                type="button"
-                data-codm-sfx="tab"
-                onClick={() => {
-                  const nextMu = !loadout.mu;
-                  update({ mu: nextMu, sd: nextMu ? true : loadout.sd });
-                }}
-                title={
-                  loadout.mu && loadout.sd
-                    ? `Pausar música do lobby: ${lobbyMusicTrack?.title ?? 'Set do Natalzão'}`
-                    : `Tocar música do lobby: ${lobbyMusicTrack?.title ?? 'Set do Natalzão · MC Fejuca'}`
-                }
-                className="codm-btn flex items-center gap-1.5 min-w-0 cursor-pointer"
-              >
-                {loadout.mu && loadout.sd ? (
-                  <span className="flex items-end gap-[2px] h-3.5 w-3.5 justify-center shrink-0" aria-hidden="true">
-                    <span className="codm-eq-bar w-[2.5px] h-full bg-amber-400 rounded-[1px]" style={{ animationDelay: '0ms' }} />
-                    <span className="codm-eq-bar w-[2.5px] h-full bg-yellow-300 rounded-[1px]" style={{ animationDelay: '160ms' }} />
-                    <span className="codm-eq-bar w-[2.5px] h-full bg-amber-500 rounded-[1px]" style={{ animationDelay: '310ms' }} />
-                  </span>
-                ) : (
-                  <Music2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                )}
-                <span className="hidden md:flex flex-col items-start leading-none max-w-[116px] lg:max-w-[144px] text-left">
-                  <span className="text-[9.5px] font-display font-bold uppercase tracking-wider text-amber-300 truncate w-full">
-                    {lobbyMusicTrack?.title ?? 'Set do Natalzão'}
-                  </span>
-                  <span className="text-[8px] font-semibold text-slate-300/90 truncate w-full mt-0.5">
-                    {lobbyMusicTrack?.artist ?? 'MC Fejuca · Funk Natal'}
-                  </span>
-                </span>
-              </button>
-              {onSelectLobbyMusicFile && (
-                <>
-                  <input
-                    ref={musicFileInputRef}
-                    type="file"
-                    accept="audio/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) {
-                        onSelectLobbyMusicFile(file);
-                        if (!loadout.mu || !loadout.sd) {
-                          update({ mu: true, sd: true });
-                        }
-                      }
-                      e.target.value = '';
-                    }}
-                  />
-                  <button
-                    type="button"
-                    data-codm-sfx="click"
-                    onClick={() => musicFileInputRef.current?.click()}
-                    title="Carregar MP3 do celular/PC para tocar no Lobby"
-                    className="codm-btn w-5 h-5 sm:w-6 sm:h-6 rounded bg-white/5 hover:bg-amber-400/20 text-slate-300 hover:text-amber-300 flex items-center justify-center cursor-pointer shrink-0"
-                  >
-                    <Upload className="w-3 h-3" />
-                  </button>
-                  {lobbyMusicTrack?.isCustom && onResetLobbyMusic && (
-                    <button
-                      type="button"
-                      data-codm-sfx="back"
-                      onClick={onResetLobbyMusic}
-                      title="Voltar para o beat Set do Natalzão (MC Fejuca)"
-                      className="codm-btn w-5 h-5 sm:w-6 sm:h-6 rounded bg-white/5 hover:bg-rose-500/25 text-slate-300 hover:text-rose-300 flex items-center justify-center cursor-pointer shrink-0"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
 
             {/* Global Lobby Voice Chat / Microphone Control */}
             {onToggleMic && (
@@ -1700,13 +1538,6 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
           </div>
         </header>
       )}
-
-      <UpdateBanner
-        clientVersion={APP_VERSION}
-        serverVersion={serverAppVersion}
-        onReload={onForceUpdate}
-        onUiClick={onUiClick}
-      />
 
       {/* Main Content Area */}
       <div className="relative flex-1 min-h-0 flex items-center justify-between px-1.5 sm:px-3 lg:px-5 py-1 sm:py-1.5 overflow-hidden">
@@ -3905,8 +3736,6 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
                         <div className="flex flex-wrap gap-2 items-center">
                           {[
                             { key: 'sd' as const, label: 'Efeitos Sonoros' },
-                            { key: 'mu' as const, label: 'Música do Lobby' },
-                            { key: 'fp' as const, label: 'Mostrar FPS' },
                             { key: 'vb' as const, label: 'Vibração' },
                             { key: 'touchHud' as const, label: 'Botões Touch na Tela' },
                           ].map((t) => (

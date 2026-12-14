@@ -3,16 +3,17 @@ import {
   Bell,
   BellRing,
   CheckCircle2,
+  ChevronRight,
   Download,
   Maximize2,
   Mic,
   MicOff,
-  Play,
   RefreshCw,
+  Shield,
   ShieldCheck,
   Smartphone,
 } from 'lucide-react';
-import { APP_VERSION } from '../game/constants';
+import { APP_VERSION, TOTAL_MATCH_PLAYERS } from '../game/constants';
 import {
   enterFullscreen,
   isFullscreenApiSupported,
@@ -30,13 +31,20 @@ import {
   subscribeUpdateNotificationState,
 } from '../game/updateNotifications';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import { CodmLoadingEmblem } from './CodmLoadingEmblem';
+import { ChristmasProgressBar, ChristmasSunsetBackdrop } from './ChristmasSunsetBackdrop';
+import { CodmCornerLoadingBadge } from './CodmLoadingEmblem';
+import { EntryAuthCard } from './EntryAuthCard';
+
+export type BootScreenStep = 'permissions' | 'loading_screen';
 
 interface LoadScreenProps {
+  step: BootScreenStep;
   engineReady: boolean;
   playerName: string;
   playerId?: string;
+  hasElitePass?: boolean;
   appUpdateState?: AppUpdateState;
+  onProceedToLoading: () => void;
   onEnterLobby: () => void;
   onApplyNickname?: (nick: string) => void;
 }
@@ -45,17 +53,30 @@ type MicPermStatus = 'prompt' | 'granted' | 'denied' | 'unsupported';
 
 const MIC_PERM_STORAGE_KEY = 'mhp_mic_perm_granted_v1';
 
+const LOADING_TIPS: string[] = [
+  'Mapas realistas Unreal Engine 5.9: casas, hangares, ruas e materiais de vida real.',
+  'Dica: Pressione [TAB] ou [I] na partida para gerenciar sua mochila e equipar miras.',
+  'Dica: Use Deslize Tático [Shift + C], Flashbang [Y] e Molotov [U] nos confrontos.',
+  'Dica: Paredes de gelo bloqueiam disparos inimigos imediatamente em campo aberto.',
+  'Entre com sua conta para salvar skins, clã, Dimas e patente na nuvem.',
+];
+
 export const LoadScreen: React.FC<LoadScreenProps> = ({
+  step,
   engineReady,
   playerName,
   playerId,
+  hasElitePass = false,
   appUpdateState,
+  onProceedToLoading,
   onEnterLobby,
   onApplyNickname,
 }) => {
   const { isInstallable, isInstalled, install } = usePWAInstall();
 
-  const [progress, setProgress] = useState(() => (engineReady ? 86 : 26));
+  const [imageReady, setImageReady] = useState(false);
+  const [progress, setProgress] = useState(6);
+  const [tipIndex, setTipIndex] = useState(0);
   const [domFullscreen, setDomFullscreen] = useState(false);
   const [notifState, setNotifState] = useState<UpdateNotificationState>(() =>
     getUpdateNotificationState(),
@@ -73,11 +94,6 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
   });
   const [micBusy, setMicBusy] = useState(false);
   const [permFeedback, setPermFeedback] = useState<string | null>(null);
-  const [nickInput, setNickInput] = useState(playerName);
-
-  useEffect(() => {
-    setNickInput(playerName);
-  }, [playerName]);
 
   useEffect(() => subscribeDomFullscreen(setDomFullscreen), []);
   useEffect(() => subscribeUpdateNotificationState(setNotifState), []);
@@ -115,24 +131,49 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
         res.onchange = apply;
       })
       .catch(() => {
-        // Safari/iOS may not support permissions.query('microphone') — handled on click
+        // Safari/iOS fallback handled on click
       });
     return () => {
       active = false;
     };
   }, []);
 
-  // Fast, smooth progress ramp to 100%
+  // Smooth rAF loading progress when on Stage 2 ('loading_screen')
   useEffect(() => {
+    if (step !== 'loading_screen') return;
+    setProgress(6);
+    const imgFallback = window.setTimeout(() => setImageReady(true), 420);
+    const startAt = performance.now();
+    const minRampMs = 1550;
+    let rafId = 0;
+
+    const tick = (now: number) => {
+      const elapsed = now - startAt;
+      const t = Math.min(1, elapsed / minRampMs);
+      const eased = 1 - Math.pow(1 - t, 2.2);
+      const cap = engineReady && imageReady ? 100 : engineReady ? 95 : 88;
+      const nextPct = Math.min(cap, Math.max(6, Math.round(6 + eased * (cap - 6))));
+      setProgress(nextPct);
+      if (nextPct < 100) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+    rafId = window.requestAnimationFrame(tick);
+
+    return () => {
+      window.clearTimeout(imgFallback);
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [step, engineReady, imageReady]);
+
+  // Rotate tactical tips on loading screen
+  useEffect(() => {
+    if (step !== 'loading_screen') return;
     const iv = window.setInterval(() => {
-      setProgress((prev) => {
-        const cap = engineReady ? 100 : 88;
-        if (prev >= cap) return prev;
-        return Math.min(cap, prev + (engineReady ? 14 : 6));
-      });
-    }, 36);
+      setTipIndex((i) => (i + 1) % LOADING_TIPS.length);
+    }, 4000);
     return () => window.clearInterval(iv);
-  }, [engineReady]);
+  }, [step]);
 
   const showFeedback = useCallback((msg: string) => {
     setPermFeedback(msg);
@@ -157,7 +198,6 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
-      // Immediately release hardware tracks after permission confirmation
       stream.getTracks().forEach((t) => t.stop());
       setMicStatus('granted');
       try {
@@ -193,33 +233,109 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
     }
   }, [domFullscreen, micStatus, notifState.permission, notifState.supported, requestMicrophone, showFeedback]);
 
-  const isReady = progress >= 100 && engineReady;
   const notifGranted = notifState.permission === 'granted' && notifState.enabled;
   const fsSupported = isFullscreenApiSupported();
   const hasUpdate = Boolean(appUpdateState?.updateAvailable);
 
-  const handleEnter = () => {
-    if (!isReady) return;
-    const cleaned = nickInput.trim().slice(0, 20);
-    if (cleaned && cleaned !== playerName && onApplyNickname) {
-      onApplyNickname(cleaned);
-    }
+  const handleContinueToLoading = () => {
     if (fsSupported && !domFullscreen) {
       void enterFullscreen(true);
     }
-    onEnterLobby();
+    onProceedToLoading();
   };
 
+  // STAGE 2: Full-Art Loading Screen (shown cleanly right after the Permissions / Update screen!)
+  if (step === 'loading_screen') {
+    const isReady = progress >= 100 && engineReady;
+    const statusText =
+      progress < 42
+        ? 'Carregando mapas realistas UE 5.9, casas e hangares…'
+        : progress < 78
+          ? 'Preparando heróis 3D, arsenal PBR e iluminação…'
+          : progress < 100
+            ? 'Sincronizando conta, esquadrão e servidores…'
+            : 'Tudo pronto · Toque em Entrar para abrir o Lobby!';
+
+    return (
+      <div className="fixed inset-0 z-[95] bg-[#060b14] text-white flex flex-col justify-between overflow-hidden select-none">
+        <ChristmasSunsetBackdrop
+          intensity="full"
+          showStringLights
+          showGiftDrops
+          scrimStrength="light"
+          onImageReady={() => setImageReady(true)}
+        />
+
+        {/* Compact Top Branding Bar */}
+        <header className="relative z-10 flex items-center justify-between gap-2 mhp-safe-top mhp-safe-x pt-2.5 pb-1 sm:px-6 sm:pt-3">
+          <div className="aaa-glass-hud rounded-lg px-2.5 py-1 flex items-center gap-2 text-[11px] sm:text-xs font-semibold min-w-0">
+            <img
+              src="/pwa-512x512.png"
+              alt="Miniheropro"
+              className="w-5 h-5 rounded object-cover border border-amber-400/50 shrink-0"
+            />
+            <span className="font-display font-bold tracking-wide text-white whitespace-nowrap">
+              Miniheropro
+            </span>
+            <span className="text-white/35" aria-hidden="true">·</span>
+            <span className="text-amber-300/95 truncate">{APP_VERSION}</span>
+          </div>
+
+          <div className="flex items-center gap-2 text-[11px] text-slate-100 font-semibold shrink-0">
+            <span className="aaa-glass-hud rounded-lg px-2.5 py-1 inline-flex items-center gap-1.5 whitespace-nowrap">
+              <Shield className="w-3 h-3 text-amber-400" />
+              <span className={hasElitePass ? 'elite-pass-name font-bold' : ''}>{playerName}</span>
+            </span>
+          </div>
+        </header>
+
+        {/* Bottom Dock: Entry Auth / Enter Lobby + CODM Segmented Loading Bar */}
+        <footer className="relative z-10 mhp-safe-x mhp-safe-bottom pb-2 sm:px-6 sm:pb-3.5 mt-auto">
+          {!isReady && (
+            <div className="hidden sm:flex justify-end mb-2">
+              <CodmCornerLoadingBadge label="CARREGANDO" progress={progress} />
+            </div>
+          )}
+          <div className="max-w-3xl mx-auto flex flex-col sm:flex-row items-center sm:items-end justify-center gap-2 sm:gap-3">
+            <div className="codm-panel-in w-full max-w-[290px] sm:max-w-[305px] shrink-0">
+              <EntryAuthCard
+                isReady={isReady}
+                progress={progress}
+                playerName={playerName}
+                playerId={playerId}
+                onApplyNickname={onApplyNickname}
+                onEnterLobby={onEnterLobby}
+              />
+            </div>
+
+            <div className="codm-panel-in aaa-glass-hud w-full max-w-[290px] sm:max-w-[330px] rounded-xl px-3.5 py-2 space-y-1 border border-amber-400/25">
+              <ChristmasProgressBar
+                progress={progress}
+                label={isReady ? 'PRONTO PARA BATALHA' : 'CARREGANDO…'}
+                sublabel={statusText}
+                rightText={`${progress}%`}
+                tip={LOADING_TIPS[tipIndex]}
+              />
+              <div className="text-[9px] text-slate-300/80 font-medium text-center tracking-wide">
+                BR {TOTAL_MATCH_PLAYERS}P · Arenas 4v4 · Treino · Salas X1
+              </div>
+            </div>
+          </div>
+        </footer>
+      </div>
+    );
+  }
+
+  // STAGE 1: First Entry Screen — Miniheropro Logo + All Permissions + Updates ONLY here
   return (
     <div className="fixed inset-0 z-[95] bg-[#060b14] text-slate-100 flex flex-col items-center justify-center overflow-y-auto select-none">
-      {/* Subtle, zero-cost atmospheric gradient backdrop */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top,rgba(245,158,11,0.12)_0%,rgba(14,24,42,0.55)_42%,rgba(6,11,20,1)_100%)]"
       />
 
       <div className="relative z-10 w-full max-w-[780px] mhp-safe-top mhp-safe-bottom mhp-safe-x px-3 py-2.5 sm:px-6 sm:py-4 flex flex-col gap-2.5 sm:gap-3.5">
-        {/* Top Row: Official Game Logo + Miniheropro Name + Updates Control (Updates ONLY on this screen!) */}
+        {/* Top Row: Official Game Logo + Miniheropro Name + Updates Control (Updates ONLY on this screen) */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/10 pb-2.5 sm:pb-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="relative w-12 h-12 sm:w-14 sm:h-14 rounded-xl overflow-hidden border border-amber-400/50 bg-[#0c1526] shadow-[0_0_24px_rgba(245,158,11,0.22)] shrink-0">
@@ -245,7 +361,7 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
             </div>
           </div>
 
-          {/* Update Check / Install Area (ONLY visible on this initial boot screen) */}
+          {/* Update Check / Install Area */}
           <div className="flex items-center gap-1.5 shrink-0">
             {hasUpdate ? (
               <button
@@ -414,54 +530,21 @@ export const LoadScreen: React.FC<LoadScreenProps> = ({
           )}
         </section>
 
-        {/* Bottom Dock: Nickname + Loading Progress Bar + Enter Game CTA */}
-        <section className="rounded-xl bg-[#0b1322] border border-white/12 p-3 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-          <div className="flex-1 min-w-0 space-y-2">
-            <div className="flex items-center justify-between gap-2 text-[11px]">
-              <div className="flex items-center gap-2 min-w-0">
-                {!isReady && <CodmLoadingEmblem size="xs" />}
-                <span className="font-display font-bold uppercase tracking-wider text-slate-200 truncate">
-                  {isReady
-                    ? 'Motor UE 5.9 Pronto · Toque para Entrar'
-                    : progress < 55
-                      ? 'Carregando mapas realistas, casas e hangares…'
-                      : 'Preparando personagens e servidores…'}
-                </span>
-              </div>
-              <span className="font-mono-num font-bold text-amber-300 shrink-0">{progress}%</span>
-            </div>
-            <div className="h-2 w-full rounded-full bg-slate-900 overflow-hidden border border-white/10">
-              <div
-                className="h-full bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-300 transition-[width] duration-150"
-                style={{ width: `${progress}%` }}
-              />
-            </div>
-            {onApplyNickname && (
-              <div className="flex items-center gap-2 pt-0.5">
-                <label htmlFor="mhp-boot-nick" className="text-[10.5px] font-semibold text-slate-400 shrink-0">
-                  Operador:
-                </label>
-                <input
-                  id="mhp-boot-nick"
-                  type="text"
-                  maxLength={20}
-                  value={nickInput}
-                  onChange={(e) => setNickInput(e.target.value)}
-                  placeholder="Seu nome no jogo"
-                  className="h-7 flex-1 max-w-[210px] px-2 rounded-md bg-[#070c17] border border-white/15 focus:border-amber-400/70 outline-none text-xs font-semibold text-white"
-                />
-              </div>
-            )}
+        {/* Bottom Continue Bar -> Advances cleanly into the Full-Art Loading Screen */}
+        <section className="rounded-xl bg-[#0b1322] border border-white/12 p-3 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+          <div className="text-xs text-slate-300 leading-relaxed">
+            {hasUpdate
+              ? 'Há uma nova atualização disponível acima. Você pode atualizar agora ou continuar para o carregamento do jogo.'
+              : 'Configure as permissões acima quando desejar e toque em Continuar para carregar o jogo.'}
           </div>
 
           <button
             type="button"
-            disabled={!isReady}
-            onClick={handleEnter}
-            className="h-11 sm:h-12 px-6 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-display font-extrabold text-sm tracking-wider uppercase flex items-center justify-center gap-2 shrink-0 cursor-pointer disabled:cursor-not-allowed shadow-[0_0_24px_rgba(251,191,36,0.3)] transition-colors"
+            onClick={handleContinueToLoading}
+            className="h-11 px-6 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-extrabold text-sm tracking-wider uppercase flex items-center justify-center gap-1.5 shrink-0 cursor-pointer shadow-[0_0_24px_rgba(251,191,36,0.3)] transition-colors"
           >
-            <Play className="w-4 h-4 fill-current" />
-            <span>{isReady ? 'Entrar no Jogo' : 'Carregando…'}</span>
+            <span>Continuar</span>
+            <ChevronRight className="w-4 h-4" />
           </button>
         </section>
       </div>

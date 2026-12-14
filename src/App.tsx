@@ -2,7 +2,7 @@ import { Component, ErrorInfo, ReactNode, Suspense, lazy, useCallback, useEffect
 import { AppUpdatePromptModal } from './components/AppUpdatePromptModal';
 import { ChristmasProgressBar, ChristmasSunsetBackdrop } from './components/ChristmasSunsetBackdrop';
 import { CodmLoadingEmblem } from './components/CodmLoadingEmblem';
-import { LoadScreen } from './components/LoadScreen';
+import { type BootScreenStep, LoadScreen } from './components/LoadScreen';
 import { LobbyOverlay } from './components/LobbyOverlay';
 import type { RechargeCreditReward } from './components/DiamondStoreModal';
 import { LobbyVideoLoadScreen } from './components/LobbyVideoLoadScreen';
@@ -260,6 +260,9 @@ export default function App() {
     };
   }, [initialInviteParams.inviterId, postUpdateLaunch]);
   const [phase, setPhase] = useState<GamePhase>(initialRoute.startPhase);
+  const [bootStep, setBootStep] = useState<BootScreenStep>(() =>
+    postUpdateLaunch ? 'loading_screen' : 'permissions',
+  );
   const [matchmakingCount, setMatchmakingCount] = useState(1);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [killFeed, setKillFeed] = useState<KillFeedItem[]>([]);
@@ -2998,6 +3001,7 @@ export default function App() {
             onPlayWeb={() => {
               engineRef.current?.sound.uiClick();
               void enterFullscreen(true);
+              setBootStep('permissions');
               setPhase('loading');
             }}
             onForceUpdate={() => handleForceUpdate()}
@@ -3023,18 +3027,24 @@ export default function App() {
           </button>
         )}
 
-      {/* Unified First Entry Screen: Miniheropro Logo + All Permissions + Updates ONLY on this screen */}
+      {/* Stage 1: Miniheropro Logo + Permissions + Updates (ONLY here) -> Stage 2: Full-Art Loading Screen */}
       {phase === 'loading' && (
         <>
           <LoadScreen
+            step={bootStep}
             engineReady={engineReady}
             playerName={loadout.nick || BASE_CHARACTERS[loadout.sel]?.n || 'Jogador'}
             playerId={localPlayerId}
+            hasElitePass={inventory.prem}
             appUpdateState={appUpdateState}
             onApplyNickname={(nextNick) => {
               const cleaned = nextNick.trim().slice(0, 20);
               if (!cleaned) return;
               handleUpdateLoadout({ ...loadoutRef.current, nick: cleaned });
+            }}
+            onProceedToLoading={() => {
+              engineRef.current?.sound.uiClick();
+              setBootStep('loading_screen');
             }}
             onEnterLobby={() => {
               engineRef.current?.sound.uiClick();
@@ -3043,13 +3053,16 @@ export default function App() {
               setPhase('lobby');
             }}
           />
-          <AppUpdatePromptModal
-            updateState={appUpdateState}
-            inActiveMatch={false}
-            onUpdateReadyToStart={() => {
-              setAutoUpdatingLabel(null);
-            }}
-          />
+          {bootStep === 'permissions' && (
+            <AppUpdatePromptModal
+              updateState={appUpdateState}
+              inActiveMatch={false}
+              onUpdateReadyToStart={() => {
+                setAutoUpdatingLabel(null);
+                setBootStep('loading_screen');
+              }}
+            />
+          )}
         </>
       )}
 

@@ -17,7 +17,12 @@ export type FortniteTextureId =
   | 'roof'
   | 'window';
 
-const N = 512;
+const _isMobileTex =
+  typeof window !== 'undefined' &&
+  (Boolean(window.matchMedia?.('(pointer:coarse)').matches) ||
+    /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
+const N = _isMobileTex ? 256 : 512;
+const TEX_S = N / 512;
 let seed = 1;
 
 function rnd(): number {
@@ -134,18 +139,19 @@ export const FORTNITE_TEX_GENERATORS: Record<FortniteTextureId, () => HTMLCanvas
     });
     const x = c.getContext('2d')!;
     x.lineCap = 'round';
-    for (let n = 0; n < 4600; n++) {
+    const bladeCount = _isMobileTex ? 1100 : 2200;
+    for (let n = 0; n < bladeCount; n++) {
       const px = rnd() * N;
       const py = rnd() * N;
-      const l = 9 + rnd() * 16;
+      const l = (9 + rnd() * 16) * TEX_S;
       const a = -Math.PI / 2 + (rnd() - 0.5) * 1.1;
-      const bx = (rnd() - 0.5) * 6;
+      const bx = (rnd() - 0.5) * 6 * TEX_S;
       const dryBlade = rnd() < 0.16;
       const hue = dryBlade ? 42 + rnd() * 14 : 74 + rnd() * 34;
       const sat = dryBlade ? 22 + rnd() * 14 : 26 + rnd() * 20;
-      const lit = 16 + (n / 4600) * 24 + rnd() * 7;
+      const lit = 16 + (n / bladeCount) * 24 + rnd() * 7;
       x.strokeStyle = `hsl(${hue},${sat}%,${lit}%)`;
-      x.lineWidth = 1.1 + rnd() * 1.3;
+      x.lineWidth = (1.1 + rnd() * 1.3) * TEX_S;
       at(
         (X, Y) => {
           x.beginPath();
@@ -155,7 +161,7 @@ export const FORTNITE_TEX_GENERATORS: Record<FortniteTextureId, () => HTMLCanvas
         },
         px,
         py,
-        24,
+        24 * TEX_S,
       );
     }
     grain(c, 12);
@@ -219,16 +225,21 @@ export const FORTNITE_TEX_GENERATORS: Record<FortniteTextureId, () => HTMLCanvas
       );
     }
     // Weathered realistic road edge lines & muted highway center dashes
+    x.save();
+    x.scale(TEX_S, TEX_S);
     x.fillStyle = 'rgba(210,208,200,.72)';
-    x.fillRect(22, 0, 7, N);
-    x.fillRect(N - 29, 0, 7, N);
+    x.fillRect(22, 0, 7, 512);
+    x.fillRect(512 - 29, 0, 7, 512);
     x.fillStyle = 'rgba(208,168,58,.78)';
-    for (let k = 0; k < 4; k++) x.fillRect(N / 2 - 3.5, k * 128 + 20, 7, 74);
+    for (let k = 0; k < 4; k++) x.fillRect(256 - 3.5, k * 128 + 20, 7, 74);
+    x.restore();
     // Fine crushed stone aggregate grit across asphalt & over weathered paint
-    for (let n = 0; n < 4800; n++) {
+    const gritCount = _isMobileTex ? 850 : 1800;
+    for (let n = 0; n < gritCount; n++) {
       const shade = 44 + rnd() * 42;
       x.fillStyle = `rgba(${shade},${shade},${shade + 2},.55)`;
-      x.fillRect(rnd() * N, rnd() * N, 1 + rnd() * 2.1, 1 + rnd() * 2.1);
+      const sz = (1 + rnd() * 2.1) * TEX_S;
+      x.fillRect(rnd() * N, rnd() * N, sz, sz);
     }
     grain(c, 16);
     return c;
@@ -255,13 +266,14 @@ export const FORTNITE_TEX_GENERATORS: Record<FortniteTextureId, () => HTMLCanvas
     // UE 5.9 Real-Life Natural Forest Canopy Foliage
     const c = paint((u, v) => mix([24, 52, 24], [48, 78, 36], fbm(u, v, 4, 4, 3, 5)));
     const x = c.getContext('2d')!;
-    for (let n = 0; n < 1250; n++) {
+    const leafCount = _isMobileTex ? 420 : 820;
+    for (let n = 0; n < leafCount; n++) {
       const px = rnd() * N;
       const py = rnd() * N;
       const a = rnd() * 6.3;
-      const rx = 10 + rnd() * 5.5;
-      const ry = 4.5 + rnd() * 2.8;
-      const L = 16 + (n / 1250) * 26 + rnd() * 7;
+      const rx = (10 + rnd() * 5.5) * TEX_S;
+      const ry = (4.5 + rnd() * 2.8) * TEX_S;
+      const L = 16 + (n / leafCount) * 26 + rnd() * 7;
       const f = `hsl(${82 + rnd() * 34},${28 + rnd() * 18}%,${L}%)`;
       at(
         (X, Y) => {
@@ -273,7 +285,7 @@ export const FORTNITE_TEX_GENERATORS: Record<FortniteTextureId, () => HTMLCanvas
           x.ellipse(0, 0, rx, ry, 0, 0, 6.3);
           x.fill();
           x.strokeStyle = 'rgba(10,24,10,.36)';
-          x.lineWidth = 0.9;
+          x.lineWidth = Math.max(0.5, 0.9 * TEX_S);
           x.beginPath();
           x.moveTo(-rx, 0);
           x.lineTo(rx, 0);
@@ -282,7 +294,7 @@ export const FORTNITE_TEX_GENERATORS: Record<FortniteTextureId, () => HTMLCanvas
         },
         px,
         py,
-        20,
+        20 * TEX_S,
       );
     }
     return c;
@@ -398,12 +410,14 @@ export const FORTNITE_TEX_GENERATORS: Record<FortniteTextureId, () => HTMLCanvas
     // UE 5.9 Real-Life Architectural Double-Glazed Window (dark anodized aluminum mullion frame + realistic sky-reflecting dark glazing)
     const c = mk();
     const x = c.getContext('2d')!;
+    x.save();
+    x.scale(TEX_S, TEX_S);
     // Anodized dark charcoal-bronze aluminum outer surround
     x.fillStyle = '#252a32';
-    x.fillRect(0, 0, N, N);
+    x.fillRect(0, 0, 512, 512);
     // Subtle brushed aluminum inner frame bevel
     x.fillStyle = '#363d47';
-    x.fillRect(14, 14, N - 28, N - 28);
+    x.fillRect(14, 14, 512 - 28, 512 - 28);
     // Deep realistic architectural double-pane glass (dark interior depth + subtle horizon sky reflection)
     const panes: [number, number, number, number][] = [
       [34, 34, 212, 212],
@@ -434,7 +448,8 @@ export const FORTNITE_TEX_GENERATORS: Record<FortniteTextureId, () => HTMLCanvas
     // Central transom & mullion shadow lines
     x.strokeStyle = 'rgba(255,255,255,0.12)';
     x.lineWidth = 2;
-    x.strokeRect(16, 16, N - 32, N - 32);
+    x.strokeRect(16, 16, 512 - 32, 512 - 32);
+    x.restore();
     grain(c, 8);
     return c;
   },
@@ -737,7 +752,7 @@ export function getArchitecturalPbrMaps(
 export function getBrushedSteelPbrMaps(maxAniso = 4): ProceduralPbrMapSet {
   if (_steelPbrCache) return _steelPbrCache;
 
-  const S = 256;
+  const S = _isMobileTex ? 128 : 256;
   const heightField = new Float32Array(S * S);
   const roughBytes = new Uint8Array(S * S * 4);
   const metalBytes = new Uint8Array(S * S * 4);

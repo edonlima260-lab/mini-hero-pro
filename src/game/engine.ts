@@ -689,6 +689,14 @@ const _vfxGunWorld = new THREE.Vector3();
 const _sharedCanopyGeo = buildRealisticCanopyGeometry();
 const _sharedAllyCanopyMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.56, side: THREE.DoubleSide });
 const _sharedCrateGeo = new THREE.BoxGeometry(0.75, 0.75, 0.75);
+const _sharedCrateMats = [0x43a047, 0xfdd835, 0x1e88e5, 0x37474f].map(
+  (col) => new THREE.MeshStandardMaterial({ color: col, roughness: 0.44, metalness: 0.24 }),
+);
+const _coreDesktopBotGlbs = [
+  '/models/heroes/lobo_alfa.glb?v=human2026',
+  '/models/heroes/swat_bope.glb?v=human2026',
+  '/models/heroes/sombra_urbana.glb?v=human2026',
+];
 const _sharedGwRingGeo = new THREE.RingGeometry(0.85, 1.05, 16);
 const _sharedGwBeamGeo = new THREE.CylinderGeometry(0.45, 0.45, 2.8, 8, 1, true);
 const _sharedTracerGeo = new THREE.CylinderGeometry(0.022, 0.008, 1, 6);
@@ -1422,14 +1430,8 @@ export class GameEngine {
     this.handleResize();
     this.applyQuality();
     this.applyTimeAndWeather();
-    // Preload player's equipped hero GLB plus compact shared pool of 5 sculpted humanoid GLBs for bots/allies
-    const coreBotGlbs = [
-      '/models/heroes/lobo_alfa.glb?v=human2026',
-      '/models/heroes/swat_bope.glb?v=human2026',
-      '/models/heroes/jenny_comandante.glb?v=human2026',
-      '/models/heroes/sombra_urbana.glb?v=human2026',
-      '/models/heroes/coelha_cyber.glb?v=human2026',
-    ];
+    // Preload ONLY the player's equipped hero GLB on mobile/low-mid (eliminates 5-7MB startup stall!),
+    // and preload the compact 3-model shared bot pool only on Desktop High/Ultra.
     if (this.loadout.customGlbId) {
       preloadHeroGlb(`custom-glb://${this.loadout.customGlbId}`).catch(() => {});
     } else {
@@ -1438,10 +1440,11 @@ export class GameEngine {
         preloadHeroGlb(activeHeroDef.glbModel).catch(() => {});
       }
     }
-    if (!this.isSoftwareGl) {
-      const poolLimit = this.isEntryMobile ? 3 : coreBotGlbs.length;
-      for (let i = 0; i < poolLimit; i++) {
-        preloadHeroGlb(coreBotGlbs[i]).catch(() => {});
+    const isDesktopHighBoot =
+      !this.isSoftwareGl && !this.isCoarse && !this.isAndroid && !this.isIos && !this.isEntryMobile && this.loadout.q >= 2;
+    if (isDesktopHighBoot) {
+      for (let i = 0; i < _coreDesktopBotGlbs.length; i++) {
+        preloadHeroGlb(_coreDesktopBotGlbs[i]).catch(() => {});
       }
     }
     this.scene.add(this.lobbySquadGroup);
@@ -2596,13 +2599,14 @@ export class GameEngine {
     glbs.length = 0;
     skins.length = 0;
 
-    // Always protect the player's equipped hero GLB + shared bot humanoid GLBs during matches
+    // Protect ONLY the player's equipped hero GLB + the compact shared bot pool actually used in match
+    // (previously locked all 15 GLBs / 21MB in VRAM permanently!)
     const playerLook = resolveLook(this.loadout);
     if (playerLook.glbModel) glbs.push(playerLook.glbModel);
-    if (this.inMatch) {
-      for (let i = 0; i < HEROES.length; i++) {
-        const url = HEROES[i]?.glbModel;
-        if (url && !glbs.includes(url)) glbs.push(url);
+    if (this.inMatch && !this.isCoarse && !this.isAndroid && !this.isIos && !this.isEntryMobile && this.loadout.q >= 2) {
+      for (let i = 0; i < _coreDesktopBotGlbs.length; i++) {
+        const url = _coreDesktopBotGlbs[i];
+        if (!glbs.includes(url)) glbs.push(url);
       }
     }
 
@@ -4145,8 +4149,13 @@ export class GameEngine {
       houseTargets[j] = tmp;
     }
 
-    const allowBotGlb = !this.isSoftwareGl;
-    // Deal a shuffled full deck of ALL 29 HEROES so every bot wears its own authentic 3D hero skin & tint!
+    // CRITICAL MOBILE & FPS OPTIMIZATION:
+    // Previously all 49 bots downloaded ALL 15 GLBs (21MB) + baked 75+ textures + ran 49 SkinnedMeshes!
+    // Now mobile & Low/Medium presets use the ultra-fast procedural character rig for bots (0MB download,
+    // 0 SkinnedMesh bone matrix uploads, full hero colors/outfits/names), while Desktop High/Ultra shares
+    // a compact 3-model preloaded GLB pool! The local player ALWAYS keeps their authentic equipped GLB.
+    const isMobileBotCap = this.isCoarse || this.isAndroid || this.isIos || this.isEntryMobile;
+    const allowBotGlb = !this.isSoftwareGl && !isMobileBotCap && this.loadout.q >= 2 && this.perfAutoTier === 0;
     const shuffledHeroes = HEROES.slice();
     for (let hi = shuffledHeroes.length - 1; hi > 0; hi--) {
       const hj = (Math.random() * (hi + 1)) | 0;
@@ -4154,11 +4163,10 @@ export class GameEngine {
       shuffledHeroes[hi] = shuffledHeroes[hj];
       shuffledHeroes[hj] = tmpH;
     }
-    const fallbackGlb = '/models/heroes/lobo_alfa.glb?v=human2026';
     for (let i = 0; i < enemyCount; i++) {
       const botHero = shuffledHeroes[i % shuffledHeroes.length];
       const botName = shuffledNames[i % shuffledNames.length] + (i >= shuffledNames.length ? ' II' : '');
-      const useBotGlb = allowBotGlb ? (botHero?.glbModel || fallbackGlb) : undefined;
+      const useBotGlb = allowBotGlb ? _coreDesktopBotGlbs[i % _coreDesktopBotGlbs.length] : undefined;
       const botLook: CharacterLook = {
         ...BASE_CHARACTERS[i % BASE_CHARACTERS.length],
         ...botHero,
@@ -4331,8 +4339,6 @@ export class GameEngine {
     this.updateVehicleLights(this.currentNight > 0.25);
 
     // Supply Crates (Medkits, Ammo+Ice, Armor, Grenades) placed STRICTLY inside houses, favelas, warehouses & on walkable lajes!
-    const crateColors = [0x43a047, 0xfdd835, 0x1e88e5, 0x37474f];
-    const crateMats = crateColors.map((col) => new THREE.MeshStandardMaterial({ color: col, roughness: 0.44, metalness: 0.24 }));
     const crateSpots: [number, number, number][] = [
       ...(this.world.indoorLootSpots || []),
       ...(this.world.lajeLootSpots || []),
@@ -4352,7 +4358,7 @@ export class GameEngine {
         const x = spot[0] + rnd(-1.15, 1.15);
         const y = spot[1] + 0.52;
         const z = spot[2] + rnd(-1.15, 1.15);
-        const m = new THREE.Mesh(_sharedCrateGeo, crateMats[t]);
+        const m = new THREE.Mesh(_sharedCrateGeo, _sharedCrateMats[t]);
         m.position.set(x, y, z);
         m.castShadow = false;
         this.scene.add(m);
@@ -10057,9 +10063,12 @@ export class GameEngine {
         this.dangerCenterZ = Math.max(80 - half, Math.min(half - 80, p.z + Math.sin(angle) * dist));
         if (this.dangerBeacon) {
           this.scene.remove(this.dangerBeacon);
+          this.dangerBeacon.geometry.dispose();
+          (this.dangerBeacon.material as THREE.Material).dispose();
+          this.dangerBeacon = null;
         }
         this.dangerBeacon = new THREE.Mesh(
-          new THREE.CylinderGeometry(this.dangerRadius, this.dangerRadius, 65, 40, 1, true),
+          new THREE.CylinderGeometry(this.dangerRadius, this.dangerRadius, 65, 32, 1, true),
           new THREE.MeshBasicMaterial({
             color: 0xdc2626,
             transparent: true,
@@ -17229,11 +17238,8 @@ export class GameEngine {
       const now = performance.now();
       if (this.renderPaused && !this.introDropActive) {
         this.lastTime = now;
-        if (this.isSoftwareGl) {
-          this.afterDraw(tick);
-        } else {
-          this.rafId = window.requestAnimationFrame(tick);
-        }
+        // Sleep gently at ~8Hz while hidden behind permissions/loading screens instead of burning 120Hz rAF!
+        this.timeoutId = window.setTimeout(tick, 120);
         return;
       }
       const rawDt = Math.max(0.0001, (now - this.lastTime) / 1000);
@@ -17719,7 +17725,7 @@ export class GameEngine {
         this.sunLight.position.set(14, 22, 16);
         this.sunLight.target.position.set(0.8, 1.15, 0);
         this.rimLight.position.set(-16, 12, -16);
-        const shadowStride = this.isCoarse || this.isAndroid || this.isIos ? 18 : 8;
+        const shadowStride = this.isCoarse || this.isAndroid || this.isIos ? 45 : 24;
         if (this.sunLight.castShadow && !this.isEntryMobile && this.loadout.q > 1 && ++this.shadowTick % shadowStride === 0) {
           this.renderer.shadowMap.needsUpdate = true;
         }
@@ -17859,31 +17865,29 @@ export class GameEngine {
         }
       }
 
-      // GTA 6 Dynamic Rain-Slick Wet Asphalt Specular Reflections (zero-overhead thresholded update)
+      // Dynamic Rain-Slick Wet Asphalt Specular Reflections (zero-overhead thresholded update)
       if (this.inMatch && this.world?.roadMaterial) {
         const wetness = Math.max(0, Math.min(1, this.currentRainAlpha));
         if (Math.abs(wetness - this.lastRoadWetness) > 0.02) {
           this.lastRoadWetness = wetness;
           const roadMat = this.world.roadMaterial;
-          roadMat.roughness = THREE.MathUtils.lerp(0.92, 0.22, wetness);
-          roadMat.clearcoat = THREE.MathUtils.lerp(0.14, 0.84, wetness);
-          roadMat.clearcoatRoughness = THREE.MathUtils.lerp(0.62, 0.10, wetness);
+          roadMat.roughness = THREE.MathUtils.lerp(0.90, 0.18, wetness);
           roadMat.envMapIntensity = THREE.MathUtils.lerp(0.96, 1.78, wetness);
         }
       }
 
-      // UE5 Post-Processing runtime gate: EffectComposer + RenderPass + UnrealBloomPass on Desktop; zero-copy hardware ACES on Mobile
+      // UE5 Post-Processing runtime gate: zero-copy direct WebGL in Lobby and on Mobile; EffectComposer only in-match on Desktop High/Ultra
       const is120Now = (this.loadout.targetFps ?? 120) >= 120;
       const isMobileNow = this.isCoarse || this.isAndroid || this.isIos;
       const inLobbyNow = Boolean(this.lobbyHangar?.isActive && !this.inMatch && !this.introDropActive);
-      const postReady = !isMobileNow && this.loadout.q >= 1;
+      const postReady = !inLobbyNow && !isMobileNow && this.loadout.q >= 2;
       if (this.ssaoPass) {
         const wantSsao =
-          !inLobbyNow &&
+          postReady &&
           !is120Now &&
-          !isMobileNow &&
           !this.isSoftwareGl &&
           this.perfAutoTier === 0 &&
+          this.hwProfile?.tier === 'pc_ultra' &&
           this.loadout.q >= 3 &&
           Boolean(this.loadout.unityPostProcess ?? true);
         if (this.ssaoPass.enabled !== wantSsao) {
@@ -17895,7 +17899,6 @@ export class GameEngine {
           !this.isSoftwareGl &&
           this.perfAutoTier === 0 &&
           postReady &&
-          (!inLobbyNow || (!isMobileNow && this.loadout.q >= 2)) &&
           Boolean(this.loadout.unityBloom ?? true);
         if (this.bloomPass.enabled !== wantBloom) {
           this.bloomPass.enabled = wantBloom;
@@ -17903,7 +17906,6 @@ export class GameEngine {
       }
       if (this.tacticalPostPass && !this.thermalBlend) {
         const wantPost =
-          !inLobbyNow &&
           !this.isSoftwareGl &&
           this.perfAutoTier === 0 &&
           postReady &&
@@ -17913,7 +17915,7 @@ export class GameEngine {
         }
       }
 
-      // Unified Render Pipeline: zero-copy direct WebGL draw on Mobile (NO CSS canvas filter compositor pass!)
+      // Unified Render Pipeline: zero-copy direct WebGL draw on Mobile & Lobby (NO CSS canvas filter compositor pass!)
       const thermalNeedsComposer = this.thermalBlend > 0.01;
       const anyPostPassEnabled = Boolean(
         this.ssaoPass?.enabled || this.bloomPass?.enabled || this.tacticalPostPass?.enabled,

@@ -278,7 +278,7 @@ export interface WorldData {
   buyBarrierGroup?: THREE.Group;
   towerMaterials: THREE.MeshStandardMaterial[];
   towerLod1Materials: THREE.MeshStandardMaterial[];
-  roadMaterial: THREE.MeshPhysicalMaterial;
+  roadMaterial: THREE.MeshStandardMaterial;
   skyUniforms: {
     top: { value: THREE.Color };
     mid: { value: THREE.Color };
@@ -4661,9 +4661,6 @@ export function buildWorld(
   // UE5 + GTA 6 Photorealistic Architectural MeshPhysicalMaterial Suite
   // Optimized single-relief sampling (procedural canvas bumpMap + roughnessMap) with zero redundant dual normal+bump ALU
   // and clearcoat reserved strictly for glass, brushed steel, and rain-reactive wet asphalt — cuts fragment cost by ~45% for 120 FPS!
-  const windowPbr = getArchitecturalPbrMaps('window', maxAniso);
-  const steelPbr = getBrushedSteelPbrMaps(maxAniso);
-
   const canvasGlass = getUe5ProceduralCanvasMaps('architectural_glass', maxAniso);
   const canvasAsphalt = getUe5ProceduralCanvasMaps('asphalt', maxAniso);
   const canvasBrick = getUe5ProceduralCanvasMaps('brick', maxAniso);
@@ -4679,14 +4676,9 @@ export function buildWorld(
       roughnessMap: canvasGlass.roughnessMap,
       bumpMap: canvasGlass.bumpMap,
       bumpScale: 0.024,
-      metalnessMap: windowPbr.metalnessMap,
       vertexColors: true,
-      roughness: 0.2,
+      roughness: 0.16,
       metalness: 0.88,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.08,
-      ior: 1.52,
-      reflectivity: 0.96,
       envMapIntensity: 1.65,
       emissive: 0x9c8149,
       emissiveIntensity: 0,
@@ -4703,10 +4695,8 @@ export function buildWorld(
       bumpMap: canvasAsphalt.bumpMap,
       bumpScale: 0.056,
       vertexColors: true,
-      roughness: 0.92,
+      roughness: 0.9,
       metalness: 0.06,
-      clearcoat: 0.14,
-      clearcoatRoughness: 0.62,
       envMapIntensity: 0.96,
       polygonOffset: true,
       polygonOffsetFactor: -4,
@@ -4714,7 +4704,7 @@ export function buildWorld(
     },
     maxAniso,
   );
-  let activeRoadMaterial: THREE.MeshPhysicalMaterial = roadBucketMat;
+  let activeRoadMaterial: THREE.MeshStandardMaterial = roadBucketMat;
 
   const brickBucketMat = createUe5PhysicalMaterial(
     'brick',
@@ -4794,12 +4784,9 @@ export function buildWorld(
       roughnessMap: canvasSteel.roughnessMap,
       bumpMap: canvasSteel.bumpMap,
       bumpScale: 0.052,
-      metalnessMap: steelPbr.metalnessMap,
       vertexColors: true,
-      roughness: 0.62,
+      roughness: 0.56,
       metalness: 0.90,
-      clearcoat: 0.26,
-      clearcoatRoughness: 0.28,
       envMapIntensity: 1.48,
     },
     maxAniso,

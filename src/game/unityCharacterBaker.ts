@@ -92,8 +92,15 @@ export function bakeUnityHdrpCharacterMaps(
 
   const isCoarse =
     typeof window !== 'undefined' &&
-    Boolean(window.matchMedia?.('(pointer:coarse)').matches || window.innerWidth < 768);
-  const size = isCoarse ? 128 : 256;
+    Boolean(
+      window.matchMedia?.('(pointer:coarse)').matches ||
+        /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
+        window.innerWidth < 768,
+    );
+  // On mobile/touch GPUs, skip the heavy 5-DataTexture CPU box-blur + Sobel normal bake
+  // (unityHdrpRig uses the GLB's own crisp embedded texture + shared normal map with zero freeze!)
+  if (isCoarse) return null;
+  const size = 256;
   const total = size * size;
 
   // Draw source texture into an upscaled high-quality canvas

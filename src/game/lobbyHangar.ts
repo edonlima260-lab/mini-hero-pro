@@ -640,7 +640,7 @@ void main(){
 
     const snowPbr = getUe5ProceduralCanvasMaps('alpine_snow', 6, 9, 9);
     const floorMat = this.trackMat(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         map: snowGroundTex.map,
         roughnessMap: snowPbr.roughnessMap,
         bumpMap: snowGroundTex.bumpMap,
@@ -648,12 +648,6 @@ void main(){
         color: 0xd8e6f5,
         roughness: 0.78,
         metalness: 0.03,
-        clearcoat: 0.22,
-        clearcoatRoughness: 0.44,
-        sheen: 0.3,
-        sheenColor: new THREE.Color(0xdbeafe),
-        sheenRoughness: 0.58,
-        ior: 1.31,
         envMapIntensity: 0.92,
       }),
     );

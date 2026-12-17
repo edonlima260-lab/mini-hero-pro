@@ -200,115 +200,93 @@ export function buildUe5TransportAircraft(): Ue5AircraftGroup {
 
   const tex = getUe5AircraftTextures();
 
-  // UE5 Aerospace MeshPhysicalMaterial Suite (Procedural <canvas> Diffuse + Roughness + Bump + Clearcoat/IOR)
-  const fuselageMat = new THREE.MeshPhysicalMaterial({
+  // UE5 Aerospace MeshStandardMaterial Suite (Procedural <canvas> Diffuse + Roughness + Bump, zero physical-shader hitch)
+  const fuselageMat = new THREE.MeshStandardMaterial({
     map: tex.fuselageMap,
     bumpMap: tex.fuselageBump,
     bumpScale: 0.052,
     roughnessMap: tex.fuselageRough,
     color: 0xdbe3ec,
-    roughness: 0.42,
+    roughness: 0.36,
     metalness: 0.56,
-    clearcoat: 0.42,
-    clearcoatRoughness: 0.28,
-    ior: 1.56,
     envMapIntensity: 1.38,
   });
 
-  const wingMat = new THREE.MeshPhysicalMaterial({
+  const wingMat = new THREE.MeshStandardMaterial({
     map: tex.fuselageMap,
     bumpMap: tex.fuselageBump,
     bumpScale: 0.042,
     roughnessMap: tex.fuselageRough,
     color: 0xc5d0dc,
-    roughness: 0.46,
+    roughness: 0.42,
     metalness: 0.52,
-    clearcoat: 0.34,
-    clearcoatRoughness: 0.34,
-    ior: 1.55,
     envMapIntensity: 1.28,
   });
 
-  const darkAlloyMat = new THREE.MeshPhysicalMaterial({
+  const darkAlloyMat = new THREE.MeshStandardMaterial({
     bumpMap: tex.fuselageBump,
     bumpScale: 0.025,
     roughnessMap: tex.fuselageRough,
     color: 0x26313f,
-    roughness: 0.42,
+    roughness: 0.38,
     metalness: 0.76,
-    clearcoat: 0.24,
-    clearcoatRoughness: 0.36,
     envMapIntensity: 1.22,
   });
 
-  const titaniumMat = new THREE.MeshPhysicalMaterial({
+  const titaniumMat = new THREE.MeshStandardMaterial({
     bumpMap: tex.fuselageBump,
     bumpScale: 0.018,
     roughnessMap: tex.fuselageRough,
     color: 0xa2b0bf,
-    roughness: 0.22,
+    roughness: 0.2,
     metalness: 0.92,
-    clearcoat: 0.48,
-    clearcoatRoughness: 0.16,
     envMapIntensity: 1.62,
   });
 
-  const radomeMat = new THREE.MeshPhysicalMaterial({
+  const radomeMat = new THREE.MeshStandardMaterial({
     bumpMap: tex.fuselageBump,
     bumpScale: 0.016,
     color: 0x1b222c,
-    roughness: 0.54,
+    roughness: 0.5,
     metalness: 0.18,
-    clearcoat: 0.28,
-    clearcoatRoughness: 0.4,
   });
 
-  const accentGoldMat = new THREE.MeshPhysicalMaterial({
+  const accentGoldMat = new THREE.MeshStandardMaterial({
     bumpMap: tex.fuselageBump,
     bumpScale: 0.02,
     color: 0xf59e0b,
-    roughness: 0.3,
-    metalness: 0.52,
-    clearcoat: 0.65,
-    clearcoatRoughness: 0.18,
+    roughness: 0.26,
+    metalness: 0.56,
     emissive: 0x5c2d06,
     emissiveIntensity: 0.25,
   });
 
-  const accentWhiteMat = new THREE.MeshPhysicalMaterial({
+  const accentWhiteMat = new THREE.MeshStandardMaterial({
     bumpMap: tex.fuselageBump,
     bumpScale: 0.015,
     color: 0xf1f5f9,
-    roughness: 0.38,
-    metalness: 0.14,
-    clearcoat: 0.45,
-    clearcoatRoughness: 0.24,
+    roughness: 0.34,
+    metalness: 0.16,
   });
 
-  const cockpitGlassMat = new THREE.MeshPhysicalMaterial({
+  const cockpitGlassMat = new THREE.MeshStandardMaterial({
     color: 0x0b1a2e,
     roughness: 0.06,
     metalness: 0.94,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
-    ior: 1.54,
-    reflectivity: 1.0,
     emissive: 0x0ea5e9,
     emissiveIntensity: 0.44,
     envMapIntensity: 2.0,
   });
 
-  const cabinWindowMat = new THREE.MeshPhysicalMaterial({
+  const cabinWindowMat = new THREE.MeshStandardMaterial({
     color: 0x1e293b,
     roughness: 0.1,
     metalness: 0.85,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.08,
     emissive: 0xfde68a,
     emissiveIntensity: 0.82,
   });
 
-  const cargoBayInteriorMat = new THREE.MeshPhysicalMaterial({
+  const cargoBayInteriorMat = new THREE.MeshStandardMaterial({
     bumpMap: tex.fuselageBump,
     bumpScale: 0.03,
     color: 0x18202b,
@@ -324,12 +302,10 @@ export function buildUe5TransportAircraft(): Ue5AircraftGroup {
   const navWhiteMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
   const landingLightMat = new THREE.MeshBasicMaterial({ color: 0xfff7d6 });
 
-  const propBladeMat = new THREE.MeshPhysicalMaterial({
+  const propBladeMat = new THREE.MeshStandardMaterial({
     color: 0x171c24,
-    roughness: 0.34,
+    roughness: 0.32,
     metalness: 0.54,
-    clearcoat: 0.32,
-    clearcoatRoughness: 0.26,
   });
   const propTipYellowMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
 

@@ -141,7 +141,7 @@ export const CodmCornerLoadingBadge: React.FC<CodmCornerLoadingBadgeProps> = ({
 
   return (
     <div
-      className={`codm-panel-in pointer-events-none select-none inline-flex items-center gap-2.5 px-3 py-1.5 bg-[#070b14]/88 border border-amber-400/45 shadow-[0_6px_22px_rgba(0,0,0,0.65),0_0_16px_rgba(250,204,21,0.18)] backdrop-blur-md ${className}`}
+      className={`codm-panel-in pointer-events-none select-none inline-flex items-center gap-2.5 px-3 py-1.5 bg-[#070b14]/95 border border-amber-400/45 shadow-[0_6px_22px_rgba(0,0,0,0.65),0_0_16px_rgba(250,204,21,0.18)] ${className}`}
       style={{
         clipPath: 'polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px)',
       }}

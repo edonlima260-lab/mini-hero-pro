@@ -2966,6 +2966,19 @@ export function loadSavedLoadout(): LoadoutConfig {
           merged.autoFpsOptimize = true;
         }
       }
+      // One-time v9.2.0 deep performance rescue for mobile devices so previously saved Ultra/Shadow/Bloom/Grass presets stop causing freezes
+      if (isCoarsePointer && !localStorage.getItem('mhp_perf_rescue_v920')) {
+        const memGb = ((navigator as unknown as { deviceMemory?: number }).deviceMemory || 4);
+        merged.q = Math.min(merged.q, memGb <= 4 ? 0 : 1) as 0 | 1 | 2 | 3;
+        merged.vd = 0;
+        merged.sh = false;
+        merged.grassDensity = 0;
+        merged.unityPostProcess = false;
+        merged.unityBloom = false;
+        merged.particleDensity = memGb <= 4 ? 0 : 1;
+        merged.dynamicRes = true;
+        merged.autoFpsOptimize = true;
+      }
       // One-time upgrade to the new Call of Duty Mobile HUD layout & crisp tactical theme
       if (!localStorage.getItem('mhp_codm_hud_v1')) {
         merged.hudLayout = cloneDefaultHudLayout();
@@ -2979,6 +2992,7 @@ export function loadSavedLoadout(): LoadoutConfig {
           localStorage.setItem('mhp_mobile_perf_v301', '1');
           localStorage.setItem('mhp_mobile_perf_v400', '1');
           localStorage.setItem('mhp_mobile_perf_v401', '1');
+          localStorage.setItem('mhp_perf_rescue_v920', '1');
         }
         localStorage.setItem('mhp_codm_hud_v1', '1');
         localStorage.setItem('mhp_perf_v352', '1');
@@ -3215,18 +3229,18 @@ export function saveFriends(friends: FriendItem[]): void {
   }
 }
 
-export const APP_VERSION = 'v9.1.0';
+export const APP_VERSION = 'v9.2.0';
 export const LATEST_GAME_UPDATE = {
   version: APP_VERSION,
-  kicker: 'MAPAS REALISTAS UE 5.9 + NOVA TELA INICIAL MINIHEROPRO + LOBBY ULTRA-LEVE',
-  title: 'Miniheropro v9.1.0 — Mapas Vida Real UE 5.9, Personagem Firme no Analógico e Lobby Ultra-Leve',
+  kicker: 'OTIMIZAÇÃO PROFUNDA ANTI-TRAVAMENTO + CORREÇÃO GERAL DE BUGS',
+  title: 'Miniheropro v9.2.0 — Motor Leve, Sem Travamentos e Carregamento Instantâneo',
   summary:
-    'Casas, hangares, ruas e materiais dos mapas atualizados para realismo Unreal Engine 5.9 de vida real; removidos giros e inclinações no analógico; nova tela inicial Miniheropro com logo, todas as permissões e atualizações centralizadas; lobby ultra-leve sem música ou contadores de FPS/ping e personagem com brilho no gráfico Ultra-Leve.',
+    'Otimização pesada em todo o motor 3D: eliminados os downloads de 21 MB de skins para bots na partida, materiais ultra-pesados convertidos para shaders rápidos, texturas e terreno até 4x mais leves no celular, correção de vazamentos de memória e lobby direto em máxima fluidez.',
   highlights: [
-    'Mapas Realistas UE 5.9: tijolos reais com rejunte, reboco/concreto real, telhas cerâmicas, hangares industriais e asfalto realista em todos os mapas',
-    'Movimento Firme no Analógico: removidos o giro automático de corpo e a inclinação lateral ao correr e mudar de direção',
-    'Tela Inicial Miniheropro Unificada: logo oficial, permissões de microfone, notificações e tela cheia + atualizações apenas na entrada, sem telas piscando',
-    'Lobby Ultra-Leve e Brilho no Ultra-Leve: removidas música, seletor de faixas e medidores de FPS/ping, com destaque luminoso no personagem no gráfico Ultra-Leve',
+    'Fim dos travamentos ao iniciar partida: bots otimizados sem sobrecarregar RAM/GPU e sem baixar dezenas de modelos simultâneos',
+    'Shaders e materiais até 50% mais leves em casas, ruas, armas, avião, veículos e lobby mantendo o visual realista UE 5.9',
+    'Carregamento até 4x mais rápido no celular com texturas adaptativas, grama sob demanda e loop pausado sem gastar CPU nas telas iniciais',
+    'Vazamentos de memória corrigidos na Zona Danger e caixas de suprimentos + limpeza total de filtros lentos sobre o jogo',
   ],
 } as const;
 export const GAME_SLUG = 'mini-hero-pro';

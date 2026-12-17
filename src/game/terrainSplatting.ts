@@ -364,8 +364,12 @@ function buildUnifiedTerrainGeometry(params: {
   const beachHalf = beachOuter * 0.5;
   const beachWidth = Math.max(8, beachHalf - halfGround);
 
+  const isMobGeo =
+    typeof window !== 'undefined' &&
+    (Boolean(window.matchMedia?.('(pointer:coarse)').matches) ||
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
   // 1. Continuous base island + coastal beach slopes + sculpted underwater river/lake basins (1 mesh!)
-  const baseSegs = isClash ? 24 : useFullHeightfield ? 192 : 124;
+  const baseSegs = isClash ? 24 : useFullHeightfield ? (isMobGeo ? 128 : 164) : (isMobGeo ? 88 : 112);
   const baseGeo = new THREE.PlaneGeometry(beachOuter, beachOuter, baseSegs, baseSegs);
   baseGeo.rotateX(-Math.PI / 2);
 
@@ -512,8 +516,8 @@ export function buildUnifiedSplatTerrain(params: UnifiedTerrainParams): UnifiedT
     typeof window !== 'undefined' &&
     (Boolean(window.matchMedia?.('(pointer:coarse)').matches) ||
       /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
-  // Exact native 512x512 resolution of TEX.grass() & TEX.sand() for razor-sharp blades & zero rescaling overhead
-  const LAYER_SZ = 512;
+  // 256x256 on mobile (4x faster boot & 4x less VRAM), crisp 512x512 on desktop
+  const LAYER_SZ = isMobileTerrain ? 256 : 512;
   const layerPixels = generateTerrainLayerPixels(LAYER_SZ, isBermuda);
   const clampedAniso = Math.min(isMobileTerrain ? 4 : 8, Math.max(1, maxAniso));
 

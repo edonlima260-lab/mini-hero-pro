@@ -699,8 +699,9 @@ export function createUe5GrassField(params: Ue5GrassFieldParams): Ue5GrassFieldH
     }
   };
 
-  // Seed initial chunk around map center at full UE5 density
-  update(0, 0, 2, new THREE.Color(0xfff1d2), 0, new THREE.Color(0x8bb6d8), 0.00145, true);
+  // Start hidden and lazily populate cells on the first update() when grassDensity > 0
+  // (avoids computing thousands of terrain/road/house queries during boot when grass is OFF on mobile!)
+  mesh.visible = false;
 
   const dispose = (): void => {
     geometry.dispose();

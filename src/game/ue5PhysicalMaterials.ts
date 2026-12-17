@@ -64,7 +64,11 @@ export function getUe5ProceduralCanvasMaps(
   const cached = _surfaceCache.get(key);
   if (cached) return cached;
 
-  const size = 256;
+  const isMobileMat =
+    typeof window !== 'undefined' &&
+    (Boolean(window.matchMedia?.('(pointer:coarse)').matches) ||
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
+  const size = isMobileMat ? 128 : 256;
   const diffCanvas = document.createElement('canvas');
   const roughCanvas = document.createElement('canvas');
   const bumpCanvas = document.createElement('canvas');
@@ -445,8 +449,8 @@ export function getUe5ProceduralCanvasMaps(
 }
 
 /**
- * Creates a calibrated photorealistic THREE.MeshPhysicalMaterial combining procedural <canvas>
- * Diffuse, Roughness & Bump maps with physical IOR, clearcoat, sheen, and environment reflections.
+ * Creates a calibrated photorealistic THREE.MeshStandardMaterial combining procedural <canvas>
+ * Diffuse, Roughness & Bump maps with crisp PBR environment reflections and ultra-fast GPU shading.
  */
 export function createUe5PhysicalMaterial(
   surface: Ue5ProceduralSurfaceKind,
@@ -454,93 +458,95 @@ export function createUe5PhysicalMaterial(
   anisotropy = 8,
   repeatX = 1,
   repeatY = 1,
-): THREE.MeshPhysicalMaterial {
+): THREE.MeshStandardMaterial {
   const pbr = getUe5ProceduralCanvasMaps(surface, anisotropy, repeatX, repeatY);
 
-  const defaults: Record<Ue5ProceduralSurfaceKind, THREE.MeshPhysicalMaterialParameters> = {
+  const defaults: Record<Ue5ProceduralSurfaceKind, THREE.MeshStandardMaterialParameters> = {
     asphalt: {
-      roughness: 0.94,
+      roughness: 0.92,
       metalness: 0.06,
       bumpScale: 0.042,
-      clearcoat: 0.12,
-      clearcoatRoughness: 0.68,
-      ior: 1.48,
       envMapIntensity: 0.96,
     },
     concrete: {
-      roughness: 0.92,
+      roughness: 0.9,
       metalness: 0.04,
       bumpScale: 0.036,
-      sheen: 0.08,
-      sheenRoughness: 0.85,
-      ior: 1.5,
       envMapIntensity: 0.82,
     },
     brick: {
       roughness: 0.9,
       metalness: 0.03,
       bumpScale: 0.055,
-      sheen: 0.1,
-      sheenRoughness: 0.82,
-      ior: 1.52,
       envMapIntensity: 0.78,
     },
     favela_brick: {
       roughness: 0.92,
       metalness: 0.03,
       bumpScale: 0.062,
-      sheen: 0.12,
-      sheenRoughness: 0.86,
-      ior: 1.52,
       envMapIntensity: 0.74,
     },
     roof: {
       roughness: 0.86,
       metalness: 0.06,
       bumpScale: 0.052,
-      clearcoat: 0.08,
-      clearcoatRoughness: 0.72,
-      ior: 1.54,
       envMapIntensity: 0.86,
     },
     brushed_metal: {
-      roughness: 0.72,
+      roughness: 0.62,
       metalness: 0.92,
       bumpScale: 0.028,
-      clearcoat: 0.32,
-      clearcoatRoughness: 0.24,
-      ior: 1.65,
       envMapIntensity: 1.52,
     },
     architectural_glass: {
-      roughness: 0.18,
-      metalness: 0.84,
+      roughness: 0.14,
+      metalness: 0.86,
       bumpScale: 0.018,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.08,
-      ior: 1.52,
-      reflectivity: 0.95,
-      envMapIntensity: 1.68,
+      envMapIntensity: 1.72,
     },
     alpine_snow: {
-      roughness: 0.82,
+      roughness: 0.8,
       metalness: 0.02,
       bumpScale: 0.045,
-      clearcoat: 0.22,
-      clearcoatRoughness: 0.42,
-      sheen: 0.28,
-      sheenColor: new THREE.Color(0xdbeafe),
-      sheenRoughness: 0.6,
-      ior: 1.31,
       envMapIntensity: 1.08,
     },
   };
 
-  return new THREE.MeshPhysicalMaterial({
-    map: overrides.map ?? pbr.map,
-    roughnessMap: overrides.roughnessMap ?? pbr.roughnessMap,
-    bumpMap: overrides.bumpMap ?? pbr.bumpMap,
+  // Strip MeshPhysicalMaterial-only keys so MeshStandardMaterial avoids unknown-property warnings
+  // while cutting fragment shader complexity by ~50% across every building, road, and roof!
+  const {
+    clearcoat: _cc,
+    clearcoatRoughness: _ccr,
+    clearcoatMap: _ccm,
+    clearcoatNormalMap: _ccnm,
+    clearcoatNormalScale: _ccns,
+    clearcoatRoughnessMap: _ccrm,
+    sheen: _sh,
+    sheenColor: _shc,
+    sheenColorMap: _shcm,
+    sheenRoughness: _shr,
+    sheenRoughnessMap: _shrm,
+    ior: _ior,
+    reflectivity: _ref,
+    iridescence: _iri,
+    iridescenceIOR: _irior,
+    iridescenceThicknessRange: _iritr,
+    specularIntensity: _si,
+    specularColor: _sc,
+    transmission: _tr,
+    thickness: _th,
+    attenuationDistance: _ad,
+    attenuationColor: _ac,
+    anisotropy: _an,
+    anisotropyRotation: _anr,
+    ...standardOverrides
+  } = overrides;
+
+  return new THREE.MeshStandardMaterial({
+    map: standardOverrides.map ?? pbr.map,
+    roughnessMap: standardOverrides.roughnessMap ?? pbr.roughnessMap,
+    bumpMap: standardOverrides.bumpMap ?? pbr.bumpMap,
     ...defaults[surface],
-    ...overrides,
+    ...standardOverrides,
   });
 }

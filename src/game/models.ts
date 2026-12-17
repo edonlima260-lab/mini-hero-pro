@@ -430,11 +430,11 @@ interface SharedGunAssets {
   energyStrip: THREE.BoxGeometry;
   energyCore: THREE.BoxGeometry;
   energyRail: THREE.BoxGeometry;
-  darkMetal: THREE.MeshPhysicalMaterial;
-  steelMetal: THREE.MeshPhysicalMaterial;
-  polymerMat: THREE.MeshPhysicalMaterial;
-  lensMat: THREE.MeshPhysicalMaterial;
-  holoGlassMat: THREE.MeshPhysicalMaterial;
+  darkMetal: THREE.MeshStandardMaterial;
+  steelMetal: THREE.MeshStandardMaterial;
+  polymerMat: THREE.MeshStandardMaterial;
+  lensMat: THREE.MeshStandardMaterial;
+  holoGlassMat: THREE.MeshStandardMaterial;
   reticleMat: THREE.MeshBasicMaterial;
   laserBeamMat: THREE.MeshBasicMaterial;
   flashMat: THREE.MeshBasicMaterial;
@@ -852,33 +852,27 @@ function getGunAssets(): SharedGunAssets {
     energyStrip: new THREE.BoxGeometry(0.086, 0.016, 0.38),
     energyCore: new THREE.BoxGeometry(0.09, 0.04, 0.12),
     energyRail: new THREE.BoxGeometry(0.036, 0.009, 0.32),
-    darkMetal: new THREE.MeshPhysicalMaterial({
+    darkMetal: new THREE.MeshStandardMaterial({
       color: 0x181c22,
       normalMap: pbr.darkMetal.normalMap,
       normalScale: new THREE.Vector2(0.82, 0.82),
       roughnessMap: brushedMetalMaps.roughnessMap,
-      bumpMap: brushedMetalMaps.bumpMap,
-      bumpScale: 0.006,
-      roughness: 0.34,
+      roughness: 0.32,
       metalness: 0.86,
-      clearcoat: 0.36,
-      clearcoatRoughness: 0.26,
       envMapIntensity: 1.48,
     }),
-    steelMetal: new THREE.MeshPhysicalMaterial({
+    steelMetal: new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: pbr.steelMetal.map,
       normalMap: pbr.steelMetal.normalMap,
       normalScale: new THREE.Vector2(0.92, 0.92),
       roughnessMap: pbr.steelMetal.roughnessMap,
       metalnessMap: pbr.steelMetal.metalnessMap,
-      roughness: 0.44,
+      roughness: 0.36,
       metalness: 0.96,
-      clearcoat: 0.48,
-      clearcoatRoughness: 0.18,
       envMapIntensity: 1.55,
     }),
-    polymerMat: new THREE.MeshPhysicalMaterial({
+    polymerMat: new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: pbr.polymerKnurl.map,
       normalMap: pbr.polymerKnurl.normalMap,
@@ -887,28 +881,22 @@ function getGunAssets(): SharedGunAssets {
       metalnessMap: pbr.polymerKnurl.metalnessMap,
       roughness: 0.88,
       metalness: 0.06,
-      sheen: 0.16,
-      sheenRoughness: 0.72,
       envMapIntensity: 0.54,
     }),
-    lensMat: new THREE.MeshPhysicalMaterial({
+    lensMat: new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
-      roughness: 0.05,
+      roughness: 0.06,
       metalness: 0.92,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
       emissive: 0x0284c7,
       emissiveIntensity: 0.36,
       envMapIntensity: 1.85,
     }),
-    holoGlassMat: new THREE.MeshPhysicalMaterial({
+    holoGlassMat: new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       transparent: true,
       opacity: 0.18,
-      roughness: 0.04,
-      metalness: 0.12,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
+      roughness: 0.06,
+      metalness: 0.18,
       envMapIntensity: 1.9,
       depthWrite: false,
     }),
@@ -1214,12 +1202,10 @@ function getCharBucketMats(): Record<PbrBucket, THREE.MeshStandardMaterial> {
           envMapIntensity: 0.72,
         }),
     // Dark Reflective Ballistic Goggle Visor Lens
-    goggle: new THREE.MeshPhysicalMaterial({
+    goggle: new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.08,
       metalness: 0.92,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.05,
       envMapIntensity: 2.1,
     }),
   };
@@ -3228,43 +3214,34 @@ export function buildVehicle(car: 0 | 1 | 2, x: number, z: number, yaw: number, 
   const taillightMats: THREE.MeshStandardMaterial[] = [];
   const headlightBeams: THREE.Object3D[] = [];
 
-  const glassMat = new THREE.MeshPhysicalMaterial({
+  const glassMat = new THREE.MeshStandardMaterial({
     color: 0x5d93b8,
-    roughness: 0.06,
-    metalness: 0.25,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
-    ior: 1.52,
-    reflectivity: 0.95,
-    envMapIntensity: 1.45,
+    roughness: 0.08,
+    metalness: 0.35,
+    envMapIntensity: 1.5,
     transparent: true,
     opacity: 0.68,
   });
-  const mirrorGlassMat = new THREE.MeshPhysicalMaterial({
+  const mirrorGlassMat = new THREE.MeshStandardMaterial({
     color: 0xdbeafe,
-    roughness: 0.03,
-    metalness: 0.98,
-    clearcoat: 1.0,
+    roughness: 0.05,
+    metalness: 0.96,
     envMapIntensity: 1.6,
   });
   const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1c2126, roughness: 0.38, metalness: 0.78, envMapIntensity: 1.2 });
-  const chromeMat = new THREE.MeshPhysicalMaterial({
+  const chromeMat = new THREE.MeshStandardMaterial({
     color: 0xd8e2ee,
     roughness: 0.14,
     metalness: 0.95,
-    clearcoat: 0.6,
-    clearcoatRoughness: 0.08,
     envMapIntensity: 1.45,
   });
   const ebGoldMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.32, metalness: 0.72, envMapIntensity: 1.25 });
   const armyMat = (camo = false) =>
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       map: getArmyVehicleTex(camo),
       color: 0xffffff,
-      roughness: 0.38,
-      metalness: 0.32,
-      clearcoat: 0.82,
-      clearcoatRoughness: 0.14,
+      roughness: 0.32,
+      metalness: 0.34,
       envMapIntensity: 1.35,
     });
   const oliveMat = armyMat(false);

@@ -129,6 +129,7 @@ import storeEventTacticalPassImg from '../assets/images/store_event_tactical_pas
 import lobbyNewsUpdateImg from '../assets/images/lobby_news_update_villa_1795876482860.jpg';
 import lobbyNewsPassImg from '../assets/images/lobby_news_tactical_pass_1795876485295.jpg';
 import lobbyNewsOutfitsImg from '../assets/images/lobby_news_new_outfits_1795876484709.jpg';
+import lobbyNewsNewHeroesImg from '../assets/images/lobby_news_mhp_new_heroes.jpg';
 import { LobbyPhotoModeDock } from './LobbyPhotoModeDock';
 import {
   OFFICIAL_MAILBOX_ITEMS,
@@ -509,6 +510,22 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
 
   const lobbyNewsItems = [
     {
+      id: 'new_heroes' as const,
+      tabLabel: 'Novos Heróis',
+      kicker: 'LOJA DE HERÓIS · NOVIDADE',
+      title: '5 novos heróis chegaram',
+      summary: 'Soldado Falcão, Astronauta Órbita, Sapo Street, Atleta Maya e Treinador Léo já estão na loja.',
+      highlights: ['Animações no lobby e na partida', 'Retratos com o emblema do jogo', 'Disponíveis por diamantes'],
+      ctaLabel: 'Ver Heróis na Loja',
+      image: lobbyNewsNewHeroesImg,
+      logoImg: undefined,
+      imageAlt: 'Os cinco novos heróis reunidos',
+      fallbackGradient: 'from-sky-900 via-slate-900 to-slate-950',
+      accentText: 'text-amber-300',
+      accentBorder: 'border-amber-400/70',
+      ctaStyle: 'bg-amber-400 hover:bg-amber-300 text-slate-950',
+    },
+    {
       id: 'edon_dev' as const,
       tabLabel: 'EDON · Dev',
       kicker: 'PROJETO OFICIAL · EM DESENVOLVIMENTO',
@@ -621,7 +638,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
 
   useEffect(() => {
     if (hasPendingServerUpdate) {
-      setActiveNewsIdx(2);
+      setActiveNewsIdx(3);
     }
   }, [hasPendingServerUpdate]);
 
@@ -633,7 +650,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = React.memo(({
     return () => window.clearInterval(id);
   }, [activeTab, newsModalOpen, dimasRoyaleOpen, lobbyNewsItems.length]);
 
-  const handleNewsCta = (id: 'edon_dev' | 'royale' | 'update' | 'pass' | 'outfits') => {
+  const handleNewsCta = (id: 'new_heroes' | 'edon_dev' | 'royale' | 'update' | 'pass' | 'outfits') => {
     onUiClick();
     setNewsModalOpen(false);
     setModeDrawerOpen(false);

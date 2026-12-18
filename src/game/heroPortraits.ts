@@ -11,6 +11,11 @@ import soldadoEliteImg from '../assets/images/hero_soldado_elite_1796389286749.j
 import guerreiroVeteranoImg from '../assets/images/hero_guerreiro_veterano_1796389287071.jpg';
 import sentinelaScifiImg from '../assets/images/hero_sentinela_scifi_1796389287554.jpg';
 import sentinelaRealImg from '../assets/images/hero_sentinela_real_1796389592282.jpg';
+import mhpSoldadoImg from '../assets/images/hero_mhp_soldado.jpg';
+import mhpAstronautaImg from '../assets/images/hero_mhp_astronauta.jpg';
+import mhpSapoImg from '../assets/images/hero_mhp_sapo.jpg';
+import mhpAtletaImg from '../assets/images/hero_mhp_atleta.jpg';
+import mhpTreinadorImg from '../assets/images/hero_mhp_treinador.jpg';
 
 export type AvatarAnimFx =
   | 'cyber'
@@ -112,6 +117,11 @@ const HERO_PORTRAIT_MAP: Record<number, string> = {
   31: guerreiroVeteranoImg,// Capitão Price — TF141
   32: ghillieSniperImg,    // Krueger — Ceifador CODM
   33: sentinelaRealImg,    // Spectre — T-3 Mítico CODM (Canvas 3D Portrait override)
+  34: mhpSoldadoImg,
+  35: mhpAstronautaImg,
+  36: mhpSapoImg,
+  37: mhpAtletaImg,
+  38: mhpTreinadorImg,
 };
 
 let cachedSkeletonPortrait: string | null = null;

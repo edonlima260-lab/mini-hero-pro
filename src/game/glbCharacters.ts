@@ -257,7 +257,7 @@ function enhanceCachedGlbMaterials(gltf: GLTF, url: string): void {
         /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
     // On mobile GPUs, skip heavy synchronous CPU 6-map baking (built-in GLBs already ship 512px PBR albedo + shared zero-cost normal maps) to prevent 300-500ms hero-load freezes and 5x VRAM spikes.
     const bakedMaps =
-      !isCustomMod && !isMobileGpu && oldSrcMap ? bakeUnityHdrpCharacterMaps(oldSrcMap, slotArchetype) : null;
+      !isCustomMod && !url.includes('/heroes/mhp_') && !isMobileGpu && oldSrcMap ? bakeUnityHdrpCharacterMaps(oldSrcMap, slotArchetype) : null;
 
     const fallbackNormal =
       slot === 'leather'
